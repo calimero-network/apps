@@ -1,11 +1,11 @@
 /**
- * Chat and Issues with a person's Hyperfeed feed: Bob adds a feed only he can
- * open to his team's organization, connects both apps to it from their own
+ * Chat, Issues, CRM and Calendar with a person's Hyperfeed feed: Bob adds a feed only he can
+ * open to his team's organization, connects each app to it from their own
  * pages, and with every page closed what needs him still reaches it. He
  * answers Ann from the feed, as himself, once he has allowed it; and a
  * disconnected app sends nothing more.
  *
- * The organization, its channel and its board are made through mero-js:
+ * The organization and what is in it are made through mero-js:
  * cross-app.spec.ts covers making those in the apps.
  */
 import { readFileSync } from "node:fs";
@@ -21,6 +21,8 @@ import { ORIGINS } from "./origins.ts";
 
 const CHAT = "com.calimero.chat";
 const ISSUES = "com.calimero.mero-issue-tracker";
+const CRM = "com.calimero.mero-crm";
+const CALENDAR = "com.calimero.mero-calendar";
 const FEED = "com.calimero.hyperfeed";
 
 test.describe.configure({ mode: "serial" });
@@ -30,7 +32,10 @@ let bob: Person;
 let browser: Browsing;
 let chat = "";
 let board = "";
+let pipeline = "";
+let calendar = "";
 let feed = "";
+let deal = "";
 
 const now = () => String(Math.floor(Date.now() / 1000));
 
@@ -67,7 +72,7 @@ async function openSettings(page: Page): Promise<void> {
 }
 
 /** Connects `app` from Hyperfeed's settings, in the page it opens, and closes that page. */
-async function connect(app: "chat" | "issue-tracker", signIn: (page: Page) => Promise<void>): Promise<void> {
+async function connect(app: "chat" | "issue-tracker" | "crm" | "calendar", signIn: (page: Page) => Promise<void>): Promise<void> {
   const page = browser.page;
   const row = page.getByTestId(`connected-${app}`);
   const [popup] = await Promise.all([
@@ -81,12 +86,21 @@ async function connect(app: "chat" | "issue-tracker", signIn: (page: Page) => Pr
   await popup.close();
 }
 
+/** Signs in with the passkey, from the app's landing page or its dialog. */
+async function signIn(page: Page): Promise<void> {
+  const passkey = page.getByTestId("signin-passkey");
+  const landing = page.getByRole("button", { name: /sign in|open/i }).first();
+  await expect(passkey.or(landing).first()).toBeVisible();
+  if (!(await passkey.isVisible())) await landing.click();
+  await passkey.click();
+}
+
 test.beforeAll(async () => {
   const seed = JSON.parse(readFileSync(SEED, "utf8")) as Seed;
   ann = await signUp("Ann", LOCAL_NODES[0]!);
   bob = await signUp("Bob", LOCAL_NODES[0]!);
   for (const who of [ann, bob])
-    for (const mpk of [seed.chatMpk, seed.issuesMpk, seed.feedMpk])
+    for (const mpk of [seed.chatMpk, seed.issuesMpk, seed.crmMpk, seed.calendarMpk, seed.feedMpk])
       await who.client.packages.upload({ body: new Uint8Array(readFileSync(mpk)), contentType: "application/octet-stream" });
   const confirm = { confirm: passkeyConfirm(ann.passkey) };
   const { orgId: org } = await ann.client.orgs.create({ name: "Acme" });
@@ -97,6 +111,8 @@ test.beforeAll(async () => {
   await ann.client.orgs.memberMetadata({ org, account: ann.client.session!.accountId, metadata: { name: "Ann" } });
   chat = (await ann.client.apps.create({ package: CHAT, name: "launch", org, initArgs: { name: "launch" } })).appId;
   board = (await ann.client.apps.create({ package: ISSUES, name: "Web", org })).appId;
+  pipeline = (await ann.client.apps.create({ package: CRM, name: "Sales", org })).appId;
+  calendar = (await ann.client.apps.create({ package: CALENDAR, name: "Team", org })).appId;
 });
 
 test.beforeAll(async ({ browser: chromium }) => {
@@ -128,23 +144,21 @@ test("1. Bob adds a feed to his team's organization, and only he can open it", a
   await expect(ann.client.apps.view({ app: feed, method: "connections", args: {} })).rejects.toThrow();
 });
 
-test("2. He connects Chat and Issues from their own pages", async () => {
+test("2. He connects each app from its own page", async () => {
   await connect("chat", async (page) => {
     await page.getByRole("button", { name: "Sign in", exact: true }).first().click();
     await page.getByTestId("signin-passkey").click();
   });
   await expect(browser.page.getByTestId("connected-chat")).toContainText("1 channel: #launch");
-  await connect("issue-tracker", async (page) => {
-    const passkey = page.getByTestId("signin-passkey");
-    const landing = page.getByRole("button", { name: /sign in|open/i }).first();
-    await expect(passkey.or(landing).first()).toBeVisible();
-    if (!(await passkey.isVisible())) await landing.click();
-    await passkey.click();
-  });
+  await connect("issue-tracker", signIn);
   await expect(browser.page.getByTestId("connected-issue-tracker")).toContainText("1 board: Web");
+  await connect("crm", signIn);
+  await expect(browser.page.getByTestId("connected-crm")).toContainText("1 pipeline: Sales");
+  await connect("calendar", signIn);
+  await expect(browser.page.getByTestId("connected-calendar")).toContainText("1 calendar: Team");
 });
 
-test("3. With every page closed, a mention and an assigned issue reach his feed", async () => {
+test("3. With every page closed, what needs him in each app reaches his feed", async () => {
   await browser.page.close();
   const me = bob.client.session!.accountId;
   await say(ann, "<p>@bob can you look at the launch?</p>", [me]);
@@ -159,11 +173,37 @@ test("3. With every page closed, a mention and an assigned issue reach his feed"
     labels: null,
   });
   await call(ann, board, "setAssignee", { issueId: issue, assignee: me });
+  deal = await call<string>(ann, pipeline, "createDeal", {
+    title: "Acme rollout",
+    value: "900",
+    organization: "Acme",
+    contactId: null,
+    stageId: "stage-lead",
+    owner: me,
+    expectedClose: null,
+    source: "",
+  });
+  const tomorrow = Date.now() + 86_400_000;
+  await call(ann, calendar, "createEvent", {
+    eventData: {
+      title: "Launch review",
+      description: "",
+      start: new Date(tomorrow).toISOString(),
+      end: new Date(tomorrow + 3_600_000).toISOString(),
+      event_type: "event",
+      color: "",
+      peers: [me],
+    },
+  });
   const page = (browser.page = await browser.context.newPage());
   await holdPasskey(page, await bobsPasskey());
   await page.goto(`${ORIGINS.feed}/`);
+  // The brief leads with three decisions and folds the fourth.
+  await page.getByRole("button", { name: /more, less pressing/ }).click();
   await expect(page.getByText("can you look at the launch?").first()).toBeVisible();
   await expect(page.getByText("Login loops on Safari").first()).toBeVisible();
+  await expect(page.getByText("Your deal now: Acme rollout").first()).toBeVisible();
+  await expect(page.getByText("Invited you to Launch review").first()).toBeVisible();
   await expect(page.getByText("Ann", { exact: false }).first()).toBeVisible();
   await expect(page.getByText("Nothing for anyone here")).toHaveCount(0);
 });
@@ -177,6 +217,23 @@ test("4. He answers Ann from the feed, as himself, once he allows it", async () 
     bob.client.session!.accountId,
     "On it, Ann",
   ]);
+  // An invitation has nothing to answer: reading it settles it.
+  const invited = page.locator("article, li").filter({ hasText: /invited you to Launch review/i }).last();
+  await invited.getByRole("button", { name: "Got it" }).click();
+  await expect(page.getByRole("button", { name: "Got it" })).toHaveCount(0);
+  // A note on the deal he was given, allowed for that pipeline on its own.
+  const given = page.locator("article, li").filter({ hasText: /your deal now: Acme rollout/i }).last();
+  await given.getByPlaceholder("Write a reply…").fill("Calling them today");
+  await given.getByRole("button", { name: "Send", exact: true }).click();
+  await expect
+    .poll(
+      async () => {
+        const { result } = await ann.client.apps.view({ app: pipeline, method: "getDeal", args: { dealId: deal } });
+        return (result as { notes: { author: string; body: string }[] }).notes.map((n) => [n.author, n.body]);
+      },
+      { timeout: 30_000 },
+    )
+    .toContainEqual([bob.client.session!.accountId, "Calling them today"]);
 });
 
 test("5. Disconnected, Chat sends nothing more", async () => {

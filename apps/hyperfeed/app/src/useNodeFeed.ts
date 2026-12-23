@@ -10,6 +10,7 @@ import { appKeyForPackage } from "./apps";
 import { allowReplies, connectedCalls, namesBeside, withNames } from "./connected";
 import { BUILT_IN, decodePayload, indexOf, toNotifications, type AppEvent, type RawEvent, type SourceContext } from "./collector";
 import { parseLens, type LensHost, type LensSpec } from "./lens/lens";
+import { sendsItself } from "./connected";
 import { clusterLensHosts } from "./lensHost";
 import { isHyperfeed, otherApps } from "./otherApps";
 import { signedIn } from "./newFeed";
@@ -280,7 +281,7 @@ export function useNodeFeed(appId: string): NodeFeed {
             // the cluster is worse than a missed notification. Never silently, though.
             void toNotifications(source, event, lens, hosts(source.contextId)).then((inputs) => {
               for (const input of inputs) {
-                if (sentByApp(input.item_type) && connected.current.has(source.contextId)) continue;
+                if (sendsItself(source.appKey, input.item_type) && connected.current.has(source.contextId)) continue;
                 void backend
                   .recordNotification(input)
                   .catch((e: unknown) => console.warn("[hyperfeed] could not record a notification", input.key, e));
@@ -310,9 +311,6 @@ export function useNodeFeed(appId: string): NodeFeed {
     setLenses,
   };
 }
-
-/** The rows a connected app sends by itself (`packages/feed-link`'s `Kind`). */
-const sentByApp = (type: string) => type === "message" || type === "assignment";
 
 /** The approved lenses that parse, by `app@application_id`. */
 export function approvedLenses(all: LensView[]): Map<string, LensSpec> {

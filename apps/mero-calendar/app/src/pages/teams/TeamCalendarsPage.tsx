@@ -14,6 +14,8 @@ import {
 import TeamMembersPanel from "./TeamMembersPanel";
 import CalendarLogo from "../../components/common/logo/CalendarLogo";
 import { InstallAppIconButton } from "@calimero-apps/install";
+import { FeedSetting } from "@calimero-apps/passkey";
+import { useFeedApp } from "../../api/feed";
 import ThemeToggle from "../../components/common/theme-toggle/ThemeToggle";
 import LogoutButton from "../../components/common/logout-button/LogoutButton";
 import { useToast } from "../../contexts/ToastContext";
@@ -51,6 +53,7 @@ export default function TeamCalendarsPage() {
   const { teamId = "" } = useParams();
   const { showToast } = useToast();
   const { client, accountId, source, passkey, after, targetKey } = useSignedIn();
+  const { sources, methods } = useFeedApp();
 
   const [calendars, setCalendars] = useState<CalendarEntry[]>([]);
   const [teamName, setTeamName] = useState(() => teamLabel(teamId, getStoredTeamName(teamId)));
@@ -341,6 +344,7 @@ export default function TeamCalendarsPage() {
                 ))}
               </div>
             )}
+            <FeedSetting appName="Calendar" org={teamId || null} sources={sources} methods={methods} />
           </>
         )}
       </main>

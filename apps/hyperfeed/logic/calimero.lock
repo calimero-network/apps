@@ -1,12 +1,28 @@
 # Written by `meroctl app uses update`; do not edit by hand.
 
 [[uses]]
+name = "calendar"
+package = "com.calimero.mero-calendar"
+version = "0.1.0"
+range = "*"
+mode = "attach"
+abi = "sha256:6091b906f30a3e5cec05ccf65bb402d8633d09af7166d9a0594472d1528b36b2"
+
+[[uses]]
 name = "chat"
 package = "com.calimero.chat"
 version = "3.1.1"
 range = "*"
 mode = "attach"
 abi = "sha256:d46c2009fe65508c6f64dc8f4ed2837f1a5d72417b5d9094b3fe81732a8db331"
+
+[[uses]]
+name = "crm"
+package = "com.calimero.mero-crm"
+version = "0.1.0"
+range = "*"
+mode = "attach"
+abi = "sha256:3f40057473c07d0a57b9e43de77b004fff43907eb8f59cfc6490feabd07b0adb"
 
 [[uses]]
 name = "issues"

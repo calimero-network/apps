@@ -883,6 +883,16 @@ export function Choices({ item, busy, onDecide }: { item: FeedItem; busy: boolea
   );
 }
 
+/** Settles what only had to be read: a notification that needs you and has nothing to answer. */
+export function GotIt({ item, feed }: { item: FeedItem; feed: Feed }) {
+  if (item.kind !== "notification" || item.ask.kind || !item.needs_you) return null;
+  return (
+    <button type="button" className="primary small" disabled={feed.busy} onClick={() => void feed.markSeen([item.id])}>
+      Got it
+    </button>
+  );
+}
+
 /**
  * The fastest way to resolve a row, shaped by its ask.
  *

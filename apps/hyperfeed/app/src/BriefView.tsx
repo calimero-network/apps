@@ -3,7 +3,7 @@ import type { AutorunView, FeedItem, LinkView, SituationView } from "./hyperfeed
 import type { Feed } from "./useFeed";
 import { appLook } from "./apps";
 import { choicesFor, flowOf, previewOf, progressLine, resolvable, timeLabel, type FlowStep } from "./format";
-import { AskAgent, Badge, Choices, LATER_MS, Resolver, Status } from "./FeedView";
+import { AskAgent, Badge, Choices, GotIt, LATER_MS, Resolver, Status } from "./FeedView";
 import {
   allowOffer,
   autorunLine,
@@ -280,6 +280,7 @@ function DecisionCard({
       {resolvable(item) && <Resolver key={item.id} item={item} feed={feed} />}
       <div className="actions">
         <Choices item={item} busy={feed.busy} onDecide={(d) => void feed.resolve(item.id, d)} />
+        <GotIt item={item} feed={feed} />
         <span className="grow" />
         <button type="button" className="link small" aria-expanded={why} onClick={() => setWhy((v) => !v)}>
           Why me?

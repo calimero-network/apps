@@ -97,6 +97,13 @@ export interface Member {
   usernameUpdatedAt: string;
 }
 
+/** The app type `MyFeed`. */
+export interface MyFeed {
+  feed: string;
+  code: string;
+  until: string;
+}
+
 /** The app type `UpdateCalendarEvent`. */
 export interface UpdateCalendarEvent {
   title?: string | null;
@@ -125,6 +132,14 @@ export interface BookSlotArgs {
 /** The arguments of `cancelBooking`. */
 export interface CancelBookingArgs {
   token: string;
+}
+
+/** The arguments of `connectFeed`. */
+export interface ConnectFeedArgs {
+  feed: string;
+  code: string;
+  name: string;
+  team?: string | null;
 }
 
 /** The arguments of `createBookingLink`. */
@@ -334,6 +349,8 @@ export interface MeroCalendarApi {
   bookSlot(args: BookSlotArgs, options?: CallOptions): Promise<BookingView>;
   /** call `cancelBooking`. */
   cancelBooking(args: CancelBookingArgs, options?: CallOptions): Promise<null>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<null>;
   /** call `createBookingLink`. */
   createBookingLink(args: CreateBookingLinkArgs, options?: CallOptions): Promise<BookingLinkView>;
   /** call `createEvent`. */
@@ -346,6 +363,10 @@ export interface MeroCalendarApi {
   deleteEvent(args: DeleteEventArgs, options?: CallOptions): Promise<string>;
   /** call `deletePrivateEvent`. */
   deletePrivateEvent(args: DeletePrivateEventArgs, options?: CallOptions): Promise<string>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<null>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<null>;
   /** view `getAvailableSlots`. */
   getAvailableSlots(args: GetAvailableSlotsArgs, options?: ViewOptions): Promise<string[]>;
   /** view `getBookingPage`. */
@@ -358,6 +379,8 @@ export interface MeroCalendarApi {
   getPrivateEvents(options?: ViewOptions): Promise<CalendarEvent[]>;
   /** view `listBookingLinks`. */
   listBookingLinks(options?: ViewOptions): Promise<BookingLinkView[]>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** call `rescheduleBooking`. */
   rescheduleBooking(args: RescheduleBookingArgs, options?: CallOptions): Promise<BookingView>;
   /** call `setUsername`. */
@@ -379,6 +402,8 @@ export interface MeroCalendarRawApi {
   bookSlot(args: BookSlotArgs, options?: CallOptions): Promise<CallAnswer<BookingView>>;
   /** call `cancelBooking`. */
   cancelBooking(args: CancelBookingArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `createBookingLink`. */
   createBookingLink(args: CreateBookingLinkArgs, options?: CallOptions): Promise<CallAnswer<BookingLinkView>>;
   /** call `createEvent`. */
@@ -391,6 +416,10 @@ export interface MeroCalendarRawApi {
   deleteEvent(args: DeleteEventArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `deletePrivateEvent`. */
   deletePrivateEvent(args: DeletePrivateEventArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getAvailableSlots`. */
   getAvailableSlots(args: GetAvailableSlotsArgs, options?: ViewOptions): Promise<ViewAnswer<string[]>>;
   /** view `getBookingPage`. */
@@ -403,6 +432,8 @@ export interface MeroCalendarRawApi {
   getPrivateEvents(options?: ViewOptions): Promise<ViewAnswer<CalendarEvent[]>>;
   /** view `listBookingLinks`. */
   listBookingLinks(options?: ViewOptions): Promise<ViewAnswer<BookingLinkView[]>>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** call `rescheduleBooking`. */
   rescheduleBooking(args: RescheduleBookingArgs, options?: CallOptions): Promise<CallAnswer<BookingView>>;
   /** call `setUsername`. */
@@ -434,18 +465,22 @@ export class MeroCalendarClient<T extends AppCallTransport = AppTransport> imple
     this.raw = {
       bookSlot: (args, options = {}) => this.#call<BookingView>('bookSlot', args, options),
       cancelBooking: (args, options = {}) => this.#call<null>('cancelBooking', args, options),
+      connectFeed: (args, options = {}) => this.#call<null>('connectFeed', args, options),
       createBookingLink: (args, options = {}) => this.#call<BookingLinkView>('createBookingLink', args, options),
       createEvent: (args, options = {}) => this.#call<string>('createEvent', args, options),
       createPrivateEvent: (args, options = {}) => this.#call<string>('createPrivateEvent', args, options),
       deleteBookingLink: (args, options = {}) => this.#call<string>('deleteBookingLink', args, options),
       deleteEvent: (args, options = {}) => this.#call<string>('deleteEvent', args, options),
       deletePrivateEvent: (args, options = {}) => this.#call<string>('deletePrivateEvent', args, options),
+      disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
+      feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getAvailableSlots: (args, options = {}) => this.#view<string[]>('getAvailableSlots', args, options),
       getBookingPage: (args, options = {}) => this.#view<BookingPage>('getBookingPage', args, options),
       getEvents: (options = {}) => this.#view<CalendarEvent[]>('getEvents', {}, options),
       getMembers: (options = {}) => this.#view<Member[]>('getMembers', {}, options),
       getPrivateEvents: (options = {}) => this.#view<CalendarEvent[]>('getPrivateEvents', {}, options),
       listBookingLinks: (options = {}) => this.#view<BookingLinkView[]>('listBookingLinks', {}, options),
+      myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       rescheduleBooking: (args, options = {}) => this.#call<BookingView>('rescheduleBooking', args, options),
       setUsername: (args, options = {}) => this.#call<null>('setUsername', args, options),
       updateEvent: (args, options = {}) => this.#call<string>('updateEvent', args, options),
@@ -491,6 +526,11 @@ export class MeroCalendarClient<T extends AppCallTransport = AppTransport> imple
     return (await this.#call<null>('cancelBooking', args, options)).result;
   }
 
+  /** call `connectFeed`. */
+  async connectFeed(args: ConnectFeedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('connectFeed', args, options)).result;
+  }
+
   /** call `createBookingLink`. */
   async createBookingLink(args: CreateBookingLinkArgs, options: CallOptions = {}): Promise<BookingLinkView> {
     return (await this.#call<BookingLinkView>('createBookingLink', args, options)).result;
@@ -521,6 +561,16 @@ export class MeroCalendarClient<T extends AppCallTransport = AppTransport> imple
     return (await this.#call<string>('deletePrivateEvent', args, options)).result;
   }
 
+  /** call `disconnectFeed`. */
+  async disconnectFeed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('disconnectFeed', {}, options)).result;
+  }
+
+  /** call `feedClosed`. */
+  async feedClosed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('feedClosed', {}, options)).result;
+  }
+
   /** view `getAvailableSlots`. */
   async getAvailableSlots(args: GetAvailableSlotsArgs, options: ViewOptions = {}): Promise<string[]> {
     return (await this.#view<string[]>('getAvailableSlots', args, options)).result;
@@ -549,6 +599,11 @@ export class MeroCalendarClient<T extends AppCallTransport = AppTransport> imple
   /** view `listBookingLinks`. */
   async listBookingLinks(options: ViewOptions = {}): Promise<BookingLinkView[]> {
     return (await this.#view<BookingLinkView[]>('listBookingLinks', {}, options)).result;
+  }
+
+  /** view `myFeed`. */
+  async myFeed(options: ViewOptions = {}): Promise<MyFeed | null> {
+    return (await this.#view<MyFeed | null>('myFeed', {}, options)).result;
   }
 
   /** call `rescheduleBooking`. */

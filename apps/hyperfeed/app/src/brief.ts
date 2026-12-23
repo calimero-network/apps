@@ -1,5 +1,5 @@
 import type { ActionSetView, AutorunView, FeedItem, SettingsView, SituationView } from "./hyperfeedTypes";
-import { fieldsOf, GUARD_LABELS, laneOf, previewOf } from "./format";
+import { fieldsOf, GUARD_LABELS, laneOf, previewOf, timeOf } from "./format";
 import { groupSets, modeOf } from "./actions/actions";
 import { digestSince, isNoise } from "./team";
 
@@ -52,17 +52,23 @@ const HOUR = 60 * 60 * 1000;
 
 /**
  * When something is due, in ms, or 0 when it says no time a clock can read:
- * a typed row's `due`, `closes_at` or `when`, given as a number (seconds or
- * milliseconds). "This sprint" is shown as it is, but cannot rank.
+ * a typed row's `due`, `closes_at` or `when` ({@link timeOf}). "This sprint"
+ * is shown as it is, but cannot rank.
  */
 export function dueAt(item: FeedItem, sit?: SituationView): number {
   if (sit?.due_at) return sit.due_at;
   const f = fieldsOf(item);
   for (const k of ["due", "closes_at", "when"]) {
-    const v = f[k];
-    if (typeof v === "number" && v > 0) return v < 1e12 ? v * 1000 : v;
+    const at = timeOf(f[k]);
+    if (at) return at;
   }
   return 0;
+}
+
+/** Whether its time is when something happens (`when`), which passes, rather than a deadline, which is missed. */
+function happens(item: FeedItem, sit?: SituationView): boolean {
+  const f = fieldsOf(item);
+  return !sit?.due_at && !timeOf(f.due) && !timeOf(f.closes_at) && timeOf(f.when) > 0;
 }
 
 /** A due time as a typed row wrote it, when it is words ("This sprint", "Tomorrow 18:00"); "" otherwise. */
@@ -106,7 +112,8 @@ export function urgency(item: FeedItem, now = Date.now(), sit?: SituationView): 
   const due = dueAt(item, sit);
   if (due) {
     const left = due - now;
-    if (left < HOUR) score += 45;
+    if (left < 0 && happens(item, sit)) score += 0;
+    else if (left < HOUR) score += 45;
     else if (left < 24 * HOUR) score += 15;
   }
   score += Math.min(10, Math.max(0, Math.floor((now - waitingSince(item)) / HOUR)));
@@ -132,13 +139,14 @@ function relative(ms: number): string {
 
 /**
  * The pill that says why it is pressing now: "Due 16:00 · in 20 min",
- * "Overdue · 2 h ago", "Due: This sprint", or "Waiting 2 h" once it has
+ * "Overdue · 2 h ago", "Due: This sprint", a meeting's "Mon 09:00 · in 3 h", or "Waiting 2 h" once it has
  * waited half an hour. "" when none of it applies.
  */
 export function pressLine(item: FeedItem, now = Date.now(), sit?: SituationView): { text: string; hot: boolean } | null {
   const due = dueAt(item, sit);
   if (due) {
     const left = due - now;
+    if (happens(item, sit)) return { text: `${clock(due, now)} · ${relative(left)}`, hot: left >= 0 && left < HOUR };
     if (left < 0) return { text: `Overdue · ${relative(left)}`, hot: true };
     return { text: `Due ${clock(due, now)} · ${relative(left)}`, hot: left < HOUR };
   }

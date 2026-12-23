@@ -13,6 +13,8 @@ export const ORIGINS = {
   kv: "http://localhost:5174",
   feed: "http://localhost:5175",
   issues: "http://localhost:5176",
+  crm: "http://localhost:5177",
+  calendar: "http://localhost:5178",
 } as const;
 
 /**
@@ -23,6 +25,8 @@ export const APP_ORIGINS = JSON.stringify({
   "com.calimero.chat": ORIGINS.chat,
   "com.calimero.hyperfeed": ORIGINS.feed,
   "com.calimero.mero-issue-tracker": ORIGINS.issues,
+  "com.calimero.mero-crm": ORIGINS.crm,
+  "com.calimero.mero-calendar": ORIGINS.calendar,
 });
 
 /**

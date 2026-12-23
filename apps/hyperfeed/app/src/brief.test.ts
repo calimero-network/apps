@@ -66,6 +66,10 @@ describe("brief: ranking", () => {
     expect(pressLine(row({ fields: JSON.stringify({ due: NOW + 20 * 60_000 }) }), NOW)).toEqual({ text: expect.stringMatching(/^Due .* · in 20 min$/), hot: true });
     expect(pressLine(row({ fields: JSON.stringify({ due: NOW - 2 * HOUR }) }), NOW)?.text).toBe("Overdue · 2 h ago");
     expect(pressLine(row({ fields: JSON.stringify({ due: "This sprint" }) }), NOW)?.text).toBe("Due: This sprint");
+    // A meeting is not due, and one that began is not overdue.
+    const meeting = (at: number) => row({ fields: JSON.stringify({ when: new Date(at).toISOString() }) });
+    expect(pressLine(meeting(NOW + 20 * 60_000), NOW)).toEqual({ text: expect.stringMatching(/^[^D].* · in 20 min$/), hot: true });
+    expect(pressLine(meeting(NOW - 2 * HOUR), NOW)).toEqual({ text: expect.stringMatching(/ · 2 h ago$/), hot: false });
     expect(pressLine(row({ status_at: NOW - 2 * HOUR }), NOW)?.text).toBe("Waiting 2 h");
     expect(pressLine(row({ status_at: NOW - 5 * 60_000 }), NOW)).toBeNull();
   });

@@ -20,11 +20,46 @@ import { camel, wireArgs, type OtherApps } from "./otherApps";
  * asked for the first time you answer in each chat or board.
  */
 
-/** The apps that can be connected: each has the feed's methods (`packages/feed-link`). */
+/**
+ * The apps that can be connected: each has the feed's methods
+ * (`packages/feed-link`). `types` are the rows it sends by itself.
+ */
 export const CONNECTABLE = [
-  { app: "chat", package: "com.calimero.chat", sends: "Mentions, direct messages and @everyone", place: "channel" },
-  { app: "issue-tracker", package: "com.calimero.mero-issue-tracker", sends: "Issues assigned to you and comments on yours", place: "board" },
+  {
+    app: "chat",
+    package: "com.calimero.chat",
+    sends: "Mentions, direct messages and @everyone",
+    place: "channel",
+    types: ["message"],
+  },
+  {
+    app: "issue-tracker",
+    package: "com.calimero.mero-issue-tracker",
+    sends: "Issues assigned to you and comments on yours",
+    place: "board",
+    types: ["message", "assignment"],
+  },
+  {
+    app: "crm",
+    package: "com.calimero.mero-crm",
+    sends: "Deals and activities given to you, and notes on your deals",
+    place: "pipeline",
+    types: ["message", "assignment"],
+  },
+  {
+    app: "calendar",
+    package: "com.calimero.mero-calendar",
+    sends: "Invitations, changes to them, and bookings through your links",
+    place: "calendar",
+    types: ["invite", "change"],
+  },
 ] as const;
+
+/** Whether `app`, once connected, sends rows of `type` itself, so the page must not record them too. */
+export function sendsItself(app: string, type: string): boolean {
+  const types: readonly string[] = CONNECTABLE.find((c) => c.app === app)?.types ?? [];
+  return types.includes(type);
+}
 
 /** Whether `e` is the node saying you have not allowed this feed to act for you there. */
 export function needsPermission(e: unknown): boolean {

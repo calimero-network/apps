@@ -1,7 +1,7 @@
 /**
  * Starts `merod local --fresh` trusting the dev servers' origins (and
  * the nodes' own pages under `localhost`, for the consent page), and builds
- * the packages the suite's orgs hold: Chat, KV Store, Hyperfeed and Issues, each a
+ * the packages the suite's orgs hold: Chat, KV Store, Hyperfeed, Issues, CRM and Calendar, each a
  * dev-signed `.mpk` (`scripts/component-build.sh`, then `meroctl app pack`
  * with no `--key`: the development key). Chat's carries its
  * frontend, built for merod local, so the cluster serves it on Chat's own
@@ -34,6 +34,8 @@ export interface Seed {
   kvMpk: string;
   feedMpk: string;
   issuesMpk: string;
+  crmMpk: string;
+  calendarMpk: string;
 }
 
 /**
@@ -104,6 +106,8 @@ export default async function globalSetup(): Promise<() => void> {
       kvMpk: devBundle("kv-store", "com.calimero.kv-store"),
       feedMpk: devBundle("hyperfeed", "com.calimero.hyperfeed"),
       issuesMpk: devBundle("mero-issue-tracker", "com.calimero.mero-issue-tracker"),
+      crmMpk: devBundle("mero-crm", "com.calimero.mero-crm"),
+      calendarMpk: devBundle("mero-calendar", "com.calimero.mero-calendar"),
     };
     mkdirSync(dirname(SEED), { recursive: true });
     writeFileSync(SEED, JSON.stringify(seed));

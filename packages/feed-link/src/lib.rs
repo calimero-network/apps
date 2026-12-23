@@ -105,8 +105,12 @@ impl Link {
 pub enum Kind {
     /// Someone wrote to you. Fields: `from`, `from_id`, `text`, `where`, `is_dm`.
     Message,
-    /// Something is yours to do. Fields: `what`, `detail`, `where`.
+    /// Something is yours to do. Fields: `what`, `detail`, `due`, `where`.
     Assignment,
+    /// You were invited to something. Fields: `from_id`, `what`, `when`, `where`.
+    Invite,
+    /// Something you are part of changed. Fields: `from_id`, `what`, `when`, `summary`, `where`.
+    Change,
 }
 
 impl Kind {
@@ -114,6 +118,8 @@ impl Kind {
         match self {
             Self::Message => "message",
             Self::Assignment => "assignment",
+            Self::Invite => "invite",
+            Self::Change => "change",
         }
     }
 }

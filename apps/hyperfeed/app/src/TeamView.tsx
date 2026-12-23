@@ -3,7 +3,7 @@ import type { FeedItem } from "./hyperfeedTypes";
 import type { Feed } from "./useFeed";
 import { appLook } from "./apps";
 import { laneOf, resolvable, timeLabel } from "./format";
-import { AskAgent, Badge, Choices, LATER_MS, Resolver, RowBody, Status, turnShows } from "./FeedView";
+import { AskAgent, Badge, Choices, GotIt, LATER_MS, Resolver, RowBody, Status, turnShows } from "./FeedView";
 import { agentDigest, digestLine, groupSentence, headlineOf, isNoise, teamGroups, type Headline, type TeamGroup } from "./team";
 
 const appName = (key: string) => appLook(key).name;
@@ -184,6 +184,7 @@ function NeedsCard({ item, feed, onDiscuss }: { item: FeedItem; feed: Feed; onDi
       {resolvable(item) && <Resolver key={item.id} item={item} feed={feed} />}
       <div className="actions">
         <Choices item={item} busy={feed.busy} onDecide={(d) => void feed.resolve(item.id, d)} />
+        <GotIt item={item} feed={feed} />
         <span className="grow" />
         <button type="button" className="ghost small" onClick={() => onDiscuss(item.chain)}>
           Discuss

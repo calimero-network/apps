@@ -1050,3 +1050,98 @@ fn list_deals_is_at_most_a_thousand() {
     assert_eq!(all[0]["created_at"], json!((common::T0 + 1000).to_string()));
     assert_eq!(all[999]["created_at"], json!((common::T0 + 1).to_string()));
 }
+
+// ── the person's Hyperfeed feed ──────────────────────────────────────────────
+
+/// What was sent since the last look, as `(method, input or args)`.
+fn sent(t: &mut TestApp) -> Vec<(String, Value)> {
+    t.take_xcalls()
+        .into_iter()
+        .map(|x| {
+            let args = x.args.get("input").cloned().unwrap_or(x.args);
+            (x.method, args)
+        })
+        .collect()
+}
+
+fn titles(t: &mut TestApp) -> Vec<String> {
+    sent(t)
+        .into_iter()
+        .map(|(_, note)| note["title"].as_str().expect("a title").to_owned())
+        .collect()
+}
+
+#[test]
+fn what_is_given_to_someone_and_notes_on_their_deals_reach_their_feed() {
+    let mut t = app();
+    let link = json!({ "feed": "feed-bob", "code": "c", "name": "Sales", "team": null });
+    call_as(&mut t, "bob", "connectFeed", link);
+    assert_eq!(sent(&mut t)[0].0, "connectApp");
+    let mut given = deal_args("Acme rollout", 900, "stage-lead");
+    given["owner"] = json!("bob");
+
+    // His from the start, or given to him later; the same again is no news.
+    let id = id_of(call(&mut t, "createDeal", given.clone()));
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].1["title"], "Your deal now: Acme rollout");
+    assert_eq!(got[0].1["body"], "900 USD · Lead in\nAcme");
+    given.as_object_mut().unwrap().remove("stageId");
+    given["dealId"] = json!(id);
+    call(&mut t, "updateDeal", given.clone());
+    assert!(titles(&mut t).is_empty());
+    given["owner"] = json!("owner");
+    call(&mut t, "updateDeal", given.clone());
+    given["owner"] = json!("bob");
+    call_as(&mut t, "bob", "updateDeal", given.clone());
+    assert!(titles(&mut t).is_empty(), "he took it himself");
+
+    let note = json!({ "dealId": id, "body": "They signed" });
+    call_as(&mut t, "bob", "addNote", note.clone());
+    assert!(titles(&mut t).is_empty());
+    call(&mut t, "addNote", note.clone());
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].1["body"], "They signed");
+    let answer: Value = serde_json::from_str(got[0].1["reply_call"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        answer,
+        json!({ "method": "add_note", "args": { "deal_id": id, "body": "=answer" } })
+    );
+
+    call(
+        &mut t,
+        "addActivity",
+        json!({
+            "dealId": id, "contactId": null, "kind": "call", "subject": "Call them",
+            "dueAt": "1", "owner": "bob", "note": "",
+        }),
+    );
+    assert_eq!(titles(&mut t), ["For you to do: Call them"]);
+
+    // Two rules, one note; none when he moves it himself.
+    for subject in ["Send proposal", "Book demo"] {
+        call(
+            &mut t,
+            "addAutomation",
+            json!({ "stageId": "stage-proposal", "kind": "task", "subject": subject, "dueInDays": 1 }),
+        );
+        t.advance(1);
+    }
+    let to = |stage: &str| json!({ "dealId": id, "stageId": stage });
+    call(&mut t, "moveDeal", to("stage-proposal"));
+    assert_eq!(
+        titles(&mut t),
+        ["Next on Acme rollout: Send proposal, Book demo"]
+    );
+    call(&mut t, "moveDeal", to("stage-lead"));
+    call_as(&mut t, "bob", "moveDeal", to("stage-proposal"));
+    assert!(titles(&mut t).is_empty());
+
+    t.remove_member("bob");
+    call(&mut t, "addNote", note);
+    assert!(
+        titles(&mut t).is_empty(),
+        "someone out of the organization hears nothing more"
+    );
+}

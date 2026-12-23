@@ -5,6 +5,7 @@ import ReactDOM from 'react-dom/client';
 import '@calimero-network/mero-design/styles.css';
 import './index.css';
 import App from './App';
+import { captureFeedConnect } from '@calimero-apps/connect';
 import { ConsentPopupReturn } from '@calimero-network/mero-react';
 import { THEME } from './config';
 import { nodeBasename } from '@calimero-apps/node-served';
@@ -29,6 +30,8 @@ applyTheme(readStoredTheme());
 // An invite an earlier build stored under its own keys moves over first, so a
 // fresh link wins.
 migrateLegacyInvite();
+// Opened by Hyperfeed to connect a feed (`#connect-feed`), kept through a sign-in too.
+captureFeedConnect();
 invites.capture(window.location, { basename: nodeBasename(new URL(window.location.href), '/') });
 
 // Inject theme tokens as CSS vars so components can read them via

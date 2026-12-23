@@ -11,10 +11,12 @@ import { useToast } from "@calimero-network/mero-design";
 import { CreateWorkspaceDialog, InviteDialog } from "@calimero-network/mero-react";
 import { appOnlyInviteNote } from "@calimero-apps/connect";
 import { lastUsedName } from "@calimero-apps/names";
-import { reviewRelease, useNodeShieldApp } from "@calimero-apps/passkey";
+import { FeedConnect, reviewRelease, useFeedSync, useNodeShieldApp } from "@calimero-apps/passkey";
+import "@calimero-apps/passkey/passkey.css";
 import { tokens as t } from "../../theme";
 import { useWorkspace } from "../../hooks/useWorkspace";
 import { useCrm } from "../../hooks/useCrm";
+import { useFeedApp } from "../../feed";
 import { useSignedIn } from "../../sessionContext";
 import { APP_PACKAGE, PRODUCT_NAME } from "../../config";
 import { inviteLinkBase } from "../../workspaces";
@@ -49,8 +51,10 @@ const CREATE_LABELS = {
 const INVITE_LABELS = { title: "Invite to workspace" };
 
 export default function AppPage(): React.ReactElement | null {
-  const { client, source, sourcePending, passkey, after } = useSignedIn();
+  const { client, target, source, sourcePending, passkey, after } = useSignedIn();
   const ws = useWorkspace();
+  const feedApp = useFeedApp();
+  useFeedSync(feedApp, ws.activeNs || null);
   useNodeShieldApp(ws.activePipeline, source);
   const toast = useToast();
 
@@ -230,6 +234,7 @@ export default function AppPage(): React.ReactElement | null {
     openNewDeal,
     openInvite,
     ws,
+    feedApp,
   };
 
   const sidebar = {
@@ -255,6 +260,13 @@ export default function AppPage(): React.ReactElement | null {
   // and the workspace both drive the same dialogs.
   const dialogs = (
     <>
+      <FeedConnect
+        {...feedApp}
+        target={target}
+        appName="CRM"
+        noun={["pipeline", "pipelines"]}
+        env={import.meta.env}
+      />
       <CreateWorkspaceDialog
         client={client}
         passkey={passkey()}

@@ -43,6 +43,7 @@
 
 use std::collections::BTreeMap;
 
+use calimero_feed_link as feed_link;
 use calimero_sdk::env::Caller;
 use calimero_sdk::prelude::*;
 use serde::Serialize;
@@ -336,6 +337,18 @@ pub struct Settings {
 
 // ── state ────────────────────────────────────────────────────────────────────
 
+/// Where the caller's alerts go, as `myFeed` returns it to them alone: enough to
+/// connect their other pipelines to the same feed.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct MyFeed {
+    pub feed: String,
+    pub code: String,
+    /// When it lapses unless they keep using this app: ms since the epoch.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub until: u64,
+}
+
 /// The pipeline.
 #[app::state(version = 1)]
 pub struct Crm {
@@ -349,6 +362,8 @@ pub struct Crm {
     currency: Cell<String>,
     /// 1..=365; 14 from `init`.
     rotting_days: Cell<u32>,
+    /// Account → the Hyperfeed feed its deals, activities and notes are also sent to.
+    feeds: UnorderedMap<String, feed_link::Link>,
 }
 
 #[app::logic]
@@ -575,7 +590,8 @@ impl Crm {
             },
             Audience::All,
         )?;
-        self.run_automations(&id, &stage_id, now)?;
+        let _ = self.run_automations(&id, &stage_id, now)?;
+        self.alert_deal(&id, "DealCreated")?;
         Ok(id)
     }
 
@@ -603,6 +619,8 @@ impl Crm {
             }
         }
         let owner = normalize_opt(owner);
+        let before = self.load_deal(&deal_id)?.owner;
+        let given = owner.is_some() && owner != before;
         if !self.deals.update(&deal_id, |d| {
             d.title = title.trim().to_owned();
             d.value = value;
@@ -614,7 +632,15 @@ impl Crm {
         })? {
             return Err(not_found("deal", &deal_id));
         }
-        env::emit(Event::DealUpdated { id: deal_id }, Audience::All)?;
+        env::emit(
+            Event::DealUpdated {
+                id: deal_id.clone(),
+            },
+            Audience::All,
+        )?;
+        if given {
+            self.alert_deal(&deal_id, "DealUpdated")?;
+        }
         Ok(())
     }
 
@@ -645,7 +671,8 @@ impl Crm {
             },
             Audience::All,
         )?;
-        self.run_automations(&deal_id, &stage_id, now)
+        let scheduled = self.run_automations(&deal_id, &stage_id, now)?;
+        self.alert_scheduled(&deal, &scheduled, now)
     }
 
     /// Closes a deal as won. Emits `DealStatusChanged`.
@@ -964,6 +991,7 @@ impl Crm {
             created_at: now,
         })?;
         env::emit(Event::ActivityChanged { id: id.clone() }, Audience::All)?;
+        self.alert_activity(&id)?;
         Ok(id)
     }
 
@@ -1050,15 +1078,13 @@ impl Crm {
             return Err(invalid("note must not be empty"));
         }
         validate_text("note", &body)?;
-        if !self.deals.contains(&deal_id)? {
-            return Err(not_found("deal", &deal_id));
-        }
+        let deal = self.load_deal(&deal_id)?;
         let now = env::time_now();
         let id = new_id("note", now);
         self.notes.insert(Note {
             id: id.clone(),
             deal_id: deal_id.clone(),
-            author,
+            author: author.clone(),
             body: body.trim().to_owned(),
             created_at: now,
         })?;
@@ -1069,6 +1095,7 @@ impl Crm {
             },
             Audience::All,
         )?;
+        self.alert_note(&deal, &id, &author, body.trim())?;
         Ok(id)
     }
 
@@ -1174,6 +1201,77 @@ impl Crm {
         Ok(())
     }
 
+    // ── the person's Hyperfeed feed ──────────────────────────────────────────
+
+    /// Sends what needs the caller here (a deal or an activity given to them, a
+    /// note on a deal of theirs) to their Hyperfeed feed too, from now on. `feed` and `code` come
+    /// from the feed; `name` is this pipeline's, as the feed lists it; `team` is the
+    /// team that gives the caller the pipeline, checked before every alert, and
+    /// `null` where everyone in the organization has it.
+    pub fn connect_feed(
+        &mut self,
+        feed: String,
+        code: String,
+        name: String,
+        team: Option<String>,
+    ) -> app::Result<()> {
+        let me = account()?;
+        if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
+            return Err(invalid("you are not in that team"));
+        }
+        let link =
+            feed_link::Link::new(feed, code, &name, team, env::time_now()).map_err(invalid)?;
+        if let Some(old) = self.feeds.insert(&me, &link)? {
+            if old.feed != link.feed {
+                env::xcall(&old.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            }
+        }
+        env::xcall(
+            &link.feed,
+            feed_link::CONNECT,
+            &feed_link::connect_args(&link),
+        )
+    }
+
+    /// Stops sending the caller's alerts to their feed.
+    pub fn disconnect_feed(&mut self) -> app::Result<()> {
+        if let Some(link) = self.feeds.remove(&account()?)? {
+            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+        }
+        Ok(())
+    }
+
+    /// The feed the caller's alerts go to; `null` when none, or when it lapsed.
+    #[app::view]
+    pub fn my_feed(&self) -> app::Result<Option<MyFeed>> {
+        let link = self.feeds.get(&account()?)?;
+        Ok(link.filter(|l| l.live(env::time_now())).map(|l| MyFeed {
+            feed: l.feed,
+            code: l.code,
+            until: l.until,
+        }))
+    }
+
+    /// A feed's owner disconnected it there: stop sending to it.
+    #[app::allow(app = "*")]
+    pub fn feed_closed(&mut self) -> app::Result<()> {
+        let Caller::App(feed) = env::caller() else {
+            return Err(invalid("only a feed says this"));
+        };
+        let gone: Vec<String> = self
+            .feeds
+            .iter()
+            .filter_map(|entry| match entry {
+                Ok((who, link)) => (link.feed == feed).then_some(Ok(who)),
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<Result<_, _>>()?;
+        for who in gone {
+            let _ = self.feeds.remove(&who)?;
+        }
+        Ok(())
+    }
+
     // ── internal ─────────────────────────────────────────────────────────────
 
     /// Every stage, in pipeline order (at most 12, one page).
@@ -1260,7 +1358,13 @@ impl Crm {
     /// Schedules the stage's enabled rules against the deal, oldest rule
     /// first. The activity is owned by the deal's owner, so the follow-up lands
     /// on the right person's list, and is created by the caller who moved it.
-    fn run_automations(&mut self, deal_id: &str, stage_id: &str, now: u64) -> app::Result<()> {
+    /// The subjects it scheduled.
+    fn run_automations(
+        &mut self,
+        deal_id: &str,
+        stage_id: &str,
+        now: u64,
+    ) -> app::Result<Vec<String>> {
         let rules: Vec<Automation> = self
             .stage_rules(stage_id)?
             .into_iter()
@@ -1268,7 +1372,7 @@ impl Crm {
             .take(MAX_AUTOMATIONS_PER_STAGE as usize)
             .collect();
         if rules.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let created_by = account()?;
         let (owner, contact_id) = self
@@ -1276,7 +1380,9 @@ impl Crm {
             .get(deal_id)?
             .map(|d| (d.owner, d.contact_id))
             .unwrap_or((None, None));
+        let mut scheduled = Vec::with_capacity(rules.len());
         for rule in rules {
+            scheduled.push(rule.subject.clone());
             let id = new_id("activity", now);
             self.activities.insert(Activity {
                 id,
@@ -1301,7 +1407,174 @@ impl Crm {
                 Audience::All,
             )?;
         }
+        Ok(scheduled)
+    }
+
+    /// The feed `who`'s alerts go to, while they may still see this pipeline: not for
+    /// what they did themselves (`by`).
+    fn feed_of(&self, who: &String, by: &str) -> app::Result<Option<feed_link::Link>> {
+        if who == by || env::org_role(who).is_none() {
+            return Ok(None);
+        }
+        let link = self.feeds.get(who)?;
+        Ok(link.filter(|l| {
+            l.live(env::time_now()) && l.team.as_ref().is_none_or(|t| env::in_team(who, t))
+        }))
+    }
+
+    /// Renews `who`'s link to their feed: they just used the pipeline, so they still reach it.
+    fn keep_feed(&mut self, who: &String) -> app::Result<()> {
+        let now = env::time_now();
+        if let Some(link) = self.feeds.get(who)?.and_then(|l| l.renewed(now)) {
+            let _ = self.feeds.insert(who, &link)?;
+        }
         Ok(())
+    }
+
+    /// Tells the deal's owner, on their feed, that it is theirs now, unless they took it themselves.
+    fn alert_deal(&mut self, deal_id: &str, event: &'static str) -> app::Result<()> {
+        let me = account()?;
+        self.keep_feed(&me)?;
+        let deal = self.load_deal(deal_id)?;
+        let Some(link) = self.feed_of_owner(deal.owner.as_ref(), &me)? else {
+            return Ok(());
+        };
+        let stage = self.stages.get(&deal.stage_id)?.map(|s| s.name);
+        let mut detail = format!(
+            "{} {} · {}",
+            deal.value,
+            self.currency.get()?.unwrap_or_default(),
+            stage.unwrap_or_default()
+        );
+        if !deal.organization.is_empty() {
+            detail = format!("{detail}\n{}", deal.organization);
+        }
+        let note = feed_link::Note {
+            // Given again later is news again.
+            key: format!("{deal_id}:given:{}", env::time_now()),
+            event,
+            kind: feed_link::Kind::Assignment,
+            title: format!("Your deal now: {}", deal.title),
+            body: detail.clone(),
+            // Names live in the organization: the feed reads it from `from_id`.
+            from: String::new(),
+            place: link.name.clone(),
+            needs_you: true,
+            fields: serde_json::json!({
+                "from_id": me, "what": deal.title, "detail": detail, "where": link.name,
+            }),
+            reply: Some(note_reply(deal_id)),
+        };
+        env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))
+    }
+
+    /// Tells whoever an activity was given to that it is theirs to do.
+    fn alert_activity(&mut self, activity_id: &str) -> app::Result<()> {
+        let me = account()?;
+        self.keep_feed(&me)?;
+        let Some(activity) = self.activities.get(activity_id)? else {
+            return Ok(());
+        };
+        let Some(link) = self.feed_of_owner(activity.owner.as_ref(), &me)? else {
+            return Ok(());
+        };
+        let deal = match &activity.deal_id {
+            Some(id) => self.deals.get(id)?,
+            None => None,
+        };
+        let place = deal.as_ref().map_or_else(
+            || link.name.clone(),
+            |d| format!("{}: {}", link.name, d.title),
+        );
+        let note = feed_link::Note {
+            key: activity.id.clone(),
+            event: "ActivityChanged",
+            kind: feed_link::Kind::Assignment,
+            title: format!("For you to do: {}", activity.subject),
+            body: activity.note.clone(),
+            from: String::new(),
+            place: place.clone(),
+            needs_you: true,
+            fields: serde_json::json!({
+                "from_id": me, "what": activity.subject, "detail": activity.note,
+                "due": activity.due_at.to_string(), "where": place,
+            }),
+            reply: deal.map(|d| note_reply(&d.id)),
+        };
+        env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))
+    }
+
+    /// Tells the deal's owner what the stage's automations scheduled for them
+    /// when someone else moved it: one note, however many rules ran.
+    fn alert_scheduled(&mut self, deal: &Deal, subjects: &[String], now: u64) -> app::Result<()> {
+        let me = account()?;
+        self.keep_feed(&me)?;
+        if subjects.is_empty() {
+            return Ok(());
+        }
+        let Some(link) = self.feed_of_owner(deal.owner.as_ref(), &me)? else {
+            return Ok(());
+        };
+        let what = subjects.join(", ");
+        let place = format!("{}: {}", link.name, deal.title);
+        let note = feed_link::Note {
+            key: format!("{}:scheduled:{now}", deal.id),
+            event: "AutomationFired",
+            kind: feed_link::Kind::Assignment,
+            title: format!("Next on {}: {what}", deal.title),
+            body: String::new(),
+            from: String::new(),
+            place: place.clone(),
+            needs_you: true,
+            fields: serde_json::json!({ "from_id": me, "what": what, "where": place }),
+            reply: Some(note_reply(&deal.id)),
+        };
+        env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))
+    }
+
+    /// Tells whoever added the deal and whoever has it about a note on it.
+    fn alert_note(
+        &mut self,
+        deal: &Deal,
+        note_id: &str,
+        author: &String,
+        body: &str,
+    ) -> app::Result<()> {
+        self.keep_feed(author)?;
+        let mut to = vec![&deal.created_by];
+        to.extend(deal.owner.iter().filter(|o| **o != deal.created_by));
+        for who in to {
+            let Some(link) = self.feed_of(who, author)? else {
+                continue;
+            };
+            let note = feed_link::Note {
+                key: note_id.to_owned(),
+                event: "NoteChanged",
+                kind: feed_link::Kind::Message,
+                title: format!("Added a note to {}", deal.title),
+                body: body.to_owned(),
+                from: String::new(),
+                place: link.name.clone(),
+                needs_you: true,
+                fields: serde_json::json!({
+                    "from_id": author, "text": body,
+                    "where": format!("{}: {}", link.name, deal.title), "is_dm": false,
+                }),
+                reply: Some(note_reply(&deal.id)),
+            };
+            env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))?;
+        }
+        Ok(())
+    }
+
+    /// [`Self::feed_of`] for an `owner` field, which may hold a name from
+    /// before owners were accounts: that has no feed.
+    fn feed_of_owner(
+        &self,
+        owner: Option<&String>,
+        by: &str,
+    ) -> app::Result<Option<feed_link::Link>> {
+        owner.map_or(Ok(None), |who| self.feed_of(who, by))
     }
 
     /// Stage probabilities and the first stage: small, read whole.
@@ -1340,6 +1613,15 @@ impl Crm {
             contact_names,
             ..self.stage_index()?
         })
+    }
+}
+
+/// How a feed answers for its owner: a note on the deal.
+fn note_reply(deal_id: &str) -> feed_link::Reply {
+    feed_link::Reply {
+        prompt: "Add a note to the deal".to_owned(),
+        method: "add_note",
+        args: serde_json::json!({ "deal_id": deal_id, "body": "=answer" }),
     }
 }
 

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Calimero 1.0 (component SDK)
 
+- **Your Hyperfeed feed.** Connected from Hyperfeed's settings, Calendar sends invitations, a new
+  time or a cancellation, and bookings through your links to your feed, with Calendar closed.
+  Disconnect on the team's page (`connectFeed`, `disconnectFeed`, `myFeed`).
 - **Contract** on core's component SDK (`calimero-app-sdk` at `1.0.0-rc.8`,
   `wasm32-wasip2`): the same methods, camelCase on the wire; shared events in a
   `Table`, private events and booking links as per-owner rows only the owner's

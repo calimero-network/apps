@@ -1,6 +1,9 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { useSessionApi } from "./api/sessionContext";
+import { Routes, Route, Navigate, useLocation, useMatch, useNavigate } from "react-router-dom";
+import { FeedConnect, useFeedSync } from "@calimero-apps/passkey";
+import "@calimero-apps/passkey/passkey.css";
+import { useFeedApp } from "./api/feed";
+import { useSessionApi, useSignedIn } from "./api/sessionContext";
 import { deferInvite, inviteDeferred, joinedAtSignUpPending, pendingInvite } from "./api/teams";
 import LandingPage from "./pages/landing/LandingPage";
 import TeamsPage from "./pages/teams/TeamsPage";
@@ -97,6 +100,30 @@ function FrontDoor({ bounce }: { bounce: boolean }) {
   );
 }
 
+/** Connects this person's calendars to their Hyperfeed feed when it asked, and keeps the open team's connected. */
+function FeedLink() {
+  const { target } = useSignedIn();
+  const feedApp = useFeedApp();
+  const team = useMatch("/teams/:teamId/*")?.params.teamId ?? null;
+  useFeedSync(feedApp, team);
+  return (
+    <FeedConnect
+      {...feedApp}
+      target={target}
+      appName="Calendar"
+      noun={["calendar", "calendars"]}
+      env={import.meta.env}
+    />
+  );
+}
+
+/** Not on a booking link's page, whose guest has no session of their own. */
+function SignedInFeedLink() {
+  const { api } = useSessionApi();
+  const booking = useMatch("/book");
+  return api.session.status === "signed-in" && !booking ? <FeedLink /> : null;
+}
+
 export default function App() {
   return (
     <ToastProvider>
@@ -104,6 +131,7 @@ export default function App() {
       <ConsentReturn />
       {/* Above the routes: an invitation link can open this app on any page. */}
       <InvitationPrompt />
+      <SignedInFeedLink />
       <Routes>
         {LANDING_PATHS.map((landingPath) => (
           // Only `/` bounces a signed-in visitor into the app: `/docs` and

@@ -3,7 +3,7 @@
 // 127.0.0.1:2501-2503, mock attestation). Core holds the only state, so what
 // Chat, Home and KV Store each show of the org must agree.
 //
-// feed.spec.ts connects Chat and Issues to a person's Hyperfeed feed.
+// feed.spec.ts connects Chat, Issues, CRM and Calendar to a person's Hyperfeed feed.
 //
 // Dev servers, one per app, each on its own origin (origins.ts), all
 // against `merod local` (VITE_CALIMERO_TARGET=local) and from the installed
@@ -63,5 +63,7 @@ export default defineConfig({
     devServer("kv-store", ORIGINS.kv),
     devServer("hyperfeed", ORIGINS.feed),
     devServer("mero-issue-tracker", ORIGINS.issues),
+    devServer("mero-crm", ORIGINS.crm),
+    devServer("mero-calendar", ORIGINS.calendar),
   ],
 });

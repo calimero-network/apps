@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import styled from 'styled-components';
 import { useToast } from '@calimero-network/mero-design';
+import { FeedSetting } from '@calimero-apps/passkey';
 import { tokens as t, useTheme } from '../../theme';
 import { IconLogout, KindIcon } from '../../components/icons';
 import { Button, Input, Label, Page, Panel, Row, Select, Tabs } from '../../components/ui';
@@ -18,7 +19,7 @@ import { useAppCtx } from './appContext';
  *  the trust view of the release it runs and its updates; then this browser's own appearance
  *  and the way out. */
 export default function SettingsPage(): React.ReactElement {
-  const { data, ws } = useAppCtx();
+  const { data, ws, feedApp } = useAppCtx();
   const { source } = useSignedIn();
   const toast = useToast();
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
@@ -112,6 +113,8 @@ export default function SettingsPage(): React.ReactElement {
       {ws.activePipeline && (
         <UpdatesPanel appId={ws.activePipeline} pipeline={ws.pipelines.find((p) => p.contextId === ws.activePipeline)?.name} />
       )}
+
+      {feedApp && <FeedSetting appName="CRM" org={ws.activeNs || null} sources={feedApp.sources} methods={feedApp.methods} />}
 
       <Account />
     </Page>

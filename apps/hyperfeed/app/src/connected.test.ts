@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { connectedCalls, named } from "./connected";
+import { connectedCalls, named, sendsItself } from "./connected";
 import type { ConnectionView } from "./generated/client";
 import type { FeedItem } from "./hyperfeedTypes";
 
@@ -17,6 +17,14 @@ function setup(answers: (string | Error)[], allowed = true) {
   const call = connectedCalls({ connections: async () => [general], callApp }, others, allow);
   return { call, callApp, allow, others };
 }
+
+it("leaves to a connected app only the rows that app sends", () => {
+  expect(sendsItself("calendar", "invite")).toBe(true);
+  expect(sendsItself("crm", "message")).toBe(true);
+  // Only the page sees these: dropping them would lose them.
+  expect(sendsItself("issue-tracker", "change")).toBe(false);
+  expect(sendsItself("vote", "message")).toBe(false);
+});
 
 describe("answering in a connected app", () => {
   it("goes through the feed, as the app names things", async () => {

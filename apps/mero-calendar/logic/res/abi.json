@@ -69,6 +69,32 @@
       "public": false,
       "returns": null
     },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends what needs the caller here (an event they are invited to, a change to\nit, a booking) to their Hyperfeed feed too, from now on. `feed` and `code` come\nfrom the feed; `name` is this calendar's, as the feed lists it; `team` is the\nteam that gives the caller the calendar, checked before every alert, and\n`null` where everyone in the organization has it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "createBookingLink": {
       "allowSystem": false,
       "confirm": false,
@@ -153,6 +179,27 @@
       "public": false,
       "returns": "string"
     },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending the caller's alerts to their feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
     "getAvailableSlots": {
       "allowSystem": false,
       "confirm": false,
@@ -234,6 +281,15 @@
       "public": false,
       "returns": "list<BookingLinkView>"
     },
+    "myFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<MyFeed>"
+    },
     "rescheduleBooking": {
       "allowSystem": false,
       "confirm": false,
@@ -308,6 +364,7 @@
       "bookingLinks": "unorderedMap",
       "eventPeers": "unorderedMap",
       "events": "table",
+      "feeds": "unorderedMap",
       "invitations": "set",
       "members": "unorderedMap",
       "privateEvents": "unorderedMap"
@@ -609,6 +666,23 @@
         ],
         [
           "usernameUpdatedAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MyFeed": {
+      "fields": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
           "u64"
         ]
       ],

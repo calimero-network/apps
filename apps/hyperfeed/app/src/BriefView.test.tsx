@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { BriefView } from "./BriefView";
 import { DemoBackend } from "./demo";
@@ -25,6 +25,34 @@ describe("BriefView", () => {
     expect(cardsIn(decisions)).toHaveLength(BRIEF_BUDGET);
     fireEvent.click(within(decisions).getByRole("button", { name: /more, less pressing/ }));
     expect(cardsIn(decisions).length).toBeGreaterThan(BRIEF_BUDGET);
+  });
+
+  it("shows when an invitation is for, and lets you settle one with nothing to answer", async () => {
+    const backend = new DemoBackend(true, 0);
+    await backend.recordNotification({
+      key: "ev1:invited",
+      app: "calendar",
+      source_context: "cal1",
+      source_label: "Team",
+      from: "Ann",
+      title: "Invited you to Launch review",
+      body: "",
+      event: "CalendarEventCreated",
+      needs_you: true,
+      item_type: "invite",
+      fields: JSON.stringify({ what: "Launch review", when: new Date(Date.now() + 3 * 3_600_000).toISOString() }),
+      chain: "",
+      ask: { kind: "", prompt: "", options: [], draft: "" },
+      reply_call: "",
+    });
+    render(<Harness backend={backend} />);
+    const decisions = await screen.findByRole("region", { name: "Decisions for you" });
+    const more = within(decisions).queryByRole("button", { name: /more, less pressing/ });
+    if (more) fireEvent.click(more);
+    const card = within(decisions).getByText(/Launch review/).closest("li")!;
+    expect(card).toHaveTextContent("· in 3 h");
+    fireEvent.click(within(card).getByRole("button", { name: "Got it" }));
+    await waitFor(() => expect(within(decisions).queryByText(/Launch review/)).toBeNull());
   });
 
   it("says why a decision reached you, and shows its evidence", async () => {
