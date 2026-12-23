@@ -91,7 +91,7 @@ fun MoreScreen() {
             item {
                 CrmCard(padding = 14.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        BrandMark(40)
+                        BrandMark(40.dp)
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(model.pipeline.name, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
