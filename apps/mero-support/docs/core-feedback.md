@@ -7,7 +7,7 @@ from the git project, so they are numbered from 19. They were found on `merod` 1
 | # | Issue | On 1.0.0-rc.47 |
 | --- | --- | --- |
 | 19 | A public method's declared rate is not enforced | **Fixed**: one budget for every caller without an account, on each node (`429 TOO_MANY_CALLS`) |
-| 20 | In a view, `env::time_now()` is the last entry's time | **Documented** in the protocol chapter; `time_now()`'s rustdoc still says "the wall clock". A ready doc fix: [core-patches/0020-time-now-in-views.patch](core-patches/0020-time-now-in-views.patch) (applies to master `67cb1bc`, passes `scripts/check-code-refs.py`) |
+| 20 | In a view, `env::time_now()` is the last entry's time | **Documented**: the protocol chapter, and since [core#6224](https://github.com/calimero-network/core/pull/6224) (`91388e58c`, the release after 1.0.0-rc.47) `time_now()`'s rustdoc, which said "the wall clock". The behaviour stays: views here take the client's clock, or answer the deadline |
 | 21 | Passkeys fail on a `merod local` package frontend in Chromium | **Open**. `--rp-id desk.localhost --apps-domain desk.localhost` would suit the browser, but then `meroctl login --dev-passkey` fails with `400 BAD_REGISTRATION: origin does not match` |
 | 22 | A served frontend answers a directory path with the entry page | **Fixed** |
 | 23 | `meroctl local up` cannot set `--origins` | **Fixed** (`--origins`, `--rp-id`, `--apps-domain`) |

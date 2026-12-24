@@ -39,7 +39,7 @@ agents (the organization's members) ── console ─── meroctl proxy / mer
 | `devserver/` | **A stand-in for a cluster**, for working on the desk with no node: the real component on the SDK's test harness behind the node's routes (intents, views, byte-body calls, streamed views, events, presence), public links and `vis1` credentials checked as a node checks them, the devserver build of `app/` and the demo website. No attestation, no sealing: keep it on loopback. Not built by CI. |
 | `client/` | `mero_support.py`, a Python client for agents and visitors (standard library only; `ed25519.py` signs visitor proofs). |
 | `scripts/` | `test-all.sh` (the contract's tests, an HTTP end to end and a Chromium run, on the devserver); `seed_demo.py`; for a real cluster `cluster-up.sh`, `cluster_e2e.py`, `cluster-web-up.sh`, `cluster-browser-test.cjs` and `site_server.py` ([docs/cluster.md](docs/cluster.md)). |
-| `docs/` | The design document (PDF), [cluster.md](docs/cluster.md) (running on real nodes, browser included), [core-feedback.md](docs/core-feedback.md) (issues for core, with their status on 1.0.0-rc.47) and `core-patches/`. |
+| `docs/` | The design document (PDF), [cluster.md](docs/cluster.md) (running on real nodes, browser included), [core-feedback.md](docs/core-feedback.md) (issues for core, with their status on 1.0.0-rc.47). |
 
 ## Develop
 
