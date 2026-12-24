@@ -16,7 +16,7 @@ import { useActiveWorkspace } from "./useActiveWorkspace";
 import { useWorkspace, useRead, type Workspace } from "./useWorkspace";
 import type { SessionDeps } from "./session";
 import { SessionProvider, useMaybeSignedIn, useSessionApi, useSignedIn } from "./sessionContext";
-import { FeedConnect, FeedConnectSignIn, FeedSetting, ManageInHomeLink, NodeShield, useFeedConnectPending, useFeedSync } from "@calimero-apps/passkey";
+import { FeedConnect, FeedConnectSignIn, FeedSetting, ManageInHomeLink, NodeShield, useFeedConnectPending, useFeedSync, signInAsked } from "@calimero-apps/passkey";
 import { InstallAppIconButton } from "@calimero-apps/install";
 import { done } from "./formsApi";
 import { useFeedApp } from "./feed";
@@ -67,7 +67,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
   const { api } = useSessionApi();
   const signedIn = useMaybeSignedIn();
   const path = usePathname();
-  const [signingIn, setSigningIn] = useState(false);
+  const [signingIn, setSigningIn] = useState(signInAsked);
   const [connectingFeed, notNow] = useFeedConnectPending();
   // A form opened from its public link: whoever opened it, signed in or not,
   // sees only the form, answered as the link's anonymous visitor.

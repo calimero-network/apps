@@ -6,7 +6,7 @@ import { ChatView } from "./ChatView";
 import { TeamView } from "./TeamView";
 import { BriefView } from "./BriefView";
 import { FeedPicker, FeedSwitcher } from "./FeedPicker";
-import { NodeShield } from "@calimero-apps/passkey";
+import { NodeShield, withSignIn } from "@calimero-apps/passkey";
 import { InstallAppIconButton } from "@calimero-apps/install";
 import { useConnectedApps, type ConnectedApps } from "./ConnectedApps";
 import { NewFeedDialog } from "./NewFeedDialog";
@@ -128,8 +128,20 @@ function NodeFeedApp({
   const [query, setQuery] = useState("");
   // A row's app, at the row's app instance.
   const { pageOf } = connected ?? {};
-  const openLink = useCallback(async (item: FeedItem) => appLink(item, pageOf?.(item.app)), [pageOf]);
-  const home = useCallback((app: string) => pageOf?.(app) ?? appHome(app), [pageOf]);
+  const openLink = useCallback(
+    async (item: FeedItem) => {
+      const link = appLink(item, pageOf?.(item.app));
+      return link && withSignIn(link);
+    },
+    [pageOf],
+  );
+  const home = useCallback(
+    (app: string) => {
+      const page = pageOf?.(app) ?? appHome(app);
+      return page && withSignIn(page);
+    },
+    [pageOf],
+  );
   const navigate = useNavigate();
   const launcher = (
     <AppLauncher

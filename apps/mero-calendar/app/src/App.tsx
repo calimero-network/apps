@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Routes, Route, Navigate, useLocation, useMatch, useNavigate } from "react-router-dom";
-import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync } from "@calimero-apps/passkey";
+import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync, signInAsked } from "@calimero-apps/passkey";
 import "@calimero-apps/passkey/passkey.css";
 import { useFeedApp } from "./api/feed";
 import { useSessionApi, useSignedIn } from "./api/sessionContext";
@@ -62,7 +62,7 @@ function FrontDoor({ bounce }: { bounce: boolean }) {
   const { api } = useSessionApi();
   const navigate = useNavigate();
   const from = (useLocation().state as FromState)?.from;
-  const [signingIn, setSigningIn] = useState(false);
+  const [signingIn, setSigningIn] = useState(signInAsked);
   const [connectingFeed, notNow] = useFeedConnectPending();
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   const signedIn = api.session.status === "signed-in";

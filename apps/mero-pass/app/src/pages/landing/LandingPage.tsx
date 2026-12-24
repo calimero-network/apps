@@ -13,6 +13,7 @@
  * `/`, `/landing`, `/docs` and `/preview` all render it (see `App.tsx`);
  * `/docs` and `/preview` open at the chapter that answers them.
  */
+import { signInAsked } from '@calimero-apps/passkey';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
@@ -252,7 +253,7 @@ const FAQ: [string, string][] = [
 
 export default function LandingPage() {
   const { pathname } = useLocation();
-  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(signInAsked);
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {

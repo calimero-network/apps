@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { ToastProvider } from "@calimero-network/mero-design";
-import { FeedConnectSignIn, SignInPanel, useFeedConnectPending } from "@calimero-apps/passkey";
+import { FeedConnectSignIn, SignInPanel, useFeedConnectPending, signInAsked } from "@calimero-apps/passkey";
 import "@calimero-apps/passkey/passkey.css";
 import { nodeBasename } from "@calimero-apps/node-served";
 
@@ -47,7 +47,7 @@ function RedirectIfAuthed({ children }: { children: ReactNode }) {
 function Landing() {
   const { api } = useSessionApi();
   const navigate = useNavigate();
-  const [signingIn, setSigningIn] = useState(false);
+  const [signingIn, setSigningIn] = useState(signInAsked);
   const [connectingFeed, notNow] = useFeedConnectPending();
   if (connectingFeed && api.session.status !== "signed-in") {
     return (

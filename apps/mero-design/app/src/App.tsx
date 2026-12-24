@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useMatch, useNavigate, useParams } from "react-router-dom";
-import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync, useInstanceRelease } from "@calimero-apps/passkey";
+import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync, useInstanceRelease, signInAsked } from "@calimero-apps/passkey";
 import type { CalimeroClient } from "@calimero-network/mero-js";
 import { feedMethods, feedSources } from "./api/feed";
 import LandingPage from "./pages/landing/LandingPage";
@@ -83,7 +83,7 @@ function BoardRoute() {
 function Landing() {
   const { isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
-  const [signingIn, setSigningIn] = useState(false);
+  const [signingIn, setSigningIn] = useState(signInAsked);
   const [connectingFeed, notNow] = useFeedConnectPending();
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   if (!isAuthenticated && !isLoading && !deferred && invites.token()) {

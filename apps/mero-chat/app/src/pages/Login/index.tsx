@@ -1,5 +1,5 @@
 import React, { useState, useSyncExternalStore } from "react";
-import { FeedConnectSignIn, useFeedConnectPending } from "@calimero-apps/passkey";
+import { FeedConnectSignIn, useFeedConnectPending, signInAsked } from "@calimero-apps/passkey";
 import { pendingNativeSignIn } from "@calimero-apps/passkey/native";
 import { useCalimero } from "../../api/calimero";
 import { clearStoredSession, clearNamespaceReady } from "../../utils/session";
@@ -106,8 +106,8 @@ export default function Login({ isAuthenticated, isConfigSet }: LoginProps) {
  * ordinary landing page, keeping the token for a later sign-in.
  */
 export function UnauthenticatedLanding() {
-  // Opened by the native app: straight to the passkey sign-in.
-  const [loginOpen, setLoginOpen] = useState(() => pendingNativeSignIn() !== null);
+  // Opened by the native app, or from Hyperfeed: straight to the passkey sign-in.
+  const [loginOpen, setLoginOpen] = useState(() => pendingNativeSignIn() !== null || signInAsked());
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   const [connectingFeed, notNow] = useFeedConnectPending();
   // `/docs` and `/preview` render this signed in too: the prompt is theirs then.

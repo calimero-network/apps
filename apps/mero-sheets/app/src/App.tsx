@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { ToastProvider } from '@calimero-network/mero-design';
-import { FeedConnect, FeedConnectSignIn, useFeedConnectPending } from '@calimero-apps/passkey';
+import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, signInAsked } from '@calimero-apps/passkey';
 import { nodeBasename } from '@calimero-apps/node-served';
 
 import LandingPage from './pages/landing/LandingPage';
@@ -49,7 +49,7 @@ function RedirectIfAuthed({ children }: { children: ReactNode }) {
 function Landing() {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
-  const [signingIn, setSigningIn] = useState(false);
+  const [signingIn, setSigningIn] = useState(signInAsked);
   const [connectingFeed, notNow] = useFeedConnectPending();
   if (connectingFeed && !isAuthenticated) {
     return (

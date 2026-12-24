@@ -20,7 +20,7 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom';
-import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync } from '@calimero-apps/passkey';
+import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync, signInAsked } from '@calimero-apps/passkey';
 import '@calimero-apps/passkey/passkey.css';
 import { useFeedApp } from '@/calimero/feed';
 import { useOpenAt } from '@/calimero/openAt';
@@ -181,7 +181,7 @@ function AppRoutes() {
     [navigate],
   );
   useOpenAt();
-  const [signInOpen, setSignInOpen] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(signInAsked);
   const closeSignIn = useCallback(() => setSignInOpen(false), []);
   const openSignIn = useCallback(() => setSignInOpen(true), []);
 
