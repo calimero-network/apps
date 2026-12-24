@@ -16,7 +16,7 @@ crate-type = ["cdylib"]
 
 # Core at `component-core-tag` (root Cargo.toml); scripts/check-component-pins.py asserts it.
 [dependencies]
-calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.44" }
+calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
 serde = { version = "1", features = ["derive"] }
 # Meeting and action ids are random bytes from the host, rendered as hex.
 hex = "0.4"
@@ -25,12 +25,17 @@ serde_json = "1"
 
 # The typed client of the Private Inference release this app `uses` (`app::uses!()`).
 [build-dependencies]
-calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.44" }
+calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.44", features = ["testing"] }
-calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.44" }
+calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47", features = ["testing"] }
+calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
 serde_json = "1"
+
+# The tests run the built contract on core's engine (wasmtime): build it and every other
+# dependency optimized, this crate as usual. Unoptimized, the engine makes the tests slow.
+[profile.dev.package."*"]
+opt-level = 2
 
 # Read by `meroctl app pack`.
 [package.metadata.calimero]
@@ -46,7 +51,7 @@ category = "productivity"
 tags = ["meetings", "transcription", "notes", "action items", "productivity"]
 github = "https://github.com/calimero-network/apps"
 # `component-min-runtime-version` in the root Cargo.toml.
-min-runtime-version = "1.0.0-rc.44"
+min-runtime-version = "1.0.0-rc.47"
 # The listing's link. The production frontend is the one packed below: a Cloud
 # node trusts passkey ceremonies only from frontends it serves from a bundle.
 frontend = "https://sylence.vercel.app"
@@ -66,6 +71,9 @@ frontend-connect = ["https://huggingface.co", "https://*.huggingface.co", "https
 # calimero.lock and vendors its ABI under calimero/abi/; `meroctl app pack` checks both.
 [package.metadata.calimero.uses]
 inference = { package = "com.calimero.private-inference", range = ">=0.1.11, <0.2", mode = "create" }
+# Search: a Confidential Docs store created with each workspace keeps a copy of meeting titles
+# and lines in a text index (src/search.rs); 0.3.0 ranks and pages a common word within one request.
+docs = { package = "com.calimero.confidential-docs", range = ">=0.3.0, <0.4", mode = "create" }
 
 # Standalone: excluded from the root workspace (root Cargo.toml), its own Cargo.lock.
 [workspace]
