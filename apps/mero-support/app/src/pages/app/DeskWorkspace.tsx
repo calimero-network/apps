@@ -3,7 +3,7 @@
  * the sidebar with its views and counts, the top bar), New ticket, and the keyboard shortcuts.
  * The cluster (AppPage) and the devserver (DevAppPage) both open a desk through this.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import styled from 'styled-components';
 import { Outlet } from 'react-router-dom';
 
@@ -34,7 +34,12 @@ export interface DeskWorkspaceProps {
 
 export default function DeskWorkspace(props: DeskWorkspaceProps): React.ReactElement {
   return (
-    <DeskProvider be={props.be} deskName={props.deskName} memberNames={props.memberNames}>
+    <DeskProvider
+      be={props.be}
+      deskName={props.deskName}
+      memberNames={props.memberNames}
+      onAgentsChanged={props.workspace?.refetchMembers}
+    >
       <Frame {...props} />
     </DeskProvider>
   );
@@ -112,7 +117,12 @@ function Frame({
           </div>
         </Refused>
       ) : (
-        <Ready data-testid="workspace-ready">{settings && <Outlet context={ctx} />}</Ready>
+        <Ready data-testid="workspace-ready">{settings && (
+          // The pages load when first opened (App.tsx): the frame stays while one does.
+          <Suspense fallback={null}>
+            <Outlet context={ctx} />
+          </Suspense>
+        )}</Ready>
       )}
       {children}
       {newTicket && <NewTicketModal onClose={() => setNewTicket(false)} />}

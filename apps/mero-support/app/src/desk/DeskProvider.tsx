@@ -108,12 +108,15 @@ export function DeskProvider({
   be,
   deskName,
   memberNames,
+  onAgentsChanged,
   children,
 }: {
   be: AgentBackend;
   deskName: string;
   /** Names the organization keeps (cluster), read by the caller; the devserver has none. */
   memberNames?: Map<string, string>;
+  /** An agent this console has no name for is here: the caller re-reads the organization's agents. */
+  onAgentsChanged?: () => void;
   children: ReactNode;
 }) {
   const toast = useToast();
@@ -173,10 +176,13 @@ export function DeskProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [be]);
   meRef.current = settings?.me ?? '';
+  // The desk has answered. The counts and the event stream wait for it, but not for each
+  // re-read of the settings after: a name or availability change would restart the stream.
+  const ready = settings !== null;
 
   // The inbox counts the sidebar shows, on every change.
   useEffect(() => {
-    if (!settings) return;
+    if (!ready) return;
     let live = true;
     be.view<Inbox>('inbox', { filter: 'open', cursor: null })
       .then((r) => live && setCounts(r.counts))
@@ -184,13 +190,13 @@ export function DeskProvider({
     return () => {
       live = false;
     };
-  }, [be, settings, version]);
+  }, [be, ready, version]);
 
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
 
   // Live events: lists and conversations redraw (debounced), and a toast says what came in.
   useEffect(() => {
-    if (!settings) return;
+    if (!ready) return;
     let t: ReturnType<typeof setTimeout> | undefined;
     const soon = () => {
       clearTimeout(t);
@@ -231,17 +237,15 @@ export function DeskProvider({
       clearTimeout(t);
       stop();
     };
-  }, [be, settings]);
+  }, [be, ready]);
 
   // Presence: other agents' consoles.
-  const refreshNamesAt = useRef(0);
   useEffect(() => {
     if (!settings) return;
     const me = settings.me;
     setHere(new Map());
     const stop = be.presence.stream((kind, data) => {
       const list = (kind === 'snapshot' ? data : [data]) as PresenceEntry[];
-      let unknown = false;
       setHere((prev) => {
         const next = kind === 'snapshot' ? new Map<string, HereEntry>() : new Map(prev);
         for (const e of list || []) {
@@ -249,21 +253,35 @@ export function DeskProvider({
           const v = presenceValue(e.state) as Here | null;
           if (v) next.set(e.account, { ...v, at: Date.now() });
           else next.delete(e.account);
-          if (v && !settings.names[e.account] && !orgNames[e.account]) unknown = true;
         }
         return next;
       });
-      // An agent seen for the first time (one who joined after this console loaded): read the
-      // names again, at most every 10 s.
-      if (unknown && Date.now() - refreshNamesAt.current > 10000) {
-        refreshNamesAt.current = Date.now();
-        void reloadSettings();
-        void be.orgNames().then(setOrgNames).catch(() => {});
-      }
     });
     return stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [be, settings?.me]);
+
+  // An agent here with no name yet: one who joined after this console loaded, or who is still
+  // giving their name (an invited agent names themselves after signing up). Read the names now,
+  // then every 10 s until they have one. Presence itself does not say when a name is set: an
+  // agent who stays put sends only heartbeats, which the stream does not repeat.
+  const unnamed = useMemo(
+    () => [...here.keys()].some((a) => !settings?.names[a] && !orgNames[a] && !memberNames?.get(a)),
+    [here, settings, orgNames, memberNames],
+  );
+  useEffect(() => {
+    if (!unnamed) return;
+    const read = () => {
+      void reloadSettings();
+      void be.orgNames().then(setOrgNames).catch(() => {});
+      onAgentsChanged?.();
+    };
+    read();
+    const t = setInterval(read, 10000);
+    return () => clearInterval(t);
+    // `onAgentsChanged` is the caller's; a new function each render is the same request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unnamed, be, reloadSettings]);
 
   // What this console publishes. The node drops an entry not refreshed for 7 s; a writing flag
   // lapses after 6 s of quiet.

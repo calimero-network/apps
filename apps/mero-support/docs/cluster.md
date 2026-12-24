@@ -89,13 +89,8 @@ With egress switched off (`meroctl app egress APP off`), the same download by a 
 ## 2. The console and the widget in a browser
 
 ```sh
-scripts/cluster-web-up.sh                   # after cluster-up.sh; writes ~/.support-on-calimero-cluster/web.env
-. ~/.support-on-calimero-cluster/web.env    # APP, CONSOLE, SERVED, TOKEN, ORG
-INVITE=$(meroctl --home ~/.support-on-calimero-cluster/ada org invite "$ORG" --role admin \
-          --dev-passkey ~/.support-on-calimero-cluster/ada/dev-passkey.json | jq -r .token)
-INVITE2=$(meroctl --home ~/.support-on-calimero-cluster/ada org invite "$ORG" --role member \
-          --dev-passkey ~/.support-on-calimero-cluster/ada/dev-passkey.json | jq -r .token)   # optional: a second agent, for presence
-node scripts/cluster-browser-test.cjs ~/.support-on-calimero-cluster "$INVITE" "$INVITE2"
+scripts/cluster-web-up.sh                      # after cluster-up.sh; writes ~/.support-on-calimero-cluster/web.env
+node scripts/cluster-browser-test.cjs          # NODE_PATH holding playwright; SHOTS=dir SCALE=2 for retina screenshots
 ```
 
 `cluster-web-up.sh` does five things:
@@ -105,37 +100,61 @@ node scripts/cluster-browser-test.cjs ~/.support-on-calimero-cluster "$INVITE" "
    (`com.calimero.mero-support`, signed with the development key). The script then creates an
    instance of the package in Acme and turns bytes egress on. The cluster serves the console
    from the package's own origin, `http://{label}.localhost:2501/`, under the node's content
-   security policy.
+   security policy. That copy is built with `VITE_SUPPORT_WIDGET_ORIGIN=http://localhost:5173`, so
+   the embed code it makes loads the widget from there (below).
 2. **Serves the widget on `http://localhost:5173`.** That is one of the dev cluster's
    `--origins`, so the node answers the widget's CORS requests. On a real deployment it is your
    support subdomain, registered with `meroctl package origins add`. A served frontend carries
-   `frame-ancestors 'self'`, so another site cannot frame it.
-3. **Serves the console on `http://localhost:3000` too,** for passkeys (see the findings below).
+   `frame-ancestors 'self'`, so another site cannot frame it: a console the node serves names the
+   widget's host in `VITE_SUPPORT_WIDGET_ORIGIN` at build time, and without one its Settings say
+   that the embed code made there will not open on a website.
+3. **Serves the console on `http://localhost:3000` too,** for passkeys (see the findings below), with
+   `vite preview`: the console's routes are paths (`/app/inbox/open`), so every route must answer
+   the entry page, as the node does for a package.
 4. **Makes a public link and sets the identity secret.**
 5. **Runs the demo website on `http://127.0.0.1:8090`** (`scripts/site_server.py`).
 
+`cluster-browser-test.cjs` starts from a new account's first visit, on the console at
+`http://localhost:3000`, in Chromium with a virtual passkey authenticator:
+
 ```
-  ok  an invited agent signs up in the console with a passkey (attested, sealed: mero-js)
-  ok  and the desk knows them by the name they gave
-  ok  and the organization's member metadata holds it, for other apps
+  ok  a new agent signs up on the landing page with a passkey (attested, sealed: mero-js) and gets the welcome panel
+  ok  "Create your help desk" makes the organization and its desk "Support" (a passkey approval), which opens
+  ok  the desk knows the agent by the name given in the same dialog
+  ok  the empty desk shows the get-started checklist
+  ok  "Mark me available" from the checklist
   ok  the agent publishes a help-center article
-  ok  the widget reaches the desk as a visitor through the public link, and shows the agent online
+  ok  Settings makes a public link and embed code (passkey step-up)
+  ok  the widget reaches the desk as a visitor through that link, from another origin, and shows the agent online
   ok  the help center finds the article
   ok  and suggests it while the customer writes
-  ok  the customer starts a chat and attaches a screenshot
-  ok  the agent opens it: suggested answer, and the screenshot
-  ok  a second agent: each sees who else has it open and who is writing a note (presence, no log writes)
+  ok  the visitor starts a chat
+  ok  it shows in the console inbox live
+  ok  the agent opens it, with the article as a suggested answer
   ok  the agent sees the customer typing
-  ok  the customer sees "Dee is typing"
-  ok  the reply reaches the widget; the customer downloads the agent's file (a streamed view, bytes egress on)
-  ok  solved and rated
-  ok  an admin makes a public link and embed code (passkey step-up)
+  ok  the customer sees "Sam is typing"
+  ok  the agent replies; the widget gets it
+  ok  an invited agent signs up from the invitation link and lands in the desk
+  ok  and gives the name customers and agents see
+  ok  both agents see each other on the conversation (presence, no log writes)
+  ok  and the first console counts two agents, with no reload
   ok  the cluster serves the same console from the signed package, under its content security policy
 all passed
 ```
 
-With `--role member`, the step-up line reads "a member (not an admin) sees settings read-only";
-that run passes too.
+- **The package, per account.** `merod local` has no registry, and a package is installed per
+  account: a new account's "Create your help desk" is refused (`400 VERSION_REQUIRED`) until it
+  has a release. On Calimero Cloud the node installs the registry's release; here the test reads
+  the browser's passkey out of the virtual authenticator and installs a dev-signed package as that
+  account with meroctl (a version of its own: one another account installed is looked up in the
+  registry), then moves the authenticator's signature counter past meroctl's.
+- **The website.** The test pastes the embed code the console made into a page it serves itself
+  on `http://127.0.0.1:8091`. A real server, not a Playwright route: Chromium lets a page load the
+  loopback widget only from another loopback page (local network access).
+- **The second agent.** Sam invites Dee from the console's invite dialog; Dee opens the link in
+  another browser, signs up there and names herself in the organization.
+- `docs/screens/onboarding.png`, `onboarding-create.png` and `empty-desk.png` are this run's
+  screenshots (`SCALE=2`).
 
 ## Moving to 1.0.0-rc.47
 
@@ -151,6 +170,16 @@ that run passes too.
 | **mero-js 1.0.0-rc.47.** | The frontend takes it from the apps repository's catalog (`catalog:component`) and Vite bundles it, as for every app here. |
 
 Bugs the runs found and fixed:
+- **An invited agent stayed an account id:** an agent opening a conversation before naming
+  themselves (the console asks an invited agent's name once they are in) showed in the other
+  consoles by account id for good, and the Agents count stayed at one: the names were re-read only
+  when presence changed, and an agent who names themselves and stays put sends only heartbeats.
+  While an agent present has no name, the console now re-reads the names and the organization's
+  agents every 10 s (regression test in `app/src/desk/DeskProvider.test.tsx`).
+- **The embed code of the console the node serves** loaded the widget from the package's own
+  origin, which no website may frame. A build now names the widget's host
+  (`VITE_SUPPORT_WIDGET_ORIGIN`), and Settings warn when a node-served console has none.
+- **"Create workspace"** on the create dialog's review step now reads "Create help desk".
 - **Live refreshes redrew Settings:** an event arriving while an admin made a public link wiped
   the embed code, whose token is shown once. Live refreshes now skip Settings and New ticket
   (regression check in `scripts/browser-test.cjs`).
