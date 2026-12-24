@@ -11,7 +11,7 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "lint": "eslint .",
-    "codegen": "meroctl app codegen --abi ../logic/res/abi.json --lang ts --name mero-forms -o src/generated"
+    "codegen": "meroctl app codegen --abi ../logic/res/abi.json --lang ts --name mero-forms --no-openapi -o src/generated"
   },
   "dependencies": {
     "@calimero-apps/connect": "workspace:*",
