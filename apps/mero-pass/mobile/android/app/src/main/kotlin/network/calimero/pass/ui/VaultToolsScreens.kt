@@ -50,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -200,7 +199,7 @@ fun PeopleScreen(
                     val canRevoke = !device.revoked && (vault.isAdmin || device.account == vault.me)
                     SwipeRow(end = if (canRevoke && !working) SwipeAction("Revoke", Icons.Outlined.RemoveModerator, Palette.Danger) { confirmRevoke = device } else null) {
                         Row(Modifier.fillMaxWidth().background(Palette.Surface).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Palette.Sunken), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Sunken), contentAlignment = Alignment.Center) {
                                 Icon(KindIcon.device(device.kind), contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(18.dp))
                             }
                             Spacer(Modifier.width(12.dp))
@@ -218,7 +217,7 @@ fun PeopleScreen(
                                 Text(
                                     "${device.fingerprint.take(16)}… · ${if (device.account == vault.me) "yours" else ItemView.shortAccount(device.account)}",
                                     fontSize = 12.sp,
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = Brand.mono,
                                     color = Palette.Muted,
                                 )
                             }
@@ -244,7 +243,7 @@ fun PeopleScreen(
                                     Modifier
                                         .padding(start = 6.dp)
                                         .clip(CircleShape)
-                                        .background(if (current == role) Palette.Lime else Palette.Sunken)
+                                        .background(if (current == role) Palette.AccentSoft else Palette.Sunken)
                                         .clickable(enabled = !working && current != role) { scope.launch { after(model.setDefaultRole(role)) } }
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                             )
@@ -406,7 +405,7 @@ fun ActivityScreen(
                                     .padding(top = 5.dp)
                                     .size(10.dp)
                                     .clip(CircleShape)
-                                    .background(Palette.Lime),
+                                    .background(Palette.Accent),
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {

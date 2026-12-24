@@ -54,6 +54,7 @@
 //! Everything a client sees differently from v1 is in
 //! `apps/mero-sign/README.md`, "What changed in the port".
 
+use calimero_feed_link as feed_link;
 use calimero_sdk::env::{Caller, OrgRole};
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
@@ -297,6 +298,18 @@ pub struct HeldFile {
     pub uses: u64,
 }
 
+/// Where the caller's alerts go, as `myFeed` returns it to them alone: enough to
+/// connect their other agreements to the same feed.
+#[derive(Debug, Clone, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct MyFeed {
+    pub feed: String,
+    pub code: String,
+    /// When it lapses unless they keep using this app: ms since the epoch.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub until: u64,
+}
+
 // ── state ────────────────────────────────────────────────────────────────────
 
 /// A private library or a shared agreement (see the crate docs).
@@ -325,6 +338,8 @@ pub struct MeroSign {
     document_signatures: UnorderedMap<(String, u64), SignedVersion>,
     /// `(documentId, account)` → consented.
     consents: UnorderedMap<(String, String), bool>,
+    /// Account → the Hyperfeed feed the documents it must sign are also sent to.
+    feeds: UnorderedMap<String, feed_link::Link>,
 
     // Files (both kinds).
     /// `(account, fileId)`: files sent with `addFile` and not used yet.
@@ -751,18 +766,16 @@ impl MeroSign {
             pdf_blob_id,
             size: file_size,
         };
-        let _ = self.documents.insert(
-            &id,
-            &StoredDocument {
-                name: name.clone(),
-                uploaded_by: me.clone(),
-                uploaded_at: env::time_now(),
-                original: version.clone(),
-                current: version,
-                required_signers,
-                signature_count: 0,
-            },
-        )?;
+        let doc = StoredDocument {
+            name: name.clone(),
+            uploaded_by: me.clone(),
+            uploaded_at: env::time_now(),
+            original: version.clone(),
+            current: version,
+            required_signers,
+            signature_count: 0,
+        };
+        let _ = self.documents.insert(&id, &doc)?;
         let chunks = chunks.unwrap_or_default();
         for (i, chunk) in chunks.iter().enumerate() {
             let _ = self
@@ -783,10 +796,11 @@ impl MeroSign {
             Event::DocumentUploaded {
                 id: id.clone(),
                 name,
-                uploaded_by: me,
+                uploaded_by: me.clone(),
             },
             Audience::All,
         )?;
+        self.alert_signers(&me, &id, &doc, &doc.required_signers, News::ToSign)?;
         Ok(id)
     }
 
@@ -794,10 +808,14 @@ impl MeroSign {
     /// Admins only (`Forbidden`); `NotFound` for an unknown id. Its files go
     /// when no other record names them. Emits `DocumentDeleted`.
     pub fn delete_document(&mut self, document_id: String) -> app::Result<()> {
-        self.require_admin()?;
+        let me = self.require_admin()?;
         let Some(removed) = self.documents.remove(&document_id)? else {
             return Err(not_found("document", &document_id));
         };
+        let signed = self.signers(&document_id)?;
+        let mut waiting = removed.required_signers.clone();
+        waiting.retain(|who| !signed.contains(who));
+        self.alert_signers(&me, &document_id, &removed, &waiting, News::Deleted)?;
         self.release_file(&removed.original.pdf_blob_id)?;
         for version in self.signature_page(&document_id)? {
             self.release_file(&version.pdf_blob_id)?;
@@ -899,12 +917,16 @@ impl MeroSign {
         let _ = self.documents.insert(&document_id, &doc)?;
         env::emit(
             Event::DocumentSigned {
-                document_id,
-                signer: me,
+                document_id: document_id.clone(),
+                signer: me.clone(),
             },
             Audience::All,
         )?;
-        Ok(())
+        let signed = self.signers(&document_id)?;
+        if status_of(&doc, &signed) == DocumentStatus::FullySigned {
+            self.alert_uploader(&me, &document_id, &doc)?;
+        }
+        self.keep_feed(&me)
     }
 
     /// The signatures on a document, in the order they were applied; empty
@@ -936,6 +958,80 @@ impl MeroSign {
         self.stored(&document_id)?;
         if !self.signers(&document_id)?.contains(&me) {
             return Err(invalid("You have not signed this document yet"));
+        }
+        Ok(())
+    }
+
+    // ── the person's Hyperfeed feed ──────────────────────────────────────────
+
+    /// Sends what needs the caller here (a document to sign,
+    /// one that was deleted before they signed it, and one of theirs that everyone signed) to their
+    /// Hyperfeed feed too, from now on. `feed` and `code` come from the feed; `name` is
+    /// this agreement's, as the feed lists it; `team` is the team that gives the caller the
+    /// agreement, checked before every alert, and `null` where everyone in the organization
+    /// has it.
+    /// `Invalid` in a private library, which has nobody else in it.
+    pub fn connect_feed(
+        &mut self,
+        feed: String,
+        code: String,
+        name: String,
+        team: Option<String>,
+    ) -> app::Result<()> {
+        self.shared("A private library has no feed")?;
+        let me = person()?;
+        if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
+            return Err(invalid("you are not in that team"));
+        }
+        let link =
+            feed_link::Link::new(feed, code, &name, team, env::time_now()).map_err(invalid)?;
+        if let Some(old) = self.feeds.insert(&me, &link)? {
+            if old.feed != link.feed {
+                env::xcall(&old.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            }
+        }
+        env::xcall(
+            &link.feed,
+            feed_link::CONNECT,
+            &feed_link::connect_args(&link),
+        )
+    }
+
+    /// Stops sending the caller's alerts to their feed.
+    pub fn disconnect_feed(&mut self) -> app::Result<()> {
+        if let Some(link) = self.feeds.remove(&person()?)? {
+            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+        }
+        Ok(())
+    }
+
+    /// The feed the caller's alerts go to; `null` when none, or when it lapsed.
+    #[app::view]
+    pub fn my_feed(&self) -> app::Result<Option<MyFeed>> {
+        let link = self.feeds.get(&person()?)?;
+        Ok(link.filter(|l| l.live(env::time_now())).map(|l| MyFeed {
+            feed: l.feed,
+            code: l.code,
+            until: l.until,
+        }))
+    }
+
+    /// A feed's owner disconnected it there: stop sending to it.
+    #[app::allow(app = "*")]
+    pub fn feed_closed(&mut self) -> app::Result<()> {
+        let Caller::App(feed) = env::caller() else {
+            return Err(invalid("only a feed says this"));
+        };
+        let gone: Vec<String> = self
+            .feeds
+            .iter()
+            .filter_map(|entry| match entry {
+                Ok((who, link)) => (link.feed == feed).then_some(Ok(who)),
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<Result<_, _>>()?;
+        for who in gone {
+            let _ = self.feeds.remove(&who)?;
         }
         Ok(())
     }
@@ -1120,7 +1216,103 @@ pub enum Event {
 
 // ── helpers on the state ─────────────────────────────────────────────────────
 
+/// What a document's signers are told.
+#[derive(Clone, Copy)]
+enum News {
+    ToSign,
+    Deleted,
+}
+
 impl MeroSign {
+    /// The feed `who`'s alerts go to, while they may still see this agreement: not for
+    /// what they did themselves (`by`).
+    fn feed_of(&self, who: &String, by: &str) -> app::Result<Option<feed_link::Link>> {
+        if who == by || env::org_role(who).is_none() {
+            return Ok(None);
+        }
+        let link = self.feeds.get(who)?;
+        Ok(link.filter(|l| {
+            l.live(env::time_now()) && l.team.as_ref().is_none_or(|t| env::in_team(who, t))
+        }))
+    }
+
+    /// Renews `who`'s link to their feed: they just used the agreement, so they still reach it.
+    fn keep_feed(&mut self, who: &String) -> app::Result<()> {
+        let now = env::time_now();
+        if let Some(link) = self.feeds.get(who)?.and_then(|l| l.renewed(now)) {
+            let _ = self.feeds.insert(who, &link)?;
+        }
+        Ok(())
+    }
+
+    /// Tells those of `signers` with a feed about `doc`. Signing takes the app: there is
+    /// nothing to answer with.
+    fn alert_signers(
+        &mut self,
+        by: &String,
+        document_id: &str,
+        doc: &StoredDocument,
+        signers: &[String],
+        news: News,
+    ) -> app::Result<()> {
+        self.keep_feed(by)?;
+        let (event, kind, title) = match news {
+            News::ToSign => (
+                "DocumentUploaded",
+                feed_link::Kind::Assignment,
+                format!("Needs your signature: {}", doc.name),
+            ),
+            News::Deleted => (
+                "DocumentDeleted",
+                feed_link::Kind::Change,
+                format!("Deleted {}", doc.name),
+            ),
+        };
+        let mut sent = 0;
+        for who in signers {
+            let Some(link) = self.feed_of(who, by)? else {
+                continue;
+            };
+            if sent == feed_link::MAX_ALERTS {
+                break;
+            }
+            sent += 1;
+            let mut fields = serde_json::json!({
+                "from_id": by, "what": doc.name, "where": link.name,
+            });
+            match news {
+                News::ToSign => fields["document_id"] = document_id.into(),
+                News::Deleted => fields["summary"] = "You no longer need to sign it.".into(),
+            }
+            send(&link, document_id, event, kind, title.clone(), fields)?;
+        }
+        Ok(())
+    }
+
+    /// Tells whoever uploaded `doc` that everyone has signed it, unless they signed last.
+    fn alert_uploader(
+        &mut self,
+        by: &String,
+        document_id: &str,
+        doc: &StoredDocument,
+    ) -> app::Result<()> {
+        let Some(link) = self.feed_of(&doc.uploaded_by, by)? else {
+            return Ok(());
+        };
+        let fields = serde_json::json!({
+            "from_id": by, "what": doc.name, "where": link.name, "document_id": document_id,
+        });
+        let title = format!("Everyone signed {}", doc.name);
+        send(
+            &link,
+            document_id,
+            "DocumentSigned",
+            feed_link::Kind::Change,
+            title,
+            fields,
+        )
+    }
+
     fn info(&self) -> app::Result<Info> {
         self.info
             .get()?
@@ -1294,6 +1486,40 @@ fn account() -> app::Result<String> {
             Err(AppError::login_required())
         }
     }
+}
+
+/// The account itself, not a key acting for it: a key must not say where its
+/// owner's alerts go.
+fn person() -> app::Result<String> {
+    match env::caller() {
+        Caller::Account(account) => Ok(account),
+        _ => Err(AppError::login_required()),
+    }
+}
+
+/// Sends one note about a document, once per `event`.
+fn send(
+    link: &feed_link::Link,
+    document_id: &str,
+    event: &'static str,
+    kind: feed_link::Kind,
+    title: String,
+    fields: serde_json::Value,
+) -> app::Result<()> {
+    let note = feed_link::Note {
+        key: format!("{document_id}:{event}"),
+        event,
+        kind,
+        title,
+        body: fields["summary"].as_str().unwrap_or_default().to_owned(),
+        // Names live in the organization: the feed reads it from `from_id`.
+        from: String::new(),
+        place: link.name.clone(),
+        needs_you: true,
+        fields,
+        reply: None,
+    };
+    env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))
 }
 
 fn status_of(doc: &StoredDocument, signed: &[String]) -> DocumentStatus {

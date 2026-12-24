@@ -170,7 +170,7 @@ private fun WorkspaceCard(
     Surface(shape = RoundedCornerShape(14.dp), color = Palette.surface, border = BorderStroke(1.dp, Palette.hairline)) {
         Column {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Palette.limeSoft), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Palette.accentSoft), contentAlignment = Alignment.Center) {
                     Text(workspace.title.take(1).uppercase(), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                 }
                 Spacer(Modifier.width(12.dp))
@@ -316,7 +316,7 @@ private fun JoinSheet(
         action = if (busy) "Joining…" else "Join",
         busy = busy,
         enabled = link.isNotBlank(),
-        error = if (invalid) "That is not a Hyperfeed CRM invitation link." else error,
+        error = if (invalid) "That is not a Calimero CRM invitation link." else error,
         onAction = {
             val invitation = CrmInvitation.parse(link)
             invalid = invitation == null
@@ -356,7 +356,7 @@ fun InvitationSheet(
         action = if (busy) "Joining…" else "Join workspace",
         busy = busy,
         enabled = invitation != null,
-        error = if (invitation == null) "That is not a Hyperfeed CRM invitation link." else error,
+        error = if (invitation == null) "That is not a Calimero CRM invitation link." else error,
         cancelLabel = "Not now",
         onAction = {
             val inv = invitation ?: return@CrmSheet
@@ -368,7 +368,7 @@ fun InvitationSheet(
             }
         },
     ) {
-        Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Palette.limeSoft), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Palette.accentSoft), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Drafts, contentDescription = null, modifier = Modifier.size(28.dp))
         }
         Text(

@@ -119,7 +119,7 @@ struct SpreadsheetScreen: View {
     }
 }
 
-/// The workbook's tabs, as chips; the open one in lime.
+/// The workbook's tabs, as chips; the open one tinted.
 struct SheetTabs: View {
     @ObservedObject var model: SpreadsheetModel
 
@@ -135,11 +135,11 @@ struct SheetTabs: View {
                         } label: {
                             HStack(spacing: 5) {
                                 if !s.linkedFrom.isEmpty { Image(systemName: "link").font(.system(size: 11, weight: .semibold)) }
-                                Text(s.name).font(.system(size: 14, weight: on ? .semibold : .medium)).lineLimit(1)
+                                Text(s.name).font(.brand(14, on ? .semibold : .medium)).lineLimit(1)
                             }
                             .foregroundStyle(on ? Theme.ink : Theme.text2)
                             .padding(.horizontal, 14).frame(height: 32)
-                            .background(on ? Theme.lime : Theme.surface, in: Capsule())
+                            .background(on ? Theme.accentSoft : Theme.surface, in: Capsule())
                             .overlay(Capsule().stroke(on ? Color.clear : Theme.line, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
@@ -170,15 +170,15 @@ struct CellBar: View {
         HStack(spacing: 12) {
             Button(action: open) {
                 HStack(spacing: 10) {
-                    Text(pos.label).font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(Theme.ink)
+                    Text(pos.label).font(.brandMono(13, .bold)).foregroundStyle(Theme.ink)
                         .padding(.horizontal, 8).frame(height: 26)
-                        .background(Theme.lime.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
+                        .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 7))
                     VStack(alignment: .leading, spacing: 2) {
                         let text = cell?.text ?? ""
-                        Text(text.isEmpty ? "Empty" : text).font(.system(size: 15, design: .monospaced))
+                        Text(text.isEmpty ? "Empty" : text).font(.brandMono(15))
                             .foregroundStyle(text.isEmpty ? Theme.text3 : Theme.ink).lineLimit(1)
                         if let cell, cell.isFormula {
-                            Text(cell.raw).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.text3).lineLimit(1)
+                            Text(cell.raw).font(.brandMono(12)).foregroundStyle(Theme.text3).lineLimit(1)
                         }
                     }
                     Spacer(minLength: 0)
@@ -190,7 +190,7 @@ struct CellBar: View {
             Button(action: open) {
                 HStack(spacing: 3) {
                     Image(systemName: threads > 0 ? "bubble.left.fill" : "bubble.left")
-                    if threads > 0 { Text("\(threads)").font(.system(size: 13, weight: .semibold)) }
+                    if threads > 0 { Text("\(threads)").font(.brand(13, .semibold)) }
                 }
                 .foregroundStyle(Theme.text2).frame(minWidth: 36, minHeight: 36)
             }
@@ -200,15 +200,15 @@ struct CellBar: View {
                     Theme.haptic(.light)
                     edit()
                 } label: {
-                    Image(systemName: "pencil").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.ink)
-                        .frame(width: 36, height: 36).background(Theme.lime, in: Circle())
+                    Image(systemName: "pencil").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.onAccent)
+                        .frame(width: 36, height: 36).background(Theme.accent, in: Circle())
                 }
                 .accessibilityLabel("Edit value")
             }
         }
         .padding(.horizontal, Theme.gutter)
         .padding(.vertical, 10)
-        .background(Theme.surface.ignoresSafeArea(edges: .bottom).shadow(color: .black.opacity(0.06), radius: 8, y: -2))
+        .background(Theme.surface.ignoresSafeArea(edges: .bottom))
         .overlay(Rectangle().frame(height: 0.5).foregroundStyle(Theme.line), alignment: .top)
     }
 }
@@ -258,32 +258,32 @@ struct CellSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             field("Value") {
                 Text(cell.text.isEmpty ? "Empty" : cell.text)
-                    .font(.system(size: 22, weight: cell.look.bold ? .bold : .medium, design: .monospaced))
+                    .font(.brandMono(22, cell.look.bold ? .bold : .medium))
                     .foregroundStyle(cell.text.isEmpty ? Theme.text3 : Theme.ink)
                     .textSelection(.enabled)
             }
             if cell.isFormula {
                 field("Formula") {
-                    Text(cell.raw).font(.system(size: 15, design: .monospaced)).foregroundStyle(Theme.ink).textSelection(.enabled)
+                    Text(cell.raw).font(.brandMono(15)).foregroundStyle(Theme.ink).textSelection(.enabled)
                 }
                 Text("Computed by the workbook on your team’s nodes. Formulas are written in the web app.")
-                    .font(.system(size: 13)).foregroundStyle(Theme.text3)
+                    .font(.brand(13)).foregroundStyle(Theme.text3)
             } else if !cell.raw.isEmpty && cell.raw != cell.text {
                 field("Entered as") {
-                    Text(cell.raw).font(.system(size: 15, design: .monospaced)).foregroundStyle(Theme.text2).textSelection(.enabled)
+                    Text(cell.raw).font(.brandMono(15)).foregroundStyle(Theme.text2).textSelection(.enabled)
                 }
             }
             Divider()
             HStack(alignment: .top) {
-                field("Format") { Text(CellFormat.describe(cell.format)).font(.system(size: 15)).foregroundStyle(Theme.ink) }
+                field("Format") { Text(CellFormat.describe(cell.format)).font(.brand(15)).foregroundStyle(Theme.ink) }
                 Spacer()
                 if !cell.look.isPlain { styleChips(cell.look) }
             }
             if let edited = model.editedBy(cell) {
-                Label(edited, systemImage: "clock").font(.system(size: 13)).foregroundStyle(Theme.text3)
+                Label(edited, systemImage: "clock").font(.brand(13)).foregroundStyle(Theme.text3)
             }
             if let block = model.editBlock(at: pos), !cell.isFormula {
-                Label(block, systemImage: "lock").font(.system(size: 13)).foregroundStyle(Theme.text3)
+                Label(block, systemImage: "lock").font(.brand(13)).foregroundStyle(Theme.text3)
             }
         }
         .card()
@@ -291,7 +291,7 @@ struct CellSheet: View {
 
     private func field<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label.uppercased()).font(.system(size: 11, weight: .bold)).tracking(0.5).foregroundStyle(Theme.text3)
+            Text(label.uppercased()).font(.brand(11, .bold)).tracking(0.5).foregroundStyle(Theme.text3)
             content()
         }
     }
@@ -327,7 +327,7 @@ struct CellSheet: View {
         Text("Comments").font(Theme.heading(17)).foregroundStyle(Theme.ink).padding(.top, 4)
         if threads.isEmpty {
             Text(model.canComment ? "No comments on this cell yet." : "No comments on this cell.")
-                .font(.system(size: 14)).foregroundStyle(Theme.text3)
+                .font(.brand(14)).foregroundStyle(Theme.text3)
         }
         ForEach(threads) { ThreadCard(model: model, thread: $0) }
         if model.canComment { NewCommentField(model: model, pos: pos) }
@@ -352,13 +352,13 @@ struct AboutSheet: View {
                 Section {
                     Label {
                         Text("Values are computed by the workbook on your team’s nodes and read here as they are. The phone does not recalculate: after you change a value, the new results arrive from the cluster.")
-                            .font(.system(size: 14)).foregroundStyle(Theme.text2)
+                            .font(.brand(14)).foregroundStyle(Theme.text2)
                     } icon: {
                         Image(systemName: "function")
                     }
                     Label {
                         Text("Formulas, formatting, charts and sheet structure are edited in the web app.")
-                            .font(.system(size: 14)).foregroundStyle(Theme.text2)
+                            .font(.brand(14)).foregroundStyle(Theme.text2)
                     } icon: {
                         Image(systemName: "laptopcomputer")
                     }

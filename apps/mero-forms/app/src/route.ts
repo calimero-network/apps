@@ -10,22 +10,23 @@ export const appPath = (pathname: string) => (pathname.startsWith(BASE) ? `/${pa
 export type FormTab = "responses" | "edit" | "preview" | "connect";
 export const FORM_TABS: FormTab[] = ["responses", "edit", "preview", "connect"];
 
-export type Route = { page: "forms" } | { page: "team" } | { page: "form"; id: string; tab: FormTab };
+export type Route = { page: "forms" } | { page: "team" } | { page: "form"; id: string; tab: FormTab; response?: string };
 
-/** `#/form/<id>/<tab>`, `#/team`, anything else the forms list. */
+/** `#/form/<id>/<tab>`, `#/form/<id>/responses/<response>` with that one open, `#/team`, anything else the forms list. */
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   if (parts[0] === "team") return { page: "team" };
   if (parts[0] === "form" && parts[1] && /^[0-9a-f]{1,64}$/.test(parts[1])) {
     const tab = FORM_TABS.find((t) => t === parts[2]) ?? "responses";
-    return { page: "form", id: parts[1], tab };
+    const response = tab === "responses" && /^[0-9a-f]{1,64}$/.test(parts[3] ?? "") ? parts[3] : undefined;
+    return { page: "form", id: parts[1], tab, ...(response && { response }) };
   }
   return { page: "forms" };
 }
 
 export function routeHash(route: Route): string {
   if (route.page === "team") return "#/team";
-  if (route.page === "form") return `#/form/${route.id}/${route.tab}`;
+  if (route.page === "form") return `#/form/${route.id}/${route.tab}${route.response ? `/${route.response}` : ""}`;
   return "#/";
 }
 

@@ -18,7 +18,7 @@ const Column = styled.div`
 const ImageWrapper = styled.div<{ $size: number }>`
   position: relative;
   display: inline-flex;
-  border-radius: 10px;
+  border-radius: 8px;
   overflow: hidden;
   width: ${({ $size }) => $size}px;
   height: ${({ $size }) => $size}px;
@@ -42,7 +42,7 @@ const Placeholder = styled.div`
   justify-content: center;
   width: 120px;
   height: 120px;
-  border-radius: 10px;
+  border-radius: 8px;
   background-color: var(--glass-sunken);
   color: var(--glass-muted);
   font-size: 12px;

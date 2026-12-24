@@ -1,7 +1,8 @@
-import "@calimero-apps/glass/glass.css";
+import "@calimero-apps/glass/calimero.css";
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ConsentPopupReturn } from "@calimero-network/mero-react";
+import { captureFeedConnect, captureOpenAt } from "@calimero-apps/connect";
 import { App } from "./App";
 import { invites, migrateLegacyInvite } from "./lib/orgs";
 import { BASE } from "./route";
@@ -20,6 +21,10 @@ if (!root) throw new Error("#root is missing from index.html");
 // An invite an earlier build stored under its own key moves over first, so a
 // fresh link wins.
 migrateLegacyInvite();
+// Opened by Hyperfeed to connect a feed (`#connect-feed`), kept through a sign-in too.
+captureFeedConnect();
+// Or at one row's place (`?open=&item=`), kept through a sign-in the same way.
+captureOpenAt();
 invites.capture(window.location, { basename: BASE });
 
 // The stored theme on <html> before first paint, so a light-mode user never

@@ -14,7 +14,7 @@ const AutocompleteWrapper = styled.div`
   z-index: 60;
   margin-bottom: 4px;
   background-color: var(--glass-surface-solid);
-  border-radius: 12px;
+  border-radius: 8px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -31,7 +31,7 @@ const AutocompleteWrapper = styled.div`
     align-items: center;
     padding: 3px;
     cursor: pointer;
-    border-radius: 12px;
+    border-radius: 8px;
     width: 100%;
   }
   .accountIdText {

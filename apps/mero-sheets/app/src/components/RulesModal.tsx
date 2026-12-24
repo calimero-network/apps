@@ -213,7 +213,7 @@ const Dialog = styled.div`
   ${dialogSurface}
   width: 100%; max-width: 460px; max-height: calc(100vh - 40px); overflow-y: auto;
   padding: 30px 28px 26px;
-  h3 { font-size: 19px; font-weight: 800; letter-spacing: -0.4px; color: ${C.ink}; margin: 0 0 8px; }
+  h3 { font-size: 19px; font-weight: 700; letter-spacing: -0.4px; color: ${C.ink}; margin: 0 0 8px; }
   .sub { font-size: 13.5px; line-height: 1.55; color: ${C.muted}; margin: 0; }
   code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; color: ${C.greenDeep}; }
 `;
@@ -228,7 +228,7 @@ const Field = styled.div`
   .inline { display: flex; gap: 8px; }
   select, input {
     flex: 1; min-width: 0; box-sizing: border-box; padding: 9px 11px; font-size: 13.5px;
-    color: ${C.ink}; background: var(--glass-sunken); border: 1px solid var(--glass-line); border-radius: 10px; outline: none;
+    color: ${C.ink}; background: var(--glass-sunken); border: 1px solid var(--glass-line); border-radius: 8px; outline: none;
     &:focus { border-color: var(--glass-accent); }
   }
 `;

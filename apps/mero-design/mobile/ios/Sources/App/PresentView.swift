@@ -93,7 +93,7 @@ struct PresentView: View {
                         HStack(spacing: 6) {
                             ForEach(slides.indices, id: \.self) { i in
                                 Capsule()
-                                    .fill(i == index ? Theme.lime : .white.opacity(0.3))
+                                    .fill(i == index ? Theme.onAccent : .white.opacity(0.3))
                                     .frame(width: i == index ? 18 : 6, height: 6)
                             }
                         }
@@ -181,9 +181,9 @@ private struct AllScreensSheet: View {
                                         .frame(width: geo.size.width, height: geo.size.height)
                                 }
                                 .frame(height: 110)
-                                .background(Theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .background(Theme.sunken, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                                         .stroke(i == current ? Theme.ink : Theme.line, lineWidth: i == current ? 2 : Theme.hairline))
                                 Text("\(i + 1). \(slide.name)")
                                     .font(Theme.body(13, .medium))

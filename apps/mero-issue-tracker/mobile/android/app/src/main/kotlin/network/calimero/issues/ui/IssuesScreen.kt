@@ -99,7 +99,7 @@ fun IssueList(
                     EmptyState(
                         Icons.Outlined.Inbox,
                         "No issues yet",
-                        "File the first one: what is broken, who it hurts, how to reproduce it, and what fixed means.",
+                        "Write down the first thing that needs doing. A title is enough.",
                         "New issue" to { openSheet(TrackerSheet.NEW_ISSUE) },
                     )
                 state.sections.isEmpty() -> {
@@ -176,9 +176,9 @@ private fun SwipeRow(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(if (done) Icons.AutoMirrored.Filled.Undo else Icons.Filled.Check, contentDescription = null, tint = androidx.compose.ui.graphics.Color.White)
+                Icon(if (done) Icons.AutoMirrored.Filled.Undo else Icons.Filled.Check, contentDescription = null, tint = Brand.onInk)
                 Spacer(Modifier.width(6.dp))
-                Text(if (done) "Reopen" else "Done", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.SemiBold)
+                Text(if (done) "Reopen" else "Done", color = Brand.onInk, fontWeight = FontWeight.SemiBold)
             }
         },
     ) {
@@ -228,7 +228,12 @@ fun IssueRow(issue: IssueView) {
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(issue.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Palette.ink, maxLines = 2)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(kindIcon(issue.kind), contentDescription = issue.kind, tint = Palette.text3, modifier = Modifier.size(14.dp))
                 Pill(TrackerFormat.shortIssueId(issue.id), mono = true)
+                issue.due?.let {
+                    val late = if (TrackerFormat.isOverdue(issue)) "Overdue " else ""
+                    Text(late + TrackerFormat.dayLabel(it), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = dueColor(issue), maxLines = 1)
+                }
                 issue.labels.take(2).forEach { LabelChip(it) }
                 Spacer(Modifier.weight(1f))
                 issue.assignee?.takeIf { it.isNotEmpty() }?.let { Avatar(it, 20.dp) }
@@ -247,7 +252,7 @@ fun SearchField(
         Modifier
             .padding(horizontal = Palette.gutter, vertical = 4.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(Palette.sunken)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -301,8 +306,8 @@ fun FilterBar(
                         "${filters.activeCount}",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Palette.ink,
-                        modifier = Modifier.clip(CircleShape).background(Palette.lime).padding(horizontal = 6.dp, vertical = 1.dp),
+                        color = Palette.onAccent,
+                        modifier = Modifier.clip(CircleShape).background(Palette.accent).padding(horizontal = 6.dp, vertical = 1.dp),
                     )
                 }
             }
@@ -310,6 +315,7 @@ fun FilterBar(
         val chips =
             listOf(
                 Triple("Status", filters.status, filters.copy(status = "")),
+                Triple("Type", filters.kind, filters.copy(kind = "")),
                 Triple("Priority", filters.priority.replaceFirstChar { it.uppercase() }, filters.copy(priority = "")),
                 Triple("Assignee", filters.assignee, filters.copy(assignee = "")),
                 Triple("Label", filters.label, filters.copy(label = "")),
@@ -319,7 +325,7 @@ fun FilterBar(
                 Modifier
                     .height(32.dp)
                     .clip(CircleShape)
-                    .background(Palette.lime.copy(alpha = 0.45f))
+                    .background(Palette.accentSoft)
                     .padding(start = 12.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),

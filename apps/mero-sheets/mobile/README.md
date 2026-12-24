@@ -1,6 +1,6 @@
-# Hyperfeed Sheets: native mobile apps
+# Calimero Sheets: native mobile apps
 
-Native iOS (SwiftUI) and Android (Jetpack Compose) clients for Hyperfeed Sheets, next to the web
+Native iOS (SwiftUI) and Android (Jetpack Compose) clients for Calimero Sheets, next to the web
 frontend (`../app`) and the contract (`../logic`, package `com.calimero.mero-sheets`). The two apps
 have the same screens, in the same order, with the same copy, icons (SF Symbols / Material Symbols,
 mapped one to one) and flows. Scope: read spreadsheets and their charts on the phone, comment, and
@@ -81,7 +81,7 @@ show what the node stored:
 1. **Sign in**: a Calimero Cloud passkey (sign in or create an account) or a development
    node.
 2. **Spreadsheets** tab: the open workspace's spreadsheets, pull to refresh, swipe a row to invite
-   people to it. The title switches workspaces (and makes a new one); the lime + makes a spreadsheet.
+   people to it. The title switches workspaces (and makes a new one); the blue + makes a spreadsheet.
 3. **Spreadsheet** (pushed): the workbook's tabs as chips (linked tabs marked), and the grid: a
    native scroll view with momentum and pinch to zoom, frozen header row and column, the sheet's
    own frozen rows and columns, column widths and row heights, number / currency / percent / date
@@ -128,7 +128,7 @@ Left out, and why:
   ranges, protected-range editing, publications and links, private sheets, the activity log, roles,
   nicknames, presence cursors, CSV/XLSX export.** Web-only for now: the phone scope is view plus
   light edits.
-- **Theme switch.** The apps use the Calimero light look only.
+- **Theme switch.** The apps follow the phone's light or dark setting; there is no switch inside them.
 
 ## SDK notes
 

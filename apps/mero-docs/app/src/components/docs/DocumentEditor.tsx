@@ -36,6 +36,8 @@ import { useTitleCursors } from '@/hooks/useTitleCursors';
 import { useCanManageTags } from '@/hooks/useTags';
 import type { DriveEditor } from '@/components/editor/blocknote/schema';
 import { ArchivedBanner } from '@/components/editor/ArchivedBanner';
+import { useDocComments } from '@/hooks/useDocComments';
+import { CommentsPanel } from './CommentsPanel';
 import { DocDetails } from './DocDetails';
 import { UNNAMED_MEMBER_LABEL } from '@/components/common/MemberLabel';
 import { copyLink } from '@/lib/copyLink';
@@ -72,7 +74,9 @@ export function DocumentEditor({
     useDriveWorkspace();
   const isOnline = useOnlineStatus();
   const location = useLocation();
-  const linkedBlock = parseAppPath(location.pathname, location.hash)?.block;
+  const route = parseAppPath(location.pathname, location.hash);
+  const linkedBlock = route?.block;
+  const linkedComments = !!route?.comments;
   const perms = useFolderPermissions(namespaceId ?? '', folderId);
   // Doc-edit ability is the registry Role, gated through useFolderPermissions.
   // A caps-fetch failure leaves this false, so the editor opens read-only
@@ -240,6 +244,13 @@ export function DocumentEditor({
   }, [isDesktop]);
   const detailsOpen = isDesktop ? panelOpen : sheetOpen;
   const setDetailsOpen = isDesktop ? setPanelOpen : setSheetOpen;
+  // One panel at a time: the comments cover the details while they are open.
+  const comments = useDocComments(client, docsContextId, docId);
+  const [commentsOpen, setCommentsOpen] = useState(linkedComments);
+  useEffect(() => {
+    setCommentsOpen(linkedComments);
+  }, [linkedComments, location.key, docId]);
+  const detailsShown = detailsOpen && !commentsOpen;
   // The status bar only says "Save failed"; this says why. Only a failed save
   // sets 'error' (a failed re-read sets `error` alone), and one toast id means a
   // save that keeps failing replaces its message instead of stacking copies.
@@ -353,8 +364,14 @@ export function DocumentEditor({
             />
           )
         }
-        detailsOpen={detailsOpen}
-        onToggleDetails={() => setDetailsOpen(!detailsOpen)}
+        commentsOpen={commentsOpen}
+        commentCount={comments.list?.length}
+        onToggleComments={() => setCommentsOpen(!commentsOpen)}
+        detailsOpen={detailsShown}
+        onToggleDetails={() => {
+          setCommentsOpen(false);
+          setDetailsOpen(!detailsShown);
+        }}
         onArchive={
           canOrganize && doc && !doc.archived
             ? () => setArchived(true)
@@ -371,7 +388,18 @@ export function DocumentEditor({
           )
         }
       />
-      {detailsOpen && (
+      {commentsOpen && (
+        <CommentsPanel
+          key={docId}
+          comments={comments}
+          namespaceId={namespaceId}
+          selfId={selfIdentity}
+          canWrite={canEditDocs || (perms.role ? false : null)}
+          sheet={!isDesktop}
+          onClose={() => setCommentsOpen(false)}
+        />
+      )}
+      {detailsShown && (
         <DocDetails
           folderId={folderId}
           docId={docId}

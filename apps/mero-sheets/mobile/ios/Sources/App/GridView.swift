@@ -46,7 +46,7 @@ final class GridScrollView: UIScrollView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = .white
+        backgroundColor = Brand.UI.card
         showsHorizontalScrollIndicator = true
         showsVerticalScrollIndicator = true
         isDirectionalLockEnabled = true
@@ -54,7 +54,7 @@ final class GridScrollView: UIScrollView {
         alwaysBounceHorizontal = true
         canvas.owner = self
         canvas.isUserInteractionEnabled = false
-        canvas.backgroundColor = .white
+        canvas.backgroundColor = Brand.UI.card
         canvas.contentMode = .redraw
         addSubview(canvas)
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
@@ -185,13 +185,15 @@ final class GridScrollView: UIScrollView {
 final class GridCanvas: UIView {
     weak var owner: GridScrollView?
 
-    private static let ink = UIColor(Theme.ink)
-    private static let line = UIColor(Theme.line)
-    private static let lineStrong = UIColor(Theme.lineStrong)
-    private static let header = UIColor(Theme.header)
-    private static let text3 = UIColor(Theme.text3)
-    private static let lime = UIColor(Theme.lime)
-    private static let marker = UIColor(red: 0.93, green: 0.63, blue: 0, alpha: 1)
+    private static let ink = Brand.UI.ink
+    private static let line = Brand.UI.line
+    private static let lineStrong = Brand.UI.line
+    private static let header = Brand.UI.surface
+    private static let text3 = Brand.UI.muted
+    private static let accent = Brand.UI.accent
+    private static let accentSoft = Brand.UI.accentSoft
+    private static let accentText = Brand.UI.accentText
+    private static let marker = Brand.UI.warning
 
     override func draw(_ rect: CGRect) {
         guard let owner, let grid = owner.grid, let ctx = UIGraphicsGetCurrentContext() else { return }
@@ -237,21 +239,21 @@ final class GridCanvas: UIView {
             let clipX = sel.col < grid.frozenCols ? hw : hw + fw
             let clipY = sel.row < grid.frozenRows ? hh : hh + fh
             ctx.clip(to: CGRect(x: clipX, y: clipY, width: w, height: h))
-            ctx.setStrokeColor(Self.ink.cgColor)
+            ctx.setStrokeColor(Self.accent.cgColor)
             ctx.setLineWidth(2)
             ctx.stroke(frame.insetBy(dx: 1, dy: 1))
             ctx.restoreGState()
         }
 
         // Column headers.
-        let headerFont = UIFont.systemFont(ofSize: 11.5, weight: .semibold)
+        let headerFont = Brand.UI.font(11.5, .semibold)
         func colHeader(_ col: Int) {
             guard let frame = owner.cellRect(GridPos(row: 0, col: col)) else { return }
             let r = CGRect(x: frame.minX, y: 0, width: frame.width, height: hh)
             let on = owner.selected?.col == col
-            fill(r, on ? Self.lime.withAlphaComponent(0.45) : Self.header, ctx)
+            fill(r, on ? Self.accentSoft : Self.header, ctx)
             gridLines(r, ctx)
-            text(A1.column(col), in: r, font: headerFont, color: on ? Self.ink : Self.text3, align: .center)
+            text(A1.column(col), in: r, font: headerFont, color: on ? Self.accentText : Self.text3, align: .center)
         }
         ctx.saveGState()
         ctx.clip(to: CGRect(x: hw + fw, y: 0, width: w, height: hh))
@@ -264,9 +266,9 @@ final class GridCanvas: UIView {
             guard let frame = owner.cellRect(GridPos(row: row, col: 0)) else { return }
             let r = CGRect(x: 0, y: frame.minY, width: hw, height: frame.height)
             let on = owner.selected?.row == row
-            fill(r, on ? Self.lime.withAlphaComponent(0.45) : Self.header, ctx)
+            fill(r, on ? Self.accentSoft : Self.header, ctx)
             gridLines(r, ctx)
-            text("\(row + 1)", in: r, font: headerFont, color: on ? Self.ink : Self.text3, align: .center)
+            text("\(row + 1)", in: r, font: headerFont, color: on ? Self.accentText : Self.text3, align: .center)
         }
         ctx.saveGState()
         ctx.clip(to: CGRect(x: 0, y: hh + fh, width: hw, height: h))
@@ -291,7 +293,7 @@ final class GridCanvas: UIView {
     private func drawCell(_ pos: GridPos, in frame: CGRect, grid: SheetGrid, ctx: CGContext) {
         let cell = grid.cells[pos]
         let look = cell?.look ?? CellLook()
-        fill(frame, look.fill.map(Self.color) ?? .white, ctx)
+        fill(frame, look.fill.map(Self.color) ?? Brand.UI.card, ctx)
         gridLines(frame, ctx)
         if let cell, !cell.text.isEmpty {
             var traits: UIFontDescriptor.SymbolicTraits = []
@@ -306,7 +308,7 @@ final class GridCanvas: UIView {
                 default: .left
                 }
             text(
-                cell.text, in: frame.insetBy(dx: 4, dy: 0), font: font, color: look.color.map(Self.color) ?? Self.ink,
+                cell.text, in: frame.insetBy(dx: 4, dy: 0), font: font, color: Self.text(on: look),
                 align: align, underline: look.underline, strike: look.strike, wrap: look.wrap)
         }
         if grid.commented.contains(pos) {
@@ -318,6 +320,22 @@ final class GridCanvas: UIView {
             Self.marker.setFill()
             path.fill()
         }
+    }
+
+    /// A cell's text colour. A fill the sheet carries is the same in light and dark, so text on it
+    /// takes the ink that reads there; a dark text colour on an unfilled cell would vanish on the
+    /// dark page.
+    private static func text(on look: CellLook) -> UIColor {
+        let chosen = look.color.map(color)
+        if let fill = look.fill.map(color) { return chosen ?? (isDark(fill) ? .white : Brand.UI.fixed(0x131215)) }
+        if let chosen, UITraitCollection.current.userInterfaceStyle == .dark, isDark(chosen) { return ink }
+        return chosen ?? ink
+    }
+
+    private static func isDark(_ color: UIColor) -> Bool {
+        var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 0.299 * r + 0.587 * g + 0.114 * b < 0.45
     }
 
     private func fill(_ r: CGRect, _ color: UIColor, _ ctx: CGContext) {

@@ -15,19 +15,22 @@ const row = (patch: Partial<FeedItem>): FeedItem =>
 
 describe("appLink", () => {
   it("opens Chat at the channel, with no session in the address", () => {
-    const url = new URL(appLink(row({}), {})!);
+    const url = new URL(appLink(row({}))!);
     expect(url.origin).toBe("https://mero-chat-pwa.vercel.app");
     expect(url.searchParams.get("context-id")).toBe("ctx-1");
     expect(url.hash).toBe("");
   });
 
-  it("opens a Design document under its team", () => {
-    const url = appLink(row({ app: "design", source_context: "doc 1" }), { groupId: "team-9" });
-    expect(url).toBe("https://mero-design.vercel.app/teams/team-9/projects/doc%201");
+  it("opens the cluster's own page of the app, at the very thing the row is about", () => {
+    const page = "https://sign.apps.test/1.2.0/";
+    const sign = row({ app: "sign", source_context: "a 1", fields: JSON.stringify({ document_id: "doc/1" }) });
+    expect(appLink(sign, page)).toBe(`${page}agreements/a%201?document=doc%2F1`);
+    expect(appLink(row({ app: "design", source_context: "b1", fields: "not json" }), page)).toBe(`${page}boards/b1`);
+    expect(appLink(row({ app: "crm", fields: JSON.stringify({ item: "deal-1" }) }), page)).toBe(`${page}?open=ctx-1&item=deal-1`);
   });
 
   it("opens nothing for an app it does not know", () => {
-    expect(appLink(row({ app: "evil" }), {})).toBeNull();
+    expect(appLink(row({ app: "evil" }))).toBeNull();
     expect(canOpen(row({ app: "evil" }))).toBe(false);
     expect(canOpen(row({ source_context: "" }))).toBe(false);
     expect(canOpen(row({}))).toBe(true);

@@ -4,6 +4,8 @@ import type { IssueView } from '../hooks/useItems';
 
 function issue(overrides: Partial<IssueView> = {}): IssueView {
   return {
+    kind: 'Task',
+    due: null,
     id: 'abc12345',
     title: 'Sync fails on reconnect',
     summary: 'Peer drops mid-sync',

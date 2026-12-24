@@ -23,7 +23,8 @@ struct BoardScreen: View {
 
     var body: some View {
         ZStack {
-            Color.white.ignoresSafeArea(edges: .bottom)
+            // The board is white paper in light and dark: people drew on white.
+            (model.phase == .ready ? Color.white : Theme.ground).ignoresSafeArea(edges: .bottom)
             switch model.phase {
             case .loading:
                 VStack(spacing: 12) {
@@ -44,6 +45,8 @@ struct BoardScreen: View {
                     EmptyState(
                         icon: "square.dashed", title: "This board is empty",
                         message: "Shapes, text and images added on the web or desktop show up here.")
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Brand.cardRadius, style: .continuous))
+                    .padding(24)
                 }
                 VStack {
                     Spacer()
@@ -188,14 +191,13 @@ struct CommentPin: View {
 
     var body: some View {
         Text("\(number)")
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(Theme.ink)
+            .font(.brand(12, .bold))
+            .foregroundStyle(Theme.onAccent)
             .frame(minWidth: 28, minHeight: 28)
             .background(
                 UnevenCorners(radius: 14, sharpBottomLeft: true)
-                    .fill(Theme.lime))
-            .overlay(UnevenCorners(radius: 14, sharpBottomLeft: true).stroke(Theme.ink, lineWidth: 1.5))
-            .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+                    .fill(Theme.accent))
+            .overlay(UnevenCorners(radius: 14, sharpBottomLeft: true).stroke(Theme.onAccent, lineWidth: 1.5))
     }
 }
 
@@ -236,7 +238,7 @@ struct ViewerPointer: View {
                 .rotationEffect(.degrees(-30))
                 .foregroundStyle(Theme.memberColor(viewer.account))
             Text(viewer.name)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.brand(11, .semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
@@ -256,15 +258,15 @@ struct ViewerStack: View {
         HStack(spacing: -8) {
             ForEach(viewers.prefix(3)) { v in
                 Avatar(id: v.account, name: v.name, size: 26)
-                    .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                    .overlay(Circle().stroke(Theme.ground, lineWidth: 2))
             }
             if viewers.count > 3 {
                 Text("+\(viewers.count - 3)")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.brand(11, .semibold))
                     .foregroundStyle(Theme.ink)
                     .frame(width: 26, height: 26)
                     .background(Theme.sunken, in: Circle())
-                    .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                    .overlay(Circle().stroke(Theme.ground, lineWidth: 2))
             }
         }
         .accessibilityElement(children: .ignore)
@@ -285,10 +287,10 @@ private struct BottomBar: View {
             Button(action: present) {
                 Label("Present", systemImage: "play.fill")
                     .font(Theme.body(15, .semibold))
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(Theme.onAccent)
                     .padding(.horizontal, 16)
                     .frame(height: 44)
-                    .background(Theme.lime, in: Capsule())
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: Brand.controlRadius, style: .continuous))
             }
             .accessibilityHint(hasScreens ? "Plays the board's screens" : "Shows the whole board")
             .accessibilityIdentifier("board.present")
@@ -314,8 +316,8 @@ private struct BottomBar: View {
             .accessibilityIdentifier("board.fit")
         }
         .padding(4)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Theme.line, lineWidth: Theme.hairline))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Brand.cardRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Brand.cardRadius, style: .continuous).stroke(Theme.line, lineWidth: Theme.hairline))
         .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
     }
 }

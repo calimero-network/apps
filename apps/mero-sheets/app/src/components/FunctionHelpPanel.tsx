@@ -214,7 +214,7 @@ const SearchInput = styled.input`
   color: ${C.ink};
   background: ${C.paper2};
   border: 1px solid ${C.line};
-  border-radius: 10px;
+  border-radius: 8px;
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 

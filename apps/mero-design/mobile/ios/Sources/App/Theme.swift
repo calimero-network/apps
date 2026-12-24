@@ -2,22 +2,25 @@ import DesignCore
 import SwiftUI
 import UIKit
 
-/// Calimero light: lime accent fills with ink on them, near-black text,
+/// The brand book: blue fills with white on them, near-black text,
 /// white and very light grey surfaces, hairline borders, rounded cards.
 /// Android's `Theme.kt` holds the same values.
 enum Theme {
-    static let lime = Color(hex: 0xA5FF11)
-    static let ink = Color(hex: 0x0B0B0C)
-    static let ink2 = Color(hex: 0x3A3B40)
-    static let muted = Color(hex: 0x6E7076)
-    static let faint = Color(hex: 0x9A9CA2)
-    static let ground = Color(hex: 0xF6F6F4)
-    static let surface = Color.white
-    static let sunken = Color(hex: 0xEFEFEC)
-    static let line = Color(hex: 0x0B0B0C, alpha: 0.08)
-    static let lineStrong = Color(hex: 0x0B0B0C, alpha: 0.14)
-    static let danger = Color(hex: 0xC2264B)
-    static let boardGround = Color(hex: 0xEDEDEA)
+    static let accentSoft = Brand.accentSoft
+    static let accent = Brand.accent
+    static let onAccent = Brand.onAccent
+    static let accentText = Brand.accentText
+    static let ink = Brand.ink
+    static let ink2 = Brand.body
+    static let muted = Brand.muted
+    static let faint = Brand.muted
+    static let ground = Brand.paper
+    static let surface = Brand.card
+    static let sunken = Brand.surface
+    static let line = Brand.line
+    static let lineStrong = Brand.line
+    static let danger = Brand.danger
+    static let boardGround = Brand.surface
     /// Present mode's backdrop.
     static let stage = Color(hex: 0x111113)
 
@@ -25,15 +28,11 @@ enum Theme {
     static let hairline: CGFloat = 0.75
 
     /// Headings: the system face, semibold (the web ships no Power Grotesk).
-    static func heading(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold) }
-    static func body(_ size: CGFloat = 15, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
+    static func heading(_ size: CGFloat) -> Font { .brand(size, .semibold) }
+    static func body(_ size: CGFloat = 15, _ weight: Font.Weight = .regular) -> Font { .brand(size, weight) }
 
     /// A colour per member, stable across launches and identical on Android.
-    static func memberColor(_ id: String) -> Color {
-        let palette: [UInt32] = [0x3E63F5, 0xE5484D, 0x12A594, 0xF76B15, 0x8E4EC6, 0xD6409F, 0x0090FF, 0x46A758]
-        let sum = id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7FFF_FFFF }
-        return Color(hex: palette[sum % palette.count])
-    }
+    static func memberColor(_ id: String) -> Color { Brand.tone(id) }
 }
 
 extension Color {
@@ -46,7 +45,7 @@ extension Color {
     init(_ c: RGBA) { self.init(.sRGB, red: c.r, green: c.g, blue: c.b, opacity: c.a) }
 }
 
-/// Lime fill, ink text: the primary action.
+/// Blue fill, white text: the primary action.
 struct PrimaryButtonStyle: ButtonStyle {
     var fullWidth = true
     @Environment(\.isEnabled) private var enabled
@@ -54,10 +53,10 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.body(16, .semibold))
-            .foregroundStyle(Theme.ink)
+            .foregroundStyle(Theme.onAccent)
             .padding(.horizontal, 20)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 50)
-            .background(Theme.lime.opacity(enabled ? 1 : 0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Theme.accent.opacity(enabled ? 1 : 0.45), in: RoundedRectangle(cornerRadius: Brand.controlRadius, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
@@ -73,8 +72,8 @@ struct SecondaryButtonStyle: ButtonStyle {
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 18)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.lineStrong, lineWidth: Theme.hairline))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.lineStrong, lineWidth: Theme.hairline))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

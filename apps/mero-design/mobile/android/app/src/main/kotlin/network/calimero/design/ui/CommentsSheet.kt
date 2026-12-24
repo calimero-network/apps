@@ -227,7 +227,7 @@ private fun CommentComposer(
                     }
                 else ->
                     Row(verticalAlignment = Alignment.Bottom) {
-                        val shape = RoundedCornerShape(20.dp)
+                        val shape = RoundedCornerShape(14.dp)
                         BasicTextField(
                             value = text,
                             onValueChange = { text = it },
@@ -251,13 +251,13 @@ private fun CommentComposer(
                         Box(
                             Modifier
                                 .size(42.dp)
-                                .background(DesignTheme.lime.copy(alpha = if (canSend) 1f else 0.45f), CircleShape)
+                                .background(DesignTheme.accent.copy(alpha = if (canSend) 1f else 0.45f), CircleShape)
                                 .clickable(enabled = canSend) { if (model.myName == null) askName = true else post(null) }
                                 .semantics { contentDescription = "Send" },
                             contentAlignment = Alignment.Center,
                         ) {
                             if (sending) {
-                                CircularProgressIndicator(color = DesignTheme.ink, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                CircularProgressIndicator(color = DesignTheme.onAccent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                             } else {
                                 Icon(Icons.Filled.ArrowUpward, contentDescription = null, tint = DesignTheme.ink)
                             }

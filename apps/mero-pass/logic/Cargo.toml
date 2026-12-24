@@ -1,6 +1,6 @@
 [package]
 name = "mero-pass"
-description = "Hyperfeed Pass: one end-to-end encrypted vault, on the component SDK"
+description = "Calimero Pass: one end-to-end encrypted vault, on the component SDK"
 # NOT the release version: the release workflow takes the next appVersion from
 # the registry and passes it to `meroctl app pack --app-version`. Cargo
 # requires the field; bundling locally without --app-version uses it.
@@ -24,24 +24,26 @@ calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-
 # The result shapes that carry a list or a map (`SecretView.fields`) are plain
 # serde structs: a `Record` cannot hold one.
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# What a member is sent into their Hyperfeed feed, and how.
+calimero-feed-link = { path = "../../../packages/feed-link" }
 
 # The harness (`TestApp`, `run_scenario`) and the builder the tests build this
 # crate with, for `cargo test` on the host only.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47", features = ["testing"] }
 calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
-serde_json = "1"
 
 # Read by `meroctl app pack`, with the keys
 # `cargo mero bundle` reads for a v1 app.
 [package.metadata.calimero]
 package = "com.calimero.mero-pass"
-name = "Hyperfeed Pass"
+name = "Calimero Pass"
 description = "A secret manager for teams: vaults end-to-end encrypted in the browser, shared with your organization's members on attested Calimero nodes."
 author = "Calimero"
 # The slug IS the package id: deep links resolve by `Application.package`.
 slug = "com.calimero.mero-pass"
-# Regenerate with `node app/scripts/gen-icons.mjs`.
+# Regenerate with `node scripts/brand-icons.mjs`.
 icon = "../app/public/icon-512.png"
 category = "security"
 tags = ["secrets", "passwords", "security"]

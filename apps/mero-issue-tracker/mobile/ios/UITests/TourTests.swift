@@ -27,7 +27,7 @@ final class TourTests: XCTestCase {
         app.swipeDown(velocity: .fast)
         pause(1.0)
 
-        // The repository switcher.
+        // The project switcher.
         element("repo.switcher").tap()
         pause(1.5)
         snap("03-repo-switcher")
@@ -106,12 +106,13 @@ final class TourTests: XCTestCase {
         snap("16-new-issue")
         element("newIssue.title").tap()
         type("Sync stalls when switching from Wi-Fi to cellular")
+        app.buttons["Bug"].firstMatch.tap()
         element("newIssue.summary").tap()
         type("Queued edits stay pending after a network change until the app restarts.")
-        element("newIssue.impact").tap()
-        type("Field teams lose minutes of edits on every commute.")
         element("newIssue.repro").tap()
         type("1. Edit offline 2. Turn Wi-Fi off 3. Watch the queue")
+        element("newIssue.impact").tap()
+        type("Field teams lose minutes of edits on every commute.")
         element("newIssue.resolution").tap()
         type("The queue drains within 5 s of any network change.")
         app.swipeUp(velocity: .slow)

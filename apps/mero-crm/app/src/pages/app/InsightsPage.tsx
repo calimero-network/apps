@@ -145,9 +145,9 @@ const Tile = styled.div`
   -webkit-backdrop-filter: ${t.blur}; backdrop-filter: ${t.blur}; box-shadow: ${t.shadow};
   display: flex; flex-direction: column; gap: 6px; min-width: 0;
   .k { font-size: 12px; color: ${t.color.text2}; font-weight: 600; }
-  .v { font-size: 28px; font-weight: 750; letter-spacing: -0.035em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .v { font-size: 28px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.1; font-variant-numeric: tabular-nums; }
   .s { font-size: 12px; color: ${t.color.text3}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  @media (max-width: 720px) { padding: 14px; border-radius: 18px; .v { font-size: 22px; } }
+  @media (max-width: 720px) { padding: 14px; border-radius: 14px; .v { font-size: 22px; } }
 `;
 const TwoCol = styled.div`
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px;
@@ -159,8 +159,8 @@ const Bars = styled.div`
   display: flex; flex-direction: column; gap: 12px;
   .row { display: grid; grid-template-columns: 110px minmax(0, 1fr) 96px; align-items: center; gap: 12px; font-size: 12.5px; }
   .lbl { color: ${t.color.text2}; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .track { height: 10px; border-radius: 999px; background: ${t.color.raised2}; overflow: hidden; }
-  .fill { display: block; height: 100%; min-width: 4px; background: ${t.color.accentText}; border-radius: 999px; }
+  .track { height: 10px; border-radius: var(--glass-radius-control); background: ${t.color.raised2}; overflow: hidden; }
+  .fill { display: block; height: 100%; min-width: 4px; background: ${t.color.accentText}; border-radius: var(--glass-radius-control); }
   .muted-fill { background: ${t.color.medium}; }
   .val { text-align: right; font-variant-numeric: tabular-nums; color: ${t.color.text}; font-weight: 600; }
   .muted { color: ${t.color.text3}; font-weight: 400; }
@@ -169,8 +169,8 @@ const Bars = styled.div`
 const Columns = styled.div`
   display: flex; align-items: flex-end; gap: 10px; height: 180px; padding-top: 6px;
   .col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; min-width: 0; }
-  .track { flex: 1; width: 100%; max-width: 40px; display: flex; align-items: flex-end; border-radius: 10px; background: ${t.color.raised2}; overflow: hidden; }
-  .fill { display: block; width: 100%; min-height: 3px; background: ${t.color.accentText}; border-radius: 10px; }
+  .track { flex: 1; width: 100%; max-width: 40px; display: flex; align-items: flex-end; border-radius: 8px; background: ${t.color.raised2}; overflow: hidden; }
+  .fill { display: block; width: 100%; min-height: 3px; background: ${t.color.accentText}; border-radius: 8px; }
   .val { font-size: 11px; font-weight: 600; color: ${t.color.text2}; font-variant-numeric: tabular-nums; white-space: nowrap; height: 14px; }
   .lbl { font-size: 11.5px; color: ${t.color.text3}; white-space: nowrap; }
   @media (max-width: 720px) { gap: 6px; .val { font-size: 10px; } .lbl { font-size: 10.5px; } }

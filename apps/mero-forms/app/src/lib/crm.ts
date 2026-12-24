@@ -1,15 +1,4 @@
-import type { CrmLink, FormView, ResponseView } from "../formsApi";
-import type { ContactView } from "../crmApi";
-import { answerText, valueOf } from "./fields";
-
-/** Hyperfeed CRM's own limits: names and titles, and a note's body. */
-const CRM_NAME = 120;
-const CRM_TEXT = 10_000;
-
-const clip = (s: string, max: number) => {
-  const chars = [...s.trim()];
-  return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : chars.join("");
-};
+import type { CrmLink, ResponseView } from "../formsApi";
 
 export const isLinked = (link: CrmLink) => link.context_id !== "" && link.stage_id !== "";
 
@@ -21,53 +10,22 @@ export const NO_LINK: CrmLink = {
   phone_field: "",
   organization_field: "",
   title_field: "",
+  automatic: false,
+  pipeline_name: "",
+  stage_name: "",
 };
 
-/** What one response becomes in Hyperfeed CRM: a contact, a deal for them, and a note with every answer. */
-export interface CrmPayload {
-  contact: { name: string; email: string; phone: string; organization: string; job_title: string };
-  deal: { title: string; organization: string; stage_id: string; source: string };
-  note: string;
-}
+/** The most responses one `sendToCrm` takes. */
+export const SEND_AT_ONCE = 50;
 
-/**
- * The CRM records for a response, by the form's mapping. Clipped to the CRM's
- * limits, so a long answer never makes the CRM refuse the whole hand-off; the
- * full text is in the note.
- */
-export function crmPayload(form: Pick<FormView, "title" | "crm">, response: ResponseView): CrmPayload {
-  const link = form.crm;
-  const pick = (id: string) => (id ? valueOf(response, id) : "");
-  const name = pick(link.name_field) || pick(link.email_field) || "Form response";
-  const email = pick(link.email_field);
-  const organization = pick(link.organization_field);
-  const title = pick(link.title_field) || (organization ? `${name} · ${organization}` : name);
-  const lines = response.answers
-    .filter((a) => a.values.length)
-    .map((a) => `${a.label}: ${answerText(a)}`);
-  if (response.source) lines.push(`Sent from: ${response.source}`);
-  return {
-    contact: {
-      name: clip(name, CRM_NAME),
-      // The CRM checks only for an @; ours already checked the address properly.
-      email: email.length <= CRM_NAME ? email : "",
-      phone: clip(pick(link.phone_field), CRM_NAME),
-      organization: clip(organization, CRM_NAME),
-      job_title: "",
-    },
-    deal: {
-      title: clip(title, CRM_NAME),
-      organization: clip(organization, CRM_NAME),
-      stage_id: link.stage_id,
-      source: clip(`Hyperfeed Forms · ${form.title}`, CRM_NAME),
-    },
-    note: clip(`From the form "${form.title}":\n\n${lines.join("\n")}`, CRM_TEXT),
-  };
-}
+/** A pipeline answers in moments; past this, sending again is offered. It never makes a second deal. */
+const ANSWER_MS = 60_000;
 
-/** The CRM contact to reuse for this email, so one person sending twice is one contact. */
-export function existingContact(contacts: ContactView[], email: string): ContactView | null {
-  const e = email.trim().toLowerCase();
-  if (!e) return null;
-  return contacts.find((c) => c.email.trim().toLowerCase() === e) ?? null;
+/** Where a response is on its way to the CRM. */
+export type CrmState = "in" | "sending" | "refused" | "out";
+
+export function crmState(r: Pick<ResponseView, "crm_deal" | "crm_asked_at" | "crm_error">, now: number = Date.now()): CrmState {
+  if (r.crm_deal) return "in";
+  if (r.crm_asked_at > 0 && now - r.crm_asked_at < ANSWER_MS) return "sending";
+  return r.crm_error ? "refused" : "out";
 }

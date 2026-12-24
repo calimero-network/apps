@@ -28,7 +28,7 @@ struct WorkspacesScreen: View {
                     EmptyState(
                         icon: "square.stack.3d.up",
                         title: "No workspaces yet",
-                        message: "Open an invitation link on this phone, or create a workspace in Hyperfeed Docs on the web. It shows up here.")
+                        message: "Open an invitation link on this phone, or create a workspace in Calimero Docs on the web. It shows up here.")
                     .plainRow()
                 } else {
                     Section {
@@ -46,7 +46,7 @@ struct WorkspacesScreen: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.ground)
-        .navigationTitle("Hyperfeed Docs")
+        .navigationTitle("Calimero Docs")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
@@ -71,13 +71,13 @@ private struct WorkspaceRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Theme.memberColor(workspace.id).opacity(0.14))
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Theme.memberColor(workspace.id))
                 .frame(width: 44, height: 44)
                 .overlay(
                     Text(DocsFormat.initials(workspace.name))
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.memberColor(workspace.id)))
+                        .font(.brand(16, .semibold))
+                        .foregroundStyle(Theme.onAccent))
             VStack(alignment: .leading, spacing: 3) {
                 Text(workspace.name).font(Theme.heading(17)).foregroundStyle(Theme.ink).lineLimit(1)
                 Text(workspace.memberCount == 1 ? "1 member" : "\(workspace.memberCount) members")
@@ -146,7 +146,7 @@ struct AccountSheet: View {
                 }
             }
             .sheet(isPresented: $approvals) { ApprovalsSheet(style: .app).environmentObject(session) }
-            .confirmationDialog("Sign out of Hyperfeed Docs?", isPresented: $confirm, titleVisibility: .visible) {
+            .confirmationDialog("Sign out of Calimero Docs?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive) {
                     dismiss()
                     Task { await session.signOut() }
@@ -202,7 +202,7 @@ struct WorkspaceScreen: View {
             EmptyState(
                 icon: "folder",
                 title: "No folders yet",
-                message: "Folders are created in Hyperfeed Docs on the web or desktop. Pull to refresh once one exists.")
+                message: "Folders are created in Calimero Docs on the web or desktop. Pull to refresh once one exists.")
             .plainRow()
         } else {
             let recent = model.recent
@@ -225,7 +225,7 @@ struct WorkspaceScreen: View {
             let all = model.recentlyUpdated
             Section {
                 if all.isEmpty {
-                    Text("No documents yet. Documents are written in Hyperfeed Docs on the web or desktop.")
+                    Text("No documents yet. Documents are written in Calimero Docs on the web or desktop.")
                         .font(Theme.body(14))
                         .foregroundStyle(Theme.muted)
                         .plainRow()
@@ -298,7 +298,7 @@ struct FolderScreen: View {
                         EmptyState(
                             icon: "doc.text",
                             title: "No documents here",
-                            message: "Documents are written in Hyperfeed Docs on the web or desktop. Pull to refresh once one exists.")
+                            message: "Documents are written in Calimero Docs on the web or desktop. Pull to refresh once one exists.")
                         .plainRow()
                     }
                     ForEach(Array(docs.enumerated()), id: \.element.id) { index, row in
@@ -366,7 +366,7 @@ private struct FolderLink: View {
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(Theme.ink)
                     .frame(width: 40, height: 40)
-                    .background(Theme.lime.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(folder.name).font(Theme.heading(16)).foregroundStyle(Theme.ink).lineLimit(1)
                     Text(subtitle).font(Theme.body(13)).foregroundStyle(Theme.muted).lineLimit(1)
@@ -409,7 +409,7 @@ struct DocLink: View {
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Theme.ink2)
                     .frame(width: 40, height: 40)
-                    .background(Theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Theme.sunken, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(row.title).font(Theme.heading(16)).foregroundStyle(Theme.ink).lineLimit(1)
                     if !snippet.isEmpty {
@@ -457,7 +457,7 @@ struct SectionLabel: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 12, weight: .semibold))
+            .font(.brand(12, .semibold))
             .tracking(0.6)
             .foregroundStyle(Theme.muted)
             .padding(.top, 8)

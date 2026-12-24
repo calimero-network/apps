@@ -38,12 +38,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,21 +65,23 @@ import network.calimero.crm.core.HealthLevel
 
 /** The Calimero light palette (same values as the iOS app's Theme.swift). */
 object Palette {
-    val ink = Color(0xFF0B0B0C)
-    val ink2 = Color(0xFF5B5E66)
-    val ink3 = Color(0xFF8E9199)
-    val background = Color(0xFFF6F7F8)
-    val surface = Color(0xFFFFFFFF)
-    val sunken = Color(0xFFEFF0F2)
-    val hairline = Color(0xFFE3E5E8)
-    val lime = Color(0xFFA5FF11)
-    val limeSoft = Color(0xFFEEFFD0)
-    val good = Color(0xFF1F9A5B)
-    val goodSoft = Color(0xFFE6F5EC)
-    val warn = Color(0xFFB86E0F)
-    val warnSoft = Color(0xFFFBF0E1)
-    val danger = Color(0xFFD0384D)
-    val dangerSoft = Color(0xFFFCEBED)
+    val accent: Color get() = Brand.accent
+    val accentSoft: Color get() = Brand.accentSoft
+    val onAccent: Color get() = Brand.onAccent
+    val accentText: Color get() = Brand.accentText
+    val ink: Color get() = Brand.ink
+    val ink2: Color get() = Brand.body
+    val ink3: Color get() = Brand.muted
+    val background: Color get() = Brand.paper
+    val surface: Color get() = Brand.card
+    val sunken: Color get() = Brand.surface
+    val hairline: Color get() = Brand.line
+    val good: Color get() = Brand.success
+    val goodSoft: Color get() = Brand.successSoft
+    val warn: Color get() = Brand.warning
+    val warnSoft: Color get() = Brand.warningSoft
+    val danger: Color get() = Brand.danger
+    val dangerSoft: Color get() = Brand.dangerSoft
 
     fun health(level: HealthLevel): Color =
         when (level) {
@@ -94,7 +93,7 @@ object Palette {
     fun tone(tone: DueTone): Pair<Color, Color> =
         when (tone) {
             DueTone.OVERDUE -> danger to dangerSoft
-            DueTone.TODAY -> ink to lime
+            DueTone.TODAY -> accentText to accentSoft
             DueTone.SOON -> ink to sunken
             DueTone.LATER -> ink2 to sunken
         }
@@ -111,34 +110,9 @@ fun kindIcon(raw: String): ImageVector =
         null -> Icons.Outlined.Circle
     }
 
-private val colors =
-    lightColorScheme(
-        primary = Palette.lime,
-        onPrimary = Palette.ink,
-        secondary = Palette.ink,
-        onSecondary = Palette.surface,
-        background = Palette.background,
-        onBackground = Palette.ink,
-        surface = Palette.surface,
-        onSurface = Palette.ink,
-        surfaceVariant = Palette.sunken,
-        onSurfaceVariant = Palette.ink2,
-        surfaceContainer = Palette.surface,
-        surfaceContainerLow = Palette.surface,
-        surfaceContainerHigh = Palette.surface,
-        surfaceContainerHighest = Palette.sunken,
-        outline = Palette.hairline,
-        outlineVariant = Palette.hairline,
-        error = Palette.danger,
-        primaryContainer = Palette.lime,
-        onPrimaryContainer = Palette.ink,
-        secondaryContainer = Palette.lime,
-        onSecondaryContainer = Palette.ink,
-    )
-
 @Composable
 fun CrmTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, content = content)
+    BrandTheme(content = content)
 }
 
 /** A white card with a hairline border and 14dp corners. */
@@ -195,7 +169,7 @@ fun SectionLabel(
     }
 }
 
-/** The primary action: lime fill, ink text. */
+/** The primary action: blue fill, white text. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -209,18 +183,18 @@ fun PrimaryButton(
         onClick = onClick,
         enabled = enabled && !busy,
         modifier = modifier.fillMaxWidth().height(50.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = Brand.controlShape,
         colors =
             ButtonDefaults.buttonColors(
-                containerColor = Palette.lime,
-                contentColor = Palette.ink,
-                disabledContainerColor = Palette.lime.copy(alpha = 0.45f),
-                disabledContentColor = Palette.ink.copy(alpha = 0.5f),
+                containerColor = Palette.accent,
+                contentColor = Palette.onAccent,
+                disabledContainerColor = Palette.accent.copy(alpha = 0.45f),
+                disabledContentColor = Palette.onAccent.copy(alpha = 0.5f),
             ),
         contentPadding = PaddingValues(horizontal = 20.dp),
     ) {
         if (busy) {
-            CircularProgressIndicator(Modifier.size(16.dp), color = Palette.ink, strokeWidth = 2.dp)
+            CircularProgressIndicator(Modifier.size(16.dp), color = Palette.onAccent, strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
         } else if (icon != null) {
             Icon(icon, contentDescription = null, Modifier.size(18.dp))
@@ -245,7 +219,7 @@ fun SecondaryButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(if (compact) 40.dp else 46.dp),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, Palette.hairline),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = color, containerColor = Palette.surface),
         contentPadding = PaddingValues(horizontal = if (compact) 10.dp else 16.dp),
@@ -270,8 +244,8 @@ fun SmallButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(999.dp),
-        color = if (filled) Palette.lime else Palette.sunken,
+        shape = RoundedCornerShape(14.dp),
+        color = if (filled) Palette.accentSoft else Palette.sunken,
         contentColor = Palette.ink.copy(alpha = if (enabled) 1f else 0.4f),
     ) {
         Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -298,7 +272,7 @@ fun LinkButton(
     }
 }
 
-/** A selectable pill: filters, kinds, stages. Lime when selected. */
+/** A selectable pill: filters, kinds, stages. Tinted when selected. */
 @Composable
 fun Chip(
     text: String,
@@ -310,8 +284,8 @@ fun Chip(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        color = if (selected) Palette.lime else Palette.surface,
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) Palette.accentSoft else Palette.surface,
         contentColor = Palette.ink,
         border = if (selected) null else BorderStroke(1.dp, Palette.hairline),
         modifier = modifier,
@@ -352,7 +326,7 @@ fun Pill(
     bg: Color = Palette.sunken,
 ) {
     Row(
-        Modifier.clip(RoundedCornerShape(999.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
+        Modifier.clip(RoundedCornerShape(14.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -368,7 +342,7 @@ fun StatusPill(status: String) {
     when (status) {
         "won" -> Pill("Won", Icons.Outlined.Check, Palette.good, Palette.goodSoft)
         "lost" -> Pill("Lost", Icons.Outlined.Close, Palette.danger, Palette.dangerSoft)
-        else -> Pill("Open", fg = Palette.ink, bg = Palette.limeSoft)
+        else -> Pill("Open", fg = Palette.ink, bg = Palette.accentSoft)
     }
 }
 
@@ -383,9 +357,8 @@ fun Avatar(
     seed: String,
     size: Dp = 36.dp,
 ) {
-    val hue = avatarHue(seed).toFloat()
-    Box(Modifier.size(size).clip(CircleShape).background(Color.hsl(hue, 0.70f, 0.90f)), contentAlignment = Alignment.Center) {
-        Text(initials(seed), color = Color.hsl(hue, 0.45f, 0.28f), fontSize = (size.value * 0.38f).sp, fontWeight = FontWeight.SemiBold)
+    Box(Modifier.size(size).clip(CircleShape).background(Brand.tone(seed)), contentAlignment = Alignment.Center) {
+        Text(initials(seed), color = Palette.onAccent, fontSize = (size.value * 0.38f).sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -398,12 +371,6 @@ fun initials(name: String): String =
         .joinToString("")
         .ifEmpty { "?" }
 
-fun avatarHue(seed: String): Int {
-    var h = 0u
-    for (b in seed.toByteArray()) h = h * 31u + (b.toInt() and 0xff).toUInt()
-    return (h % 360u).toInt()
-}
-
 /** An empty state: icon, title, message, centred. */
 @Composable
 fun EmptyState(
@@ -413,7 +380,7 @@ fun EmptyState(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth().padding(vertical = 28.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(Palette.sunken), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Palette.sunken), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = Palette.ink2, modifier = Modifier.size(28.dp))
         }
         Spacer(Modifier.height(10.dp))
@@ -432,7 +399,7 @@ fun ErrorLine(text: String?) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(Palette.dangerSoft)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -465,9 +432,9 @@ fun StatPill(
 ) {
     Row(
         Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(Palette.surface)
-            .border(1.dp, Palette.hairline, RoundedCornerShape(999.dp))
+            .border(1.dp, Palette.hairline, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -493,7 +460,7 @@ fun DetailsDisclosure(
             for ((label, value) in rows) {
                 Column(Modifier.fillMaxWidth().clickable { onCopy(value) }) {
                     Text(label, fontSize = 12.sp, color = Palette.ink2)
-                    Text(value, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                    Text(value, fontSize = 12.sp, fontFamily = Brand.mono)
                 }
             }
             Text("Tap a value to copy it.", fontSize = 12.sp, color = Palette.ink3)

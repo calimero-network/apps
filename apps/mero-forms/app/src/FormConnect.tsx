@@ -23,7 +23,7 @@ const STEP_TEXT: Record<Step, string> = {
 
 /**
  * Where a form's responses come from and go to: the website keys that may
- * answer it, its public links, and the Hyperfeed CRM pipeline they are sent on to.
+ * answer it, its public links, and the Calimero CRM pipeline they are sent on to.
  *
  * Issuing a website key is two steps, from this admin's session:
  *
@@ -39,11 +39,13 @@ export function FormConnect({
   form,
   workspace,
   appId,
+  org,
   isAdmin,
 }: {
   form: FormView;
   workspace: Workspace;
   appId: string;
+  org: string | null;
   isAdmin: boolean;
 }) {
   return (
@@ -57,7 +59,7 @@ export function FormConnect({
           <p className="empty">An admin issues the keys a website answers this form with.</p>
         </section>
       )}
-      <CrmSettings form={form} workspace={workspace} />
+      <CrmSettings form={form} workspace={workspace} appId={appId} org={org} />
     </>
   );
 }

@@ -2,6 +2,7 @@ import { useOutletContext } from 'react-router-dom';
 import type { UseCrmReturn } from '../../hooks/useCrm';
 import type { UseWorkspaceReturn } from '../../hooks/useWorkspace';
 import type { UseAliasesReturn } from '../../hooks/useAliases';
+import type { FeedApp } from '../../feed';
 
 export interface NewDealDefaults {
   stageId?: string;
@@ -30,6 +31,8 @@ export interface AppCtx {
   openNewDeal: (defaults?: NewDealDefaults) => void;
   openInvite: () => void;
   ws: UseWorkspaceReturn;
+  /** Sending what needs you to your Hyperfeed feed (`feed.ts`). */
+  feedApp?: FeedApp;
 }
 
 export function useAppCtx(): AppCtx {

@@ -55,7 +55,7 @@
 }
 .error {
   padding: 10px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--sign-bad-bg);
   color: var(--sign-bad-ink);
   font-size: 13.5px;

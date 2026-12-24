@@ -30,10 +30,10 @@
   width: 42px;
   height: 42px;
   flex-shrink: 0;
-  border-radius: 13px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
-  background: var(--glass-grad);
+  background: var(--glass-primary);
   color: #ffffff;
 }
 .fileText {
@@ -42,7 +42,7 @@
 }
 .fileName {
   font-size: 16px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: -0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -99,7 +99,7 @@
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--sign-solid);
   box-shadow: inset 0 0 0 1px var(--sign-line);
 }
@@ -206,7 +206,7 @@
 .stateIcon {
   width: 56px;
   height: 56px;
-  border-radius: 18px;
+  border-radius: 14px;
   display: grid;
   place-items: center;
   background: var(--sign-sunken);
@@ -281,7 +281,7 @@
   width: 42px;
   height: 42px;
   flex-shrink: 0;
-  border-radius: 13px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   background: var(--sign-solid);
@@ -295,7 +295,7 @@
   width: 76px;
   height: 42px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -352,7 +352,7 @@
   .fileIcon {
     width: 36px;
     height: 36px;
-    border-radius: 11px;
+    border-radius: 8px;
   }
   .fileName {
     font-size: 15px;
@@ -382,7 +382,7 @@
     border-radius: 999px;
     background: var(--sign-primary);
     color: var(--sign-on-primary);
-    box-shadow: 0 16px 34px -14px rgba(14, 18, 34, 0.7), 0 0 0 1px var(--sign-line);
+    box-shadow: 0 0 0 1px var(--sign-line);
   }
 }
 

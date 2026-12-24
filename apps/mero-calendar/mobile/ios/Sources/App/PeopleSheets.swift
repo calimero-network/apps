@@ -21,9 +21,9 @@ struct MembersSheet: View {
                         }
                         Spacer()
                         if person.id == model.me {
-                            Text("You").font(Theme.body(12, .semibold)).foregroundStyle(Theme.ink)
+                            Text("You").font(Theme.body(12, .semibold)).foregroundStyle(Theme.accentText)
                                 .padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(Theme.lime, in: Capsule())
+                                .background(Theme.accentSoft, in: Capsule())
                         }
                     }
                     .padding(.vertical, 2)
@@ -129,7 +129,7 @@ struct CalendarDetailsSheet: View {
     private func row(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).font(Theme.body(12, .semibold)).foregroundStyle(Theme.muted)
-            Text(value).font(.system(size: 13, design: .monospaced)).foregroundStyle(Theme.ink).textSelection(.enabled)
+            Text(value).font(.brandMono(13)).foregroundStyle(Theme.ink).textSelection(.enabled)
         }
         .padding(.vertical, 2)
     }

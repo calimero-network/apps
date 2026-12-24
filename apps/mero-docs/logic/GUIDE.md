@@ -1,8 +1,8 @@
-# Hyperfeed Docs
+# Calimero Docs
 
 ## Overview
 
-Hyperfeed Docs is a shared document workspace.
+Calimero Docs is a shared document workspace.
 A workspace holds folders, and each folder holds rich-text documents.
 A document is a title plus an ordered list of blocks (paragraph, heading, bullet item, image), each with its own formatted text.
 
@@ -129,6 +129,8 @@ Edit safely like this, because another member may change the text between your r
 - `addComment` with `docId` and `body`; `listComments` with `docId` returns them with the author's account.
 - Only the author can `editComment`.
   The author or the folder's moderator (whoever created the folder's instance) can `deleteComment`.
+- `addComment` also alerts the document's creator and everyone who commented on it before, in their Hyperfeed feed, if they connected one.
+  People connect and disconnect a feed from the app's page (`connectFeed`, `disconnectFeed`, `myFeed`); a key cannot.
 
 ### Archive and delete a document
 

@@ -223,6 +223,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "calimero-feed-link"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "calimero-primitives"
 version = "0.0.0"
 source = "git+https://github.com/calimero-network/core?tag=1.0.0-rc.47#37b7f81c768174e96ac85f359c3ee956076aa849"
@@ -1110,6 +1118,7 @@ name = "mero-docs"
 version = "11.0.0"
 dependencies = [
  "calimero-app-build",
+ "calimero-feed-link",
  "calimero-sdk",
  "serde",
  "serde_json",

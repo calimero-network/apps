@@ -1,7 +1,7 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(14, 18, 34, 0.32);
+  background: rgba(19, 18, 21, 0.32);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -43,7 +43,7 @@
   padding: 10px 12px;
   background: var(--glass-surface-solid);
   border: 1px solid var(--glass-line-strong);
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   color: var(--glass-ink);
   font-family: inherit;
   font-size: 14px;
@@ -64,10 +64,10 @@
 
 .btn {
   padding: 10px;
-  background: var(--glass-ink);
+  background: var(--glass-primary);
   border: none;
-  border-radius: 999px;
-  color: var(--glass-on-ink);
+  border-radius: var(--glass-radius-control);
+  color: var(--glass-on-primary);
   font-family: inherit;
   font-weight: 600;
   font-size: 14px;

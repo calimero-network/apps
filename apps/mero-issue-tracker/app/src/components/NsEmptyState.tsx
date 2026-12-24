@@ -93,7 +93,7 @@ export default function NsEmptyState({
           </>
         ) : (
           <p>
-            Create a team workspace to start tracking repositories and issues.
+            Create a team workspace to start tracking work together.
             To join someone else's, open the invitation link they sent you.
           </p>
         )}
@@ -138,7 +138,7 @@ const Corner = styled.div`
   position: fixed; top: 16px; right: 16px; display: flex; align-items: center; gap: 6px;
   .logout {
     font-family: inherit; font-size: 13px; font-weight: 600; min-height: 38px; padding: 0 16px; cursor: pointer;
-    border-radius: ${t.radiusPill}; color: ${t.color.text}; background: ${t.color.raised}; border: 1px solid ${t.color.borderStrong};
+    border-radius: ${t.radiusControl}; color: ${t.color.text}; background: ${t.color.raised}; border: 1px solid ${t.color.borderStrong};
     &:hover { background: ${t.color.hover}; }
   }
 `;
@@ -147,9 +147,9 @@ const Corner = styled.div`
 const Panel = styled.div`
   width: 100%; max-width: 460px; text-align: center;
   padding: 40px 34px 34px; background: ${t.color.glass};
-  border: 1px solid ${t.color.edge}; border-radius: 26px;
+  border: 1px solid ${t.color.edge}; border-radius: 14px;
   -webkit-backdrop-filter: ${t.blur}; backdrop-filter: ${t.blur}; box-shadow: ${t.shadow};
-  .mark { display: block; margin: 0 auto 20px; border-radius: 15px; box-shadow: 0 14px 30px -16px rgba(14, 18, 34, 0.6); }
+  .mark { display: block; margin: 0 auto 20px; border-radius: 14px; box-shadow: none; }
   h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.03em; margin: 0 0 10px; }
   p { font-size: 14px; color: ${t.color.text2}; margin: 0 0 26px; line-height: 1.6; }
   .pick { display: flex; width: 100%; margin: -10px 0 22px; }
@@ -159,18 +159,18 @@ const Panel = styled.div`
   button { font-family: inherit; }
   .row button {
     display: inline-flex; align-items: center; gap: 6px;
-    border-radius: ${t.radiusPill}; font-size: 13.5px; font-weight: 650; min-height: 42px; padding: 0 22px; cursor: pointer;
+    border-radius: ${t.radiusControl}; font-size: 13.5px; font-weight: 650; min-height: 42px; padding: 0 22px; cursor: pointer;
   }
   .connect {
     margin-top: 18px;
   }
   .primary {
     background: ${t.color.accent}; color: ${t.color.onAccent}; border: 1px solid transparent;
-    box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+    box-shadow: none;
     &:hover { background: ${t.color.accentHover}; }
   }
   @media (max-width: 520px) {
-    padding: 30px 20px 24px; border-radius: 22px;
+    padding: 30px 20px 24px; border-radius: 14px;
     .row button { flex: 1 1 100%; justify-content: center; }
   }
 `;

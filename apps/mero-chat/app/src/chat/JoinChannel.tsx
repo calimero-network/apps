@@ -62,9 +62,9 @@ export const MessageJoinWrapper = styled.div`
   }
   .join-button {
     cursor: pointer;
-    background-color: var(--glass-ink);
-    color: var(--glass-on-ink);
-    border-radius: 999px;
+    background-color: var(--glass-primary);
+    color: var(--glass-on-primary);
+    border-radius: var(--glass-radius-control);
     font-family: var(--glass-font);
     font-size: 14px;
     font-style: normal;

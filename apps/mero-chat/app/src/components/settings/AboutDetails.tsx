@@ -17,7 +17,7 @@ interface AboutDetailsProps {
 const InfoCard = styled.div`
   background: color-mix(in srgb, var(--glass-ink) 3%, transparent);
   border: 1px solid color-mix(in srgb, var(--glass-ink) 7%, transparent);
-  border-radius: 10px;
+  border-radius: 8px;
   overflow: hidden;
   margin-bottom: 0.75rem;
 `;
@@ -55,7 +55,7 @@ const ActionButton = styled.button<{ $danger?: boolean }>`
   padding: 0.6rem 0.875rem;
   background: rgba(255, 59, 59, 0.07);
   border: 1px solid rgba(255, 59, 59, 0.2);
-  border-radius: 10px;
+  border-radius: 8px;
   color: var(--glass-bad-ink);
   font-size: 0.8rem;
   font-weight: 600;

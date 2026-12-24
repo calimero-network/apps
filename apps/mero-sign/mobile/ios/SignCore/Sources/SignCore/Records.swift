@@ -1,7 +1,7 @@
 import Foundation
 import MeroKit
 
-// The contract's answers, as Hyperfeed Sign's component ABI (`logic/res/abi.json`) declares them:
+// The contract's answers, as Calimero Sign's component ABI (`logic/res/abi.json`) declares them:
 // camelCase fields, u64s as decimal strings, ids as account-id strings. The calls and the answer
 // types are the generated `SignClient` (`Generated/`, `scripts/mobile-codegen.sh` at the repo root).
 
@@ -10,13 +10,13 @@ extension SignClient {
     public static let views: Set<String> = [
         "getContextDetails", "getContextId", "getDocumentSignatures", "getIdentityMapping",
         "getSharedIdentity", "getUserPermission", "hasConsented", "isDefaultPrivateContext", "listDocuments",
-        "listJoinedContexts", "listParticipants", "listSignatures", "resolvePrivateIdentity",
+        "listJoinedContexts", "listParticipants", "listSignatures", "myFeed", "resolvePrivateIdentity",
         "searchDocumentByEmbedding", "whoami",
     ]
     /// The contract's calls, by ABI name.
     public static let calls: Set<String> = [
-        "addParticipant", "createSignature", "deleteDocument", "deleteSignature", "joinSharedContext",
-        "leaveSharedContext", "markParticipantSigned", "registerSelfAsParticipant", "removeParticipant",
+        "addParticipant", "connectFeed", "createSignature", "deleteDocument", "deleteSignature",
+        "disconnectFeed", "feedClosed", "joinSharedContext", "leaveSharedContext", "markParticipantSigned", "registerSelfAsParticipant", "removeParticipant",
         "setConsent", "setParticipantPermission", "setup", "signDocument", "uploadDocument",
     ]
 }

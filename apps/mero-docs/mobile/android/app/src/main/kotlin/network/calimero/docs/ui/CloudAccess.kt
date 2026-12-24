@@ -151,7 +151,7 @@ private fun Field(
             singleLine = true,
             placeholder = { Text(placeholder, style = DocsTheme.body(16, color = DocsTheme.faint)) },
             keyboardOptions = KeyboardOptions(keyboardType = keyboard, autoCorrectEnabled = false),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(8.dp),
             colors =
                 OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = DocsTheme.surface,

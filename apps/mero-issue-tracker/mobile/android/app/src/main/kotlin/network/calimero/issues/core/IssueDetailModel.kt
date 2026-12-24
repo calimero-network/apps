@@ -8,16 +8,17 @@ import network.calimero.issues.contract.IssueView
 import network.calimero.issues.generated.IssueTrackerClient
 import kotlin.coroutines.cancellation.CancellationException
 
-/** The Edit sheet's four sections. */
+/** The Edit sheet's title and text. Only the title is needed. */
 data class SectionsDraft(
+    val title: String,
     val summary: String,
     val impact: String,
     val repro: String,
     val resolution: String,
 ) {
-    constructor(issue: IssueView) : this(issue.summary, issue.impact, issue.repro, issue.resolutionCriteria)
+    constructor(issue: IssueView) : this(issue.title, issue.summary, issue.impact, issue.repro, issue.resolutionCriteria)
 
-    val isValid: Boolean get() = listOf(summary, impact, repro, resolution).all { it.isNotBlank() }
+    val isValid: Boolean get() = title.isNotBlank()
 }
 
 /** Everything the issue screen shows. */
@@ -31,7 +32,7 @@ data class IssueDetailState(
     val isGone: Boolean = false,
 )
 
-/** One issue: its four sections, properties, comment thread, and every write on it. */
+/** One issue: what it says, its properties, comment thread, and every write on it. */
 class IssueDetailModel(
     private val client: IssueTrackerClient,
     val issueId: String,
@@ -77,6 +78,17 @@ class IssueDetailModel(
     suspend fun setStatus(status: String) {
         if (status == _state.value.issue?.status) return
         perform { it.setStatus(issueId, status) }
+    }
+
+    suspend fun setKind(kind: String) {
+        if (kind == _state.value.issue?.kind) return
+        perform { it.setKind(issueId, kind) }
+    }
+
+    /** `YYYY-MM-DD`, or null for no due date. */
+    suspend fun setDue(due: String?) {
+        if (due == _state.value.issue?.due) return
+        perform { it.setDue(issueId, due) }
     }
 
     suspend fun setPriority(priority: String) {
@@ -132,14 +144,15 @@ class IssueDetailModel(
         perform { it.deleteComment(commentId) }
     }
 
-    /** Save the sections that changed (`set_summary`, `set_impact`, `set_repro`, `set_resolution_criteria`). */
+    /** Save the title and the text that changed; text left empty is cleared. */
     suspend fun saveSections(draft: SectionsDraft): Boolean {
         val issue = _state.value.issue ?: return false
         if (!draft.isValid) {
-            update { copy(notice = "All four sections are required.") }
+            update { copy(notice = "Give the issue a title.") }
             return false
         }
         return perform { c ->
+            if (draft.title.trim() != issue.title) c.setTitle(issueId, draft.title.trim())
             if (draft.summary.trim() != issue.summary) c.setSummary(issueId, draft.summary.trim())
             if (draft.impact.trim() != issue.impact) c.setImpact(issueId, draft.impact.trim())
             if (draft.repro.trim() != issue.repro) c.setRepro(issueId, draft.repro.trim())
@@ -162,7 +175,7 @@ class IssueDetailModel(
         }
     }
 
-    fun fixPrompt(repoUrl: String?): String? = _state.value.issue?.let { TrackerFormat.fixPrompt(it, repoUrl) }
+    fun prompt(link: String?): String? = _state.value.issue?.let { TrackerFormat.prompt(it, link) }
 
     fun dismissNotice() = update { copy(notice = null) }
 

@@ -1,4 +1,4 @@
-//! Mero Calendar: shared team calendars, private events and booking links, on
+//! Calimero Calendar: shared team calendars, private events and booking links, on
 //! core's component SDK (`calimero-sdk`).
 //!
 //! An app instance is one calendar; the organization it lives in (a team) decides
@@ -37,6 +37,7 @@
 //! shared event is now readable only by its owner and its peers: in v1 every
 //! member's node held every shared event, and `get_events` was only a filter.
 
+use calimero_feed_link as feed_link;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -162,6 +163,18 @@ pub struct Member {
 
 // ── State ────────────────────────────────────────────────────────────────────
 
+/// Where the caller's alerts go, as `myFeed` returns it to them alone: enough to
+/// connect their other calendars to the same feed.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct MyFeed {
+    pub feed: String,
+    pub code: String,
+    /// When it lapses unless they keep using this app: ms since the epoch.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub until: u64,
+}
+
 #[app::state(version = 1)]
 pub struct CalendarState {
     /// Shared events by id, looked up by owner.
@@ -180,6 +193,8 @@ pub struct CalendarState {
     booking_links: UnorderedMap<(String, String), BookingLinkState>,
     /// Display names by account.
     members: UnorderedMap<String, MemberState>,
+    /// Account → the Hyperfeed feed its invitations and bookings are also sent to.
+    feeds: UnorderedMap<String, feed_link::Link>,
 }
 
 #[app::error]
@@ -232,6 +247,15 @@ fn caller() -> app::Result<String> {
         Caller::Public | Caller::System | Caller::App(_) | Caller::Visitor { .. } => {
             Err(AppError::login_required())
         }
+    }
+}
+
+/// The account itself, not a key acting for it: a booking guest holds a key of
+/// the owner's, and must not say where the owner's alerts go.
+fn person() -> app::Result<String> {
+    match env::caller() {
+        Caller::Account(account) => Ok(account),
+        _ => Err(AppError::login_required()),
     }
 }
 
@@ -375,6 +399,7 @@ impl CalendarState {
             Event::CalendarEventCreated { id: id.clone() },
             audience(&owner, &[], &peers),
         )?;
+        self.alert_peers(&owner, &id, &peers, &News::Invited)?;
         Ok(id)
     }
 
@@ -388,7 +413,7 @@ impl CalendarState {
         event_data: UpdateCalendarEvent,
     ) -> app::Result<String> {
         let owner = caller()?;
-        self.require_owner(&event_id, &owner)?;
+        let old = self.require_owner(&event_id, &owner)?;
         let before = self.event_peers.get(&event_id)?.unwrap_or_default();
         let after = match event_data.peers.clone() {
             Some(peers) => clean_peers(peers)?,
@@ -425,14 +450,18 @@ impl CalendarState {
             },
             audience(&owner, &before, &after),
         )?;
+        let (stayed, new): (Vec<_>, Vec<_>) = after.into_iter().partition(|p| before.contains(p));
+        self.alert_peers(&owner, &event_id, &new, &News::Invited)?;
+        self.alert_peers(&owner, &event_id, &stayed, &News::Moved(old.start, old.end))?;
         Ok(event_id)
     }
 
     /// Delete a shared event; only its owner may. Answers the id.
     pub fn delete_event(&mut self, event_id: String) -> app::Result<String> {
         let owner = caller()?;
-        self.require_owner(&event_id, &owner)?;
+        let _ = self.require_owner(&event_id, &owner)?;
         let before = self.event_peers.get(&event_id)?.unwrap_or_default();
+        self.alert_peers(&owner, &event_id, &before, &News::Cancelled)?;
         let _ = self.events.remove(&event_id)?;
         self.set_peers(&event_id, &before, &[])?;
         let _ = self.event_peers.remove(&event_id)?;
@@ -536,6 +565,7 @@ impl CalendarState {
             },
             audience(&owner, &[], &peers),
         )?;
+        self.alert_peers(&owner, &event_id, &peers, &News::Invited)?;
         Ok(event_id)
     }
 
@@ -700,6 +730,7 @@ impl CalendarState {
         link.booking = Some(state);
         let _ = self.booking_links.insert(&key, &link)?;
         env::log("a booking link booked a meeting");
+        self.alert_booking(&key, &link, "booked")?;
         Ok(view)
     }
 
@@ -732,6 +763,7 @@ impl CalendarState {
         let view = state.view();
         link.booking = Some(state);
         let _ = self.booking_links.insert(&key, &link)?;
+        self.alert_booking(&key, &link, "moved")?;
         Ok(view)
     }
 
@@ -753,20 +785,243 @@ impl CalendarState {
             .remove(&(owner, state.event_id.clone()))?;
         link.status = LinkStatus::Cancelled;
         let _ = self.booking_links.insert(&key, &link)?;
+        self.alert_booking(&key, &link, "cancelled")
+    }
+
+    // ── the person's Hyperfeed feed ──────────────────────────────────────────
+
+    /// Sends what needs the caller here (an event they are invited to, a change to
+    /// it, a booking) to their Hyperfeed feed too, from now on. `feed` and `code` come
+    /// from the feed; `name` is this calendar's, as the feed lists it; `team` is the
+    /// team that gives the caller the calendar, checked before every alert, and
+    /// `null` where everyone in the organization has it.
+    pub fn connect_feed(
+        &mut self,
+        feed: String,
+        code: String,
+        name: String,
+        team: Option<String>,
+    ) -> app::Result<()> {
+        let me = person()?;
+        if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
+            return Err(invalid("you are not in that team"));
+        }
+        let link =
+            feed_link::Link::new(feed, code, &name, team, env::time_now()).map_err(invalid)?;
+        if let Some(old) = self.feeds.insert(&me, &link)? {
+            if old.feed != link.feed {
+                env::xcall(&old.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            }
+        }
+        env::xcall(
+            &link.feed,
+            feed_link::CONNECT,
+            &feed_link::connect_args(&link),
+        )
+    }
+
+    /// Stops sending the caller's alerts to their feed.
+    pub fn disconnect_feed(&mut self) -> app::Result<()> {
+        if let Some(link) = self.feeds.remove(&person()?)? {
+            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+        }
+        Ok(())
+    }
+
+    /// The feed the caller's alerts go to; `null` when none, or when it lapsed.
+    #[app::view]
+    pub fn my_feed(&self) -> app::Result<Option<MyFeed>> {
+        let link = self.feeds.get(&person()?)?;
+        Ok(link.filter(|l| l.live(env::time_now())).map(|l| MyFeed {
+            feed: l.feed,
+            code: l.code,
+            until: l.until,
+        }))
+    }
+
+    /// A feed's owner disconnected it there: stop sending to it.
+    #[app::allow(app = "*")]
+    pub fn feed_closed(&mut self) -> app::Result<()> {
+        let Caller::App(feed) = env::caller() else {
+            return Err(invalid("only a feed says this"));
+        };
+        let gone: Vec<String> = self
+            .feeds
+            .iter()
+            .filter_map(|entry| match entry {
+                Ok((who, link)) => (link.feed == feed).then_some(Ok(who)),
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<Result<_, _>>()?;
+        for who in gone {
+            let _ = self.feeds.remove(&who)?;
+        }
         Ok(())
     }
 }
 
 // ── Helpers (not methods) ────────────────────────────────────────────────────
 
+/// What a shared event's peers are told.
+enum News {
+    Invited,
+    /// From this start and end; only a new time is news.
+    Moved(String, String),
+    Cancelled,
+}
+
+/// A stored time as ISO 8601 UTC, or as it is when it is in no format known here.
+fn iso(text: &str) -> String {
+    booking::parse_event_time_ms(text)
+        .and_then(|ms| u64::try_from(ms).ok())
+        .map_or_else(|| text.to_owned(), booking::format_iso_utc)
+}
+
 impl CalendarState {
+    /// The feed `who`'s alerts go to, while they may still see this calendar: not for
+    /// what they did themselves (`by`; `None` for a booking's guest).
+    fn feed_of(&self, who: &String, by: Option<&str>) -> app::Result<Option<feed_link::Link>> {
+        if by == Some(who.as_str()) || env::org_role(who).is_none() {
+            return Ok(None);
+        }
+        let link = self.feeds.get(who)?;
+        Ok(link.filter(|l| {
+            l.live(env::time_now()) && l.team.as_ref().is_none_or(|t| env::in_team(who, t))
+        }))
+    }
+
+    /// Renews `who`'s link to their feed: they just used the calendar, so they still reach it.
+    fn keep_feed(&mut self, who: &String) -> app::Result<()> {
+        let now = env::time_now();
+        if let Some(link) = self.feeds.get(who)?.and_then(|l| l.renewed(now)) {
+            let _ = self.feeds.insert(who, &link)?;
+        }
+        Ok(())
+    }
+
+    /// Tells `peers`' feeds about the owner's event. One that is over is not news.
+    fn alert_peers(
+        &mut self,
+        owner: &String,
+        event_id: &String,
+        peers: &[String],
+        news: &News,
+    ) -> app::Result<()> {
+        self.keep_feed(owner)?;
+        let Some(event) = self.events.get(event_id)? else {
+            return Ok(());
+        };
+        let now = env::time_now();
+        let over = booking::parse_event_time_ms(&event.end)
+            .and_then(|ms| u64::try_from(ms).ok())
+            .is_some_and(|end| end <= now);
+        let (name, title, kind) = match news {
+            News::Invited => (
+                "CalendarEventCreated",
+                format!("Invited you to {}", event.title),
+                feed_link::Kind::Invite,
+            ),
+            News::Moved(start, end) => {
+                if iso(start) == iso(&event.start) && iso(end) == iso(&event.end) {
+                    return Ok(());
+                }
+                (
+                    "CalendarEventEdited",
+                    format!("Moved {}", event.title),
+                    feed_link::Kind::Change,
+                )
+            }
+            News::Cancelled => (
+                "CalendarEventDeleted",
+                format!("Cancelled {}", event.title),
+                feed_link::Kind::Change,
+            ),
+        };
+        if over {
+            return Ok(());
+        }
+        let mut sent = 0;
+        for who in peers {
+            let Some(link) = self.feed_of(who, Some(owner))? else {
+                continue;
+            };
+            if sent == feed_link::MAX_ALERTS {
+                break;
+            }
+            sent += 1;
+            let note = feed_link::Note {
+                // Moved again, or invited back, is news again.
+                key: format!("{event_id}:{name}:{now}"),
+                event: name,
+                kind,
+                title: title.clone(),
+                body: event.description.clone(),
+                // Names live in the organization: the feed reads it from `from_id`.
+                from: String::new(),
+                place: link.name.clone(),
+                needs_you: true,
+                fields: serde_json::json!({
+                    "from_id": owner, "what": event.title, "when": iso(&event.start),
+                    "where": link.name,
+                    // Where its row opens.
+                    "item": event_id,
+                }),
+                // Nothing to answer with: this calendar has no accepting or declining.
+                reply: None,
+            };
+            env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))?;
+        }
+        Ok(())
+    }
+
+    /// Tells the link's owner what its guest did: `booked`, `moved` or `cancelled` the meeting.
+    fn alert_booking(
+        &mut self,
+        (owner, link_id): &(String, String),
+        booked: &BookingLinkState,
+        did: &str,
+    ) -> app::Result<()> {
+        // The guest acts with the owner's key; the owner trying their own link is no news.
+        let by = match env::caller() {
+            Caller::Account(account) => Some(account),
+            _ => None,
+        };
+        let Some(link) = self.feed_of(owner, by.as_deref())? else {
+            return Ok(());
+        };
+        let Some(meeting) = &booked.booking else {
+            return Ok(());
+        };
+        let mut body = meeting.guest_email.clone();
+        if did == "booked" && !meeting.guest_note.is_empty() {
+            body = format!("{body}\n{}", meeting.guest_note);
+        }
+        let note = feed_link::Note {
+            key: format!("{link_id}:{did}:{}", env::time_now()),
+            event: "Booking",
+            kind: feed_link::Kind::Change,
+            title: format!("{} {did} {}", meeting.guest_name, booked.title),
+            body: body.clone(),
+            from: meeting.guest_name.clone(),
+            place: link.name.clone(),
+            needs_you: true,
+            fields: serde_json::json!({
+                "from": meeting.guest_name, "what": booked.title,
+                "when": booking::format_iso_utc(meeting.start_ms),
+                "summary": body, "where": link.name, "item": meeting.event_id,
+            }),
+            reply: None,
+        };
+        env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))
+    }
+
     /// `NotFound` when there is no shared event `id`, `Forbidden` when it is
-    /// someone else's.
-    fn require_owner(&self, id: &str, caller: &str) -> app::Result<()> {
+    /// someone else's; the event when it is theirs.
+    fn require_owner(&self, id: &str, caller: &str) -> app::Result<SharedEvent> {
         match self.events.get(id)? {
             None => Err(Error::NotFound { id: id.to_owned() }.into()),
             Some(event) if event.owner != caller => Err(Error::Forbidden.into()),
-            Some(_) => Ok(()),
+            Some(event) => Ok(event),
         }
     }
 

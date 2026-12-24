@@ -33,7 +33,7 @@
 
   &__number {
     font-size: 20px;
-    font-weight: 650;
+    font-weight: 600;
     letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
     border-radius: 999px;
@@ -58,7 +58,7 @@
     &_today {
       background-color: var(--accent-fill);
       color: var(--accent-text);
-      box-shadow: 0 8px 18px -10px rgba(14, 18, 34, 0.55);
+      box-shadow: none;
     }
   }
 }

@@ -14,7 +14,7 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: ['Figtree', 'Inter Variable', 'Inter', 'system-ui', 'sans-serif'],
+        sans: ['Inter Tight Variable', 'Inter Tight', 'system-ui', 'sans-serif'],
         mono: ['JetBrains Mono Variable', 'JetBrains Mono', 'monospace'],
       },
       colors: {

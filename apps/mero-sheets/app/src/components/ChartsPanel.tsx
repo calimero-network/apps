@@ -113,7 +113,7 @@ const Form = styled.div`
   .row { display: flex; gap: 8px; }
   select, input { padding: 7px 9px; font-size: 13px; color: ${C.ink}; background: var(--glass-sunken); border: 1px solid var(--glass-line); border-radius: 8px; }
   input { flex: 1; min-width: 0; }
-  button { padding: 7px 14px; font-size: 13px; font-weight: 600; border-radius: 999px; cursor: pointer; color: var(--glass-on-ink); background: var(--glass-ink); border: none; }
+  button { padding: 7px 14px; font-size: 13px; font-weight: 600; border-radius: var(--glass-radius-control); cursor: pointer; color: var(--glass-on-primary); background: var(--glass-primary); border: none; }
   button:disabled { opacity: 0.5; cursor: default; }
   .err { margin: 8px 0 0; color: ${C.danger}; }
 `;

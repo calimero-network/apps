@@ -26,8 +26,8 @@ struct SignInView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     VStack(alignment: .leading, spacing: 14) {
-                        AppMark(size: 64)
-                        Text("Hyperfeed Calendar").font(Theme.heading(34)).foregroundStyle(Theme.ink)
+                        BrandMark(size: 64)
+                        Text("Calimero Calendar").font(Theme.heading(34)).foregroundStyle(Theme.ink)
                         Text("Shared team calendars and truly private events.")
                             .font(Theme.body(17)).foregroundStyle(Theme.muted)
                     }
@@ -81,7 +81,7 @@ struct SignInView: View {
             }
 
             Button(action: submit) {
-                if busy { ProgressView().tint(Theme.ink) } else { Text(primaryTitle) }
+                if busy { ProgressView().tint(Theme.onAccent) } else { Text(primaryTitle) }
             }
             .buttonStyle(PrimaryButtonStyle())
             .disabled(busy || !canSubmit)
@@ -184,7 +184,7 @@ private struct FeatureRow: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 36, height: 36)
-                .background(Theme.lime.opacity(0.35), in: RoundedRectangle(cornerRadius: 9))
+                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(Theme.body(15, .semibold)).foregroundStyle(Theme.ink)
                 Text(text).font(Theme.body(14)).foregroundStyle(Theme.muted)

@@ -29,14 +29,16 @@ interface Props {
   viewport: { zoom: number; panX: number; panY: number };
   /** Viewers can read comments/replies but not post or delete them. */
   readOnly?: boolean;
+  /** The comment open from the start: the one the link named. */
+  initialOpenId?: string | null;
 }
 
 export default function CommentsOverlay({
   contextId, comments, myIdentity, members = [], teamName, addingComment,
   onCommentAdded, onCommentDeleted, onReplyAdded, onReplyDeleted,
-  onCancelAdd, viewport, readOnly = false,
+  onCancelAdd, viewport, readOnly = false, initialOpenId = null,
 }: Props) {
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialOpenId);
   const [replyText, setReplyText] = useState("");
   const [pendingPos, setPendingPos] = useState<{ x: number; y: number } | null>(null);
   const [addText, setAddText] = useState("");

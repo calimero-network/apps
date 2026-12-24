@@ -28,9 +28,9 @@ struct DealActionsSheet: View {
                                     HStack {
                                         Image(systemName: stage.id == deal.stageId ? "largecircle.fill.circle" : "circle")
                                             .foregroundStyle(stage.id == deal.stageId ? Palette.ink : Palette.ink3)
-                                        Text(stage.name).font(.body.weight(.medium)).foregroundStyle(Palette.ink)
+                                        Text(stage.name).font(.brand(.body, .medium)).foregroundStyle(Palette.ink)
                                         Spacer()
-                                        Text("\(stage.probability)%").font(.subheadline).foregroundStyle(Palette.ink3)
+                                        Text("\(stage.probability)%").font(.brand(.subheadline)).foregroundStyle(Palette.ink3)
                                     }
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: 48)
@@ -76,7 +76,7 @@ struct DealActionsSheet: View {
     private var lostReason: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Why was “\(deal.title)” lost? It helps the whole team see patterns.")
-                .font(.subheadline).foregroundStyle(Palette.ink2)
+                .font(.brand(.subheadline)).foregroundStyle(Palette.ink2)
             FlowChips(items: LostReasons.common, selected: reason) { reason = $0 }
             Field(label: "Reason", placeholder: "Optional", text: $reason)
             Button {
@@ -180,7 +180,7 @@ struct DealEditorSheet: View {
             Field(label: "Title", placeholder: "What are you selling, to whom?", text: $draft.title)
             Field(label: "Value (\(model.currency))", placeholder: "e.g. 12k", text: $draft.value, keyboard: .decimalPad)
             if draft.parsedValue == nil {
-                Text(CrmError.invalidValue.errorDescription ?? "").font(.footnote).foregroundStyle(Palette.danger)
+                Text(CrmError.invalidValue.errorDescription ?? "").font(.brand(.footnote)).foregroundStyle(Palette.danger)
             }
             Field(label: "Organization", placeholder: "Company", text: $draft.organization)
             PickerField(label: "Contact person", value: contactLabel) {
@@ -224,13 +224,13 @@ struct DealEditorSheet: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 Toggle(isOn: $draft.hasClose) {
-                    Text("Expected close").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink2)
+                    Text("Expected close").font(.brand(.subheadline, .semibold)).foregroundStyle(Palette.ink2)
                 }
                 .tint(Palette.good)
                 if draft.hasClose {
                     DatePicker("Close date", selection: $draft.expectedClose, displayedComponents: .date)
                         .datePickerStyle(.compact)
-                        .font(.subheadline)
+                        .font(.brand(.subheadline))
                 }
             }
             Field(label: "Source", placeholder: "Referral, inbound…", text: $draft.source)
@@ -294,7 +294,7 @@ struct ActivitySheet: View {
             title: "Schedule", action: "Schedule", busy: busy, enabled: draft.isValid, onAction: save
         ) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Type").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink2)
+                Text("Type").font(.brand(.subheadline, .semibold)).foregroundStyle(Palette.ink2)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(ActivityKind.allCases) { kind in
@@ -315,15 +315,15 @@ struct ActivitySheet: View {
                 }
             }
             DatePicker("Due", selection: $draft.due, displayedComponents: [.date, .hourAndMinute])
-                .font(.subheadline.weight(.semibold))
+                .font(.brand(.subheadline, .semibold))
                 .foregroundStyle(Palette.ink2)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Note").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink2)
+                Text("Note").font(.brand(.subheadline, .semibold)).foregroundStyle(Palette.ink2)
                 TextField("Optional", text: $draft.note, axis: .vertical)
                     .lineLimit(2...6)
                     .padding(12)
-                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
             }
         }
         .presentationDetents([.large])
@@ -356,10 +356,10 @@ struct EmailDraftSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Card {
-                        Text("SUBJECT").font(.caption2.weight(.semibold)).tracking(0.5).foregroundStyle(Palette.ink3)
-                        Text(email.subject).font(.headline).foregroundStyle(Palette.ink).textSelection(.enabled)
+                        Text("SUBJECT").font(.brand(.caption2, .semibold)).tracking(0.5).foregroundStyle(Palette.ink3)
+                        Text(email.subject).font(.brand(.headline)).foregroundStyle(Palette.ink).textSelection(.enabled)
                         Divider()
-                        Text(email.body).font(.subheadline).foregroundStyle(Palette.ink).textSelection(.enabled)
+                        Text(email.body).font(.brand(.subheadline)).foregroundStyle(Palette.ink).textSelection(.enabled)
                     }
                     Button {
                         UIPasteboard.general.string = "Subject: \(email.subject)\n\n\(email.body)"

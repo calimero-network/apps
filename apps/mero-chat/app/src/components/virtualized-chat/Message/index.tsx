@@ -46,7 +46,7 @@ const ActionsContainerMobile = styled.div<{ $addPadding: boolean }>`
 
 const MessageContainer = styled.div<{ $editmode: boolean; $focused?: boolean }>`
   width: 100%;
-  border-radius: 16px;
+  border-radius: 14px;
   box-sizing: border-box;
   padding: 6px 0;
   position: relative;
@@ -140,7 +140,7 @@ export const MessageText = styled.div<MessageTextProps>`
   margin-left: 40px;
   margin-top: 4px;
   padding: 8px 14px;
-  border-radius: 4px 18px 18px 18px;
+  border-radius: 4px 14px 14px 14px;
   background-color: var(--chat-card);
   box-shadow: var(--chat-card-shadow);
   color: var(--glass-ink);
@@ -176,7 +176,7 @@ export const MessageText = styled.div<MessageTextProps>`
   .mention {
     background-color: color-mix(in srgb, var(--glass-accent) 12%, transparent);
     color: var(--glass-accent);
-    border-radius: 10px;
+    border-radius: 8px;
   }
 
   .msg-content p {
@@ -203,7 +203,7 @@ export const MessageText = styled.div<MessageTextProps>`
   .msg-content pre {
     background: var(--glass-sunken);
     padding: 8px;
-    border-radius: 10px;
+    border-radius: 8px;
     overflow: auto;
   }
   .msg-content blockquote {

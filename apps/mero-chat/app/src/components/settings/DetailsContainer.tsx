@@ -3,6 +3,8 @@ import styled from "styled-components";
 import { PublicLinksSetting, usePublicLinks } from "@calimero-apps/share-links";
 import "@calimero-apps/share-links/share-links.css";
 import { readPublicLinks, setPublicLinks } from "../../api/publicLinks";
+import RevokeAllLinks from "../../chat/RevokeAllLinks";
+import { useMyChannelRole } from "../../hooks/useMyChannelRole";
 import AboutDetails from "./AboutDetails";
 import MemberDetails from "./MemberDetails";
 import type { ChannelMeta } from "../../types/Common";
@@ -48,7 +50,7 @@ const ChannelHeader = styled.div`
 const ChannelIconWrap = styled.div`
   width: 28px;
   height: 28px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--glass-accent) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--glass-accent) 18%, transparent);
   display: flex;
@@ -83,6 +85,7 @@ const PublicLinksBox = styled.div`
 /** Whether people outside the workspace can open links to this conversation's files; changed on the node's page. */
 function PublicLinksRow({ contextId }: { contextId: string }) {
   const links = usePublicLinks(contextId, readPublicLinks);
+  const role = useMyChannelRole(contextId, getContextIdentity() ?? undefined);
   return (
     <PublicLinksBox>
       <PublicLinksSetting
@@ -93,6 +96,7 @@ function PublicLinksRow({ contextId }: { contextId: string }) {
           links.reload();
         }}
       />
+      {role && <RevokeAllLinks contextId={contextId} role={role} />}
     </PublicLinksBox>
   );
 }

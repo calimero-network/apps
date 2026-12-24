@@ -24,7 +24,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,7 +32,7 @@ import kotlinx.coroutines.launch
 import network.calimero.chat.app.ApprovalsModel
 
 /**
- * What waits for the person's approval (an update of Mero Chat, a node release). "Review" first
+ * What waits for the person's approval (an update of Calimero Chat, a node release). "Review" first
  * shows the request's confirmation code, then opens the node's consent page in a Custom Tab, which
  * shows the same code. Nothing shows when there is nothing to approve. (Swift `ApprovalsCard`.)
  */
@@ -86,7 +85,7 @@ fun ApprovalsCard(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         shown,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace, letterSpacing = 1.sp),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = Brand.mono, letterSpacing = 1.sp),
                         modifier = Modifier.testTag("confirmationCode"),
                     )
                     Text(

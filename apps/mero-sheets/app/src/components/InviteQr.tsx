@@ -11,6 +11,6 @@ export default function InviteQr({ link }: { link: string }) {
 
 const Qr = styled.div`
   width: 120px; height: 120px; margin: 12px auto 0; padding: 6px;
-  background: #fff; border: 1px solid ${C.line}; border-radius: 12px;
+  background: #fff; border: 1px solid ${C.line}; border-radius: 8px;
   svg { width: 100%; height: 100%; display: block; }
 `;

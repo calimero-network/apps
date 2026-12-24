@@ -94,6 +94,13 @@ pub use checkpoint::{
     MAX_CHECKPOINT_ENTRY, MAX_CHECKPOINT_TEXT,
 };
 
+// The typed client of the feed's Confidential Inference (`uses.inference` in Cargo.toml).
+app::uses!();
+
+/// Its own thinking, on Confidential Inference.
+mod ai;
+use ai::{AiJob, AiRequest, AiState, AiView};
+
 mod brief;
 pub use brief::{
     Autorun, AutorunView, Situation, SituationInput, SituationView, AUTORUN_FIRED, AUTORUN_SETTLED,
@@ -118,10 +125,16 @@ pub use memo::{
 };
 
 mod actions;
+
 pub use actions::{
     ActionDef, ActionModeView, ActionRule, ActionSet, ActionSetView, ACTION_MODES, MAX_ACTIONS,
     MAX_ACTION_METHODS,
 };
+
+/// Your Calimero apps connected to this feed: what they send you, and how it
+/// answers in them.
+mod connections;
+use connections::{AppNote, ConnectCode, Connection, ConnectionView};
 mod links;
 pub use links::{
     split_subject, Link, LinkInput, LinkView, FROM_SUBJECT, LINK_BY, MAX_LINKS, TASK_SUBJECT,
@@ -941,6 +954,8 @@ pub struct FeedItem {
     pub body: String,
     pub at: u64,
     pub needs_you: bool,
+    /// A notification that needed you until you answered it or marked it read.
+    pub settled_by_you: bool,
     /// The current status and its note: an action's (`pending` … `done`) or a
     /// notification's (`received`, `answered`, `delivered`, `failed`).
     pub status: String,
@@ -1275,11 +1290,23 @@ pub struct Hyperfeed {
     /// Proposals that go ahead at a set time unless you stop them, by the
     /// action's id. See [`brief`].
     autoruns: Map<Autorun>,
+    /// The app instances that send this feed what needs you, by app id. See [`connections`].
+    connections: Map<Connection>,
+    /// The code each kind of app connects with, by app key.
+    connect_codes: Map<ConnectCode>,
+    /// Whether the model works for this feed, under `main`. See [`ai`].
+    ai: Map<AiState>,
+    /// The chains it is working on, by chain id.
+    ai_jobs: Map<AiJob>,
+    /// What it was asked, by Confidential Inference's request id.
+    ai_requests: Map<AiRequest>,
 }
 
 /// Every event is a nudge to re-read the feed; none carries the row itself.
 #[app::event]
 pub enum Event {
+    /// Hyperfeed's own thinking changed: re-read `ai`.
+    AiChanged,
     ActionRecorded {
         id: String,
         status: String,
@@ -1375,6 +1402,7 @@ pub enum Event {
 /// What the methods emit, borrowed from what they hold; [`Event`] is what goes
 /// on the wire. v1's `Event<'a>`, kept so each emit reads as it did.
 pub enum Ev<'a> {
+    AiChanged,
     ActionRecorded {
         id: &'a str,
         status: &'a str,
@@ -1465,6 +1493,7 @@ impl From<Ev<'_>> for Event {
                 status: status.to_owned(),
             },
             Ev::NotificationsSeen { count } => Event::NotificationsSeen { count },
+            Ev::AiChanged => Event::AiChanged,
             Ev::SettingsChanged => Event::SettingsChanged,
             Ev::MessagePosted { id, chain, from } => Event::MessagePosted {
                 id: id.to_owned(),
@@ -1537,6 +1566,8 @@ impl Hyperfeed {
     /// (`env::app_owner()`); nothing is stored until something happens.
     #[app::init]
     pub fn init() -> app::Result<Self> {
+        // Best effort: `ai` says it again if this did not land.
+        ai::allow_model();
         Ok(Self::load())
     }
 
@@ -1807,6 +1838,17 @@ impl Hyperfeed {
         n.needs_you && !n.seen
     }
 
+    /// It needed you, and you answered it (or, with nothing to answer, saw it).
+    fn notification_settled_by_you(n: &Notification) -> bool {
+        if !n.ask.kind.is_empty() {
+            return matches!(
+                current(&n.history).status.as_str(),
+                STATUS_ANSWERED | STATUS_DELIVERED
+            );
+        }
+        n.needs_you && n.seen
+    }
+
     fn action_item(a: &Action) -> FeedItem {
         let now = current(&a.history);
         FeedItem {
@@ -1822,6 +1864,7 @@ impl Hyperfeed {
             body: a.body.clone(),
             at: a.created_at,
             needs_you: Self::action_needs_you(a),
+            settled_by_you: false,
             status: now.status.clone(),
             status_at: now.at,
             note: now.note.clone(),
@@ -1920,6 +1963,7 @@ impl Hyperfeed {
             body: n.body.clone(),
             at: n.created_at,
             needs_you: Self::notification_needs_you(n),
+            settled_by_you: Self::notification_settled_by_you(n),
             status: now.status.clone(),
             status_at: now.at,
             note: now.note.clone(),
@@ -2036,6 +2080,7 @@ impl Hyperfeed {
             body: m.text.clone(),
             at: m.created_at,
             needs_you: false,
+            settled_by_you: false,
             status: now.status.clone(),
             status_at: now.at,
             note: now.note.clone(),
@@ -2411,6 +2456,9 @@ impl Hyperfeed {
             chain: &item.chain,
             from: &item.from,
         })?;
+        if item.from == FROM_YOU {
+            self.want_ai(&item.chain)?;
+        }
         Ok(item)
     }
 
@@ -2722,6 +2770,17 @@ impl Hyperfeed {
         headline: Option<String>,
     ) -> app::Result<FeedItem> {
         self.require_agent()?;
+        self.post_as_agent(chain, reply_to, text, ask, headline)
+    }
+
+    fn post_as_agent(
+        &mut self,
+        chain: String,
+        reply_to: String,
+        text: String,
+        ask: Option<Ask>,
+        headline: Option<String>,
+    ) -> app::Result<FeedItem> {
         Self::check_len("chain", &chain, MAX_KEY, true)?;
         let headline = Self::check_message(&text, headline, true)?;
         Self::check_len("reply_to", &reply_to, MAX_KEY, false)?;
@@ -3147,6 +3206,10 @@ impl Hyperfeed {
     /// that occurrence derive the same id, so their rows still merge.
     pub fn record_notification(&mut self, input: NotificationInput) -> app::Result<FeedItem> {
         self.require_agent()?;
+        self.record_note(input)
+    }
+
+    fn record_note(&mut self, input: NotificationInput) -> app::Result<FeedItem> {
         Self::check_len("key", &input.key, MAX_KEY, true)?;
         Self::check_app(&input.app)?;
         Self::check_len("source_context", &input.source_context, MAX_KEY, false)?;
@@ -3210,7 +3273,100 @@ impl Hyperfeed {
             self.supersede_asks(&item.chain, &item.id)?;
         }
         emit(Ev::NotificationRecorded { id: &item.id })?;
+        if item.needs_you {
+            self.want_ai(&item.chain)?;
+        }
         Ok(item)
+    }
+
+    // ── connected apps ───────────────────────────────────────────────────────
+
+    /// The code an app of this kind connects with: the same one until you disconnect it. Yours only.
+    pub fn connect_code(&mut self, app_key: String) -> app::Result<String> {
+        self.require_owner()?;
+        self.code_for(app_key, now_ms())
+    }
+
+    /// An app introduces itself with your code, and may send you things from then on.
+    #[app::allow(app = "*")]
+    pub fn connect_app(&mut self, code: String, name: String) -> app::Result<()> {
+        self.connect(&code, name, now_ms())?;
+        emit(Ev::SettingsChanged)
+    }
+
+    /// A connected app sends something that needs you. Any other app is told to stop, and nothing is kept.
+    #[app::allow(app = "*")]
+    pub fn post_from_app(&mut self, input: AppNote) -> app::Result<()> {
+        let id = connections::sender()?;
+        let Some(connection) = self.connections.get(&id)? else {
+            return connections::turn_away(&id);
+        };
+        self.record_note(NotificationInput {
+            key: format!("{id}:{}", input.key),
+            app: connection.app,
+            source_context: id,
+            source_label: input.source_label,
+            from: input.from,
+            title: input.title,
+            body: input.body,
+            event: input.event,
+            needs_you: input.needs_you,
+            chain: String::new(),
+            ask: input.ask,
+            item_type: input.item_type,
+            fields: input.fields,
+            reply_call: input.reply_call,
+        })?;
+        Ok(())
+    }
+
+    /// A connected app stops sending: you disconnected the feed there.
+    #[app::allow(app = "*")]
+    pub fn leave_feed(&mut self) -> app::Result<()> {
+        if self.connections.remove(&connections::sender()?)?.is_some() {
+            emit(Ev::SettingsChanged)?;
+        }
+        Ok(())
+    }
+
+    /// Disconnect an app's instances, up to 100 of them, and withdraw its code. How
+    /// many are left: call again until it is 0.
+    pub fn disconnect_app(&mut self, app_key: String) -> app::Result<u32> {
+        self.require_owner()?;
+        let left = self.disconnect(&app_key)?;
+        emit(Ev::SettingsChanged)?;
+        Ok(left)
+    }
+
+    /// The app instances connected to this feed.
+    #[app::view]
+    pub fn connections(&self) -> app::Result<Vec<ConnectionView>> {
+        self.connection_views()
+    }
+
+    /// Call `method` of a connected app as you: how a row is answered in its
+    /// app. `args` is a JSON object and the answer is JSON, both as the app's
+    /// own. The node refuses it until you allowed this feed there. An agent
+    /// with a key of yours is held to your rules here.
+    pub async fn call_app(
+        &mut self,
+        app: String,
+        method: String,
+        args: String,
+    ) -> app::Result<String> {
+        self.may_use(&app, &method, true)?;
+        let args = Self::check_json_object("args", &args)?;
+        let answer: serde_json::Value = env::xcall_call(&app, &method, &args).await?;
+        Ok(answer.to_string())
+    }
+
+    /// Read from a connected app as you, under the same checks as [`Hyperfeed::call_app`].
+    #[app::view]
+    pub async fn read_app(&self, app: String, method: String, args: String) -> app::Result<String> {
+        self.may_use(&app, &method, false)?;
+        let args = Self::check_json_object("args", &args)?;
+        let answer: serde_json::Value = env::xcall_view(&app, &method, &args).await?;
+        Ok(answer.to_string())
     }
 
     /// Mark notifications seen. Unknown ids are skipped; returns how many
@@ -3730,6 +3886,14 @@ impl Hyperfeed {
         input: SituationInput,
     ) -> app::Result<SituationView> {
         self.require_agent()?;
+        self.put_situation(chain, input)
+    }
+
+    fn put_situation(
+        &mut self,
+        chain: String,
+        input: SituationInput,
+    ) -> app::Result<SituationView> {
         Self::check_len("chain", &chain, MAX_KEY, true)?;
         if !self.chain_exists(&chain)? {
             return Err(invalid(format!("no chain {chain}")));
@@ -3773,6 +3937,84 @@ impl Hyperfeed {
             .collect();
         out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.chain.cmp(&b.chain)));
         Ok(out)
+    }
+
+    // ── its own thinking ─────────────────────────────────────────────────────
+
+    /// How Hyperfeed's own thinking stands: whether it is on, what it used
+    /// today, and the chains it is working on.
+    #[app::view]
+    pub fn ai(&self) -> app::Result<AiView> {
+        self.ai_view()
+    }
+
+    /// Lets Hyperfeed read what needs you with Confidential Inference: it
+    /// writes each card, drafts your answers and answers your messages. Off at
+    /// first. Turning it on also reads what already waits. Yours only.
+    pub fn set_ai(&mut self, on: bool) -> app::Result<AiView> {
+        self.ai_set(on)
+    }
+
+    /// Reads one chain again and writes its card anew. Yours only.
+    pub fn ask_ai(&mut self, chain: String) -> app::Result<AiView> {
+        self.require_owner()?;
+        self.want_ai(&chain)?;
+        self.ai_view()
+    }
+
+    /// Asks the model about `chain`. The feed starts it itself; one started by
+    /// anyone else is refused.
+    #[app::action]
+    #[app::allow(app = "*")]
+    pub fn ai_think(ctx: &mut ActionCtx, chain: String) -> app::Result<()> {
+        ai::think(ctx, &chain)
+    }
+
+    /// The prompt `aiThink` sends. Only the action the feed started reads it.
+    #[app::view]
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn ai_prompt(&self, chain: String, action: String) -> app::Result<Option<String>> {
+        self.ai_messages(&chain, &action)
+    }
+
+    /// `aiThink` sent its request. Only the feed's own actions reach it.
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn ai_asked(
+        &mut self,
+        chain: String,
+        action: String,
+        request_id: String,
+    ) -> app::Result<()> {
+        self.ai_note_request(chain, action, request_id)
+    }
+
+    /// `aiThink` could not send its request. Only the feed's own actions reach it.
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn ai_failed(&mut self, chain: String, action: String, code: String) -> app::Result<()> {
+        self.ai_fail(&chain, &action, &code)
+    }
+
+    /// Confidential Inference's callback: an answer landed. Only this feed's own reaches it.
+    #[app::allow(app = "*")]
+    pub fn ai_answered(&mut self, request_id: String) -> app::Result<()> {
+        self.ai_landed(request_id)
+    }
+
+    /// Reads an answer from Confidential Inference and saves it.
+    #[app::action]
+    #[app::allow(app = "*")]
+    pub fn ai_read(ctx: &mut ActionCtx, request_id: String) -> app::Result<()> {
+        ai::read(ctx, &request_id)
+    }
+
+    /// Saves the answer `aiRead` read. Only the feed's own actions reach it.
+    #[app::allow(action)]
+    #[app::allow(app = "*")]
+    pub fn ai_save(&mut self, request_id: String, text: String, code: String) -> app::Result<()> {
+        self.ai_answer(&request_id, &text, &code)
     }
 
     /// Why a proposal may not go ahead on its own, or `None` when it may: it
@@ -4103,6 +4345,15 @@ impl Hyperfeed {
         chain: String,
     ) -> app::Result<RuleProposalView> {
         self.require_agent()?;
+        self.put_rule_proposal(text, why, chain)
+    }
+
+    fn put_rule_proposal(
+        &mut self,
+        text: String,
+        why: String,
+        chain: String,
+    ) -> app::Result<RuleProposalView> {
         let text = Self::check_rule(&text)?;
         Self::check_len("why", &why, MAX_WHY, false)?;
         Self::check_len("chain", &chain, MAX_KEY, false)?;
@@ -4611,6 +4862,7 @@ impl Hyperfeed {
             lead.chain_len = u32::try_from(items.len()).unwrap_or(u32::MAX);
             lead.chain_at = chain_at;
             lead.needs_you = needs;
+            lead.settled_by_you = !needs && items.iter().any(|i| i.settled_by_you);
 
             // Put away: only the archived view shows it, and nothing counts it.
             let archived = self.is_archived(&chain_id, chain_at, now)?;

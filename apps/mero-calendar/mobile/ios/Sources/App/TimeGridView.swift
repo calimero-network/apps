@@ -64,9 +64,9 @@ struct TimeGridView: View {
                             .foregroundStyle(Theme.muted)
                         Text("\(model.math.calendar.component(.day, from: day))")
                             .font(Theme.body(15, .semibold))
-                            .foregroundStyle(isToday ? .white : Theme.ink)
+                            .foregroundStyle(isToday ? Brand.onInk : Theme.ink)
                             .frame(width: 30, height: 30)
-                            .background(Circle().fill(isToday ? Theme.ink : (isFocus ? Theme.lime : .clear)))
+                            .background(Circle().fill(isToday ? Theme.ink : (isFocus ? Theme.accentSoft : .clear)))
                     }
                     .frame(maxWidth: .infinity)
                 }

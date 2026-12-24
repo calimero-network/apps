@@ -59,7 +59,7 @@ export function PublicForm() {
       setForms(f);
       setVisitor(v);
       setForm(view);
-      document.title = `${view.title} · Hyperfeed Forms`;
+      document.title = `${view.title} · Calimero Forms`;
       if (view.captcha && view.accepting) {
         const key = (await fetchCaptchaConfig()).siteKey;
         if (live) setSiteKey(key);
@@ -200,7 +200,7 @@ export function PublicForm() {
           </>
         )}
         <p className="public-foot">
-          <img src="./favicon.svg" alt="" width={16} height={16} /> Made with Hyperfeed Forms
+          <img src="./favicon.svg" alt="" width={16} height={16} /> Made with Calimero Forms
         </p>
       </div>
     </div>

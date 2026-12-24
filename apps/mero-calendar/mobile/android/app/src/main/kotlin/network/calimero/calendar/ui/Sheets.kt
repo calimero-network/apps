@@ -39,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -164,7 +163,7 @@ fun InviteSheet(
             else -> {
                 Text(
                     middleEllipsis(current),
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = Brand.mono,
                     fontSize = 12.sp,
                     color = Tokens.ink,
                     maxLines = 2,
@@ -186,7 +185,7 @@ fun InviteSheet(
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    SecondaryButton("Share…", onClick = { onShare("Join $teamName on Hyperfeed Calendar", current) }, icon = Icons.Filled.Share, modifier = Modifier.weight(1f))
+                    SecondaryButton("Share…", onClick = { onShare("Join $teamName on Calimero Calendar", current) }, icon = Icons.Filled.Share, modifier = Modifier.weight(1f))
                 }
             }
         }

@@ -18,13 +18,13 @@ struct ConsentSheet: View {
                         .font(.system(size: 24, weight: .semibold))
                         .foregroundStyle(Palette.ink)
                         .frame(width: 56, height: 56)
-                        .background(Circle().fill(Palette.limeSoft))
-                    Text(ConsentText.intro).font(.system(size: 16)).foregroundStyle(Palette.ink)
+                        .background(Circle().fill(Palette.accentSoft))
+                    Text(ConsentText.intro).font(.brand(16)).foregroundStyle(Palette.ink)
                     Button {
                         readingDisclosure = true
                     } label: {
                         Label(ConsentText.readLink, systemImage: "doc.plaintext")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.brand(15, .semibold))
                             .multilineTextAlignment(.leading)
                     }
                     .foregroundStyle(Palette.ink)
@@ -37,18 +37,18 @@ struct ConsentSheet: View {
                                 .font(.system(size: 22))
                                 .foregroundStyle(Palette.ink)
                             Text(ConsentText.checkbox)
-                                .font(.system(size: 15))
+                                .font(.brand(15))
                                 .foregroundStyle(Palette.ink)
                                 .multilineTextAlignment(.leading)
                         }
                         .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.sunken))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.sunken))
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(agreed ? .isSelected : [])
                     if let error = model.error {
-                        Text(error).font(.system(size: 14)).foregroundStyle(Palette.danger)
+                        Text(error).font(.brand(14)).foregroundStyle(Palette.danger)
                     }
                 }
                 .padding(20)
@@ -62,7 +62,7 @@ struct ConsentSheet: View {
                         busy = false
                     }
                 } label: {
-                    if busy { ProgressView().tint(Palette.ink) } else { Text(ConsentText.action) }
+                    if busy { ProgressView().tint(Palette.onAccent) } else { Text(ConsentText.action) }
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(!agreed || busy)
@@ -88,11 +88,11 @@ struct DisclosureSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(ConsentText.lead).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.ink)
+                    Text(ConsentText.lead).font(.brand(15, .medium)).foregroundStyle(Palette.ink)
                     ForEach(Array(ConsentText.items.enumerated()), id: \.offset) { index, item in
                         HStack(alignment: .top, spacing: 10) {
-                            Text("\(index + 1).").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.inkSoft)
-                            Text(item).font(.system(size: 15)).foregroundStyle(Palette.ink)
+                            Text("\(index + 1).").font(.brand(15, .semibold)).foregroundStyle(Palette.inkSoft)
+                            Text(item).font(.brand(15)).foregroundStyle(Palette.ink)
                         }
                     }
                 }
@@ -123,11 +123,12 @@ struct SignatureChooserSheet: View {
                         HStack(spacing: 14) {
                             Image(systemName: "pencil.and.scribble")
                                 .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(Palette.onAccent)
                                 .frame(width: 48, height: 48)
-                                .background(Circle().fill(Palette.lime))
+                                .background(Circle().fill(Palette.accent))
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("Draw a signature").font(.system(size: 16, weight: .semibold))
-                                Text("With your finger, on a signature pad.").font(.system(size: 13))
+                                Text("Draw a signature").font(.brand(16, .semibold))
+                                Text("With your finger, on a signature pad.").font(.brand(13))
                                     .foregroundStyle(Palette.muted)
                             }
                             Spacer()
@@ -145,7 +146,7 @@ struct SignatureChooserSheet: View {
                         ProgressView().tint(Palette.ink).frame(maxWidth: .infinity).padding(20)
                     } else if model.savedSignatures.isEmpty {
                         Text("No saved signatures yet. Draw one and keep it for next time.")
-                            .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                            .font(.brand(14)).foregroundStyle(Palette.muted)
                     } else {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                             ForEach(model.savedSignatures) { signature in
@@ -188,7 +189,7 @@ struct SignatureTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white)
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white)
                 if let png = signature.png, let image = UIImage(data: png) {
                     Image(uiImage: image).resizable().scaledToFit().padding(6)
                 } else {
@@ -196,9 +197,9 @@ struct SignatureTile: View {
                 }
             }
             .frame(height: 74)
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Palette.hairline, lineWidth: 0.5))
-            Text(signature.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
-            Text(SignFormat.when(millis: signature.createdAt)).font(.system(size: 12)).foregroundStyle(Palette.muted)
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Palette.hairline, lineWidth: 0.5))
+            Text(signature.name).font(.brand(14, .semibold)).foregroundStyle(Palette.ink)
+            Text(SignFormat.when(millis: signature.createdAt)).font(.brand(12)).foregroundStyle(Palette.muted)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.surface))
@@ -216,7 +217,7 @@ struct SignaturePadScreen: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Sign inside the box.").font(.system(size: 15)).foregroundStyle(Palette.muted)
+            Text("Sign inside the box.").font(.brand(15)).foregroundStyle(Palette.muted)
             GeometryReader { geo in
                 ZStack {
                     Color.white
@@ -228,7 +229,7 @@ struct SignaturePadScreen: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                         .padding(.leading, 24).padding(.bottom, 54)
                     if ink.isEmpty {
-                        Text("Sign here").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.muted)
+                        Text("Sign here").font(.brand(15, .semibold)).foregroundStyle(Palette.muted)
                     }
                     Canvas { context, _ in
                         context.withCGContext { cg in ink.draw(in: cg) }

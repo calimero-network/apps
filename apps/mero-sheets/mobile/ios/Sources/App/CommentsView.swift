@@ -23,7 +23,7 @@ struct ThreadCard: View {
                     Button {
                         onOpenCell?()
                     } label: {
-                        Label(location, systemImage: "tablecells").font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        Label(location, systemImage: "tablecells").font(.brandMono(12, .semibold))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.ink)
@@ -33,7 +33,7 @@ struct ThreadCard: View {
                     .accessibilityLabel("Open cell \(location)")
                 }
                 if thread.root.resolved {
-                    Label("Resolved", systemImage: "checkmark.circle.fill").font(.system(size: 12, weight: .semibold))
+                    Label("Resolved", systemImage: "checkmark.circle.fill").font(.brand(12, .semibold))
                         .foregroundStyle(Theme.text3)
                 }
                 Spacer()
@@ -42,12 +42,12 @@ struct ThreadCard: View {
                         Theme.haptic(.light)
                         run { try await model.setResolved(thread, !thread.root.resolved) }
                     } label: {
-                        Text(thread.root.resolved ? "Reopen" : "Resolve").font(.system(size: 13, weight: .semibold))
+                        Text(thread.root.resolved ? "Reopen" : "Resolve").font(.brand(13, .semibold))
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(thread.root.resolved ? Theme.ink : Theme.accentText)
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(thread.root.resolved ? Theme.sunken : Theme.lime, in: Capsule())
+                    .background(thread.root.resolved ? Theme.sunken : Theme.accentSoft, in: Capsule())
                     .disabled(busy)
                 }
             }
@@ -60,9 +60,9 @@ struct ThreadCard: View {
                     HStack(alignment: .bottom, spacing: 8) {
                         TextField("Reply…", text: $reply, axis: .vertical)
                             .lineLimit(1...5)
-                            .font(.system(size: 15))
+                            .font(.brand(15))
                             .padding(.horizontal, 12).padding(.vertical, 9)
-                            .background(Theme.ground, in: RoundedRectangle(cornerRadius: 12))
+                            .background(Theme.ground, in: RoundedRectangle(cornerRadius: 8))
                         Button {
                             Theme.haptic()
                             let text = reply
@@ -72,22 +72,22 @@ struct ThreadCard: View {
                                 replying = false
                             }
                         } label: {
-                            Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.ink)
-                                .frame(width: 36, height: 36).background(Theme.lime, in: Circle())
+                            Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.onAccent)
+                                .frame(width: 36, height: 36).background(Theme.accent, in: Circle())
                         }
                         .disabled(busy || reply.trimmingCharacters(in: .whitespaces).isEmpty)
                         .accessibilityLabel("Send reply")
                     }
                 } else {
                     Button { replying = true } label: {
-                        Label("Reply", systemImage: "arrowshape.turn.up.left").font(.system(size: 13, weight: .semibold))
+                        Label("Reply", systemImage: "arrowshape.turn.up.left").font(.brand(13, .semibold))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.text2)
                 }
             }
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(Theme.danger)
+                Label(error, systemImage: "exclamationmark.triangle").font(.brand(13)).foregroundStyle(Theme.danger)
             }
         }
         .card(padding: 14)
@@ -119,13 +119,13 @@ struct ThreadCard: View {
             Avatar(seed: model.name(of: c.author), size: 24)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(model.name(of: c.author)).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink)
-                    Text(SheetsFormat.ago(ns: c.createdAt)).font(.system(size: 12)).foregroundStyle(Theme.text3)
+                    Text(model.name(of: c.author)).font(.brand(14, .semibold)).foregroundStyle(Theme.ink)
+                    Text(SheetsFormat.ago(ns: c.createdAt)).font(.brand(12)).foregroundStyle(Theme.text3)
                     if c.updatedAt > c.createdAt {
-                        Text("edited").font(.system(size: 12)).foregroundStyle(Theme.text3)
+                        Text("edited").font(.brand(12)).foregroundStyle(Theme.text3)
                     }
                 }
-                Text(c.text).font(.system(size: 15)).foregroundStyle(Theme.ink).textSelection(.enabled)
+                Text(c.text).font(.brand(15)).foregroundStyle(Theme.ink).textSelection(.enabled)
             }
             Spacer(minLength: 0)
             if model.isMine(c) {
@@ -164,10 +164,10 @@ struct NewCommentField: View {
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("Comment on \(pos.label)…", text: $text, axis: .vertical)
                     .lineLimit(1...5)
-                    .font(.system(size: 15))
+                    .font(.brand(15))
                     .padding(.horizontal, 12).padding(.vertical, 10)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
                 Button {
                     Theme.haptic()
                     busy = true
@@ -187,14 +187,14 @@ struct NewCommentField: View {
                     Group {
                         if busy { ProgressView().tint(Theme.ink) } else { Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold)) }
                     }
-                    .foregroundStyle(Theme.ink)
-                    .frame(width: 40, height: 40).background(Theme.lime, in: Circle())
+                    .foregroundStyle(Theme.onAccent)
+                    .frame(width: 40, height: 40).background(Theme.accent, in: Circle())
                 }
                 .disabled(busy || text.trimmingCharacters(in: .whitespaces).isEmpty)
                 .accessibilityLabel("Post comment")
             }
             if let error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(Theme.danger)
+                Label(error, systemImage: "exclamationmark.triangle").font(.brand(13)).foregroundStyle(Theme.danger)
             }
         }
     }

@@ -9,7 +9,7 @@ import { withRoutes } from '@calimero-apps/connect/testing';
 
 import { ECHO_WAIT_MS, useIssues } from './useItems';
 
-const FILTERS = { status: '', assignee: '', label: '' };
+const FILTERS = { status: '', assignees: [] as string[], label: '' };
 
 /** A fake node: views answer nothing, calls succeed, and `emit()` sends one event on the stream. */
 function fakeNode() {
@@ -44,6 +44,16 @@ describe('useIssues events', () => {
     renderHook(() => useIssues({ client: node.client, appId: 'app-1', filters: FILTERS }));
     await waitFor(() => expect(node.froms).toEqual([2]));
   });
+});
+
+it('reads a person by their account and by the name earlier issues hold', async () => {
+  const node = fakeNode();
+  const filters = { ...FILTERS, assignees: ['acc-bob', 'Bob'] };
+  renderHook(() => useIssues({ client: node.client, appId: 'app-1', filters }));
+  await waitFor(() => expect(reads(node.view)).toBe(2));
+  const asked = (node.view.mock.calls as unknown as [string, string, { assignee: string }][]).filter((c) => c[1] === 'listIssues');
+  expect(JSON.stringify(asked)).toContain('acc-bob');
+  expect(JSON.stringify(asked)).toContain('"Bob"');
 });
 
 describe('useIssues writes', () => {

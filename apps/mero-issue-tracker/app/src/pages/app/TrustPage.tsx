@@ -5,15 +5,15 @@ import { tokens as t } from '../../theme';
 import { useSignedIn } from '../../sessionContext';
 import { useAppCtx } from './appContext';
 
-/** What the open workspace's app can do and where it runs, for the release its repo runs. */
+/** What the open workspace's app can do and where it runs, for the release its project runs. */
 export default function TrustPage(): React.ReactElement {
   const { source } = useSignedIn();
   const { ws } = useAppCtx();
-  const repo = ws.repos.find((r) => r.contextId === ws.activeRepo);
+  const project = ws.projects.find((r) => r.contextId === ws.activeProject);
   return (
     <Wrap>
       <Card data-testid="trust-page">
-        {ws.activeRepo && <WorkspaceTrust appId={ws.activeRepo} source={source} subject={repo && `the repository ${repo.name}`} />}
+        {ws.activeProject && <WorkspaceTrust appId={ws.activeProject} source={source} subject={project && `the project ${project.name}`} />}
       </Card>
     </Wrap>
   );

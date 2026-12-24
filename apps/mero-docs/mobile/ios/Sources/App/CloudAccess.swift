@@ -59,7 +59,7 @@ struct CloudSignInPanel: View {
     var body: some View {
         VStack(spacing: 12) {
             if let error = session.client.errorMessage {
-                Text(error).font(.system(size: 14)).foregroundStyle(style.danger).multilineTextAlignment(.center)
+                Text(error).font(.brand(14)).foregroundStyle(style.danger).multilineTextAlignment(.center)
                     .accessibilityIdentifier("signIn.error")
             }
             if CloudSettings.clusterURL == nil {
@@ -105,7 +105,7 @@ struct CloudSignInPanel: View {
                 }
             }
             .padding(.top, 2)
-            Text(footnote).font(.system(size: 13)).foregroundStyle(style.muted).multilineTextAlignment(.center)
+            Text(footnote).font(.brand(13)).foregroundStyle(style.muted).multilineTextAlignment(.center)
         }
     }
 
@@ -133,15 +133,15 @@ struct CloudSignInPanel: View {
 
     private func field(_ title: String, text: Binding<String>, placeholder: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(style.muted)
+            Text(title).font(.brand(13, .medium)).foregroundStyle(style.muted)
             TextField(placeholder, text: text)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .font(.system(size: 16))
+                .font(.brand(16))
                 .padding(.horizontal, 14)
                 .frame(height: 48)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(style.field))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(style.hairline))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(style.field))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(style.hairline))
         }
     }
 
@@ -161,11 +161,11 @@ struct CloudSignInPanel: View {
                     Text(title)
                 }
             }
-            .font(.system(size: 17, weight: .semibold))
+            .font(.brand(17, .semibold))
             .foregroundStyle(style.onAccent)
             .frame(maxWidth: .infinity)
             .frame(height: 54)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(style.accent))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(style.accent))
             .opacity(enabled ? 1 : 0.45)
         }
         .buttonStyle(.plain)
@@ -174,7 +174,7 @@ struct CloudSignInPanel: View {
 
     private func link(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
-            .font(.system(size: 15, weight: .medium))
+            .font(.brand(15, .medium))
             .foregroundStyle(style.ink)
             .disabled(busy)
     }
@@ -274,9 +274,9 @@ struct ApprovalsSheet: View {
         HStack(spacing: 12) {
             Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(style.ink).frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(style.ink)
+                Text(title).font(.brand(16, .medium)).foregroundStyle(style.ink)
                 Text(actionable ? detail : "Your cluster's operator approves this.")
-                    .font(.system(size: 13)).foregroundStyle(style.muted)
+                    .font(.brand(13)).foregroundStyle(style.muted)
             }
             Spacer()
             if actionable {
@@ -297,7 +297,7 @@ struct ApprovalsSheet: View {
                             await load()
                         }
                     }
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.brand(15, .semibold))
                     .buttonStyle(.bordered)
                     .disabled(deciding != nil)
                 }

@@ -34,6 +34,14 @@ export interface AutomationView {
   created_at: string;
 }
 
+/** The app type `ConnectedForms`. */
+export interface ConnectedForms {
+  app: string;
+  name: string;
+  connectedBy: string;
+  connectedAt: string;
+}
+
 /** The app type `ContactView`. */
 export interface ContactView {
   id: string;
@@ -78,6 +86,26 @@ export interface DealView {
   last_touch_at: string | null;
   created_by: string;
   created_at: string;
+}
+
+/** The app type `FormLead`. */
+export interface FormLead {
+  id: string;
+  stageId: string;
+  title: string;
+  source: string;
+  name: string;
+  email: string;
+  phone: string;
+  organization: string;
+  note: string;
+}
+
+/** The app type `MyFeed`. */
+export interface MyFeed {
+  feed: string;
+  code: string;
+  until: string;
 }
 
 /** The app type `NextActivity`. */
@@ -142,6 +170,20 @@ export interface AddStageArgs {
   probability: number;
 }
 
+/** The arguments of `connectFeed`. */
+export interface ConnectFeedArgs {
+  feed: string;
+  code: string;
+  name: string;
+  team?: string | null;
+}
+
+/** The arguments of `connectForms`. */
+export interface ConnectFormsArgs {
+  app: string;
+  name: string;
+}
+
 /** The arguments of `createContact`. */
 export interface CreateContactArgs {
   name: string;
@@ -161,6 +203,11 @@ export interface CreateDealArgs {
   owner?: string | null;
   expectedClose?: string | null;
   source: string;
+}
+
+/** The arguments of `dealFromForm`. */
+export interface DealFromFormArgs {
+  lead: FormLead;
 }
 
 /** The arguments of `deleteActivity`. */
@@ -191,6 +238,11 @@ export interface DeleteNoteArgs {
 /** The arguments of `deleteStage`. */
 export interface DeleteStageArgs {
   stageId: string;
+}
+
+/** The arguments of `disconnectForms`. */
+export interface DisconnectFormsArgs {
+  app: string;
 }
 
 /** The arguments of `getDeal`. */
@@ -361,6 +413,9 @@ export interface DealUpdatedEvent {
   id: string;
 }
 
+/** The fields of the event `FormsChanged`. */
+export type FormsChangedEvent = Record<string, never>;
+
 /** The fields of the event `NoteChanged`. */
 export interface NoteChangedEvent {
   dealId: string;
@@ -384,6 +439,7 @@ export type AppEvent =
   | { kind: 'DealMoved'; data: DealMovedEvent }
   | { kind: 'DealStatusChanged'; data: DealStatusChangedEvent }
   | { kind: 'DealUpdated'; data: DealUpdatedEvent }
+  | { kind: 'FormsChanged'; data: FormsChangedEvent }
   | { kind: 'NoteChanged'; data: NoteChangedEvent }
   | { kind: 'SettingsChanged'; data: SettingsChangedEvent }
   | { kind: 'StagesChanged'; data: StagesChangedEvent };
@@ -467,10 +523,18 @@ export interface MeroCrmApi {
   addNote(args: AddNoteArgs, options?: CallOptions): Promise<string>;
   /** call `addStage`. */
   addStage(args: AddStageArgs, options?: CallOptions): Promise<string>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<null>;
+  /** call `connectForms`. */
+  connectForms(args: ConnectFormsArgs, options?: CallOptions): Promise<null>;
+  /** view `connectedForms`. */
+  connectedForms(options?: ViewOptions): Promise<ConnectedForms[]>;
   /** call `createContact`. */
   createContact(args: CreateContactArgs, options?: CallOptions): Promise<string>;
   /** call `createDeal`. */
   createDeal(args: CreateDealArgs, options?: CallOptions): Promise<string>;
+  /** call `dealFromForm`. */
+  dealFromForm(args: DealFromFormArgs, options?: CallOptions): Promise<null>;
   /** call `deleteActivity`. */
   deleteActivity(args: DeleteActivityArgs, options?: CallOptions): Promise<null>;
   /** call `deleteAutomation`. */
@@ -483,6 +547,12 @@ export interface MeroCrmApi {
   deleteNote(args: DeleteNoteArgs, options?: CallOptions): Promise<null>;
   /** call `deleteStage`. */
   deleteStage(args: DeleteStageArgs, options?: CallOptions): Promise<null>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<null>;
+  /** call `disconnectForms`. */
+  disconnectForms(args: DisconnectFormsArgs, options?: CallOptions): Promise<null>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<null>;
   /** view `getDeal`. */
   getDeal(args: GetDealArgs, options?: ViewOptions): Promise<DealDetail>;
   /** view `getSettings`. */
@@ -503,6 +573,8 @@ export interface MeroCrmApi {
   markWon(args: MarkWonArgs, options?: CallOptions): Promise<null>;
   /** call `moveDeal`. */
   moveDeal(args: MoveDealArgs, options?: CallOptions): Promise<null>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** call `reopenDeal`. */
   reopenDeal(args: ReopenDealArgs, options?: CallOptions): Promise<null>;
   /** call `reorderStages`. */
@@ -540,10 +612,18 @@ export interface MeroCrmRawApi {
   addNote(args: AddNoteArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `addStage`. */
   addStage(args: AddStageArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `connectForms`. */
+  connectForms(args: ConnectFormsArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** view `connectedForms`. */
+  connectedForms(options?: ViewOptions): Promise<ViewAnswer<ConnectedForms[]>>;
   /** call `createContact`. */
   createContact(args: CreateContactArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `createDeal`. */
   createDeal(args: CreateDealArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** call `dealFromForm`. */
+  dealFromForm(args: DealFromFormArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteActivity`. */
   deleteActivity(args: DeleteActivityArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteAutomation`. */
@@ -556,6 +636,12 @@ export interface MeroCrmRawApi {
   deleteNote(args: DeleteNoteArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteStage`. */
   deleteStage(args: DeleteStageArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `disconnectForms`. */
+  disconnectForms(args: DisconnectFormsArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getDeal`. */
   getDeal(args: GetDealArgs, options?: ViewOptions): Promise<ViewAnswer<DealDetail>>;
   /** view `getSettings`. */
@@ -576,6 +662,8 @@ export interface MeroCrmRawApi {
   markWon(args: MarkWonArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `moveDeal`. */
   moveDeal(args: MoveDealArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** call `reopenDeal`. */
   reopenDeal(args: ReopenDealArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `reorderStages`. */
@@ -621,14 +709,21 @@ export class MeroCrmClient<T extends AppCallTransport = AppTransport> implements
       addAutomation: (args, options = {}) => this.#call<string>('addAutomation', args, options),
       addNote: (args, options = {}) => this.#call<string>('addNote', args, options),
       addStage: (args, options = {}) => this.#call<string>('addStage', args, options),
+      connectFeed: (args, options = {}) => this.#call<null>('connectFeed', args, options),
+      connectForms: (args, options = {}) => this.#call<null>('connectForms', args, options),
+      connectedForms: (options = {}) => this.#view<ConnectedForms[]>('connectedForms', {}, options),
       createContact: (args, options = {}) => this.#call<string>('createContact', args, options),
       createDeal: (args, options = {}) => this.#call<string>('createDeal', args, options),
+      dealFromForm: (args, options = {}) => this.#call<null>('dealFromForm', args, options),
       deleteActivity: (args, options = {}) => this.#call<null>('deleteActivity', args, options),
       deleteAutomation: (args, options = {}) => this.#call<null>('deleteAutomation', args, options),
       deleteContact: (args, options = {}) => this.#call<null>('deleteContact', args, options),
       deleteDeal: (args, options = {}) => this.#call<null>('deleteDeal', args, options),
       deleteNote: (args, options = {}) => this.#call<null>('deleteNote', args, options),
       deleteStage: (args, options = {}) => this.#call<null>('deleteStage', args, options),
+      disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
+      disconnectForms: (args, options = {}) => this.#call<null>('disconnectForms', args, options),
+      feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getDeal: (args, options = {}) => this.#view<DealDetail>('getDeal', args, options),
       getSettings: (options = {}) => this.#view<Settings>('getSettings', {}, options),
       listActivities: (args, options = {}) => this.#view<ActivityView[]>('listActivities', args, options),
@@ -639,6 +734,7 @@ export class MeroCrmClient<T extends AppCallTransport = AppTransport> implements
       markLost: (args, options = {}) => this.#call<null>('markLost', args, options),
       markWon: (args, options = {}) => this.#call<null>('markWon', args, options),
       moveDeal: (args, options = {}) => this.#call<null>('moveDeal', args, options),
+      myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       reopenDeal: (args, options = {}) => this.#call<null>('reopenDeal', args, options),
       reorderStages: (args, options = {}) => this.#call<null>('reorderStages', args, options),
       rescheduleActivity: (args, options = {}) => this.#call<null>('rescheduleActivity', args, options),
@@ -700,6 +796,21 @@ export class MeroCrmClient<T extends AppCallTransport = AppTransport> implements
     return (await this.#call<string>('addStage', args, options)).result;
   }
 
+  /** call `connectFeed`. */
+  async connectFeed(args: ConnectFeedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('connectFeed', args, options)).result;
+  }
+
+  /** call `connectForms`. */
+  async connectForms(args: ConnectFormsArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('connectForms', args, options)).result;
+  }
+
+  /** view `connectedForms`. */
+  async connectedForms(options: ViewOptions = {}): Promise<ConnectedForms[]> {
+    return (await this.#view<ConnectedForms[]>('connectedForms', {}, options)).result;
+  }
+
   /** call `createContact`. */
   async createContact(args: CreateContactArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('createContact', args, options)).result;
@@ -708,6 +819,11 @@ export class MeroCrmClient<T extends AppCallTransport = AppTransport> implements
   /** call `createDeal`. */
   async createDeal(args: CreateDealArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('createDeal', args, options)).result;
+  }
+
+  /** call `dealFromForm`. */
+  async dealFromForm(args: DealFromFormArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('dealFromForm', args, options)).result;
   }
 
   /** call `deleteActivity`. */
@@ -738,6 +854,21 @@ export class MeroCrmClient<T extends AppCallTransport = AppTransport> implements
   /** call `deleteStage`. */
   async deleteStage(args: DeleteStageArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('deleteStage', args, options)).result;
+  }
+
+  /** call `disconnectFeed`. */
+  async disconnectFeed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('disconnectFeed', {}, options)).result;
+  }
+
+  /** call `disconnectForms`. */
+  async disconnectForms(args: DisconnectFormsArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('disconnectForms', args, options)).result;
+  }
+
+  /** call `feedClosed`. */
+  async feedClosed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('feedClosed', {}, options)).result;
   }
 
   /** view `getDeal`. */
@@ -788,6 +919,11 @@ export class MeroCrmClient<T extends AppCallTransport = AppTransport> implements
   /** call `moveDeal`. */
   async moveDeal(args: MoveDealArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('moveDeal', args, options)).result;
+  }
+
+  /** view `myFeed`. */
+  async myFeed(options: ViewOptions = {}): Promise<MyFeed | null> {
+    return (await this.#view<MyFeed | null>('myFeed', {}, options)).result;
   }
 
   /** call `reopenDeal`. */

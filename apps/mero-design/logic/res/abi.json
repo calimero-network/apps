@@ -116,7 +116,7 @@
     "addReply": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Reply to a comment. Editors only; the author is the caller. Does nothing if\nthe comment does not exist. Emits `CommentUpdated`.",
+      "doc": "Reply to a comment. Editors only; the author is the caller. The contract picks\n`replyId` and `createdAt` (now) when they are left out. `Invalid` when the\ncomment does not exist. Emits `CommentUpdated`.",
       "kind": "call",
       "params": [
         [
@@ -125,7 +125,7 @@
         ],
         [
           "replyId",
-          "string"
+          "option<string>"
         ],
         [
           "content",
@@ -133,7 +133,7 @@
         ],
         [
           "createdAt",
-          "u64"
+          "option<u64>"
         ]
       ],
       "public": false,
@@ -195,6 +195,32 @@
       "public": false,
       "returns": null
     },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends what needs the caller here (a comment on a board of\ntheirs, a reply on a comment they wrote or replied to) to their\nHyperfeed feed too, from now on. `feed` and `code` come from the feed; `name` is\nthis board's, as the feed lists it; `team` is the team that gives the caller the\nboard, checked before every alert, and `null` where everyone in the organization\nhas it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "deleteComment": {
       "allowSystem": false,
       "confirm": false,
@@ -252,6 +278,27 @@
           "string"
         ]
       ],
+      "public": false,
+      "returns": null
+    },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending the caller's alerts to their feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
       "public": false,
       "returns": null
     },
@@ -429,6 +476,15 @@
       "params": [],
       "public": false,
       "returns": "list<MemberRole>"
+    },
+    "myFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<MyFeed>"
     },
     "myRole": {
       "allowSystem": false,
@@ -804,6 +860,7 @@
       "description": "cell",
       "editors": "set",
       "elements": "unorderedMap",
+      "feeds": "unorderedMap",
       "files": "unorderedMap",
       "layers": "set",
       "members": "unorderedMap",
@@ -1286,6 +1343,23 @@
         [
           "account",
           "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MyFeed": {
+      "fields": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
+          "u64"
         ]
       ],
       "kind": "record"

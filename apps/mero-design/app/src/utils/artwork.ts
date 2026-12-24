@@ -4,16 +4,13 @@
  * keeps its look on every device.
  */
 
-/** Gradient pairs the generated tiles pick from: the app's lime, then the fleet's colours. */
+/** The two tones a generated tile is drawn in: the brand book's blue tints and paper greys. */
 const TILE_PALETTES: [string, string][] = [
-  ["#d9f99d", "#86efac"],
-  ["#c7d2fe", "#f0abfc"],
-  ["#bae6fd", "#a5b4fc"],
-  ["#fde68a", "#fca5a5"],
-  ["#bbf7d0", "#99f6e4"],
-  ["#fbcfe8", "#c4b5fd"],
-  ["#fed7aa", "#fde68a"],
-  ["#a7f3d0", "#bef264"],
+  ["#e1eafb", "#2b6be4"],
+  ["#c3d6f8", "#2462d4"],
+  ["#ecece6", "#6a6a64"],
+  ["#d8d8d0", "#3d3d38"],
+  ["#a9c4f4", "#1d4fa8"],
 ];
 
 /** A stable small number for a string, so a team or project keeps its colours. */
@@ -41,9 +38,7 @@ export function initialsOf(name: string): string {
   return letters.toUpperCase();
 }
 
-/** A soft gradient for `id`, as a CSS background. */
-export function tileGradient(id: string): string {
-  const [a, b] = paletteFor(id);
-  const angle = 120 + (seedOf(id) % 90);
-  return `linear-gradient(${angle}deg, ${a} 0%, ${b} 100%)`;
+/** The flat colour behind `id`'s tile, as a CSS background. */
+export function tileColour(id: string): string {
+  return paletteFor(id)[0];
 }

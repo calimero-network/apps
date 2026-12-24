@@ -1,0 +1,764 @@
+{
+  "abiVersion": 1,
+  "errors": {
+    "AlreadyBooked": {},
+    "Forbidden": {},
+    "Invalid": {
+      "message": "string"
+    },
+    "LinkCancelled": {},
+    "LinkExists": {},
+    "LinkExpired": {},
+    "NotBooked": {},
+    "NotFound": {
+      "id": "string"
+    },
+    "SlotUnavailable": {}
+  },
+  "events": {
+    "CalendarEventCreated": {
+      "id": "string"
+    },
+    "CalendarEventDeleted": {
+      "id": "string"
+    },
+    "CalendarEventEdited": {
+      "id": "string"
+    },
+    "MemberJoined": {
+      "account": "string"
+    },
+    "MemberUsernameUpdated": {
+      "account": "string"
+    }
+  },
+  "methods": {
+    "bookSlot": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Book the slot starting at `startMs`. A link books once: after this it\ncan only reschedule or cancel. The meeting goes into the owner's\ncalendar as a private event.",
+      "kind": "call",
+      "params": [
+        [
+          "token",
+          "string"
+        ],
+        [
+          "startMs",
+          "u64"
+        ],
+        [
+          "guest",
+          "GuestDetails"
+        ]
+      ],
+      "public": false,
+      "returns": "BookingView"
+    },
+    "cancelBooking": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Cancel the link's meeting. The link is spent afterwards.",
+      "kind": "call",
+      "params": [
+        [
+          "token",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends what needs the caller here (an event they are invited to, a change to\nit, a booking) to their Hyperfeed feed too, from now on. `feed` and `code` come\nfrom the feed; `name` is this calendar's, as the feed lists it; `team` is the\nteam that gives the caller the calendar, checked before every alert, and\n`null` where everyone in the organization has it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "createBookingLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A booking link for the API key whose SHA-256 is `link.tokenHash`. The\nowner's client created the key first; the key itself never reaches the\ncontract from the owner.",
+      "kind": "call",
+      "params": [
+        [
+          "link",
+          "CreateBookingLink"
+        ]
+      ],
+      "public": false,
+      "returns": "BookingLinkView"
+    },
+    "createEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Create an event, routed BY WHETHER ANYONE ELSE IS IN IT: with no peers\nit is the caller's private event (`createPrivateEvent`), with peers a\nshared one. The contract decides, not the client. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "eventData",
+          "CreateCalendarEvent"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "createPrivateEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A private event of the caller's; `peers` on the request is ignored.\nNo event is emitted: nobody else is in it. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "eventData",
+          "CreateCalendarEvent"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "deleteBookingLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete one of the caller's links. A meeting it booked stays in the\ncalendar. The client revokes the link's API key too. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "linkId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "deleteEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete a shared event; only its owner may. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "eventId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "deletePrivateEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete one of the caller's private events. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "eventId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending the caller's alerts to their feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "getAvailableSlots": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The start times, in Unix milliseconds (decimal strings), the link behind\n`token` offers in `[fromMs, toMs)`.\n\nThe window is clamped, never refused: it starts no earlier than now and\nspans at most `MAX_SLOT_RANGE_DAYS`. A view's clock is the time of the\napp's last write, so \"now\" here can lag; pass your own now as `fromMs`.\n`bookSlot` checks the slot again at the time of booking.",
+      "kind": "view",
+      "params": [
+        [
+          "token",
+          "string"
+        ],
+        [
+          "fromMs",
+          "u64"
+        ],
+        [
+          "toMs",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": "list<string>"
+    },
+    "getBookingPage": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "What the link behind `token` offers, and its booking if it has one.",
+      "kind": "view",
+      "params": [
+        [
+          "token",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "BookingPage"
+    },
+    "getEvents": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The shared events the caller owns or is invited to, in id order (at\nmost 1,000 of each). Nobody else's: this is the access rule now, not\nonly a filter.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<CalendarEvent>"
+    },
+    "getMembers": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every member who set a name, in account order (at most 1,000).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Member>"
+    },
+    "getPrivateEvents": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's private events, in id order (at most 1,000).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<CalendarEvent>"
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The empty calendar. The node runs it once, when the app is created.",
+      "kind": "init",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "listBookingLinks": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's booking links, newest first (at most 1,000).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<BookingLinkView>"
+    },
+    "myFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<MyFeed>"
+    },
+    "rescheduleBooking": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Move the link's meeting to the slot starting at `startMs`.",
+      "kind": "call",
+      "params": [
+        [
+          "token",
+          "string"
+        ],
+        [
+          "startMs",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": "BookingView"
+    },
+    "setUsername": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Register or refresh the caller's display name. Idempotent: the first\ncall joins (`MemberJoined`), later calls rename (`MemberUsernameUpdated`).\nA member can only ever name themselves.",
+      "kind": "call",
+      "params": [
+        [
+          "username",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Update a shared event; only its owner may (`Forbidden` for anyone else,\n`NotFound` when there is none). Emptying `peers` does NOT make it\nprivate again: sharing is one-way, as in v1. Removed peers no longer\nsee it. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "eventId",
+          "string"
+        ],
+        [
+          "eventData",
+          "UpdateCalendarEvent"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "updatePrivateEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Update one of the caller's private events, and PROMOTE it to a shared\nevent (same id) when the update names its first peers. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "eventId",
+          "string"
+        ],
+        [
+          "eventData",
+          "UpdateCalendarEvent"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    }
+  },
+  "state": {
+    "fields": {
+      "bookingLinks": "unorderedMap",
+      "eventPeers": "unorderedMap",
+      "events": "table",
+      "feeds": "unorderedMap",
+      "invitations": "set",
+      "members": "unorderedMap",
+      "privateEvents": "unorderedMap"
+    },
+    "version": 1
+  },
+  "types": {
+    "BookingLinkView": {
+      "fields": [
+        [
+          "linkId",
+          "string"
+        ],
+        [
+          "grantId",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "durationMinutes",
+          "u32"
+        ],
+        [
+          "weeklyHours",
+          "list<WeeklyWindow>"
+        ],
+        [
+          "utcOffsetMinutes",
+          "i32"
+        ],
+        [
+          "horizonDays",
+          "u32"
+        ],
+        [
+          "minNoticeMinutes",
+          "u32"
+        ],
+        [
+          "createdAtMs",
+          "u64"
+        ],
+        [
+          "expiresAtMs",
+          "option<u64>"
+        ],
+        [
+          "status",
+          "string"
+        ],
+        [
+          "booking",
+          "option<BookingView>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "BookingPage": {
+      "fields": [
+        [
+          "title",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "ownerName",
+          "option<string>"
+        ],
+        [
+          "durationMinutes",
+          "u32"
+        ],
+        [
+          "status",
+          "string"
+        ],
+        [
+          "expiresAtMs",
+          "option<u64>"
+        ],
+        [
+          "booking",
+          "option<BookingView>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "BookingView": {
+      "fields": [
+        [
+          "startMs",
+          "u64"
+        ],
+        [
+          "endMs",
+          "u64"
+        ],
+        [
+          "guestName",
+          "string"
+        ],
+        [
+          "guestEmail",
+          "string"
+        ],
+        [
+          "guestNote",
+          "string"
+        ],
+        [
+          "bookedAtMs",
+          "u64"
+        ],
+        [
+          "rescheduledCount",
+          "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CalendarEvent": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "owner",
+          "string"
+        ],
+        [
+          "start",
+          "string"
+        ],
+        [
+          "end",
+          "string"
+        ],
+        [
+          "event_type",
+          "string"
+        ],
+        [
+          "color",
+          "string"
+        ],
+        [
+          "peers",
+          "list<string>"
+        ],
+        [
+          "private",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CreateBookingLink": {
+      "fields": [
+        [
+          "tokenHash",
+          "string"
+        ],
+        [
+          "grantId",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "description",
+          "string",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "durationMinutes",
+          "u32"
+        ],
+        [
+          "weeklyHours",
+          "list<WeeklyWindow>"
+        ],
+        [
+          "utcOffsetMinutes",
+          "i32"
+        ],
+        [
+          "horizonDays",
+          "u32"
+        ],
+        [
+          "minNoticeMinutes",
+          "u32",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "expiresAtMs",
+          "option<u64>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "CreateCalendarEvent": {
+      "fields": [
+        [
+          "title",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "start",
+          "string"
+        ],
+        [
+          "end",
+          "string"
+        ],
+        [
+          "event_type",
+          "string"
+        ],
+        [
+          "color",
+          "string"
+        ],
+        [
+          "peers",
+          "list<string>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "GuestDetails": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "email",
+          "string"
+        ],
+        [
+          "note",
+          "string",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "Member": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "username",
+          "string"
+        ],
+        [
+          "joinedAt",
+          "u64"
+        ],
+        [
+          "usernameUpdatedAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MyFeed": {
+      "fields": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "UpdateCalendarEvent": {
+      "fields": [
+        [
+          "title",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "description",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "start",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "end",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "event_type",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "color",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "peers",
+          "option<list<string>>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "WeeklyWindow": {
+      "fields": [
+        [
+          "weekday",
+          "u8"
+        ],
+        [
+          "startMinute",
+          "u16"
+        ],
+        [
+          "endMinute",
+          "u16"
+        ]
+      ],
+      "kind": "record"
+    }
+  },
+  "world": "calimero:app@1.1.0"
+}

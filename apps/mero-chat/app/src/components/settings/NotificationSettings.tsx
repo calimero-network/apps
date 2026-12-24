@@ -42,7 +42,7 @@ const Text = styled.h6`
 const ToggleButton = styled.button<{ $active: boolean }>`
   width: 44px;
   height: 24px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: none;
   background-color: ${({ $active }) => ($active ? "var(--glass-ink)" : "var(--glass-line-strong)")};
   position: relative;
@@ -76,7 +76,7 @@ const VolumeSlider = styled.input`
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: var(--glass-ink);
+    background: var(--glass-primary);
     cursor: pointer;
   }
 
@@ -84,7 +84,7 @@ const VolumeSlider = styled.input`
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background: var(--glass-ink);
+    background: var(--glass-primary);
     cursor: pointer;
     border: none;
   }

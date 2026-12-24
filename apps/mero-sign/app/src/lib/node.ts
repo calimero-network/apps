@@ -72,7 +72,7 @@ export function meroSignApp(appId: string): MeroSignClient<CalimeroClient> {
  * `NOT_SUPPORTED`. Said in words the person can act on.
  */
 export const BLOBS_UNSUPPORTED =
-  'This cluster cannot store files for Hyperfeed Sign yet: its Calimero release ' +
+  'This cluster cannot store files for Calimero Sign yet: its Calimero release ' +
   'predates files for component apps. Documents and signature images need a ' +
   'cluster on a newer release.';
 

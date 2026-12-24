@@ -67,11 +67,11 @@ object SheetsFormat {
     /** `4f8a…c2e1` for a hex key; anything that is not one passes through. */
     fun truncateKey(key: String): String = if (key.length >= 32 && ' ' !in key) "${key.take(4)}…${key.takeLast(4)}" else key
 
-    /** Index into the eight avatar swatches, stable per seed (the web's `avatarColor`). */
+    /** Index into the six avatar swatches, stable per seed (the web's `avatarColor`). */
     fun swatch(seed: String): Int {
         var h = 0
         for (c in seed) h = h * 31 + c.code
-        return (Math.abs(h.toLong()) % 8).toInt()
+        return (Math.abs(h.toLong()) % 6).toInt()
     }
 
     /** Plain words for a failure. */

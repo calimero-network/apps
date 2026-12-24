@@ -13,7 +13,7 @@ Coordinates are canvas pixels: `x` and `y` are an element's top-left corner, and
 Colours are CSS colours (`"#ef4444"`, `"transparent"`, `"rgba(0,0,0,0.3)"`).
 `opacity` is a percentage from 0 to 100.
 Timestamps (`timestamp`, `createdAt`, `updatedAt`) are the caller's clock in unix milliseconds.
-Element, comment and reply ids are chosen by the caller; use a fresh UUID for each.
+Element and comment ids are chosen by the caller; use a fresh UUID for each. A reply may leave out its id and time.
 Method names and method arguments are camelCase (`updateElement`, `updatedAt`, `commentId`).
 A 64-bit integer ARGUMENT (`timestamp`, `createdAt`, `updatedAt`, and `x`/`y` of `updateElement`, `addComment` and `updateCursor`) is a decimal string: `"updatedAt": "1727000010000"`.
 Inside an element, a patch or an answer, numbers are JSON numbers, and an element's keys are camelCase (`strokeWidth`, `layerIndex`, `updatedAt`); the fields of an `updateElements` patch are snake_case (`stroke_width`, `corner_radius`).
@@ -176,8 +176,15 @@ For a screen, add a `rect` covering the slide area, then label it:
 {"commentId": "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d", "replyId": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "content": "Agreed", "createdAt": "1727000050000"}
 ```
 
+`replyId` and `createdAt` may be left out of `addReply`: the board picks an id and the time.
 `deleteReply` and `deleteComment` remove them.
 Editing a comment's text is not supported: delete it and add a new one.
+
+### Alerts in Hyperfeed
+
+A member who connected their Hyperfeed feed is alerted there when someone comments on a board they own, or replies to a comment they wrote or replied to.
+The Hyperfeed and Design apps connect the two (`connectFeed`); `myFeed` reads where the caller's alerts go and `disconnectFeed` stops them.
+`feedClosed` is called by the feed itself.
 
 ### Share editing rights
 
@@ -211,7 +218,7 @@ This only changes the board's own roles; the app instance and the team are uncha
 - Deleting the board's app instance (its creator, or an admin of the organization) deletes the whole board for the team, as the web app's Delete board does, and cannot be undone.
 - Every write is applied in order; the later write to an element wins.
 - `addElement` or `addComment` with an existing id replaces that element or comment, so a retried add is safe.
-- An unknown element id is not an error, and `addReply` to an unknown comment silently does nothing.
+- An unknown element id is not an error, but `addReply` to an unknown comment is refused (`Invalid`).
 - Check `getElement` before updating or reordering an element you did not just add.
 - A batch call holds at most 200 items; over that the whole call is refused and nothing changes.
 - `getElements` answers at most 1,000 elements; read a larger board with `getElementsPage` (`{"cursor": null, "limit": 1000}`, then each answer's `nextCursor`).

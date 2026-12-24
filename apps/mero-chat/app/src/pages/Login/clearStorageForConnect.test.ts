@@ -27,4 +27,12 @@ describe("clearStorageForConnect", () => {
     expect(localStorage.getItem(NS_ENTERED_KEY)).toBeNull();
     expect(CONNECT_PRESERVE_EXACT.has(NS_ENTERED_KEY)).toBe(false);
   });
+
+  it("keeps that this tab was opened to connect a Hyperfeed feed, and nothing else of the tab's", () => {
+    sessionStorage.setItem("calimero:connect-feed", "1");
+    sessionStorage.setItem("group-id", "g");
+    clearStorageForConnect();
+    expect(sessionStorage.getItem("calimero:connect-feed")).toBe("1");
+    expect(sessionStorage.getItem("group-id")).toBeNull();
+  });
 });

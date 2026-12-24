@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { BriefView } from "./BriefView";
 import { DemoBackend } from "./demo";
@@ -25,6 +25,64 @@ describe("BriefView", () => {
     expect(cardsIn(decisions)).toHaveLength(BRIEF_BUDGET);
     fireEvent.click(within(decisions).getByRole("button", { name: /more, less pressing/ }));
     expect(cardsIn(decisions).length).toBeGreaterThan(BRIEF_BUDGET);
+  });
+
+  it("shows when an invitation is for, and lets you settle one with nothing to answer", async () => {
+    const backend = new DemoBackend(true, 0);
+    await backend.recordNotification({
+      key: "ev1:invited",
+      app: "calendar",
+      source_context: "cal1",
+      source_label: "Team",
+      from: "Ann",
+      title: "Invited you to Launch review",
+      body: "",
+      event: "CalendarEventCreated",
+      needs_you: true,
+      item_type: "invite",
+      fields: JSON.stringify({ what: "Launch review", when: new Date(Date.now() + 3 * 3_600_000).toISOString() }),
+      chain: "",
+      ask: { kind: "", prompt: "", options: [], draft: "" },
+      reply_call: "",
+    });
+    render(<Harness backend={backend} />);
+    const decisions = await screen.findByRole("region", { name: "Decisions for you" });
+    const more = within(decisions).queryByRole("button", { name: /more, less pressing/ });
+    if (more) fireEvent.click(more);
+    const card = within(decisions).getByText(/Launch review/).closest("li")!;
+    expect(card).toHaveTextContent("· in 3 h");
+    fireEvent.click(within(card).getByRole("button", { name: "Got it" }));
+    await waitFor(() => expect(within(decisions).queryByText(/Launch review/)).toBeNull());
+  });
+
+  it("fills in the reply Hyperfeed drafted, and keeps what you typed over it", async () => {
+    const backend = new DemoBackend(true, 0);
+    const row = await backend.recordNotification({
+      key: "m1", app: "chat", source_context: "c1", source_label: "#launch", from: "Ana", title: "Mentioned you",
+      body: "When do we launch?", event: "MessageSent", needs_you: true, item_type: "message", fields: "{}", chain: "",
+      ask: { kind: "reply", prompt: "Reply in #launch", options: [], draft: "" }, reply_call: "",
+    });
+    const card = { headline: "Ana wants the launch date", summary: "She asked in #launch.", recommend: "Say Thursday.", reason: "", score: 99, due_at: 0, sources: 1, apps: 1, author: "Hyperfeed", draft_for: row.id };
+    backend.setSituation(row.chain, { ...card, draft: "Thursday works." });
+    render(<Harness backend={backend} />);
+    const li = (await screen.findByText("Ana wants the launch date")).closest("li")!;
+    expect(li).toHaveTextContent("Hyperfeed recommendsSay Thursday.");
+    const reply = within(li).getByRole("textbox") as HTMLTextAreaElement;
+    expect(reply.value).toBe("Thursday works.");
+    fireEvent.change(reply, { target: { value: "Friday" } });
+    act(() => void backend.setSituation(row.chain, { ...card, summary: "She asked twice.", draft: "Thursday it is." }));
+    await waitFor(() => expect(li).toHaveTextContent("She asked twice."));
+    expect(reply.value).toBe("Friday");
+  });
+
+  it("offers its own recommendations until you turn them on", async () => {
+    const backend = new DemoBackend(true, 0);
+    await backend.setAi(false);
+    render(<Harness backend={backend} />);
+    const offer = await screen.findByRole("region", { name: "Recommendations" });
+    fireEvent.click(within(offer).getByRole("button", { name: "Turn on" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Recommendations" })).toBeNull());
+    expect((await backend.ai()).on).toBe(true);
   });
 
   it("says why a decision reached you, and shows its evidence", async () => {
@@ -77,8 +135,8 @@ describe("BriefView", () => {
     render(<Harness backend={new DemoBackend(true, 0)} />);
     const decisions = await screen.findByRole("region", { name: "Decisions for you" });
     const card = within(decisions).getByText("Maya needs the board numbers and the Northwind NDA before 2").closest("li")!;
-    expect(card).toHaveTextContent("Written by your agent from 6 things in 3 apps");
-    expect(card).toHaveTextContent("Your agent recommends");
+    expect(card).toHaveTextContent("Written by Hyperfeed from 6 things in 3 apps");
+    expect(card).toHaveTextContent("Hyperfeed recommends");
     expect(card).toHaveTextContent(/About: .*Vendor NDA/);
   });
 

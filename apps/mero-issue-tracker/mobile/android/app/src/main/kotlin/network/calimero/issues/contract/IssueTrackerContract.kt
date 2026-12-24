@@ -20,13 +20,13 @@ object IssueTrackerContract {
     /** The contract's calls (writes), by their ABI names. */
     val CALLS =
         listOf(
-            "setRepoUrl", "createIssue", "setStatus", "setSummary", "setImpact", "setRepro", "setResolutionCriteria",
-            "setPriority", "setAssignee", "addLabel", "removeLabel", "addComment", "editComment", "deleteComment",
-            "deleteIssue",
+            "setLink", "createIssue", "setStatus", "setTitle", "setKind", "setDue", "setSummary",
+            "setImpact", "setRepro", "setResolutionCriteria", "setPriority", "setAssignee", "addLabel", "removeLabel", "addComment", "editComment", "deleteComment",
+            "deleteIssue", "connectFeed", "disconnectFeed", "feedClosed",
         )
 
     /** The contract's views (reads), by their ABI names. */
-    val VIEWS = listOf("getRepoInfo", "listIssues", "getIssue", "getStatusCounts")
+    val VIEWS = listOf("getProject", "listIssues", "getIssue", "getStatusCounts", "myFeed")
 
     val json = Json { ignoreUnknownKeys = true }
 }
@@ -35,7 +35,7 @@ object IssueTrackerContract {
 
 /**
  * One issue as `listIssues` and `getIssue` answer it: `status` is one of Open, In progress, Blocked,
- * Done; `priority` `low`, `medium`, `high` or `urgent`; `assignee` free text, null when unassigned;
+ * Done; `kind` Task, Bug or Request; `due` a `YYYY-MM-DD` day, null for none; `priority` `low`, `medium`, `high` or `urgent`; `assignee` free text, null when unassigned;
  * `createdBy` the filer's account id (only they may delete it); `createdAt` unix milliseconds.
  */
 typealias IssueView = IssueTrackerClient.IssueView
@@ -49,8 +49,8 @@ typealias CommentView = IssueTrackerClient.Comment
 /** `getIssue`'s answer: the issue and its comments, oldest first (at most 1,000). */
 typealias IssueDetail = IssueTrackerClient.IssueDetail
 
-/** `getRepoInfo`'s answer. */
-typealias RepoInfo = IssueTrackerClient.RepoInfo
+/** `getProject`'s answer. */
+typealias Project = IssueTrackerClient.Project
 
 /** One column's count in `getStatusCounts`. */
 typealias StatusCount = IssueTrackerClient.StatusCount

@@ -1,5 +1,7 @@
 import React from 'react';
 import { useCalendar } from '../../hooks/useCalendar';
+import { useModal } from '../../hooks/useModal';
+import { useTypedSelector } from '../../hooks/useTypedSelector';
 import Header from '../common/header/Header';
 
 import './calendar.scss';
@@ -9,6 +11,8 @@ import WeekCalendar from './components/week-calendar/WeekCalendar';
 import CalendarSidebar from './components/calendar-sidebar/CalendarSidebar';
 
 interface CalendarProps {
+  /** The event to start on: its day, with it open. One that is gone starts on today. */
+  openEvent?: string;
   onBack?: () => void;
   onOpenBookingLinks?: () => void;
 }
@@ -16,8 +20,19 @@ interface CalendarProps {
 // The app shell: the floating top bar, then the rail beside the grid. The
 // shell fills the viewport and only the grid scrolls, so the bar and the rail
 // stay put.
-export default function Calendar({ onBack, onOpenBookingLinks }: CalendarProps) {
-  const { state, functions } = useCalendar({ selectedDate: new Date() });
+export default function Calendar({ openEvent, onBack, onOpenBookingLinks }: CalendarProps) {
+  const [linked] = React.useState(
+    useTypedSelector(({ events }) => events.events).find((e) => e.id === openEvent),
+  );
+  const { openModalEdit } = useModal();
+  React.useEffect(() => {
+    if (linked) openModalEdit({ eventData: linked, eventId: linked.id });
+    // Once, as the calendar opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const { state, functions } = useCalendar({
+    selectedDate: linked ? new Date(linked.start) : new Date(),
+  });
   return (
     <div className="calendar-shell">
       <Header

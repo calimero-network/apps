@@ -31,7 +31,7 @@ const MemberRow = styled.div`
   justify-content: space-between;
   gap: 0.375rem 0.75rem;
   padding: 0.5rem 0.625rem;
-  border-radius: 10px;
+  border-radius: 8px;
   transition: background 0.12s ease;
   &:hover {
     background: color-mix(in srgb, var(--glass-ink) 4%, transparent);
@@ -144,7 +144,7 @@ const EmptyState = styled.div`
 const CapabilitiesOverlay = styled.div`
   background: var(--glass-surface-solid);
   border: 1px solid color-mix(in srgb, var(--glass-ink) 8%, transparent);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 0.625rem;
   margin-top: 0.25rem;
   margin-bottom: 0.25rem;

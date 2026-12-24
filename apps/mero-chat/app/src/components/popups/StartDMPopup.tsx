@@ -29,7 +29,7 @@ const TitleGroup = styled.div`
 const TitleIcon = styled.div`
   width: 28px;
   height: 28px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--glass-accent) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--glass-accent) 20%, transparent);
   display: flex;
@@ -56,7 +56,7 @@ const CloseButton = styled.button`
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  border-radius: 10px;
+  border-radius: 8px;
   transition: all 0.15s ease;
   flex-shrink: 0;
   padding: 0;
@@ -97,7 +97,7 @@ const FieldError = styled.p`
 const SuggestionsDropdown = styled.div`
   max-height: 200px;
   overflow-y: auto;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--glass-surface-solid);
   border: 1px solid color-mix(in srgb, var(--glass-ink) 8%, transparent);
   position: absolute;
@@ -119,9 +119,9 @@ const SuggestionItem = styled.div`
   flex-direction: column;
   gap: 2px;
 
-  &:first-child { border-radius: 9px 9px 0 0; }
-  &:last-child  { border-radius: 0 0 9px 9px; }
-  &:only-child  { border-radius: 9px; }
+  &:first-child { border-radius: 8px 8px 0 0; }
+  &:last-child  { border-radius: 0 0 8px 8px; }
+  &:only-child  { border-radius: 8px; }
 
   &:hover { background: color-mix(in srgb, var(--glass-ink) 5%, transparent); }
 `;
@@ -294,7 +294,7 @@ const StartDMPopup = memo(function StartDMPopup({
             value={inputValue}
             placeholder={placeholder}
             onChange={handleInputChange}
-            style={isInvalid ? { border: "1px solid #ff6b6b", outline: "none" } : {}}
+            style={isInvalid ? { border: "1px solid var(--glass-bad-ink)", outline: "none" } : {}}
           />
           {isRefreshing && (
             <SuggestionsDropdown>

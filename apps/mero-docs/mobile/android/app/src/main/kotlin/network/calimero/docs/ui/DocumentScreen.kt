@@ -91,7 +91,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -251,12 +250,12 @@ fun DocumentScreen(
             }
             AnimatedVisibility(copied, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)) {
                 Row(
-                    Modifier.background(DocsTheme.lime, RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.background(DocsTheme.accent, RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Outlined.Check, contentDescription = null, tint = DocsTheme.ink, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Outlined.Check, contentDescription = null, tint = DocsTheme.onAccent, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Link copied", style = DocsTheme.body(14, FontWeight.SemiBold, DocsTheme.ink))
+                    Text("Link copied", style = DocsTheme.body(14, FontWeight.SemiBold, DocsTheme.onAccent))
                 }
             }
         }
@@ -290,7 +289,7 @@ private fun Header(
             }
         }
         if (archived) {
-            Row(Modifier.fillMaxWidth().background(DocsTheme.sunken, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().background(DocsTheme.sunken, RoundedCornerShape(8.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Archive, contentDescription = null, tint = DocsTheme.ink2, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("This document is archived.", style = DocsTheme.body(14, FontWeight.Medium))
@@ -340,15 +339,15 @@ private fun BlockRow(
                     Modifier
                         .padding(start = 8.dp, top = if (block.kind is BlockKind.Heading) 16.dp else 8.dp)
                         .clip(CircleShape)
-                        .background(DocsTheme.lime)
+                        .background(DocsTheme.accent)
                         .combinedClickable(onClick = onComment)
                         .padding(horizontal = 7.dp, vertical = 4.dp)
                         .semantics { contentDescription = if (comments == 1) "1 comment" else "$comments comments" },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.ChatBubble, contentDescription = null, tint = DocsTheme.ink, modifier = Modifier.size(11.dp))
+                    Icon(Icons.Filled.ChatBubble, contentDescription = null, tint = DocsTheme.onAccent, modifier = Modifier.size(11.dp))
                     Spacer(Modifier.width(3.dp))
-                    Text("$comments", style = DocsTheme.body(12, FontWeight.SemiBold, DocsTheme.ink))
+                    Text("$comments", style = DocsTheme.body(12, FontWeight.SemiBold, DocsTheme.onAccent))
                 }
             }
         }
@@ -426,8 +425,8 @@ private fun BlockView(
                 indent
                     .padding(vertical = 6.dp)
                     .fillMaxWidth()
-                    .background(DocsTheme.codeGround, RoundedCornerShape(12.dp))
-                    .border(DocsTheme.hairline, DocsTheme.line, RoundedCornerShape(12.dp))
+                    .background(DocsTheme.codeGround, RoundedCornerShape(8.dp))
+                    .border(DocsTheme.hairline, DocsTheme.line, RoundedCornerShape(8.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -436,7 +435,7 @@ private fun BlockView(
                 }
                 Text(
                     block.plainText,
-                    style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = DocsTheme.ink),
+                    style = TextStyle(fontFamily = Brand.mono, fontSize = 14.sp, color = DocsTheme.ink),
                     softWrap = false,
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                 )
@@ -458,7 +457,7 @@ private fun BlockView(
                     .dashed(10.dp)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                Text("This block needs a newer version of Hyperfeed Docs.", style = DocsTheme.body(14, color = DocsTheme.muted))
+                Text("This block needs a newer version of Calimero Docs.", style = DocsTheme.body(14, color = DocsTheme.muted))
             }
     }
 }
@@ -501,11 +500,12 @@ private fun RichText(
             BlockAlignment.JUSTIFY -> TextAlign.Justify
             BlockAlignment.LEFT -> TextAlign.Start
         }
-    val background = block.backgroundColor?.let { BlockNoteColors.background[it] }?.let { Color(0xFF000000 or it) } ?: Color.Transparent
+    val background = block.backgroundColor?.let { BlockNoteColors.background(Brand.dark)[it] }?.let { Color(0xFF000000 or it) } ?: Color.Transparent
     Text(
         annotated(block, size, weight, color, onLink),
         style =
             TextStyle(
+                fontFamily = Brand.sans,
                 fontSize = size.sp,
                 lineHeight = (size * 1.4f).sp,
                 fontWeight = weight,
@@ -530,21 +530,21 @@ private fun annotated(
     onLink: (String) -> Unit,
 ): AnnotatedString =
     buildAnnotatedString {
-        val blockColor = block.textColor?.let { BlockNoteColors.text[it] }?.let { Color(0xFF000000 or it) }
+        val blockColor = block.textColor?.let { BlockNoteColors.text(Brand.dark)[it] }?.let { Color(0xFF000000 or it) }
         for (run in block.runs) {
             val decorations =
                 listOfNotNull(if (run.underline) TextDecoration.Underline else null, if (run.strike) TextDecoration.LineThrough else null)
             val style =
                 SpanStyle(
-                    color = run.textColor?.let { BlockNoteColors.text[it] }?.let { Color(0xFF000000 or it) } ?: blockColor ?: base,
+                    color = run.textColor?.let { BlockNoteColors.text(Brand.dark)[it] }?.let { Color(0xFF000000 or it) } ?: blockColor ?: base,
                     background =
                         when {
                             run.code -> DocsTheme.codeGround
-                            else -> run.backgroundColor?.let { BlockNoteColors.background[it] }?.let { Color(0xFF000000 or it) } ?: Color.Unspecified
+                            else -> run.backgroundColor?.let { BlockNoteColors.background(Brand.dark)[it] }?.let { Color(0xFF000000 or it) } ?: Color.Unspecified
                         },
                     fontWeight = if (run.bold) (if (weight == FontWeight.Normal) FontWeight.SemiBold else FontWeight.Bold) else weight,
                     fontStyle = if (run.italic) FontStyle.Italic else FontStyle.Normal,
-                    fontFamily = if (run.code) FontFamily.Monospace else null,
+                    fontFamily = if (run.code) Brand.mono else null,
                     fontSize = if (run.code) (size * 0.88f).sp else size.sp,
                     textDecoration = if (decorations.isEmpty()) null else TextDecoration.combine(decorations),
                 )
@@ -586,7 +586,7 @@ private fun ImageBlock(
                         bitmap,
                         contentDescription = image.name.ifEmpty { "Image" },
                         contentScale = ContentScale.FillWidth,
-                        modifier = Modifier.then(image.width?.let { Modifier.widthIn(max = it.dp) } ?: Modifier.fillMaxWidth()).clip(RoundedCornerShape(12.dp)),
+                        modifier = Modifier.then(image.width?.let { Modifier.widthIn(max = it.dp) } ?: Modifier.fillMaxWidth()).clip(RoundedCornerShape(8.dp)),
                     )
                 } else {
                     ImageNotice("Image unavailable", "This image can't be shown.")
@@ -645,5 +645,5 @@ private fun copyToClipboard(
     text: String,
 ) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("Hyperfeed Docs", text))
+    clipboard.setPrimaryClip(ClipData.newPlainText("Calimero Docs", text))
 }

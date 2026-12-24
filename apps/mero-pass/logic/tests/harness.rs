@@ -1348,3 +1348,106 @@ fn list_secrets_reads_every_page() {
         Some(1000)
     );
 }
+
+// ── the person's Hyperfeed feed ──────────────────────────────────────────────
+
+/// What each feed was told since the last look.
+fn told(t: &mut TestApp) -> Vec<(String, String)> {
+    t.take_xcalls()
+        .into_iter()
+        .filter(|x| x.method == "postFromApp")
+        .map(|x| {
+            let title = x.args["input"]["title"]
+                .as_str()
+                .expect("a title")
+                .to_owned();
+            (x.app, title)
+        })
+        .collect()
+}
+
+#[test]
+fn whoever_can_let_a_device_in_hears_of_it() {
+    let mut t = vault();
+    for who in ["owner", "bob", "carol"] {
+        let link =
+            json!({ "feed": format!("feed-{who}"), "code": "c", "name": "Launch", "team": null });
+        call(&mut t, who, "connectFeed", link);
+    }
+    // The vault's own set-up, before it has a key, asks nobody.
+    register(&mut t, "owner", 1, "browser");
+    call(
+        &mut t,
+        "owner",
+        "addKeyWraps",
+        json!({ "wraps": [wrap("k1", &fp(1), "self")] }),
+    );
+    call(&mut t, "owner", "rotateKey", json!({ "keyId": "k1" }));
+    assert!(told(&mut t).is_empty());
+    let waits = "Someone is waiting to get in".to_owned();
+    register(&mut t, "bob", 2, "browser");
+    assert_eq!(told(&mut t), [("feed-owner".to_owned(), waits)]);
+
+    set_role(&mut t, "bob", "editor");
+    assert_eq!(
+        told(&mut t),
+        [(
+            "feed-bob".to_owned(),
+            "You are now an Editor: Launch".to_owned()
+        )]
+    );
+    // His first browser is let in by itself; his second asks him and the admin.
+    register(&mut t, "bob", 3, "browser");
+    assert!(told(&mut t).is_empty());
+    call(
+        &mut t,
+        "owner",
+        "addKeyWraps",
+        json!({ "wraps": [wrap("k1", &fp(2), "owner")] }),
+    );
+    register(&mut t, "bob", 4, "browser");
+    let asks = "A new browser asks for this vault".to_owned();
+    assert_eq!(
+        told(&mut t),
+        [
+            ("feed-bob".to_owned(), asks.clone()),
+            ("feed-owner".to_owned(), asks)
+        ]
+    );
+    register(&mut t, "bob", 5, "recovery");
+    assert!(told(&mut t).is_empty());
+    register(&mut t, "bob", 6, "agent");
+    assert_eq!(
+        told(&mut t),
+        [(
+            "feed-owner".to_owned(),
+            "An agent asks for this vault".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_feed_hears_nothing_about_a_secret_and_nothing_once_removed() {
+    let mut t = vault();
+    let link = json!({ "feed": "feed-bob", "code": "c", "name": "Launch", "team": null });
+    assert!(t
+        .api_key("k", "bob")
+        .call("connectFeed", link.clone())
+        .is_err());
+    call(&mut t, "bob", "connectFeed", link.clone());
+    set_role(&mut t, "bob", "editor");
+    let _ = told(&mut t);
+    let id = add_login(&mut t, "owner", 1);
+    call(&mut t, "owner", "trashSecret", json!({ "id": id }));
+    assert!(t.take_xcalls().is_empty());
+
+    call(&mut t, "owner", "removeMember", json!({ "account": "bob" }));
+    let sent = t.take_xcalls();
+    let methods: Vec<_> = sent.iter().map(|x| x.method.as_str()).collect();
+    assert_eq!(methods, ["postFromApp", "leaveFeed"]);
+    assert_eq!(
+        sent[0].args["input"]["title"],
+        "You were removed from this vault: Launch"
+    );
+    assert_eq!(refused(&mut t, "bob", "connectFeed", link), "Forbidden");
+}

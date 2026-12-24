@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,11 +55,11 @@ fun MembersSheet(
                                     "You",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Tokens.ink,
+                                    color = Tokens.accentText,
                                     modifier =
                                         Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(Tokens.lime)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Tokens.accentSoft)
                                             .padding(horizontal = 10.dp, vertical = 3.dp),
                                 )
                             }
@@ -123,7 +122,7 @@ fun DetailsRows(rows: List<Pair<String, String>>) {
     ) {
         rows.forEach { (label, value) ->
             Text(label.uppercase(), style = Tokens.label)
-            Text(value, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Tokens.ink)
+            Text(value, fontFamily = Brand.mono, fontSize = 12.sp, color = Tokens.ink)
         }
     }
 }

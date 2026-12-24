@@ -40,7 +40,7 @@ struct TodosView: View {
                         Text("\(buckets[.upcoming]?.count ?? 0)").fontWeight(.bold).foregroundStyle(Palette.ink)
                         Text("upcoming")
                     }
-                    .font(.footnote)
+                    .font(.brand(.footnote))
                     .foregroundStyle(Palette.ink2)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -57,7 +57,7 @@ struct TodosView: View {
                         if !items.isEmpty || bucket.emptyText != nil {
                             Section {
                                 if items.isEmpty {
-                                    Text(bucket.emptyText ?? "").font(.footnote).foregroundStyle(Palette.ink3)
+                                    Text(bucket.emptyText ?? "").font(.brand(.footnote)).foregroundStyle(Palette.ink3)
                                         .listRowBackground(Palette.surface)
                                 }
                                 ForEach(Array(items.enumerated()), id: \.element.id) { index, a in
@@ -91,7 +91,7 @@ struct TodosView: View {
                                 }
                             } header: {
                                 Text("\(bucket.title) · \(items.count)")
-                                    .font(.footnote.weight(.semibold))
+                                    .font(.brand(.footnote, .semibold))
                                     .foregroundStyle(bucket == .overdue ? Palette.danger : Palette.ink2)
                             }
                         }
@@ -148,23 +148,23 @@ struct ActivityRowView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Image(systemName: Icons.kind(a.kind)).font(.footnote).foregroundStyle(Palette.ink2)
-                    Text(a.subject).font(.subheadline.weight(.medium))
+                    Text(a.subject).font(.brand(.subheadline, .medium))
                         .foregroundStyle(a.done ? Palette.ink3 : Palette.ink)
                         .strikethrough(a.done)
                 }
                 if !a.note.isEmpty && !showDeal {
-                    Text(a.note).font(.footnote).foregroundStyle(Palette.ink2).lineLimit(3)
+                    Text(a.note).font(.brand(.footnote)).foregroundStyle(Palette.ink2).lineLimit(3)
                 }
                 HStack(spacing: 6) {
                     if a.done {
                         Text("Done \(Days.ago(Days.date(a.doneAt ?? 0), now: model.now(), model.calendar))")
-                            .font(.caption).foregroundStyle(Palette.ink3)
+                            .font(.brand(.caption)).foregroundStyle(Palette.ink3)
                     } else {
                         DueChip(kind: a.kind, dueAt: a.dueAt)
                     }
                     if a.automationId != nil { Pill(text: "Auto", icon: "bolt") }
                     if showDeal {
-                        Text(meta).font(.caption).foregroundStyle(Palette.ink2).lineLimit(1)
+                        Text(meta).font(.brand(.caption)).foregroundStyle(Palette.ink2).lineLimit(1)
                     }
                 }
             }

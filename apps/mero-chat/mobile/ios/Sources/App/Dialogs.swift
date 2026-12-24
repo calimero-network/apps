@@ -24,8 +24,8 @@ struct DialogFrame<Content: View>: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(iconTint)
                             .frame(width: 28, height: 28)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(iconTint.opacity(0.10)))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(iconTint.opacity(0.20), lineWidth: 1))
+                            .background(RoundedRectangle(cornerRadius: 8).fill(iconTint.opacity(0.10)))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(iconTint.opacity(0.20), lineWidth: 1))
                         Text(title).font(Theme.font(14, .semibold)).foregroundStyle(Theme.ink)
                         Spacer()
                         Button(action: onClose) {
@@ -43,10 +43,10 @@ struct DialogFrame<Content: View>: View {
                 }
                 .padding(28)
                 .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(Theme.surfaceSolid)
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.ink(8), lineWidth: 1))
-                        .shadow(color: Color(hex: 0x141A3C, alpha: 0.45), radius: 32, y: 24)
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.ink(8), lineWidth: 1))
+                        .shadow(color: Color.black.opacity(0.16), radius: 32, y: 24)
                 )
                 .padding(.horizontal, 16)
                 .padding(.vertical, 60)
@@ -106,7 +106,7 @@ struct CreateChannelDialog: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    if working { ProgressView().tint(Theme.onInk) }
+                    if working { ProgressView().tint(Theme.onAccent) }
                     Text(working ? "Creating…" : "Create")
                 }
             }
@@ -131,9 +131,9 @@ struct CreateChannelDialog: View {
                 .font(Theme.font(12.8, .semibold))
                 .foregroundStyle(selected ? Theme.accent : Theme.ink(45))
                 .frame(maxWidth: .infinity, minHeight: 38)
-                .background(RoundedRectangle(cornerRadius: 12).fill(selected ? Theme.accent(8) : Theme.ink(3)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Theme.accent(8) : Theme.ink(3)))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12).stroke(selected ? Theme.accent(40) : Theme.ink(7), lineWidth: 1))
+                    RoundedRectangle(cornerRadius: 8).stroke(selected ? Theme.accent(40) : Theme.ink(7), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -163,8 +163,8 @@ struct InviteDialog: View {
                         .font(Theme.font(13, .semibold))
                         .foregroundStyle(copied ? Theme.accent : Theme.ink)
                         .frame(maxWidth: .infinity, minHeight: 42)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.ink(5)))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.ink(10), lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.ink(5)))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.ink(10), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("copyInviteLink")
@@ -238,7 +238,7 @@ struct SettingsDialog: View {
                                 } label: {
                                     HStack(spacing: 4) {
                                         Text("\(account.prefix(8))…\(account.suffix(6))")
-                                            .font(.system(size: 11.5, design: .monospaced))
+                                            .font(.brandMono(11.5))
                                         Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 10))
                                     }
                                     .foregroundStyle(Theme.ink(35))
@@ -272,8 +272,8 @@ struct SettingsDialog: View {
                             segment("Dark", .dark)
                         }
                         .padding(3)
-                        .background(Capsule().fill(Theme.sunken))
-                        .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+                        .background(RoundedRectangle(cornerRadius: Brand.controlRadius).fill(Theme.sunken))
+                        .overlay(RoundedRectangle(cornerRadius: Brand.controlRadius).stroke(Theme.line, lineWidth: 1))
                     }
                 }
                 if let photoNote {
@@ -286,7 +286,7 @@ struct SettingsDialog: View {
                     card {
                         VStack(alignment: .leading, spacing: 2) {
                             Theme.label(session.isDevelopment ? "Node (development)" : "Cluster", size: 10, opacity: 35)
-                            Text(node).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink2)
+                            Text(node).font(.brandMono(12)).foregroundStyle(Theme.ink2)
                                 .textSelection(.enabled)
                         }
                     }
@@ -298,8 +298,8 @@ struct SettingsDialog: View {
                     } label: {
                         Text("→ Change workspace").font(Theme.font(13, .semibold)).foregroundStyle(Theme.ink)
                             .padding(.horizontal, 14).frame(minHeight: 36)
-                            .background(Capsule().fill(Theme.ink(4)))
-                            .overlay(Capsule().stroke(Theme.ink(12), lineWidth: 1))
+                            .background(RoundedRectangle(cornerRadius: Brand.controlRadius).fill(Theme.ink(4)))
+                            .overlay(RoundedRectangle(cornerRadius: Brand.controlRadius).stroke(Theme.ink(12), lineWidth: 1))
                     }
                     Spacer()
                     Button {
@@ -319,14 +319,11 @@ struct SettingsDialog: View {
     /// The 40px circle; tap it to choose a photo for this channel.
     @ViewBuilder private var profilePicture: some View {
         let initial = Circle()
-            .fill(
-                LinearGradient(
-                    colors: [Theme.accent(45), Theme.accent(20)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            )
+            .fill(Theme.accentSoft)
             .frame(width: 40, height: 40)
             .overlay(
                 Text(String(session.displayName.prefix(1)).uppercased())
-                    .font(Theme.font(16, .bold)).foregroundStyle(Theme.ink))
+                    .font(Theme.font(16, .bold)).foregroundStyle(Theme.accent))
         if let channel {
             PhotosPicker(selection: $photo, matching: .images) {
                 ZStack(alignment: .bottomTrailing) {
@@ -338,7 +335,7 @@ struct SettingsDialog: View {
                     }
                     Image(systemName: savingPhoto ? "hourglass" : "camera.fill")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.onInk)
                         .frame(width: 16, height: 16)
                         .background(Circle().fill(Theme.ink))
                         .offset(x: 2, y: 2)
@@ -373,7 +370,7 @@ struct SettingsDialog: View {
         let (text, color): (String, Color) =
             switch channelRole {
             case .admin: ("Admin", Theme.accent)
-            case .mod: ("Moderator", Theme.violet)
+            case .mod: ("Moderator", Theme.waitInk)
             default: ("Member", Theme.muted)
             }
         Text(text).font(Theme.font(11, .bold)).foregroundStyle(color)
@@ -386,8 +383,8 @@ struct SettingsDialog: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.ink(3)))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.ink(7), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.ink(3)))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.ink(7), lineWidth: 1))
     }
 
     private func segment(_ title: String, _ choice: ThemeChoice) -> some View {
@@ -396,11 +393,11 @@ struct SettingsDialog: View {
             theme = choice.rawValue
         } label: {
             Text(title).font(Theme.font(12.5, .semibold))
-                .foregroundStyle(active ? Theme.ink : Theme.muted)
+                .foregroundStyle(active ? Theme.accent : Theme.muted)
                 .padding(.horizontal, 12).frame(height: 26)
                 .background {
                     if active {
-                        Capsule().fill(Theme.surfaceSolid).shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+                        RoundedRectangle(cornerRadius: 6).fill(Theme.accentSoft)
                     }
                 }
         }
@@ -459,8 +456,8 @@ struct ChannelDetailsDialog: View {
             Rectangle().fill(Theme.ink(7)).frame(height: 1)
             aboutRow("Managed by", info.map { model.displayName(of: $0.creator) } ?? "—")
         }
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.ink(3)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.ink(7), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.ink(3)))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.ink(7), lineWidth: 1))
     }
 
     private func aboutRow(_ label: String, _ value: String) -> some View {
@@ -651,8 +648,8 @@ struct SearchOverlay: View {
             }
             .padding(20)
             .background(
-                RoundedRectangle(cornerRadius: 10).fill(Theme.surfaceSolid)
-                    .shadow(color: Color(hex: 0x141A3C, alpha: 0.45), radius: 32, y: 24)
+                RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSolid)
+                    .shadow(color: Color.black.opacity(0.16), radius: 32, y: 24)
             )
             .padding(.horizontal, 16)
             .padding(.vertical, 48)
@@ -684,7 +681,7 @@ struct SearchOverlay: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 12).stroke(Theme.line, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }

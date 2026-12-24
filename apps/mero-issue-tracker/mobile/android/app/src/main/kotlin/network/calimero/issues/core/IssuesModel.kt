@@ -7,18 +7,20 @@ import network.calimero.issues.contract.IssueView
 import network.calimero.issues.generated.IssueTrackerClient
 import kotlin.coroutines.cancellation.CancellationException
 
-/** The list's filters: the web app's Status / Priority / Assignee / Label chips. */
+/** The list's filters: the web app's Status / Type / Priority / Assignee / Label chips. */
 data class IssueFilters(
     val status: String = "",
+    val kind: String = "",
     val priority: String = "",
     val assignee: String = "",
     val label: String = "",
 ) {
-    val activeCount: Int get() = listOf(status, priority, assignee, label).count { it.isNotEmpty() }
+    val activeCount: Int get() = listOf(status, kind, priority, assignee, label).count { it.isNotEmpty() }
     val isActive: Boolean get() = activeCount > 0
 
     fun matches(issue: IssueView): Boolean {
         if (status.isNotEmpty() && issue.status != status) return false
+        if (kind.isNotEmpty() && issue.kind != kind) return false
         if (priority.isNotEmpty() && issue.priority != priority) return false
         val who = assignee.trim()
         if (who.isNotEmpty() && !issue.assignee.orEmpty().equals(who, ignoreCase = true)) return false
@@ -27,17 +29,21 @@ data class IssueFilters(
     }
 }
 
-/** What the New issue sheet collects. All four sections are required, as on the web. */
+/** What the New issue sheet collects. Only the title is needed, as on the web. */
 data class IssueDraft(
+    val kind: String = Tracker.kinds.first(),
     val title: String = "",
     val summary: String = "",
     val impact: String = "",
     val repro: String = "",
     val resolution: String = "",
     val priority: String = Tracker.DEFAULT_PRIORITY,
+    val assignee: String = "",
+    /** `YYYY-MM-DD`; null for no due date. */
+    val due: String? = null,
     val labels: String = "",
 ) {
-    val isValid: Boolean get() = listOf(title, summary, impact, repro, resolution).all { it.isNotBlank() }
+    val isValid: Boolean get() = title.isNotBlank()
 }
 
 /** One status group of the list. */
@@ -122,16 +128,21 @@ class IssuesModel(
 
     /** File an issue; returns its id. */
     suspend fun create(draft: IssueDraft): String {
-        if (!draft.isValid) throw TrackerException("All four sections are required.")
+        if (!draft.isValid) throw TrackerException("Give the issue a title.")
+        // Only a bug says who it affects and how to reproduce it.
+        val isBug = draft.kind == Tracker.BUG
         val id =
             client.createIssue(
+                draft.kind,
                 draft.title.trim(),
                 draft.summary.trim(),
-                draft.impact.trim(),
-                draft.repro.trim(),
+                if (isBug) draft.impact.trim() else "",
+                if (isBug) draft.repro.trim() else "",
                 draft.resolution.trim(),
                 draft.priority,
                 TrackerFormat.parseLabels(draft.labels),
+                draft.assignee.trim().ifEmpty { null },
+                draft.due,
             )
         load()
         return id

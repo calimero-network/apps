@@ -1,7 +1,7 @@
 import Foundation
 import MeroKit
 
-// The pipeline's answers, as Hyperfeed CRM's component ABI (`../../../../logic/res/abi.json`) declares
+// The pipeline's answers, as Calimero CRM's component ABI (`../../../../logic/res/abi.json`) declares
 // them: v1's snake_case fields, every u64 a decimal string both ways. The calls and the answer
 // types are the generated `CrmClient` (`Sources/CrmGenerated`, `scripts/mobile-codegen.sh` at the
 // repo root).
@@ -9,7 +9,8 @@ import MeroKit
 extension CrmClient {
     /// The contract's views, by ABI name.
     public static let views: Set<String> = [
-        "getDeal", "getSettings", "listActivities", "listAutomations", "listContacts", "listDeals", "listStages",
+        "connectedForms", "getDeal", "getSettings", "listActivities", "listAutomations", "listContacts", "listDeals",
+        "listStages", "myFeed",
     ]
     /// The contract's calls, by ABI name.
     public static let calls: Set<String> = [
@@ -17,7 +18,8 @@ extension CrmClient {
         "deleteActivity", "deleteAutomation", "deleteContact", "deleteDeal", "deleteNote", "deleteStage",
         "markLost", "markWon", "moveDeal", "reopenDeal", "reorderStages", "rescheduleActivity",
         "setActivityDone", "setAutomationEnabled", "setCurrency", "setRottingDays", "updateContact",
-        "updateDeal", "updateStage",
+        "updateDeal", "updateStage", "connectFeed", "disconnectFeed", "feedClosed",
+        "connectForms", "disconnectForms", "dealFromForm",
     ]
 }
 

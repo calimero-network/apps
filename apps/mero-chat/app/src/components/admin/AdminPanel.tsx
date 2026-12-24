@@ -44,7 +44,7 @@ const TitleGroup = styled.div`
 const TitleIcon = styled.div`
   width: 28px;
   height: 28px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--chat-violet-soft);
   border: 1px solid rgba(124, 58, 237, 0.25);
   display: flex;
@@ -73,7 +73,7 @@ const CloseButton = styled.button`
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  border-radius: 10px;
+  border-radius: 8px;
   transition: all 0.15s ease;
   &:hover {
     color: var(--glass-ink);
@@ -114,7 +114,7 @@ const Tab = styled.button<{ $active: boolean }>`
 const ErrorBanner = styled.div`
   background: rgba(239, 68, 68, 0.1);
   border: 1px solid rgba(239, 68, 68, 0.25);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 0.5rem 0.75rem;
   margin-bottom: 0.75rem;
   display: flex;

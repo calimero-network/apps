@@ -1,5 +1,5 @@
 /**
- * Namespace/repo selection persistence.
+ * Namespace/project selection persistence.
  *
  * Versioned so a prior build's silently auto-entered selection can never
  * leak back in as "the user's choice" - only writes from explicit selection
@@ -8,7 +8,7 @@
  */
 const LEGACY_ACTIVE_NS_KEY = 'issue-tracker:activeNs';
 const ACTIVE_NS_KEY = 'issue-tracker:activeNs:v2';
-const activeRepoKey = (nsId: string) => `issue-tracker:activeRepo:v2:${nsId}`;
+const activeProjectKey = (nsId: string) => `issue-tracker:activeRepo:v2:${nsId}`;
 
 function readLs(key: string): string | null {
   try {
@@ -37,11 +37,11 @@ export function dropLegacyActiveNs(): void {
   writeLs(LEGACY_ACTIVE_NS_KEY, null);
 }
 
-export function readActiveRepo(nsId: string): string | null {
-  return readLs(activeRepoKey(nsId));
+export function readActiveProject(nsId: string): string | null {
+  return readLs(activeProjectKey(nsId));
 }
-export function writeActiveRepo(nsId: string, id: string | null): void {
-  writeLs(activeRepoKey(nsId), id);
+export function writeActiveProject(nsId: string, id: string | null): void {
+  writeLs(activeProjectKey(nsId), id);
 }
 
 export function clearPersistedWorkspace(): void {

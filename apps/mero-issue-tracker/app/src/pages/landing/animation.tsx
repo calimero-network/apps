@@ -1,5 +1,5 @@
 /**
- * Hyperfeed Issue Tracker — a minimal mock of the app itself.
+ * Calimero Issues — a minimal mock of the app itself.
  *
  * HAND-OWNED: `pnpm landing:generate` wires this in but never rewrites it.
  *
@@ -24,13 +24,16 @@ const COL_X = 22;
 const CARD_TOP = 48;
 
 const COLS: [string, string[]][] = [
-  ['Todo', ['Sync drops on reconnect', 'Invite link 404s', 'Key delivery races join']],
-  ['In progress', ['Blob upload stalls', 'Docs deep link 404s']],
-  ['Done', ['Fix stale cursor', 'Pin the SDK version']],
+  ['Todo', ['Renew the office lease', 'Sign-up email never sent', 'Book the spring offsite']],
+  ['In progress', ['Draft the launch post', 'Dark mode, please']],
+  ['Done', ['Pick a payroll provider', 'Fix the search box']],
 ];
 
 /** Priority dot colours, so the board reads as triaged rather than as a list. */
 const PRIORITY = ['var(--cal-lp-accent)', 'var(--cal-lp-border-strong)', 'var(--cal-lp-border-strong)'];
+
+const KINDS = [['Task', 'Bug', 'Task'], ['Task', 'Request'], ['Task', 'Bug']];
+const DUE = [['Mar 1', 'Feb 12', 'Mar 20'], ['Feb 9', 'Mar 4'], ['Done', 'Done']];
 
 export default function IssueTrackerAnimation() {
   return (
@@ -77,7 +80,7 @@ export default function IssueTrackerAnimation() {
                 className="cal-lp-a-txt cal-lp-a-txt--dim"
                 style={{ left: COL_X + 18 + ci * PITCH, top: CARD_TOP + CARD_H - 13 + i * (CARD_H + 8), fontSize: 7.5 }}
               >
-                #{ci * 4 + i + 12} · repro ✓
+                {KINDS[ci][i]} · {DUE[ci][i]}
               </span>
             </span>
           ))}
@@ -114,7 +117,7 @@ export default function IssueTrackerAnimation() {
           ['--t' as string]: '6s',
         }}
       >
-        Key delivery races join
+        Book the spring offsite
       </span>
       <span
         className="cal-lp-a-cursor cal-lp-a-drift"
@@ -128,7 +131,7 @@ export default function IssueTrackerAnimation() {
       />
 
       <span className="cal-lp-a-txt cal-lp-a-txt--dim" style={{ left: COL_X + 4, bottom: 6, fontSize: 8.5 }}>
-        Summary · impact · repro · resolution criteria — on every issue
+        Tasks, bugs and requests, with an owner and a due date
       </span>
     </div>
   );

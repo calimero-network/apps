@@ -48,7 +48,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -129,7 +128,7 @@ fun ItemEditorSheet(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(Palette.Sunken)
                             .clickable(enabled = editing == null) { kindMenu = true }
                             .padding(12.dp),
@@ -192,7 +191,7 @@ private fun Generator(
     Column(
         Modifier
             .fillMaxWidth()
-            .border(1.dp, Palette.Hairline, RoundedCornerShape(12.dp))
+            .border(1.dp, Palette.Hairline, RoundedCornerShape(8.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -211,7 +210,7 @@ private fun Generator(
                 colors = SliderDefaults.colors(thumbColor = Palette.Ink, activeTrackColor = Palette.Ink, inactiveTrackColor = Palette.Sunken),
                 modifier = Modifier.weight(1f),
             )
-            Text("${length.toInt()}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, modifier = Modifier.width(28.dp))
+            Text("${length.toInt()}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = Brand.mono, modifier = Modifier.width(28.dp))
         }
         SecondaryButton("Generate", generate, compact = true, icon = Icons.Outlined.Autorenew)
     }
@@ -282,13 +281,13 @@ fun ShareSecretSheet(
                 Text(
                     made,
                     fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = Brand.mono,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(Palette.Sunken)
                             .padding(12.dp),
                 )
@@ -318,7 +317,7 @@ fun ShareSecretSheet(
                             shape = SegmentedButtonDefaults.itemShape(index, PassConstants.SHARE_EXPIRIES.size),
                             colors =
                                 SegmentedButtonDefaults.colors(
-                                    activeContainerColor = Palette.Lime,
+                                    activeContainerColor = Palette.AccentSoft,
                                     activeContentColor = Palette.Ink,
                                     inactiveContainerColor = Palette.Surface,
                                     inactiveContentColor = Palette.Ink,
@@ -356,7 +355,7 @@ private fun SwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = Palette.Ink, checkedThumbColor = Palette.Lime),
+            colors = SwitchDefaults.colors(checkedTrackColor = Palette.Accent, checkedThumbColor = Palette.OnAccent),
         )
     }
 }

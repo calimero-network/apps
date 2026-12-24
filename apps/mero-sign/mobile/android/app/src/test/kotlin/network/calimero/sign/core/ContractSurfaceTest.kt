@@ -52,9 +52,12 @@ class ContractSurfaceTest {
             val r = Recorder()
             val c = SignClient(r)
             c.addParticipant(IDs.alice, PermissionLevel.Sign)
+            c.connectFeed("f", "k", "Lease")
             c.createSignature("S", IDs.blob, 3u)
             c.deleteDocument("d")
             c.deleteSignature(7u)
+            c.disconnectFeed()
+            c.feedClosed()
             c.getContextDetails("c")
             c.getContextId()
             c.getDocumentSignatures("d")
@@ -70,6 +73,7 @@ class ContractSurfaceTest {
             c.listParticipants()
             c.listSignatures()
             c.markParticipantSigned("d")
+            c.myFeed()
             c.registerSelfAsParticipant()
             c.removeParticipant(IDs.alice)
             c.resolvePrivateIdentity(IDs.me)
@@ -112,14 +116,18 @@ class ContractSurfaceTest {
 
     private companion object {
         /** The `option` parameters the calls above leave unset: the client leaves them out. */
-        val UNSET_OPTIONS: Map<String, Set<String>> = mapOf("uploadDocument" to setOf("embeddings", "extractedText", "chunks"))
+        val UNSET_OPTIONS: Map<String, Set<String>> =
+            mapOf("connectFeed" to setOf("team"), "uploadDocument" to setOf("embeddings", "extractedText", "chunks"))
 
         val ABI: Map<String, List<String>> =
             mapOf(
                 "addParticipant" to listOf("userIdStr", "permission"),
+                "connectFeed" to listOf("feed", "code", "name", "team"),
                 "createSignature" to listOf("name", "blobIdStr", "dataSize"),
                 "deleteDocument" to listOf("documentId"),
                 "deleteSignature" to listOf("signatureId"),
+                "disconnectFeed" to emptyList(),
+                "feedClosed" to emptyList(),
                 "getContextDetails" to listOf("contextIdStr"),
                 "getContextId" to emptyList(),
                 "getDocumentSignatures" to listOf("documentId"),
@@ -135,6 +143,7 @@ class ContractSurfaceTest {
                 "listParticipants" to emptyList(),
                 "listSignatures" to emptyList(),
                 "markParticipantSigned" to listOf("documentId"),
+                "myFeed" to emptyList(),
                 "registerSelfAsParticipant" to emptyList(),
                 "removeParticipant" to listOf("userIdStr"),
                 "resolvePrivateIdentity" to listOf("sharedIdentityStr"),
@@ -151,7 +160,7 @@ class ContractSurfaceTest {
             setOf(
                 "getContextDetails", "getContextId", "getDocumentSignatures", "getIdentityMapping", "getSharedIdentity",
                 "getUserPermission", "hasConsented", "isDefaultPrivateContext", "listDocuments", "listJoinedContexts",
-                "listParticipants", "listSignatures", "resolvePrivateIdentity", "searchDocumentByEmbedding", "whoami",
+                "listParticipants", "listSignatures", "myFeed", "resolvePrivateIdentity", "searchDocumentByEmbedding", "whoami",
             )
 
         val ANSWERS: Map<String, String> =

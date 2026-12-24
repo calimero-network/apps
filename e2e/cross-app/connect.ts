@@ -1,0 +1,80 @@
+/** Connecting apps to a person's Hyperfeed feed, in the pages a person uses. */
+import { expect, type Browser, type Page } from "@playwright/test";
+
+import type { Person } from "../../packages/merod-local/src/cluster.ts";
+
+import { browse, holdPasskey, type Browsing } from "./browsing.ts";
+import { ORIGINS } from "./origins.ts";
+
+export const now = () => String(Math.floor(Date.now() / 1000));
+
+export async function call<T>(as: Person, app: string, method: string, args: Record<string, unknown>): Promise<T> {
+  return (await as.client.apps.call({ app, method, args })).result as T;
+}
+
+/**
+ * `who`'s passkey for a page of its own. The cluster refuses a passkey whose
+ * signature count went back, as a page's older copy would: each starts past the last.
+ */
+export const passkeyOf = async (who: Person) => ({ ...(await who.passkey.toBrowser()), signCount: Number(now()) });
+
+export async function openSettings(page: Page): Promise<void> {
+  await page.goto(`${ORIGINS.feed}/settings/apps`);
+  await expect(page.getByRole("heading", { name: "Connected apps" }).first()).toBeVisible();
+}
+
+/** Clicks `done`, which closes `popup`: often before the click is reported done, so what is checked is that it closed. */
+export async function finish(popup: Page, done: string): Promise<void> {
+  await popup.getByTestId(done).waitFor();
+  const closed = popup.waitForEvent("close");
+  await popup.getByTestId(done).click().catch(() => {});
+  await closed;
+}
+
+/** Connects `app` from Hyperfeed's settings, in the page it opens, and closes that page. */
+export async function connect(page: Page, who: Person, app: string): Promise<void> {
+  const row = page.getByTestId(`connected-${app}`);
+  const [popup] = await Promise.all([
+    page.waitForEvent("popup"),
+    row.getByRole("button", { name: "Connect", exact: true }).click(),
+  ]);
+  await holdPasskey(popup, await passkeyOf(who));
+  await signIn(popup);
+  await popup.getByTestId("feed-connect-confirm").click();
+  await finish(popup, "feed-connect-done");
+}
+
+/** Signs in with the passkey, from the app's landing page or its dialog. */
+export async function signIn(page: Page): Promise<void> {
+  const passkey = page.getByTestId("signin-passkey");
+  const landing = page.getByRole("button", { name: /sign in|open/i }).first();
+  await expect(passkey.or(landing).first()).toBeVisible();
+  if (!(await passkey.isVisible())) await landing.click();
+  await passkey.click();
+}
+
+/** `who`, in a browser of their own, signed in to `origin`. */
+export async function openAs(chromium: Browser, who: Person, origin: string): Promise<Browsing> {
+  const theirs = await browse(chromium, await passkeyOf(who));
+  await theirs.page.goto(origin);
+  await signIn(theirs.page);
+  return theirs;
+}
+
+/** Gives `who` a feed of their own in the organization named `org`, from Hyperfeed's page; answers its id. */
+export async function addFeed(page: Page, who: Person, org: string): Promise<string> {
+  // Their first feed, in an organization of its own, as Hyperfeed makes one.
+  const { orgId } = await who.client.orgs.create({ name: who.name });
+  await who.client.apps.create({ package: "com.calimero.hyperfeed", name: "My feed", org: orgId });
+  await page.goto(`${ORIGINS.feed}/`);
+  await page.getByRole("button", { name: /open your feed|sign in/i }).first().click();
+  await page.getByTestId("signin-passkey").click();
+  await expect(page.getByTestId("signin-passkey")).toHaveCount(0);
+  await page.getByText("My feed").first().click();
+  await openSettings(page);
+  await page.getByTestId("connect-existing-org").click();
+  await page.getByRole("button", { name: new RegExp(org) }).click();
+  await expect(page.getByText(`This feed is in ${org}.`)).toBeVisible();
+  // Hyperfeed remembers the feed that is open.
+  return page.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith("hyperfeed:feed:"))?.[1] ?? "");
+}

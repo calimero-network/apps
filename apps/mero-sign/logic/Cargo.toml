@@ -2,7 +2,7 @@
 # Directory == cargo package == npm package. The wasm artifact is
 # mero_sign.wasm (cargo underscores the lib name).
 name = "mero-sign"
-description = "Hyperfeed Sign — document signing on Calimero, on the component SDK"
+description = "Calimero Sign — document signing on Calimero, on the component SDK"
 # NOT the release version: the release workflow takes the next appVersion from
 # the registry and passes it to `meroctl app pack --app-version`. Cargo
 # requires the field; bundling locally without --app-version uses it.
@@ -24,19 +24,21 @@ crate-type = ["cdylib"]
 [dependencies]
 calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# What a person is sent into their Hyperfeed feed, and how.
+calimero-feed-link = { path = "../../../packages/feed-link" }
 
 # The harness (`TestApp`, `run_scenario`) and the builder the tests build this
 # crate with, for `cargo test` on the host only.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47", features = ["testing"] }
 calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
-serde_json = "1"
 
 # Read by `meroctl app pack`, with the keys
 # `cargo mero bundle` reads for a v1 app.
 [package.metadata.calimero]
 package = "com.calimero.mero-sign"
-name = "Hyperfeed Sign"
+name = "Calimero Sign"
 description = "Document signing on Calimero - upload a PDF, collect signatures from the members of your organization, and keep every signed version."
 author = "Calimero"
 # The slug IS the package id: deep links resolve by `Application.package`.

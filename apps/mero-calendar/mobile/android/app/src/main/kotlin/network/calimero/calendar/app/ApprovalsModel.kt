@@ -57,7 +57,7 @@ data class ApprovalsState(
 )
 
 /**
- * What waits for the signed-in person's approval on a Calimero 1.0 cluster: a newer release of Mero
+ * What waits for the signed-in person's approval on a Calimero 1.0 cluster: a newer release of Calimero
  * Calendar for one of their app instances, or a node release their org (or account) approves.
  * Approving opens the node's consent page in a Custom Tab; an app's own session can't approve
  * anything. Before the page opens, [ApprovalsState.confirmationCode] holds the code the page will

@@ -1,8 +1,10 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import { NATIVE_APPROVE_CALLBACK, finishNative, useCalimero as useMero } from "./api/calimero";
 import { pendingNativeApproval, pendingNativeSignIn } from "@calimero-apps/passkey/native";
-import { NativeApproval } from "@calimero-apps/passkey";
-import { useEffect, useState, lazy, Suspense } from "react";
+import { FeedConnect, NativeApproval, useFeedSync } from "@calimero-apps/passkey";
+import { feedMethods, feedSources } from "./api/feed";
+import { getGroupId } from "./constants/config";
+import { useEffect, useMemo, useState, lazy, Suspense } from "react";
 import { LoadingSpinner } from "./components/LoadingSpinner";
 import { isNamespaceReady } from "./utils/session";
 import { ToastProvider, useToast } from "./contexts/ToastContext";
@@ -25,7 +27,7 @@ function ToastDisplay() {
 }
 
 function App() {
-  const { isAuthenticated, isLoading } = useMero();
+  const { isAuthenticated, isLoading, session } = useMero();
   const [providerTimedOut, setProviderTimedOut] = useState(false);
 
   useEffect(() => {
@@ -54,6 +56,12 @@ function App() {
 
   const loading = isLoading && !providerTimedOut;
 
+  // Channels joined since the feed was connected send to it too.
+  const signedIn = session?.status === "signed-in" ? session : null;
+  const client = signedIn?.client ?? null;
+  const feedApp = useMemo(() => (client ? { client, sources: feedSources, methods: feedMethods } : null), [client]);
+  useFeedSync(feedApp, canEnterApp ? getGroupId() : null);
+
   // Opened by the native app to sign in: once signed in, hand the session back.
   const native = isAuthenticated && pendingNativeSignIn() !== null;
   useEffect(() => {
@@ -61,7 +69,7 @@ function App() {
   }, [native]);
   if (native) return <LoadingSpinner />;
   // Opened by the native app to approve a change (an invite, …) with the passkey.
-  if (pendingNativeApproval()) return <NativeApproval appName="Hyperfeed Chat" callback={NATIVE_APPROVE_CALLBACK} />;
+  if (pendingNativeApproval()) return <NativeApproval appName="Calimero Chat" callback={NATIVE_APPROVE_CALLBACK} />;
 
   return (
     <ToastProvider>
@@ -72,6 +80,17 @@ function App() {
       <InvitationPrompt
         enabled={!loading && isAuthenticated}
       />
+      {!loading && signedIn && (
+        <FeedConnect
+          client={signedIn.client}
+          target={signedIn.target}
+          appName="Chat"
+          noun={["channel", "channels"]}
+          sources={feedSources}
+          methods={feedMethods}
+          env={import.meta.env}
+        />
+      )}
       {/* The dialog, and the return of a workspace approved on a full-page
           trip to the node; before the routes so it reads the return URL first. */}
       <ChatWorkspaceCreator />

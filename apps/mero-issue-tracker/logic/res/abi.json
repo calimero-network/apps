@@ -46,7 +46,7 @@
       "id": "string",
       "status": "string"
     },
-    "RepoUrlChanged": {
+    "LinkChanged": {
       "url": "string"
     }
   },
@@ -87,12 +87,42 @@
       "public": false,
       "returns": null
     },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends what needs the caller here (an issue assigned to them, a comment on\ntheirs) to their Hyperfeed feed too, from now on. `feed` and `code` come\nfrom the feed; `name` is this board's, as the feed lists it; `team` is the\nteam that gives the caller the board, checked before every alert, and\n`null` where everyone in the organization has it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "createIssue": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Files a new issue on the board. Returns its id, `issue-<ms>-<8 hex>`. It\nstarts `Open`, filed by the caller. `title` and each label are 1 to 64\ncharacters, the four sections must not be blank, and `priority` is one\nof `low`, `medium`, `high`, `urgent`; anything else is `Invalid`. Emits\n`IssueCreated`.",
+      "doc": "Files a new issue on the board. Returns its id, `issue-<ms>-<8 hex>`. It\nstarts `Open`, filed by the caller. `title` is 1 to 200 characters and\neach label 1 to 64; `priority` is `low`, `medium`, `high` or `urgent`;\n`kind` is `Task`, `Bug` or `Request`; `due` is a day as `YYYY-MM-DD`; anything else is `Invalid`. `summary` describes\nit; it, `impact`, `repro` and `resolutionCriteria` may be empty.\n`assignee` is conventionally an account id. Emits `IssueCreated`.",
       "kind": "call",
       "params": [
+        [
+          "kind",
+          "string"
+        ],
         [
           "title",
           "string"
@@ -120,6 +150,14 @@
         [
           "labels",
           "option<list<string>>"
+        ],
+        [
+          "assignee",
+          "option<string>"
+        ],
+        [
+          "due",
+          "option<string>"
         ]
       ],
       "public": false,
@@ -153,6 +191,15 @@
       "public": false,
       "returns": null
     },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending the caller's alerts to their feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
     "editComment": {
       "allowSystem": false,
       "confirm": false,
@@ -171,6 +218,18 @@
       "public": false,
       "returns": null
     },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
     "getIssue": {
       "allowSystem": false,
       "confirm": false,
@@ -185,14 +244,14 @@
       "public": false,
       "returns": "IssueDetail"
     },
-    "getRepoInfo": {
+    "getProject": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Shows the repository this board tracks. Its URL is empty until\n`setRepoUrl`.",
+      "doc": "Shows the project's link, empty until `setLink`.",
       "kind": "view",
       "params": [],
       "public": false,
-      "returns": "RepoInfo"
+      "returns": "Project"
     },
     "getStatusCounts": {
       "allowSystem": false,
@@ -234,6 +293,15 @@
       "public": false,
       "returns": "list<IssueView>"
     },
+    "myFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<MyFeed>"
+    },
     "removeLabel": {
       "allowSystem": false,
       "confirm": false,
@@ -270,10 +338,28 @@
       "public": false,
       "returns": null
     },
+    "setDue": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sets the day an issue is due, as `YYYY-MM-DD` (else `Invalid`); `null`\nclears it. Emits `IssueEdited`.",
+      "kind": "call",
+      "params": [
+        [
+          "issueId",
+          "string"
+        ],
+        [
+          "due",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "setImpact": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Rewrites the description of what an issue affects. It must not be blank.\nEmits `IssueEdited`.",
+      "doc": "Rewrites whom or what an issue affects; empty clears it. Emits\n`IssueEdited`.",
       "kind": "call",
       "params": [
         [
@@ -282,6 +368,38 @@
         ],
         [
           "impact",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setKind": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Changes what an issue is: `Task`, `Bug` or `Request` (else `Invalid`).\nWhat it already says stays. Emits `IssueEdited`.",
+      "kind": "call",
+      "params": [
+        [
+          "issueId",
+          "string"
+        ],
+        [
+          "kind",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sets the project's link: its repository, website or document. An empty\n`url` removes it; one that does not start with `http://` or `https://`\nis `Invalid`. Emits `LinkChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "url",
           "string"
         ]
       ],
@@ -306,24 +424,10 @@
       "public": false,
       "returns": null
     },
-    "setRepoUrl": {
-      "allowSystem": false,
-      "confirm": false,
-      "doc": "Sets or changes the repository this board tracks. `Invalid` when `url`\nis empty or does not start with `http://` or `https://`. Emits\n`RepoUrlChanged`.",
-      "kind": "call",
-      "params": [
-        [
-          "url",
-          "string"
-        ]
-      ],
-      "public": false,
-      "returns": null
-    },
     "setRepro": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Rewrites the steps that reproduce an issue. They must not be blank.\nEmits `IssueEdited`.",
+      "doc": "Rewrites the steps that reproduce an issue; empty clears them. Emits\n`IssueEdited`.",
       "kind": "call",
       "params": [
         [
@@ -341,7 +445,7 @@
     "setResolutionCriteria": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Rewrites what has to be true for an issue to count as resolved. It must\nnot be blank. Emits `IssueEdited`.",
+      "doc": "Rewrites what has to be true for an issue to count as done; empty clears\nit. Emits `IssueEdited`.",
       "kind": "call",
       "params": [
         [
@@ -377,7 +481,7 @@
     "setSummary": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Rewrites an issue's summary. It must not be blank. Emits `IssueEdited`.",
+      "doc": "Rewrites an issue's description; empty clears it. Emits `IssueEdited`.",
       "kind": "call",
       "params": [
         [
@@ -391,14 +495,33 @@
       ],
       "public": false,
       "returns": null
+    },
+    "setTitle": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Renames an issue. A title is 1 to 200 characters. Emits `IssueEdited`.",
+      "kind": "call",
+      "params": [
+        [
+          "issueId",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
     }
   },
   "state": {
     "fields": {
       "comments": "table",
+      "feeds": "unorderedMap",
       "issues": "table",
       "labels": "table",
-      "repoUrl": "cell"
+      "link": "cell"
     },
     "version": 1
   },
@@ -452,6 +575,10 @@
           "string"
         ],
         [
+          "kind",
+          "string"
+        ],
+        [
           "title",
           "string"
         ],
@@ -484,6 +611,10 @@
           "option<string>"
         ],
         [
+          "due",
+          "option<string>"
+        ],
+        [
           "labels",
           "list<string>"
         ],
@@ -498,10 +629,27 @@
       ],
       "kind": "record"
     },
-    "RepoInfo": {
+    "MyFeed": {
       "fields": [
         [
-          "repoUrl",
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Project": {
+      "fields": [
+        [
+          "link",
           "string"
         ]
       ],

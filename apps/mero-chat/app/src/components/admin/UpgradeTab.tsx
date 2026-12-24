@@ -49,7 +49,7 @@ const TriggerButton = styled.button`
   font-size: 0.78rem;
   font-weight: 500;
   padding: 0.4rem 1rem;
-  border-radius: 10px;
+  border-radius: 8px;
   cursor: pointer;
   transition: all 0.15s ease;
   &:hover {
@@ -80,7 +80,7 @@ const RefreshButton = styled.button`
 const StatusCard = styled.div`
   background: color-mix(in srgb, var(--glass-ink) 2%, transparent);
   border: 1px solid color-mix(in srgb, var(--glass-ink) 6%, transparent);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 0.75rem;
 `;
 
@@ -131,10 +131,10 @@ const StatusBadge = styled.span<{ $status: string }>`
   color: ${({ $status }) => {
     switch ($status.toLowerCase()) {
       case "completed":
-        return "#4ade80";
+        return "var(--glass-good-ink)";
       case "in_progress":
       case "inprogress":
-        return "#facc15";
+        return "var(--glass-wait-ink)";
       case "failed":
         return "var(--glass-bad-ink)";
       default:
@@ -155,7 +155,7 @@ const ProgressBar = styled.div`
 const ProgressFill = styled.div<{ $percent: number }>`
   height: 100%;
   width: ${({ $percent }) => $percent}%;
-  background: var(--glass-ink);
+  background: var(--glass-primary);
   border-radius: 2px;
   transition: width 0.3s ease;
 `;

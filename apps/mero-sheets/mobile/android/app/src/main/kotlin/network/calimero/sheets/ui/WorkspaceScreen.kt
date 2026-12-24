@@ -42,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,8 +72,8 @@ fun WorkspaceScreen(
             item {
                 Group(null) {
                     Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Palette.lime), contentAlignment = Alignment.Center) {
-                            Text(WorkspaceModel.displayName(ns).take(1).uppercase(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink)
+                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Palette.accent), contentAlignment = Alignment.Center) {
+                            Text(WorkspaceModel.displayName(ns).take(1).uppercase(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Palette.onAccent)
                         }
                         Spacer(Modifier.width(14.dp))
                         Column {
@@ -135,7 +134,7 @@ fun WorkspaceScreen(
                 Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(workspace.account, 28.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text(SheetsFormat.truncateKey(workspace.account), fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Palette.text2)
+                    Text(SheetsFormat.truncateKey(workspace.account), fontFamily = Brand.mono, fontSize = 13.sp, color = Palette.text2)
                 }
                 HorizontalDivider(color = Palette.line)
                 ActionRow(Icons.Outlined.Verified, "Approvals", onClick = approvals)
@@ -156,7 +155,7 @@ fun WorkspaceScreen(
     if (confirmSignOut) {
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
-            title = { Text("Sign out of Hyperfeed Sheets?") },
+            title = { Text("Sign out of Calimero Sheets?") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmSignOut = false

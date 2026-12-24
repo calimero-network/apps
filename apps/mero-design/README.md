@@ -26,6 +26,7 @@ development and to Calimero Cloud in production through mero-js's
 - Export canvas to PNG or SVG
 - Screens + presentation mode (Figma-style "Present"), see below
 - Live updates from the board's event stream
+- Alerts in Hyperfeed: a comment on your board, a reply in a thread you are in (answered from the feed); Team settings has the button that disconnects them
 
 ## The model
 
@@ -60,28 +61,29 @@ Every signed-in screen is one frame (`app/src/components/shell/DesignShell.tsx`)
 | `/teams/:teamId/projects` | The team's home grid (`/teams/:teamId` redirects here) |
 | `/teams/:teamId/projects/:boardId` | A board (its app instance id) |
 | `/boards/:boardId` | A board, its team looked up |
+| `?comment=<id>` on either board address | The board with that comment open and in view |
 | `…?settings=team` / `…?settings=board` | Settings open on any of the above |
 
 A new team or board opens as soon as it is created.
 
 
-## Hyperfeed Design's app team
+## Calimero Design's app team
 
 An organization can hold several apps, each with its own **app team**
-(core#4890; see Calimero Home's README). Hyperfeed Design reaches its organization only
+(core#4890; see Calimero Home's README). Calimero Design reaches its organization only
 through `@calimero-apps/connect`'s org-app module
 (`scripts/check-org-app-module.py` fails CI otherwise):
 
-- A new organization made here gets Hyperfeed Design's team at once, **open**
+- A new organization made here gets Calimero Design's team at once, **open**
   (`standalone`: everyone in the org has the app). New boards use
   a `{ kind: "team" }` grant on it, invites name it (`appInvite`), and the
   people shown are its people (`appPeople`).
 - Once an admin keeps the org's apps apart in Calimero Home (`shared`), an
-  invite gives Hyperfeed Design only (the dialog says so) and only its people are shown.
-  **Remove** and **Leave** take someone out of Hyperfeed Design, never out of the
+  invite gives Calimero Design only (the dialog says so) and only its people are shown.
+  **Remove** and **Leave** take someone out of Calimero Design, never out of the
   organization (leaving the last app there offers the org too); in open and
   legacy orgs both are about the org, as before.
-- Adding Hyperfeed Design to an organization whose apps have teams makes its team
+- Adding Calimero Design to an organization whose apps have teams makes its team
   first: owners and admins only (anyone else is told so), open in an open org
   and closed in one that keeps its apps apart.
 - An organization from before app teams stays **legacy** (organization

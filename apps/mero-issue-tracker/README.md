@@ -1,27 +1,22 @@
 # mero-issue-tracker
 
-A private, real-time issue board for a small engineering team, on
+A private, real-time issue tracker for any team, on
 [Calimero](https://calimero.network) 1.0: a contract on core's **component
 SDK** (`calimero-sdk`, a `calimero:app` WebAssembly component on the
 node's wasmtime runtime), developed on **`merod local`**, with a frontend on
 mero-js's **`CalimeroClient`** that talks to a **Calimero Cloud** cluster in
 production and to the local nodes in development.
 
-Issues use a structured format built for handing bugs to a coding agent:
-
-- **Summary** - what is wrong, in one or two sentences.
-- **Impact** - who or what it affects and how badly.
-- **Repro** - the steps, logs, or conditions that trigger it.
-- **Resolution criteria** - what "fixed" must satisfy.
-
-Plus status, priority, assignee, labels, and a per-issue comment thread.
-A **Copy fix prompt** button on each issue renders it as a prompt for a
-coding agent, with its context attached.
+An issue is a **task**, a **bug** or a **request**. Only its title is required;
+it can also have a description, what "done" means, an assignee, a due date, a
+priority, labels and a comment thread. A bug also has room for who it affects and
+the steps that reproduce it. **Copy as prompt** on an issue renders it, without
+the blank parts, as a prompt for an AI assistant.
 
 ```
 apps/mero-issue-tracker/
 ├── logic/                   a standalone crate (own [workspace] + Cargo.lock)
-│   ├── src/lib.rs           issues, comments, labels (Tables), the repo URL (Cell)
+│   ├── src/lib.rs           issues, comments, labels (Tables), the project's link (Cell)
 │   ├── tests/harness.rs     TestApp: every method on core's real engine
 │   ├── tests/scenarios.rs   every scenarios/*.json in the harness
 │   ├── scenarios/           smoke, permissions (+ .org.json): harness AND merod local
@@ -40,12 +35,12 @@ apps are built, run and tested in this repo.
 | | what it is |
 |---|---|
 | **workspace** | an organization (`createAppOrg`), with this app's own **app team** in it (below); its people are the team |
-| **repository** | an instance of this app in the organization (`createApp(name, source, { org })`), named after the repo, holding its issues and its GitHub URL |
+| **project** | an instance of this app in the organization (`createApp(name, source, { org })`), holding its issues and an optional link |
 | **invitation** | an org invite naming the app team (`appInvite`, a passkey step-up), shared as a link to this frontend; the invitee signs in and confirms |
 | **member names** | org member metadata `{ name }` (Members -> Set my alias) |
-| **roles** | the org's: owner and admins hold every capability; members get the workspace default (add repos, invite), which admins change per member |
+| **roles** | the org's: owner and admins hold every capability; members get the workspace default (add projects, invite), which admins change per member |
 
-### Hyperfeed Issue Tracker's app team
+### Calimero Issues's app team
 
 An organization can hold several apps, each with its own **app team**
 (core#4890; see Calimero Home's README). This app reaches its organization
@@ -53,17 +48,17 @@ only through `@calimero-apps/connect`'s org-app module
 (`scripts/check-org-app-module.py` fails CI otherwise):
 
 - A new workspace gets the app's team at once, **open** (`standalone`:
-  everyone in the org has the app). New repositorys get a `{ kind: "team" }` grant
+  everyone in the org has the app). New projects get a `{ kind: "team" }` grant
   on it, invites name it (`appInvite`), and the member list is its people
   (`appPeople`).
 - Once an admin keeps the org's apps apart in Calimero Home (`shared`), an
-  invite gives Hyperfeed Issue Tracker only (the dialog says so), the member list shows its
-  people, and **Remove** takes someone out of Hyperfeed Issue Tracker (its team), never out of
+  invite gives Calimero Issues only (the dialog says so), the member list shows its
+  people, and **Remove** takes someone out of Calimero Issues (its team), never out of
   the organization. **Leave workspace** (Members page, anyone but the owner)
-  leaves Hyperfeed Issue Tracker only, and offers to leave the organization too when it was
+  leaves Calimero Issues only, and offers to leave the organization too when it was
   your last app there. In standalone and legacy orgs Remove and Leave are out
   of the org, as before.
-- Adding Hyperfeed Issue Tracker to an organization whose apps have teams makes its team
+- Adding Calimero Issues to an organization whose apps have teams makes its team
   first: owners and admins only (anyone else is told so), open in an open org
   and closed in one that keeps its apps apart.
 - An organization from before app teams stays **legacy** (organization
@@ -87,10 +82,10 @@ meroctl local dev apps/mero-issue-tracker # the same with core's meroctl (1.0.0-
 `merod` at the pinned core release must be on the `PATH` (or in `MEROD_BIN`);
 `pnpm dev:local` prints how to get it when it is missing. In the browser:
 **create an account** (a passkey), **create a workspace** (name it, then review
-the app's release), **add a repository**, file issues; the header's shield and
+the app's release), **add a project**, file issues; the header's shield and
 the sidebar's **Trust** page show what the node and the app's release check out as,
 and its **Updates** page whether a newer release is available for the open
-repository (an owner or admin of the workspace approves it on the node's consent page).
+project (an owner or admin of the workspace approves it on the node's consent page).
 **Invite** someone from the Members page; a second browser profile
 with its own passkey opening that link is a second member.
 
@@ -99,12 +94,12 @@ with its own passkey opening that link is a second member.
 | | what it covers | needs a node |
 |---|---|---|
 | `cargo test --manifest-path apps/mero-issue-tracker/logic/Cargo.toml` | v1's `TestHost` tests method for method; v1's storage write rules (`Authored`) as the same calls made by other accounts; v1's convergence test under one log; access, API keys, wire checks, list sizes; and every `scenarios/*.json` | no |
-| `pnpm -F mero-issue-tracker test` | the generated client has exactly the committed ABI's methods, sent as calls or views with its parameter names, and syncs the session after each; the wire-to-view mapping; sign-in, the remembered workspace and its repos, the invitation prompt (mocked client); roles, names, search, fix prompt | no |
+| `pnpm -F mero-issue-tracker test` | the generated client has exactly the committed ABI's methods, sent as calls or views with its parameter names, and syncs the session after each; the wire-to-view mapping; sign-in, the remembered workspace and its projects, the invitation prompt (mocked client); roles, names, search, due dates, the prompt | no |
 | `pnpm merod-local e2e mero-issue-tracker` | every `scenarios/*.json` on `merod local`: real accounts with passkeys, an org per scenario, each account on a different node, event streams | yes |
 
 The scenarios are ported from the v1 smoke workflow (`logic/workflows/smoke.yml`, removed):
 `smoke.json` walks it as two accounts (node 1 is `owner`, node 2 is `bob`):
-repo URL, an issue, status, priority, assignee, labels, a comment, the
+the link, an issue, status, priority, assignee, labels, a comment, the
 non-author edit refused, the author's edit and delete, and every event bob
 hears. `permissions.json` adds what v1 kept in storage: only the creator
 deletes an issue (not the app owner, not an admin), only the author edits or
@@ -113,8 +108,10 @@ anonymous callers never reach the app.
 
 ## What changed in the port, and why
 
-Same methods, same arguments, same answers and events, renamed to the
-component ABI's conventions. What a client sees differently:
+The port kept v1's methods, renamed to the component ABI's conventions. Since
+then the tracker became a general one: `kind`, `due`, `setTitle`, `setKind` and
+`setDue` are new, only the title is required, and `setRepoUrl` / `getRepoInfo`
+are `setLink` / `getProject`. What a client sees differently from v1:
 
 | | v1 (`calimero-sdk`, wasmer) | now (component SDK) | why |
 |---|---|---|---|
@@ -125,7 +122,7 @@ component ABI's conventions. What a client sees differently:
 | event fields | `IssueCreated { id, created_by }`, `CommentAdded { id, issue_id }` | `IssueCreated { id, createdBy }`, `CommentAdded { id, issueId }` (the other events unchanged) | event data is camelCase |
 | events | emitted with the write, to the context | after the write, to everyone the app reaches (`Audience::All`) | an event describes a write that happened |
 | errors | `{"kind":"NotFound","data":"issue-…"}`, `Invalid`, `Forbidden` with a message string | `422 APP_ERROR` `{ code: "NotFound", fields: { id } }`, `{ code: "Invalid", fields: { message } }`, `{ code: "Forbidden", fields: { message } }`; the messages are v1's | `#[app::error]`'s wire shape |
-| reads | any method | `listIssues`, `getIssue`, `getStatusCounts`, `getRepoInfo` are views; a write called as a view is `NotAView` | a view is answered without touching the log |
+| reads | any method | `listIssues`, `getIssue`, `getStatusCounts`, `getProject` are views; a write called as a view is `NotAView` | a view is answered without touching the log |
 | `listIssues` | every match | at most the first 1,000 matches, oldest first | multi-row reads are pages |
 | `getIssue` comments | every comment | at most the first 1,000, oldest first | the same |
 | `deleteIssue` | removed the issue, its labels and the deleter's own comments; other people's comments stayed in storage, unreachable | removes the issue, its labels and its whole thread | nothing unreachable is left behind; what a client saw is the same |
@@ -139,7 +136,7 @@ component ABI's conventions. What a client sees differently:
 
 The frontend changed with it, and keeps its screens: the landing page, the
 list, the board, the routed issue detail, filters, search, My Issues, the
-members table with roles and permissions, aliases, the fix prompt, the
+members table with roles and permissions, aliases, the prompt, the
 light/dark theme. Behind them:
 
 - **gone**: mero-react's `MeroProvider` and node login popup, the generated

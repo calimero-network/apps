@@ -1729,3 +1729,258 @@ fn wire_checks_unknown_methods_bad_args_and_views() {
         "NotAView"
     );
 }
+
+// ── the person's Hyperfeed feed ──────────────────────────────────────────────
+
+/// What was sent since the last look, as `(feed, method, input or args)`.
+fn sent(t: &mut TestApp) -> Vec<(String, String, Value)> {
+    t.take_xcalls()
+        .into_iter()
+        .map(|x| {
+            let args = x.args.get("input").cloned().unwrap_or(x.args);
+            (x.app, x.method, args)
+        })
+        .collect()
+}
+
+/// Which feeds got what, by title.
+fn told(t: &mut TestApp) -> Vec<(String, String)> {
+    sent(t)
+        .into_iter()
+        .map(|(feed, _, note)| (feed, s(&note["title"])))
+        .collect()
+}
+
+fn connect(t: &mut TestApp, who: &str, team: Option<&str>) {
+    let feed = format!("feed-{who}");
+    let link = json!({ "feed": feed, "code": "c", "name": "Budget", "team": team });
+    let _ = call(t, who, "connectFeed", link);
+    let got = sent(t);
+    assert_eq!(
+        (got[0].0.as_str(), got[0].1.as_str()),
+        (feed.as_str(), "connectApp")
+    );
+}
+
+/// The place a note opens.
+fn item(note: &Value) -> Value {
+    let fields: Value = serde_json::from_str(note["fields"].as_str().unwrap()).unwrap();
+    fields["item"].clone()
+}
+
+/// Answers a note as the feed does: its call, with `text` where the answer goes.
+fn answer(t: &mut TestApp, who: &str, note: &Value, text: &str) -> Value {
+    fn camel(name: &str) -> String {
+        let mut words = name.split('_');
+        let first = words.next().unwrap_or_default().to_owned();
+        words.fold(first, |out, w| out + &w[..1].to_uppercase() + &w[1..])
+    }
+    let reply: Value = serde_json::from_str(note["reply_call"].as_str().unwrap()).unwrap();
+    let args = reply["args"]
+        .as_object()
+        .expect("arguments")
+        .iter()
+        .map(|(k, v)| {
+            let v = if v == "=answer" {
+                json!(text)
+            } else {
+                v.clone()
+            };
+            (camel(k), v)
+        })
+        .collect();
+    call(
+        t,
+        who,
+        &camel(reply["method"].as_str().unwrap()),
+        Value::Object(args),
+    )
+}
+
+#[test]
+fn a_feed_is_disconnected_here_or_by_its_owner_and_never_by_a_key() {
+    let mut t = app();
+    for who in ["owner", "bob"] {
+        connect(&mut t, who, None);
+    }
+    let elsewhere = json!({ "feed": "theirs", "code": "c", "name": "x", "team": null });
+    let mut key = t.api_key("key", "bob");
+    assert!(key.call("connectFeed", elsewhere.clone()).is_err());
+    assert!(key.call("disconnectFeed", json!({})).is_err());
+    assert!(key.view("myFeed", json!({})).is_err());
+    let mut other_team = elsewhere;
+    other_team["team"] = json!("not-mine");
+    assert_eq!(
+        code(t.as_("bob").call("connectFeed", other_team)),
+        "Invalid"
+    );
+    assert_eq!(view(&mut t, "bob", "myFeed", json!({}))["feed"], "feed-bob");
+
+    assert_eq!(code(t.as_("bob").call("feedClosed", json!({}))), "Invalid");
+    t.deliver("feed-bob", "feedClosed", json!({})).unwrap();
+    assert_eq!(view(&mut t, "bob", "myFeed", json!({})), Value::Null);
+    assert_eq!(
+        view(&mut t, "owner", "myFeed", json!({}))["feed"],
+        "feed-owner"
+    );
+
+    let _ = call(&mut t, "owner", "disconnectFeed", json!({}));
+    let left = sent(&mut t);
+    assert_eq!(
+        (left[0].0.as_str(), left[0].1.as_str()),
+        ("feed-owner", "leaveFeed")
+    );
+    assert_eq!(view(&mut t, "owner", "myFeed", json!({})), Value::Null);
+}
+
+#[test]
+fn a_mention_and_a_reply_reach_the_feeds_of_those_they_are_for() {
+    let mut t = app();
+    let sid = workbook(&mut t);
+    for (who, nickname) in [("owner", "Ana"), ("bob", "Bob"), ("cy", "Cy")] {
+        join(&mut t, who, nickname);
+        connect(&mut t, who, None);
+    }
+    let say = |t: &mut TestApp, who: &str, text: &str, parent: &str| {
+        let id = s(&call(
+            t,
+            who,
+            "addComment",
+            json!({ "sheetId": sid, "rowId": "2", "colId": "1", "text": text, "parent": parent }),
+        ));
+        (id, sent(t))
+    };
+
+    // Mentioning yourself, or nobody, is no news.
+    assert!(say(&mut t, "owner", "check this @ana", "").1.is_empty());
+    let (root, got) = say(&mut t, "owner", "is this right, @bob?", "");
+    assert_eq!(got.len(), 1, "{got:?}");
+    let (feed, method, note) = &got[0];
+    assert_eq!(
+        (feed.as_str(), method.as_str()),
+        ("feed-bob", "postFromApp")
+    );
+    assert_eq!(note["event"], "CommentAdded");
+    assert_eq!(note["item_type"], "message");
+    assert_eq!(note["title"], "Mentioned you on S!B3");
+    assert_eq!(note["body"], "is this right, @bob?");
+    let fields: Value = serde_json::from_str(note["fields"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        fields,
+        json!({
+            "from_id": "owner", "text": "is this right, @bob?",
+            "where": "Budget: S!B3", "is_dm": false, "item": format!("{sid}:2:1"),
+        })
+    );
+
+    // Bob answers from his feed: a reply in the same thread, on the same cell.
+    let reply = s(&answer(&mut t, "bob", note, "yes"));
+    assert_eq!(
+        told(&mut t),
+        [("feed-owner".to_owned(), "Replied on S!B3".to_owned())]
+    );
+    let all = view(&mut t, "bob", "getComments", json!({}));
+    let kept = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == json!(reply))
+        .unwrap();
+    assert_eq!(
+        (
+            &kept["parent"],
+            &kept["row_id"],
+            &kept["col_id"],
+            &kept["text"]
+        ),
+        (&json!(root), &json!("2"), &json!("1"), &json!("yes"))
+    );
+
+    // Everyone in the thread hears the next reply once; Cy, not in it, only when named.
+    let (_, got) = say(&mut t, "owner", "thanks @bob", &reply);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].2["title"], "Mentioned you on S!B3");
+    // The page shows one level of replies: an answer to a reply goes to the thread's first comment.
+    let call_back: Value = serde_json::from_str(got[0].2["reply_call"].as_str().unwrap()).unwrap();
+    assert_eq!(call_back["args"]["parent"], json!(root));
+    let (last, _) = say(&mut t, "cy", "same here", &root);
+    let (_, got) = say(&mut t, "bob", "done", &last);
+    let mut feeds: Vec<String> = got.into_iter().map(|(feed, _, _)| feed).collect();
+    feeds.sort();
+    assert_eq!(feeds, ["feed-cy", "feed-owner"]);
+
+    // Someone named by an edit hears it; those named before do not hear it again.
+    let edit = json!({ "id": root, "text": "is this right, @bob, @cy?" });
+    let _ = call(&mut t, "owner", "editComment", edit);
+    assert_eq!(
+        told(&mut t),
+        [("feed-cy".to_owned(), "Mentioned you on S!B3".to_owned())]
+    );
+
+    // A viewer is told, with nothing to answer: they may not comment.
+    let _ = call(
+        &mut t,
+        "owner",
+        "setRole",
+        json!({ "memberId": "cy", "role": "viewer" }),
+    );
+    let (_, got) = say(&mut t, "bob", "@cy look", "");
+    assert_eq!(got[0].0, "feed-cy");
+    assert_eq!(got[0].2["reply_call"], "");
+    assert_eq!(got[0].2["ask"]["kind"], "");
+
+    t.remove_member("cy");
+    assert!(say(&mut t, "bob", "@cy still there?", "").1.is_empty());
+    let _ = call(&mut t, "owner", "disconnectFeed", json!({}));
+    let _ = sent(&mut t);
+    assert!(say(&mut t, "bob", "@ana?", "").1.is_empty());
+}
+
+#[test]
+fn an_alert_rule_reaches_the_feeds_of_those_it_tells() {
+    let mut t = app();
+    let sid = workbook(&mut t);
+    for (who, nickname) in [("bob", "Bob"), ("cy", "Cy")] {
+        join(&mut t, who, nickname);
+        connect(&mut t, who, None);
+    }
+    let mut alert = rule(&sid, "alert", "gt", &["100"], false);
+    alert["recipients"] = json!(["bob", "cy"]);
+    let _ = call(&mut t, "owner", "addRule", json!({ "rule": alert }));
+    let _ = set(&mut t, "bob", &sid, "1", "0", "50").unwrap();
+    assert!(sent(&mut t).is_empty());
+
+    let _ = set(&mut t, "bob", &sid, "1", "0", "150").unwrap();
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "not Bob, whose edit it was: {got:?}");
+    let (feed, _, note) = &got[0];
+    assert_eq!(feed, "feed-cy");
+    assert_eq!(note["event"], "AlertTriggered");
+    assert_eq!(note["item_type"], "change");
+    assert!(s(&note["title"]).starts_with("S: A2 is now"), "{note}");
+    assert_eq!(note["reply_call"], "");
+    // Opened from the feed: the cell, when it is one, else the sheet.
+    assert_eq!(item(note), json!(format!("{sid}:1:0")));
+    // Again after dropping out is news again.
+    let first = note["key"].clone();
+    t.advance(1);
+    let _ = set(&mut t, "bob", &sid, "1", "0", "1").unwrap();
+    let _ = set(&mut t, "bob", &sid, "1", "0", "200").unwrap();
+    assert_ne!(sent(&mut t)[0].2["key"], first);
+    let both = json!([
+        { "name": "Set", "payload": { "row_id": "2", "col_id": "0", "raw_value": "300" } },
+        { "name": "Set", "payload": { "row_id": "3", "col_id": "0", "raw_value": "400" } },
+    ]);
+    let _ = call(
+        &mut t,
+        "bob",
+        "applyCellOps",
+        json!({ "sheetId": sid, "ops": both }),
+    );
+    let got = sent(&mut t);
+    assert!(
+        s(&got[0].2["title"]).starts_with("S: A3, A4 are now"),
+        "{got:?}"
+    );
+    assert_eq!(item(&got[0].2), json!(sid));
+}

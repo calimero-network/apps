@@ -9,7 +9,7 @@
   color: var(--mc-text);
   padding: 22px 24px 22px;
   border: 1px solid var(--glass-edge);
-  border-radius: 24px;
+  border-radius: 14px;
   max-width: 560px;
   width: 100%;
   cursor: auto;
@@ -18,7 +18,7 @@
 
   @media screen and (max-width: 720px) {
     padding: 18px 16px;
-    border-radius: 20px;
+    border-radius: 14px;
   }
 
   &__content {
@@ -37,7 +37,7 @@
       outline: none;
       border: none;
       cursor: pointer;
-      border-radius: 999px;
+      border-radius: 8px;
       width: 36px;
       height: 36px;
       background: transparent;
@@ -80,7 +80,7 @@
         background: var(--glass-sunken);
         color: var(--mc-text);
         border: 1px solid var(--glass-line);
-        border-radius: 12px;
+        border-radius: 8px;
         padding: 0 10px;
         font: 550 14px/1 var(--font);
         font-variant-numeric: tabular-nums;
@@ -149,7 +149,7 @@
           align-items: center;
           height: 38px;
           padding: 0 14px 0 12px;
-          border-radius: 999px;
+          border-radius: 8px;
           background: var(--glass-sunken);
           cursor: pointer;
         }
@@ -213,10 +213,10 @@
       color: var(--accent-text);
       background-color: var(--accent-fill);
       padding: 0 26px;
-      border-radius: 999px;
+      border-radius: 8px;
       cursor: pointer;
-      font: 650 14.5px/1 var(--font);
-      box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+      font: 600 14.5px/1 var(--font);
+      box-shadow: none;
       transition: background 0.15s;
 
       &:hover {
@@ -283,7 +283,7 @@
   box-shadow: 0 0 0 1px var(--glass-line-strong);
   color: var(--mc-text);
   font-size: 12.5px;
-  font-weight: 650;
+  font-weight: 600;
   padding: 0 8px 0 11px;
   border-radius: 999px;
 }
@@ -328,7 +328,7 @@
   top: calc(100% + 6px);
   background: var(--glass-surface-solid);
   border: 1px solid var(--glass-edge);
-  border-radius: 16px;
+  border-radius: 14px;
   box-shadow: var(--glass-shadow-float);
   list-style: none;
   margin: 0;
@@ -346,7 +346,7 @@
   justify-content: space-between;
   gap: 10px;
   padding: 9px 10px;
-  border-radius: 10px;
+  border-radius: 8px;
   cursor: pointer;
 
   &:hover {
@@ -356,12 +356,12 @@
 .peers__optionName {
   font-size: 13.5px;
   color: var(--mc-text);
-  font-weight: 650;
+  font-weight: 600;
 }
 .peers__optionPk {
   font-size: 11px;
   color: var(--mc-text-dim);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--glass-mono);
 }
 .peers__empty {
   padding: 10px 4px 0;

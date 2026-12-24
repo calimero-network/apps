@@ -24,6 +24,7 @@ import type {
   AgentAccountView,
   AgentRuleView,
   AgentView,
+  AiView,
   AppCount,
   Ask,
   AssignmentView,
@@ -68,6 +69,7 @@ export type {
   AgentAccountView,
   AgentRuleView,
   AgentView,
+  AiView,
   AppCount,
   Ask,
   AssignmentView,
@@ -525,6 +527,8 @@ export interface FeedItem {
   body: string;
   at: number;
   needs_you: boolean;
+  /** A notification that needed you until you answered it or marked it read; absent from a feed's older release. */
+  settled_by_you?: boolean;
   /**
    * The current status and its note: an action's (`pending` … `done`) or a
    * notification's (`received`, `answered`, `delivered`, `failed`).

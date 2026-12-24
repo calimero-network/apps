@@ -41,7 +41,7 @@
 .title {
   font-size: clamp(26px, 3.2vw, 34px);
   line-height: 1.12;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.03em;
   color: var(--sign-ink);
 }
@@ -63,7 +63,7 @@
   -webkit-backdrop-filter: var(--sign-blur);
   backdrop-filter: var(--sign-blur);
   border: 1px solid var(--sign-edge);
-  box-shadow: var(--sign-highlight), var(--sign-shadow);
+  box-shadow: var(--sign-shadow);
 }
 .panelHead {
   display: flex;
@@ -74,7 +74,7 @@
   width: 40px;
   height: 40px;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   background: var(--sign-sunken);
@@ -185,7 +185,7 @@
   height: 46px;
   padding: 0 22px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font-size: 14.5px;
   font-weight: 650;
   white-space: nowrap;
@@ -247,14 +247,14 @@
   background: var(--sign-glass);
   -webkit-backdrop-filter: var(--sign-blur);
   backdrop-filter: var(--sign-blur);
-  box-shadow: var(--sign-highlight), var(--sign-shadow);
+  box-shadow: var(--sign-shadow);
   color: var(--sign-ink);
   cursor: pointer;
   transition: transform 160ms ease-out, box-shadow 160ms ease-out, border-color 160ms ease-out;
 }
 .card:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: var(--sign-highlight), var(--sign-shadow-float);
+  box-shadow: var(--sign-shadow-float);
 }
 .card:disabled {
   cursor: default;
@@ -267,25 +267,20 @@
   transform: none;
 }
 
-/* A monogram tile, coloured from the name (`--hue`, set inline). */
+/* A monogram tile. */
 .cardIcon {
-  --hue: 210;
   width: 44px;
   height: 44px;
   margin-bottom: 14px;
-  border-radius: 14px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.02em;
-  background: hsl(var(--hue) 85% 92%);
-  color: hsl(var(--hue) 62% 28%);
-}
-:global(:root[data-theme='dark']) .cardIcon {
-  background: hsl(var(--hue) 38% 22%);
-  color: hsl(var(--hue) 85% 82%);
+  background: var(--glass-accent-tint);
+  color: var(--glass-accent);
 }
 
 .cardName {
@@ -319,7 +314,7 @@
   width: 100%;
   height: 84px;
   margin-bottom: 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: #ffffff;
   border: 1px solid var(--sign-line);
   display: grid;
@@ -343,7 +338,7 @@
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--sign-solid);
   box-shadow: inset 0 0 0 1px var(--sign-line);
   color: var(--sign-ink-2);
@@ -374,7 +369,7 @@
   z-index: 20;
   min-width: 184px;
   padding: 6px;
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--sign-solid);
   border: 1px solid var(--sign-edge);
   box-shadow: var(--sign-shadow-float);
@@ -388,7 +383,7 @@
   height: 40px;
   padding: 0 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: none;
   text-align: left;
   font-size: 14px;
@@ -435,7 +430,7 @@
 .emptyIcon {
   width: 56px;
   height: 56px;
-  border-radius: 18px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   background: var(--sign-solid);
@@ -550,7 +545,7 @@
 }
 .modalTitle {
   font-size: 19px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: -0.02em;
   margin-bottom: 6px;
 }
@@ -590,12 +585,12 @@
 .gateIcon {
   width: 56px;
   height: 56px;
-  border-radius: 18px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
-  background: var(--glass-grad);
+  background: var(--glass-primary);
   color: #ffffff;
-  box-shadow: 0 12px 28px -14px rgba(62, 99, 245, 0.8);
+  box-shadow: none;
 }
 .gate .joinRow {
   margin-top: 6px;

@@ -48,7 +48,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -183,7 +182,7 @@ private fun Plot(chart: PlacedChart) {
         val band = plotW / n
 
         fun x(i: Int) = left + band * i + band / 2
-        val tickStyle = TextStyle(fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = Palette.text3)
+        val tickStyle = TextStyle(fontSize = 10.sp, fontFamily = Brand.mono, color = Palette.text3)
         for (t in ticks) {
             drawLine(if (t == 0.0) Palette.text3 else Palette.line, Offset(left, y(t)), Offset(left + plotW, y(t)), 1f * d)
             val layout = measurer.measure(AnnotatedString(ChartModel.formatTick(t)), tickStyle)
@@ -193,7 +192,7 @@ private fun Plot(chart: PlacedChart) {
         m.labels.forEachIndexed { i, l ->
             if (i % every != 0) return@forEachIndexed
             val text = if (l.length > LABEL_CHARS) l.take(LABEL_CHARS - 1) + "…" else l
-            val layout = measurer.measure(AnnotatedString(text), tickStyle.copy(fontFamily = FontFamily.Default))
+            val layout = measurer.measure(AnnotatedString(text), tickStyle.copy(fontFamily = Brand.sans))
             drawText(layout, topLeft = Offset(x(i) - layout.size.width / 2, top + plotH + 8 * d))
         }
         val zero = y(0.0)
@@ -257,7 +256,7 @@ private fun DataTable(m: ChartModel) {
                 Text(s.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Palette.text3)
                 HorizontalDivider(Modifier.width(1.dp), color = Palette.line)
                 s.values.forEach { v ->
-                    Text(v?.let(ChartModel::formatTick) ?: "—", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Palette.ink)
+                    Text(v?.let(ChartModel::formatTick) ?: "—", fontSize = 12.sp, fontFamily = Brand.mono, color = Palette.ink)
                 }
             }
         }

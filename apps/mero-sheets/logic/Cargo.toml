@@ -1,6 +1,6 @@
 [package]
 name = "mero-sheets"
-description = "Collaborative spreadsheet: sheets, formulas, comments, notes, roles and protected ranges, on the component SDK"
+description = "Spreadsheet: sheets, formulas, comments, notes, roles and protected ranges, on the component SDK"
 # NOT the release version: the release workflow takes the next appVersion from
 # the registry and passes it to `meroctl app pack --app-version`. Cargo
 # requires the field; bundling locally without --app-version uses it.
@@ -24,20 +24,22 @@ calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-
 mero-sheets-types = { path = "crates/types" }
 mero-sheets-recalc = { path = "crates/recalc" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# What a person is sent into their Hyperfeed feed, and how.
+calimero-feed-link = { path = "../../../packages/feed-link" }
 
 # The harness (`TestApp`, `run_scenario`) and the builder the tests build this
 # crate with, for `cargo test` on the host only.
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47", features = ["testing"] }
 calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
-serde_json = "1"
 
 # Read by `meroctl app pack`, with the keys
 # `cargo mero bundle` reads for a v1 app. The package id is unchanged.
 [package.metadata.calimero]
 package     = "com.calimero.mero-sheets"
-name        = "P2P Sheets"
-description = "Collaborative spreadsheet with live cursors, multiple sheet tabs, formula autocomplete, a built-in function help section, and download support"
+name        = "Calimero Sheets"
+description = "Spreadsheets for your team, with live cursors, multiple sheet tabs, formula autocomplete, a built-in function help section, and download support"
 author      = "Calimero"
 slug        = "com.calimero.mero-sheets"
 icon        = "../app/public/icon-512.png"

@@ -1,4 +1,4 @@
-# Hyperfeed Sheets for iOS
+# Calimero Sheets for iOS
 
 SwiftUI, iOS 16+. See [`../README.md`](../README.md) for the screens, features and SDK notes.
 

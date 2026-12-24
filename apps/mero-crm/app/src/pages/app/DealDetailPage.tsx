@@ -457,24 +457,24 @@ const Header = styled.div`
   display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap;
   .left { flex: 1 1 260px; min-width: 0; }
   .left > div:first-child { flex-wrap: wrap; }
-  h1 { font-size: 26px; font-weight: 750; letter-spacing: -0.035em; line-height: 1.15; margin: 0; overflow-wrap: anywhere; }
+  h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.15; margin: 0; overflow-wrap: anywhere; }
   .sub { font-size: 13.5px; color: ${t.color.text2}; margin-top: 6px; line-height: 1.5; strong { color: ${t.color.text}; font-weight: 700; } }
   @media (max-width: 720px) { h1 { font-size: 22px; } }
 `;
 /* The stage track: one segmented pill, the current stage filled with ink. */
 const Stepper = styled.div`
   display: flex; gap: 4px; overflow-x: auto; padding: 5px;
-  background: ${t.color.glass}; border: 1px solid ${t.color.edge}; border-radius: ${t.radiusPill};
+  background: ${t.color.glass}; border: 1px solid ${t.color.edge}; border-radius: ${t.radiusControl};
   box-shadow: ${t.shadow};
   button {
     flex: 1 1 0; min-width: 96px; min-height: 34px; font-family: inherit; font-size: 12.5px; font-weight: 600;
-    padding: 0 14px; border: none; border-radius: ${t.radiusPill}; cursor: pointer; color: ${t.color.text2};
+    padding: 0 14px; border: none; border-radius: ${t.radiusControl}; cursor: pointer; color: ${t.color.text2};
     background: transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     transition: background 150ms ease-out, color 150ms ease-out;
     &:hover:not(:disabled) { background: ${t.color.hover}; color: ${t.color.text}; }
     &:disabled { cursor: default; }
     &.past { background: ${t.color.accentDim}; color: ${t.color.text}; }
-    &.current { background: ${t.color.accent}; color: ${t.color.onAccent}; box-shadow: 0 8px 18px -10px rgba(14, 18, 34, 0.55); }
+    &.current { background: ${t.color.accent}; color: ${t.color.onAccent}; box-shadow: none; }
   }
 `;
 const Grid = styled.div`
@@ -496,7 +496,7 @@ const HealthRow = styled.div`
     background: conic-gradient(var(--c) var(--p), ${t.color.raised2} 0);
     position: relative;
     &::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: ${t.color.panel}; }
-    span { position: relative; font-weight: 750; font-size: 18px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    span { position: relative; font-weight: 700; font-size: 18px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   }
   .lvl { font-weight: 700; font-size: 15px; letter-spacing: -0.01em; }
   .reasons { margin: 8px 0 0 16px; font-size: 12.5px; color: ${t.color.text2}; line-height: 1.65; }
@@ -505,7 +505,7 @@ const HealthRow = styled.div`
    (glass.css \`glass-suggested\`): nothing happens until you press it. */
 const Suggestion = styled.div`
   display: flex; align-items: center; gap: 12px; padding: 12px 14px; flex-wrap: wrap;
-  background: linear-gradient(135deg, rgba(62, 99, 245, 0.08), rgba(236, 72, 153, 0.06)), ${t.color.raised};
+  background: ${t.color.raised};
   border: 1px solid rgba(139, 92, 246, 0.25); border-radius: 14px;
   > div { flex: 1 1 200px; min-width: 0; }
   .t { font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 7px; }
@@ -522,7 +522,7 @@ const List = styled.ul`
   list-style: none; margin: 4px -8px 0; padding: 0; display: flex; flex-direction: column;
   li {
     display: flex; align-items: center; gap: 10px; padding: 11px 8px; border-top: 1px solid ${t.color.border};
-    border-radius: 12px; color: ${t.color.text2}; font-size: 13px; flex-wrap: wrap; transition: background 120ms ease-out;
+    border-radius: 8px; color: ${t.color.text2}; font-size: 13px; flex-wrap: wrap; transition: background 120ms ease-out;
   }
   li:hover { background: ${t.color.hover}; }
   li > svg { color: ${t.color.text3}; flex: 0 0 auto; }
@@ -535,7 +535,7 @@ const List = styled.ul`
   .muted { font-size: 12px; color: ${t.color.text3}; white-space: nowrap; }
   input[type='checkbox'] { accent-color: ${t.color.accent}; width: 17px; height: 17px; cursor: pointer; flex: 0 0 auto; }
   .x {
-    width: 28px; height: 28px; border-radius: 999px; flex: 0 0 auto;
+    width: 28px; height: 28px; border-radius: var(--glass-radius-control); flex: 0 0 auto;
     background: none; border: none; color: ${t.color.text3}; cursor: pointer; font-size: 17px;
     opacity: 0; transition: opacity 120ms ease-out;
     &:hover { color: ${t.color.danger}; background: ${t.color.badBg}; }

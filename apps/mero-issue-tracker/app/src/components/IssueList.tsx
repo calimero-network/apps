@@ -8,6 +8,8 @@ import PriorityGlyph from './PriorityGlyph';
 import StatusDot from './StatusDot';
 import AvatarGlyph from './AvatarGlyph';
 import LabelChip from './LabelChip';
+import KindGlyph from './KindGlyph';
+import DueBadge from './DueBadge';
 import { EmptyCard, Panel } from './ui';
 
 /** Issue rows grouped by status, one frosted card per status with its live
@@ -71,9 +73,11 @@ export default function IssueList({
                 onClick={() => onOpen(issue.id)}
               >
                 <span className="prio"><PriorityGlyph priority={issue.priority} /></span>
+                <span className="kind"><KindGlyph kind={issue.kind} /></span>
                 <span className="issue-id">{shortIssueId(issue.id)}</span>
                 <span className="issue-title">{issue.title}</span>
                 <span className="right">
+                  <DueBadge due={issue.due} status={issue.status} />
                   <span className="labels">
                     {issue.labels.slice(0, 2).map((l) => <LabelChip key={l} label={l} />)}
                   </span>
@@ -113,11 +117,12 @@ const GroupHeader = styled.div`
 const Row = styled.div`
   display: flex; align-items: center; gap: 12px;
   padding: 0 12px; min-height: 48px;
-  background: ${t.color.panel}; border-radius: 13px;
+  background: ${t.color.panel}; border-radius: 8px;
   box-shadow: 0 0 0 1px ${t.color.border};
   cursor: pointer; transition: box-shadow 150ms ease-out, background 150ms ease-out;
   &:hover { box-shadow: ${t.shadowLift}; }
   .prio { flex: 0 0 auto; display: inline-flex; width: 16px; justify-content: center; }
+  .kind { flex: 0 0 auto; display: inline-flex; }
   .issue-id {
     font-family: ${t.font.mono}; font-size: 11px; color: ${t.color.text3};
     flex: 0 0 auto; font-variant-numeric: tabular-nums; white-space: nowrap;
@@ -135,8 +140,8 @@ const Row = styled.div`
   }
   @media (max-width: 720px) {
     flex-wrap: wrap; row-gap: 6px; column-gap: 8px; padding: 11px 12px;
-    .issue-title { order: -1; flex: 1 1 calc(100% - 28px); white-space: normal; line-height: 1.35; }
-    .prio { order: -2; }
+    .issue-title { order: -1; flex: 1 1 calc(100% - 60px); white-space: normal; line-height: 1.35; }
+    .prio, .kind { order: -2; }
     .right { flex: 1 1 auto; gap: 8px; min-width: 0; }
     .labels { flex: 1 1 auto; min-width: 0; overflow: hidden; }
   }

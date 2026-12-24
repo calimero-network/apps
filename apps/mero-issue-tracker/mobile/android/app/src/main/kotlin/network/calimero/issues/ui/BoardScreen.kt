@@ -79,8 +79,8 @@ fun BoardView(
                     Modifier
                         .height(34.dp)
                         .clip(CircleShape)
-                        .background(if (selected) Palette.lime else Palette.surface)
-                        .border(1.dp, if (selected) Palette.lime else Palette.line, CircleShape)
+                        .background(if (selected) Palette.accentSoft else Palette.surface)
+                        .border(1.dp, if (selected) Palette.accentSoft else Palette.line, CircleShape)
                         .clickable { scope.launch { pager.animateScrollToPage(index) } }
                         .semantics { this.selected = selected }
                         .padding(horizontal = 12.dp),

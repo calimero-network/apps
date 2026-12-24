@@ -10,7 +10,7 @@ import type {
   Comment as WireComment,
   IssueDetail as WireIssueDetail,
   IssueView as WireIssue,
-  RepoInfo,
+  Project,
   StatusCount as WireStatusCount,
 } from './generated/client';
 
@@ -22,6 +22,8 @@ import type {
 
 export interface IssueView {
   id: string;
+  /** `Task`, `Bug` or `Request`. */
+  kind: string;
   title: string;
   summary: string;
   impact: string;
@@ -30,6 +32,8 @@ export interface IssueView {
   status: string;
   priority: string;
   assignee: string | null;
+  /** The day it is due, `YYYY-MM-DD`. */
+  due: string | null;
   labels: string[];
   /** The filer's account id. */
   created_by: string;
@@ -57,7 +61,9 @@ export interface StatusCount {
   count: number;
 }
 
+/** A new issue: only `title` has to say something. */
 export interface NewIssue {
+  kind: string;
   title: string;
   summary: string;
   impact: string;
@@ -65,6 +71,9 @@ export interface NewIssue {
   resolutionCriteria: string;
   priority: string;
   labels: string[];
+  /** An account id; that person is told. */
+  assignee: string | null;
+  due: string | null;
 }
 
 // ── the wire: the generated client's types (camelCase, u64 as a decimal string) ──
@@ -77,6 +86,7 @@ function int(value: string | number): number {
 export function fromWireIssue(w: WireIssue): IssueView {
   return {
     id: w.id,
+    kind: w.kind,
     title: w.title,
     summary: w.summary,
     impact: w.impact,
@@ -85,6 +95,7 @@ export function fromWireIssue(w: WireIssue): IssueView {
     status: w.status,
     priority: w.priority,
     assignee: w.assignee,
+    due: w.due,
     labels: w.labels,
     created_by: w.createdBy,
     created_at: int(w.createdAt),
@@ -116,5 +127,5 @@ export function toIssueDetail(d: WireIssueDetail): IssueDetail {
 export const toStatusCounts = (v: WireStatusCount[]): StatusCount[] =>
   v.map((c) => ({ status: c.status, count: int(c.count) }));
 
-/** `getRepoInfo`'s answer. */
-export const toRepoInfo = (v: RepoInfo): { repoUrl: string } => v;
+/** `getProject`'s answer. */
+export const toProject = (v: Project): { link: string } => v;

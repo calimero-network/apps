@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { AppInfo, CalimeroClient, CalimeroSession } from "@calimero-network/mero-js";
-import { SessionStore, resolveTarget } from "@calimero-apps/connect";
+import { FEED_CONNECT_KEY, SessionStore, resolveTarget } from "@calimero-apps/connect";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
@@ -178,6 +178,7 @@ function fakeClient() {
       memberMetadata: { [ME]: { name: "Alice" } } as Record<string, { name: string }>,
     })),
     listApps: vi.fn(async () => [BOARD, ELSEWHERE]),
+    getApp: vi.fn(async (appId: string) => ({ appId, org: "org-1", grants: [{ kind: "org" }] })),
     createApp: vi.fn(async () => "board-new"),
     call: vi.fn(async () => ({ index: 1, result: null, events: [] })),
     view: vi.fn(async (_app: string, method: string) => ({
@@ -225,7 +226,7 @@ describe("App", () => {
     hold({ token: "tok-1" });
     const client = fakeClient();
     render(<App deps={deps(client)} />);
-    expect((await screen.findByTestId("accept-props")).textContent).toBe("tok-1 Hyperfeed Design");
+    expect((await screen.findByTestId("accept-props")).textContent).toBe("tok-1 Calimero Design");
     expect(invites.token()).toBe("tok-1");
     fireEvent.click(screen.getByTestId("accept-done"));
     await waitFor(() => expect(window.location.pathname).toBe("/teams/org-1/projects"));
@@ -284,7 +285,7 @@ describe("App", () => {
       expect(await screen.findByTestId("invitation-page")).toBeTruthy();
       expect(screen.getByText("You're invited")).toBeTruthy();
       expect(screen.getByTestId("signin-desc").textContent).toContain(
-        "You've been invited to join the team in Hyperfeed Design.",
+        "You've been invited to join the team in Calimero Design.",
       );
       expect(screen.getByTestId("signin-passkey")).toBeTruthy();
       expect(screen.getByTestId("signup-passkey")).toBeTruthy();
@@ -375,7 +376,7 @@ describe("App", () => {
     render(<App deps={deps(client)} />);
     fireEvent.click(await screen.findByTitle("Invite people to Design team"));
     expect((await screen.findByTestId("invite-title")).textContent).toBe("Invite to Design team");
-    expect(JSON.parse(screen.getByTestId("invite-props").textContent ?? "")).toEqual({ org: "org-1", teams: [], appName: "Hyperfeed Design" });
+    expect(JSON.parse(screen.getByTestId("invite-props").textContent ?? "")).toEqual({ org: "org-1", teams: [], appName: "Calimero Design" });
     expect(new URL(screen.getByTestId("invite-base").textContent ?? "").searchParams.get("org")).toBe("org-1");
     expect(JSON.parse(screen.getByTestId("invite-labels").textContent ?? "")).toEqual({ noun: "team" });
   });
@@ -447,5 +448,87 @@ describe("the release a board runs (useInstanceRelease)", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(client.getApp).not.toHaveBeenCalled();
     expect(release.navigate).not.toHaveBeenCalled();
+  });
+});
+
+/** Hyperfeed's page, which opened this one to connect a feed in `org-1`. */
+function hyperfeedOpened() {
+  const origin = "http://feed.test";
+  vi.stubEnv("VITE_CALIMERO_APP_ORIGINS", JSON.stringify({ "com.calimero.hyperfeed": origin }));
+  const offer = { type: "calimero:feed-offer", feed: "feed-1", code: "code", org: "org-1", name: "My feed" };
+  const opener = {
+    postMessage: vi.fn(
+      ({ type }: { type: string }) =>
+        type === "calimero:feed-hello" &&
+        window.dispatchEvent(new MessageEvent("message", { origin, source: opener as never, data: offer })),
+    ),
+  };
+  Object.defineProperty(window, "opener", { configurable: true, value: opener });
+  sessionStorage.setItem(FEED_CONNECT_KEY, "1");
+}
+
+/** `client` once `apps` are connected to a feed. */
+function connected(client: ReturnType<typeof fakeClient>, apps: string[]) {
+  const read = client.view.getMockImplementation()! as (app: string, method: string) => Promise<{ index: number; result: unknown }>;
+  client.view.mockImplementation((async (app: string, method: string) =>
+    method === "myFeed"
+      ? { index: 1, result: apps.includes(app) ? { feed: "feed-1", code: "code", until: "9000000000000" } : null }
+      : read(app, method)) as never);
+  return client;
+}
+
+/** The calls of `method`, as `[app, args]`. */
+const calls = (client: ReturnType<typeof fakeClient>, method: string) =>
+  (client.call.mock.calls as unknown[][]).filter((c) => c[1] === method).map((c) => [c[0], c[2]]);
+
+describe("Hyperfeed", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    Object.defineProperty(window, "opener", { configurable: true, value: null });
+    sessionStorage.clear();
+  });
+
+  it("signs in and connects the team's boards on one page", async () => {
+    hyperfeedOpened();
+    const client = fakeClient();
+    render(<App deps={deps(client)} />);
+    expect(await screen.findByRole("heading", { name: "Connect Design to Hyperfeed" })).toBeTruthy();
+    expect(screen.queryByText("Connect")).toBeNull();
+    fireEvent.click(await screen.findByTestId("signin-passkey"));
+    fireEvent.click(await screen.findByTestId("feed-connect-confirm"));
+    await screen.findByText(/1 board connected/);
+    expect(calls(client, "connectFeed")).toEqual([
+      ["board-1", { feed: "feed-1", code: "code", name: "Landing page v2", team: null }],
+    ]);
+  });
+
+  it("connects a board you got since, and disconnects them all from the team's settings", async () => {
+    remember();
+    const client = connected(fakeClient(), ["board-1"]);
+    client.listApps.mockResolvedValue([BOARD, { ...BOARD, appId: "board-3", name: "New" }, ELSEWHERE]);
+    window.history.replaceState(null, "", "/teams/org-1/projects?settings=team");
+    render(<App deps={deps(client)} />);
+    await waitFor(() => expect(calls(client, "connectFeed").map(([app]) => app)).toEqual(["board-3"]));
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    await waitFor(() => expect(screen.queryByTestId("feed-setting")).toBeNull());
+    expect(calls(client, "disconnectFeed").map(([app]) => app).sort()).toEqual(["board-1", "board-3"]);
+  });
+
+  it("opens the comment a link names, on its board", async () => {
+    remember();
+    const client = fakeClient();
+    const comment = (id: string, content: string) => ({ id, x: 4000, y: 3000, content, author: "acct-bob", createdAt: 1, replies: [] });
+    const read = client.view.getMockImplementation()!;
+    client.view.mockImplementation((async (app: string, method: string) =>
+      method === "getComments"
+        ? { index: 1, result: [comment("c1", "Not this one"), comment("c2", "Bigger logo?")] }
+        : read(app, method)) as never);
+    window.history.replaceState(null, "", "/boards/board-1?comment=c2");
+    render(<App deps={deps(client)} />);
+    expect(await screen.findByText("Bigger logo?")).toBeTruthy();
+    expect(window.location.pathname + window.location.search).toBe("/teams/org-1/projects/board-1?comment=c2");
+    expect(screen.queryByText("Not this one")).toBeNull();
+    // Far off the first view: brought to the middle of it.
+    await waitFor(() => expect(screen.getByTitle("Bigger logo?").style.left).not.toBe("4000px"));
   });
 });

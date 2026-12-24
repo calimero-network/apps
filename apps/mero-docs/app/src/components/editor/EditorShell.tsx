@@ -117,6 +117,9 @@ export interface EditorShellProps {
   focusKey?: string;
   /** The document's tag row, above the first line and outside the body. */
   tags?: React.ReactNode;
+  commentsOpen?: boolean;
+  commentCount?: number;
+  onToggleComments?: () => void;
   detailsOpen?: boolean;
   onToggleDetails?: () => void;
   onArchive?: () => void;
@@ -152,6 +155,9 @@ export const EditorShell: React.FC<EditorShellProps> = ({
   focusBlock,
   focusKey,
   tags,
+  commentsOpen,
+  commentCount,
+  onToggleComments,
   detailsOpen,
   onToggleDetails,
   onArchive,
@@ -448,6 +454,9 @@ export const EditorShell: React.FC<EditorShellProps> = ({
           onUndo={readOnly ? undefined : onUndo}
           onRedo={readOnly ? undefined : onRedo}
           onCopyLink={onCopyLink}
+          commentsOpen={commentsOpen}
+          commentCount={commentCount}
+          onToggleComments={onToggleComments}
           detailsOpen={detailsOpen}
           onToggleDetails={onToggleDetails}
           onArchive={onArchive}

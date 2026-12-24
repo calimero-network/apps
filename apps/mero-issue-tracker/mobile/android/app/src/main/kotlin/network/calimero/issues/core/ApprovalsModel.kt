@@ -14,8 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * What waits for the signed-in person's approval on a Calimero 1.0 cluster: a newer release of Mero
- * Issue Tracker for one of their repos, or a node release their org (or account) has to approve.
+ * What waits for the signed-in person's approval on a Calimero 1.0 cluster: a newer release of
+ * Calimero Issues for one of their projects, or a node release their org (or account) has to approve.
  * Approving opens the node's consent page in a Custom Tab; an app's own session can't approve
  * anything. Before the page opens, the node's confirmation code is shown ([confirmationCode]) so the
  * person can check the page shows the same. (Swift `ApprovalsModel`.)

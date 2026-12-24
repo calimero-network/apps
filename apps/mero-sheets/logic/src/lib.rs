@@ -1,4 +1,4 @@
-//! Mero Sheets: a collaborative spreadsheet on core's component SDK
+//! Calimero Sheets: a collaborative spreadsheet on core's component SDK
 //! (`calimero-sdk`). One app instance is one workbook.
 //!
 //! Sheets, cells with formulas (the `mero-sheets-recalc` engine, shared with
@@ -36,6 +36,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use calimero_feed_link as feed_link;
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use calimero_sdk::StorageError;
@@ -622,6 +623,18 @@ pub struct FunctionDef {
     pub example: String,
 }
 
+/// Where the caller's alerts go, as `myFeed` returns it to them alone: enough to
+/// connect their other workbooks to the same feed.
+#[derive(Debug, Clone, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct MyFeed {
+    pub feed: String,
+    pub code: String,
+    /// When it lapses unless they keep using this app: ms since the epoch.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub until: u64,
+}
+
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
@@ -671,6 +684,8 @@ pub struct Spreadsheet {
     private_sheets: UnorderedMap<(String, String), ScratchSheet>,
     /// Their cells, `(account, "{sheet}|{row}|{col}")`.
     private_cells: UnorderedMap<(String, String), ScratchCell>,
+    /// Account → the Hyperfeed feed that comments and alerts for them are also sent to.
+    feeds: UnorderedMap<String, feed_link::Link>,
 }
 
 /// A typed failure: `422 APP_ERROR` with `{ code, fields: { message } }`.
@@ -1174,20 +1189,18 @@ impl Spreadsheet {
         let now = now();
         let id = generate_id("comment", now, &nonce());
         let mentions = self.mentions_in(&text)?;
-        let _ = self.comments.insert(
-            &id,
-            &CommentData {
-                sheet_id: sheet_id.clone(),
-                row_id,
-                col_id,
-                author: author.clone(),
-                text,
-                mentions: mentions.clone(),
-                parent: parent.clone(),
-                created_at: now,
-                updated_at: now,
-            },
-        )?;
+        let comment = CommentData {
+            sheet_id: sheet_id.clone(),
+            row_id,
+            col_id,
+            author: author.clone(),
+            text,
+            mentions: mentions.clone(),
+            parent: parent.clone(),
+            created_at: now,
+            updated_at: now,
+        };
+        let _ = self.comments.insert(&id, &comment)?;
         let summary = if parent.is_empty() {
             "commented"
         } else {
@@ -1198,8 +1211,10 @@ impl Spreadsheet {
             id: id.clone(),
             sheet_id,
             author,
-            mentions,
+            mentions: mentions.clone(),
         })?;
+        let thread = self.thread_of(&id)?;
+        self.alert_comment(&id, &comment, &mentions, &thread)?;
         Ok(id)
     }
 
@@ -1214,14 +1229,27 @@ impl Spreadsheet {
         if c.author != me()? {
             return Err(forbidden("only its author can change a comment"));
         }
+        let named: Vec<String> = mentions
+            .iter()
+            .filter(|m| !c.mentions.contains(m))
+            .cloned()
+            .collect();
         c.text = text;
         c.mentions = mentions;
         c.updated_at = now();
         let _ = self.comments.insert(&id, &c)?;
         emit(Event::CommentChanged {
-            id,
-            sheet_id: c.sheet_id,
-        })
+            id: id.clone(),
+            sheet_id: c.sheet_id.clone(),
+        })?;
+        if named.is_empty() {
+            return Ok(());
+        }
+        let thread = Thread {
+            others: BTreeSet::new(),
+            ..self.thread_of(&id)?
+        };
+        self.alert_comment(&id, &c, &named, &thread)
     }
 
     /// Resolve or reopen a comment thread. Commenters and up.
@@ -1283,6 +1311,78 @@ impl Spreadsheet {
         }
         out.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
         Ok(out)
+    }
+
+    // ---- The person's Hyperfeed feed ----
+
+    /// Sends what needs the caller here (a comment that names them or is in a
+    /// thread of theirs, an alert rule that tells them) to their Hyperfeed feed
+    /// too, from now on. `feed` and `code` come from the feed; `name` is this
+    /// workbook's, as the feed lists it; `team` is the team that gives the caller
+    /// the workbook, checked before every alert, and `null` where everyone in the
+    /// organization has it.
+    pub fn connect_feed(
+        &mut self,
+        feed: String,
+        code: String,
+        name: String,
+        team: Option<String>,
+    ) -> app::Result<()> {
+        let me = person()?;
+        if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
+            return Err(invalid("you are not in that team"));
+        }
+        let link =
+            feed_link::Link::new(feed, code, &name, team, env::time_now()).map_err(invalid)?;
+        if let Some(old) = self.feeds.insert(&me, &link)? {
+            if old.feed != link.feed {
+                env::xcall(&old.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            }
+        }
+        env::xcall(
+            &link.feed,
+            feed_link::CONNECT,
+            &feed_link::connect_args(&link),
+        )
+    }
+
+    /// Stops sending the caller's alerts to their feed.
+    pub fn disconnect_feed(&mut self) -> app::Result<()> {
+        if let Some(link) = self.feeds.remove(&person()?)? {
+            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+        }
+        Ok(())
+    }
+
+    /// The feed the caller's alerts go to; `null` when none, or when it lapsed.
+    #[app::view]
+    pub fn my_feed(&self) -> app::Result<Option<MyFeed>> {
+        let link = self.feeds.get(&person()?)?;
+        Ok(link.filter(|l| l.live(env::time_now())).map(|l| MyFeed {
+            feed: l.feed,
+            code: l.code,
+            until: l.until,
+        }))
+    }
+
+    /// A feed's owner disconnected it there: stop sending to it.
+    #[app::allow(app = "*")]
+    pub fn feed_closed(&mut self) -> app::Result<()> {
+        let Caller::App(feed) = env::caller() else {
+            return Err(invalid("only a feed says this"));
+        };
+        let gone: Vec<String> = self
+            .feeds
+            .iter()
+            .filter_map(|entry| match entry {
+                Ok((who, link)) => (link.feed == feed).then_some(Ok(who)),
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<Result<_, _>>()?;
+        for who in gone {
+            let _ = self.feeds.remove(&who)?;
+        }
+        Ok(())
     }
 
     // ---- Notes ----
@@ -2591,6 +2691,19 @@ enum Role {
     Owner,
 }
 
+/// A cell as a note's `item`: where the page opens from the feed.
+fn item_of(sheet_id: &str, row_id: &str, col_id: &str) -> String {
+    format!("{sheet_id}:{row_id}:{col_id}")
+}
+
+/// A comment's thread.
+struct Thread {
+    /// The comment that started it: the page shows replies to that one only.
+    first: String,
+    /// Who wrote the other comments in it.
+    others: BTreeSet<String>,
+}
+
 impl Role {
     fn parse(s: &str) -> Option<Role> {
         Some(match s {
@@ -3226,8 +3339,9 @@ impl Spreadsheet {
             return Ok(());
         }
         let values = self.sheet_values(sheet_id)?;
+        let mut left = feed_link::MAX_ALERTS;
         for (id, rule) in alerts {
-            self.check_alert(&id, &rule, &values)?;
+            self.check_alert(&id, &rule, &values, &mut left)?;
         }
         Ok(())
     }
@@ -3316,8 +3430,15 @@ impl Spreadsheet {
         }
     }
 
-    /// Tell an alert's recipients about cells that now meet its condition.
-    fn check_alert(&mut self, id: &str, rule: &RuleData, sheet: &SheetValues) -> app::Result<()> {
+    /// Tell an alert's recipients about cells that now meet its condition, on
+    /// at most `left` of their feeds.
+    fn check_alert(
+        &mut self,
+        id: &str,
+        rule: &RuleData,
+        sheet: &SheetValues,
+        left: &mut usize,
+    ) -> app::Result<()> {
         let Some(rect) = corner_rect(
             [
                 &rule.top_row_id,
@@ -3330,6 +3451,7 @@ impl Spreadsheet {
             return Ok(());
         };
         let mut matching = Vec::new();
+        let mut places = BTreeMap::new();
         for r in rect.top..=rect.bottom.min(formula::MAX_ROWS as usize - 1) {
             for c in rect.left..=rect.right.min(formula::MAX_COLS as usize - 1) {
                 let (Some(row_id), Some(col_id)) =
@@ -3337,13 +3459,16 @@ impl Spreadsheet {
                 else {
                     continue;
                 };
+                let place = item_of(&rule.sheet_id, &row_id, &col_id);
                 let v = sheet
                     .values
                     .get(&(row_id.into_owned(), col_id.into_owned()))
                     .map(String::as_str)
                     .unwrap_or("");
                 if !v.is_empty() && rules::matches(&rule.condition, &rule.args, v) {
-                    matching.push(format!("{}{}", formula::col_label(c as u32), r + 1));
+                    let label = format!("{}{}", formula::col_label(c as u32), r + 1);
+                    let _ = places.insert(label.clone(), place);
+                    matching.push(label);
                 }
             }
         }
@@ -3383,10 +3508,171 @@ impl Spreadsheet {
                 rule_id: key,
                 sheet_id: rule.sheet_id.clone(),
                 recipients: rule.recipients.clone(),
-                message,
+                message: message.clone(),
             })?;
+            // One cell opens as itself; several, as their sheet.
+            let item = match fresh.as_slice() {
+                [one] => places.get(one).cloned(),
+                _ => None,
+            };
+            let item = item.unwrap_or_else(|| rule.sheet_id.clone());
+            self.alert_rule(id, rule, &message, &item, left)?;
         }
         Ok(())
+    }
+
+    /// The feed `who`'s alerts go to, while they may still see this workbook: not for
+    /// what they did themselves (`by`).
+    fn feed_of(&self, who: &String, by: &str) -> app::Result<Option<feed_link::Link>> {
+        if who == by || env::org_role(who).is_none() {
+            return Ok(None);
+        }
+        let link = self.feeds.get(who)?;
+        Ok(link.filter(|l| {
+            l.live(env::time_now()) && l.team.as_ref().is_none_or(|t| env::in_team(who, t))
+        }))
+    }
+
+    /// Renews `who`'s link to their feed: they just used the workbook, so they still reach it.
+    fn keep_feed(&mut self, who: &String) -> app::Result<()> {
+        let now = env::time_now();
+        if let Some(link) = self.feeds.get(who)?.and_then(|l| l.renewed(now)) {
+            let _ = self.feeds.insert(who, &link)?;
+        }
+        Ok(())
+    }
+
+    /// The thread comment `id` is in. A reply to a reply is in the same one.
+    fn thread_of(&self, id: &str) -> app::Result<Thread> {
+        let kept: BTreeMap<String, CommentData> =
+            all(|o| self.comments.page(o))?.into_iter().collect();
+        let root = |id: &str| {
+            let mut at = id;
+            while let Some(c) = kept.get(at).filter(|c| !c.parent.is_empty()) {
+                at = &c.parent;
+            }
+            at.to_owned()
+        };
+        let first = root(id);
+        Ok(Thread {
+            others: kept
+                .iter()
+                .filter(|(other, _)| other.as_str() != id && root(other) == first)
+                .map(|(_, c)| c.author.clone())
+                .collect(),
+            first,
+        })
+    }
+
+    /// Tells those a comment names, and the others in its thread, about it.
+    fn alert_comment(
+        &mut self,
+        id: &str,
+        c: &CommentData,
+        named: &[String],
+        thread: &Thread,
+    ) -> app::Result<()> {
+        self.keep_feed(&c.author)?;
+        let layout = self.sheet_layout(&c.sheet_id)?;
+        let mut cell = self.sheet_name(&c.sheet_id)?;
+        if let (Some(row), Some(col)) = (
+            layout.rows.index_of(&c.row_id),
+            layout.cols.index_of(&c.col_id),
+        ) {
+            cell = format!("{cell}!{}{}", formula::col_label(col as u32), row + 1);
+        }
+        let replied = thread.others.iter().filter(|o| !named.contains(o));
+        let to = named
+            .iter()
+            .map(|who| (who, "Mentioned you"))
+            .chain(replied.map(|who| (who, "Replied")));
+        let mut sent = 0;
+        for (who, did) in to {
+            let Some(link) = self.feed_of(who, &c.author)? else {
+                continue;
+            };
+            if sent == feed_link::MAX_ALERTS {
+                break;
+            }
+            sent += 1;
+            let note = feed_link::Note {
+                key: id.to_owned(),
+                event: "CommentAdded",
+                kind: feed_link::Kind::Message,
+                title: format!("{did} on {cell}"),
+                body: c.text.clone(),
+                // Names live in the organization: the feed reads it from `from_id`.
+                from: String::new(),
+                place: link.name.clone(),
+                needs_you: true,
+                fields: serde_json::json!({
+                    "from_id": c.author, "text": c.text,
+                    "where": format!("{}: {cell}", link.name), "is_dm": false,
+                    "item": item_of(&c.sheet_id, &c.row_id, &c.col_id),
+                }),
+                // A viewer may not comment.
+                reply: (self.role_of(who)? >= Role::Commenter).then(|| feed_link::Reply {
+                    prompt: "Reply to the comment".to_owned(),
+                    method: "add_comment",
+                    args: serde_json::json!({
+                        "sheet_id": c.sheet_id, "row_id": c.row_id, "col_id": c.col_id,
+                        "text": "=answer", "parent": thread.first,
+                    }),
+                }),
+            };
+            env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))?;
+        }
+        Ok(())
+    }
+
+    /// Tells those an alert rule is for, unless the edit was theirs, which cells meet it now.
+    fn alert_rule(
+        &mut self,
+        id: &str,
+        rule: &RuleData,
+        message: &str,
+        item: &str,
+        left: &mut usize,
+    ) -> app::Result<()> {
+        let by = me()?;
+        self.keep_feed(&by)?;
+        let sheet = self.sheet_name(&rule.sheet_id)?;
+        for who in rule.recipients.iter().collect::<BTreeSet<_>>() {
+            let Some(link) = self.feed_of(who, &by)? else {
+                continue;
+            };
+            if *left == 0 {
+                break;
+            }
+            *left -= 1;
+            let note = feed_link::Note {
+                // Meeting it again later is news again.
+                key: format!("{id}:{}", env::time_now()),
+                event: "AlertTriggered",
+                kind: feed_link::Kind::Change,
+                title: format!("{sheet}: {message}"),
+                body: String::new(),
+                from: String::new(),
+                place: link.name.clone(),
+                needs_you: true,
+                fields: serde_json::json!({
+                    "from_id": by, "what": sheet, "summary": message,
+                    "where": format!("{}: {sheet}", link.name),
+                    "item": item,
+                }),
+                reply: None,
+            };
+            env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))?;
+        }
+        Ok(())
+    }
+
+    fn sheet_name(&self, sheet_id: &str) -> app::Result<String> {
+        Ok(self
+            .sheets
+            .get(&sheet_id.to_string())?
+            .map(|s| s.name)
+            .unwrap_or_default())
     }
 
     /// A member's role: an owner; else `viewer` or `commenter` if set; else
@@ -3541,6 +3827,15 @@ fn me() -> app::Result<String> {
     match env::caller() {
         Caller::Account(a) => Ok(a),
         Caller::ApiKey { account, .. } => Ok(account),
+        _ => Err(AppError::login_required()),
+    }
+}
+
+/// The account itself, not a key acting for it: whoever holds a
+/// person's key must not say where that person's alerts go.
+fn person() -> app::Result<String> {
+    match env::caller() {
+        Caller::Account(account) => Ok(account),
         _ => Err(AppError::login_required()),
     }
 }

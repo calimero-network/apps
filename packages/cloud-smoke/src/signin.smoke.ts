@@ -159,11 +159,11 @@ const SIGNED_IN_CHECKS: Record<string, (page: Page) => Promise<void>> = {
   },
   // The workspace picker lists the account's workspaces (its groups on the
   // cluster), a read-only authenticated call that needs no workspace yet: a
-  // fresh account lands on "Welcome to MeroChat", one with workspaces on
+  // fresh account lands on "Welcome to Calimero Chat", one with workspaces on
   // "Select workspace". The chat's own view methods (`abi.json`) need a
   // workspace's app instance, which a fresh account does not have.
   "com.calimero.chat": async (page) => {
-    const listed = page.getByText("Welcome to MeroChat").or(page.getByText("Select workspace"));
+    const listed = page.getByText("Welcome to Calimero Chat").or(page.getByText("Select workspace"));
     const failed = page.getByText("Something went wrong");
     await expect(listed.or(failed).first(), "the workspace picker never listed workspaces").toBeVisible({
       timeout: 60_000,

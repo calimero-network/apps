@@ -7,7 +7,7 @@ const ToggleButton = styled.button`
   color: var(--glass-ink-2);
   width: 36px;
   height: 36px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   display: inline-flex;
   align-items: center;
   justify-content: center;

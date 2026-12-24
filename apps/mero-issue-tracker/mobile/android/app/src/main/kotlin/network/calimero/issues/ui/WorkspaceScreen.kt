@@ -22,7 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Upgrade
@@ -43,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,7 +53,7 @@ import network.calimero.issues.core.TrackerFormat
 import network.calimero.issues.core.WorkspaceModel
 import network.calimero.issues.core.WorkspaceState
 
-/** Workspaces, the open workspace's repositories, invitations and the account. */
+/** Workspaces, the open workspace's projects, invitations and the account. */
 @Composable
 fun WorkspaceScreen(
     workspace: WorkspaceModel,
@@ -92,8 +91,8 @@ fun WorkspaceScreen(
             item {
                 Group(null) {
                     Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Palette.lime), contentAlignment = Alignment.Center) {
-                            Text(WorkspaceModel.displayName(ns).take(1).uppercase(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink)
+                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Palette.accent), contentAlignment = Alignment.Center) {
+                            Text(WorkspaceModel.displayName(ns).take(1).uppercase(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Palette.onAccent)
                         }
                         Spacer(Modifier.width(14.dp))
                         Column {
@@ -106,9 +105,9 @@ fun WorkspaceScreen(
                 }
             }
             item {
-                Group("Repositories") {
+                Group("Projects") {
                     if (ws.repos.isEmpty()) {
-                        Text(if (ws.isSyncing) "Syncing…" else "No repos yet", color = Palette.text3, modifier = Modifier.padding(vertical = 12.dp))
+                        Text(if (ws.isSyncing) "Syncing…" else "No projects yet", color = Palette.text3, modifier = Modifier.padding(vertical = 12.dp))
                         HorizontalDivider(color = Palette.line)
                     }
                     ws.repos.forEach { repo ->
@@ -120,7 +119,7 @@ fun WorkspaceScreen(
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Outlined.Code, contentDescription = null, tint = Palette.ink, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Outlined.Folder, contentDescription = null, tint = Palette.ink, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(repo.name, fontSize = 16.sp, color = Palette.ink)
@@ -130,10 +129,10 @@ fun WorkspaceScreen(
                         }
                         HorizontalDivider(color = Palette.line)
                     }
-                    ActionRow(Icons.Outlined.Add, "Add a repository") { openSheet(TrackerSheet.ADD_REPO) }
+                    ActionRow(Icons.Outlined.Add, "Add a project") { openSheet(TrackerSheet.ADD_REPO) }
                     if (ws.activeRepo != null) {
                         HorizontalDivider(color = Palette.line)
-                        ActionRow(Icons.Outlined.Link, "Repository URL") { openSheet(TrackerSheet.REPO_URL) }
+                        ActionRow(Icons.Outlined.Link, "Project link") { openSheet(TrackerSheet.REPO_URL) }
                     }
                 }
             }
@@ -158,7 +157,7 @@ fun WorkspaceScreen(
                 Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(workspace.account, 28.dp)
                     Spacer(Modifier.width(10.dp))
-                    Text(TrackerFormat.truncateKey(workspace.account), fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Palette.text2)
+                    Text(TrackerFormat.truncateKey(workspace.account), fontFamily = Brand.mono, fontSize = 13.sp, color = Palette.text2)
                 }
                 HorizontalDivider(color = Palette.line)
                 ActionRow(Icons.AutoMirrored.Outlined.Logout, "Sign out", tint = Palette.danger) { confirmSignOut = true }
@@ -170,7 +169,7 @@ fun WorkspaceScreen(
                     add("Account" to workspace.account)
                     add("Cluster" to if (workspace.hasRelay) "Connected" else "Not connected")
                     ws.activeWorkspaceId?.let { add("Workspace (organization)" to it) }
-                    ws.activeRepoId?.let { add("Repository (app instance)" to it) }
+                    ws.activeRepoId?.let { add("Project (app instance)" to it) }
                 }
             Box(Modifier.padding(top = 12.dp)) { DetailsDisclosure(rows) }
         }
@@ -181,7 +180,7 @@ fun WorkspaceScreen(
             title = { Text("Confirmation code") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(shown, fontFamily = FontFamily.Monospace, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink)
+                    Text(shown, fontFamily = Brand.mono, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink)
                     Text("Your node's approval page will show this code. Approve only if it shows the same code.", color = Palette.text2)
                 }
             },
@@ -193,7 +192,7 @@ fun WorkspaceScreen(
     if (confirmSignOut) {
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
-            title = { Text("Sign out of Hyperfeed Issue Tracker?") },
+            title = { Text("Sign out of Calimero Issues?") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmSignOut = false
@@ -250,7 +249,7 @@ private fun ApprovalRow(
 ) {
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.Top) {
         Box(
-            Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Palette.lime.copy(alpha = 0.35f)),
+            Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Palette.accentSoft),
             contentAlignment = Alignment.Center,
         ) {
             val icon = if (item.kind is ApprovalsModel.Item.Kind.Upgrade) Icons.Outlined.Upgrade else Icons.Outlined.VerifiedUser

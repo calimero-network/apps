@@ -20,18 +20,25 @@ export function FormView({
   formId,
   tab,
   onTab,
+  response,
+  onResponse,
   onBack,
   workspace,
   appId,
+  org,
   isAdmin,
 }: {
   formId: string;
   tab: FormTab;
   onTab: (tab: FormTab) => void;
+  /** The response open in the Responses tab. */
+  response: string | null;
+  onResponse: (id: string | null) => void;
   onBack: () => void;
   workspace: Workspace;
   /** The workspace's app instance id. */
   appId: string;
+  org: string | null;
   isAdmin: boolean;
 }) {
   const form = useRead(workspace.client, workspace.version, (c) => c.getForm({ formId }).then(toForm), [formId]);
@@ -78,13 +85,21 @@ export function FormView({
         ))}
       </nav>
 
-      {tab === "responses" && <Responses form={f} workspace={workspace} onConnect={() => onTab("connect")} />}
+      {tab === "responses" && (
+        <Responses
+          form={f}
+          workspace={workspace}
+          openId={response}
+          onOpen={onResponse}
+          onConnect={() => onTab("connect")}
+        />
+      )}
       {tab === "edit" && (
         <FormBuilder form={f} workspace={workspace} responses={counts?.responses ?? 0} onDeleted={onBack} />
       )}
       {tab === "preview" && <FormFill key={f.updated_at} form={f} workspace={workspace} />}
       {tab === "connect" && (
-        <FormConnect form={f} workspace={workspace} appId={appId} isAdmin={isAdmin} />
+        <FormConnect form={f} workspace={workspace} appId={appId} org={org} isAdmin={isAdmin} />
       )}
     </>
   );

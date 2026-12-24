@@ -125,7 +125,7 @@ private fun CompanyRow(company: Company) {
     val model = LocalModel.current
     val nav = LocalNav.current
     Row(Modifier.fillMaxWidth().clickable { nav.push(Route.Company(company.id)) }, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(Palette.limeSoft), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(Palette.accentSoft), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Business, contentDescription = null, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(12.dp))
@@ -306,7 +306,7 @@ fun CompanyDetailScreen(key: String) {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Palette.limeSoft), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Palette.accentSoft), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Outlined.Business, contentDescription = null, modifier = Modifier.size(26.dp))
                             }
                             Spacer(Modifier.width(14.dp))

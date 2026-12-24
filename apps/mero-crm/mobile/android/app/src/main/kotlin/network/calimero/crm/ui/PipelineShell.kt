@@ -152,7 +152,7 @@ fun PipelineShell(
                                     NavigationBarItemDefaults.colors(
                                         selectedIconColor = Palette.ink,
                                         selectedTextColor = Palette.ink,
-                                        indicatorColor = Palette.lime,
+                                        indicatorColor = Palette.accentSoft,
                                         unselectedIconColor = Palette.ink3,
                                         unselectedTextColor = Palette.ink3,
                                     ),

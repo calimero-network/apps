@@ -43,9 +43,9 @@ struct BoardView: View {
                                     Text(status)
                                     Text("\(model.column(status).count)").foregroundStyle(Theme.text3).monospacedDigit()
                                 }
-                                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
+                                .font(.brand(13, .semibold)).foregroundStyle(Theme.ink)
                                 .padding(.horizontal, 12).frame(height: 34)
-                                .background(column == status ? Theme.lime : Theme.surface, in: Capsule())
+                                .background(column == status ? Theme.accentSoft : Theme.surface, in: Capsule())
                                 .overlay(Capsule().stroke(column == status ? Color.clear : Theme.line, lineWidth: 1))
                             }
                             .id(status)
@@ -92,7 +92,7 @@ struct BoardColumn: View {
                 if cards.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: StatusIcon.name(status)).font(.system(size: 22)).foregroundStyle(Theme.text3)
-                        Text("No issues").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text3)
+                        Text("No issues").font(.brand(14, .medium)).foregroundStyle(Theme.text3)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 48)
@@ -121,14 +121,14 @@ struct BoardCard: View {
             HStack(spacing: 8) {
                 PriorityGlyph(priority: issue.priority)
                 Pill(text: TrackerFormat.shortIssueId(issue.id), mono: true)
-                Text(TrackerFormat.relativeTime(issue.createdAt)).font(.system(size: 12)).foregroundStyle(Theme.text3)
+                Text(TrackerFormat.relativeTime(issue.createdAt)).font(.brand(12)).foregroundStyle(Theme.text3)
                 Spacer()
                 Menu {
                     MoveMenuItems(model: model, issue: issue)
                 } label: {
                     Label("Move to…", systemImage: "arrow.right.circle")
                         .labelStyle(.iconOnly)
-                        .font(.system(size: 18))
+                        .font(.brand(18))
                         .foregroundStyle(Theme.text2)
                         .frame(width: 36, height: 30)
                         .contentShape(Rectangle())
@@ -136,7 +136,7 @@ struct BoardCard: View {
                 .accessibilityLabel("Move to…")
                 .accessibilityIdentifier("board.move.\(index)")
             }
-            Text(issue.title).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
+            Text(issue.title).font(.brand(15, .medium)).foregroundStyle(Theme.ink)
                 .multilineTextAlignment(.leading).lineLimit(3)
             if !issue.labels.isEmpty || !(issue.assignee ?? "").isEmpty {
                 HStack(spacing: 6) {

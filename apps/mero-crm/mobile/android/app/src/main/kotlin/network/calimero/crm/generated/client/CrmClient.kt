@@ -143,6 +143,57 @@ class CrmClient private constructor(
             String.serializer(),
         )
 
+    /** call `connectFeed`. */
+    suspend fun connectFeed(
+        feed: String,
+        code: String,
+        name: String,
+        team: String? = null,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "connectFeed",
+            buildJsonObject {
+                put("feed", encode(String.serializer(), feed))
+                put("code", encode(String.serializer(), code))
+                put("name", encode(String.serializer(), name))
+                if (team != null) put("team", encode(String.serializer().nullable, team))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `connectForms`. */
+    suspend fun connectForms(
+        app: String,
+        name: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "connectForms",
+            buildJsonObject {
+                put("app", encode(String.serializer(), app))
+                put("name", encode(String.serializer(), name))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** view `connectedForms`. */
+    suspend fun connectedForms(
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): List<ConnectedForms> =
+        invokeView(
+            "connectedForms",
+            JsonObject(emptyMap()),
+            stale,
+            minIndex,
+            ListSerializer(ConnectedForms.serializer()),
+        )
+
     /** call `createContact`. */
     suspend fun createContact(
         name: String,
@@ -192,6 +243,21 @@ class CrmClient private constructor(
             idempotencyKey,
             String.serializer(),
         )
+
+    /** call `dealFromForm`. */
+    suspend fun dealFromForm(
+        lead: FormLead,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "dealFromForm",
+            buildJsonObject {
+                put("lead", encode(FormLead.serializer(), lead))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
 
     /** call `deleteActivity`. */
     suspend fun deleteActivity(
@@ -278,6 +344,45 @@ class CrmClient private constructor(
             buildJsonObject {
                 put("stageId", encode(String.serializer(), stageId))
             },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `disconnectFeed`. */
+    suspend fun disconnectFeed(
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "disconnectFeed",
+            JsonObject(emptyMap()),
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `disconnectForms`. */
+    suspend fun disconnectForms(
+        app: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "disconnectForms",
+            buildJsonObject {
+                put("app", encode(String.serializer(), app))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `feedClosed`. */
+    suspend fun feedClosed(
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "feedClosed",
+            JsonObject(emptyMap()),
             idempotencyKey,
             JsonElement.serializer(),
         )
@@ -437,6 +542,19 @@ class CrmClient private constructor(
             JsonElement.serializer(),
         )
     }
+
+    /** view `myFeed`. */
+    suspend fun myFeed(
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): MyFeed? =
+        invokeView(
+            "myFeed",
+            JsonObject(emptyMap()),
+            stale,
+            minIndex,
+            MyFeed.serializer().nullable,
+        )
 
     /** call `reopenDeal`. */
     suspend fun reopenDeal(
@@ -722,6 +840,9 @@ class CrmClient private constructor(
             val id: String,
         ) : Event
 
+        /** The event `FormsChanged`. */
+        data object FormsChanged : Event
+
         /** The event `NoteChanged`. */
         data class NoteChanged(
             val dealId: String,
@@ -756,6 +877,7 @@ class CrmClient private constructor(
                     "DealMoved" -> DealMoved(id = field(data, "id", String.serializer()), stageId = field(data, "stageId", String.serializer()))
                     "DealStatusChanged" -> DealStatusChanged(id = field(data, "id", String.serializer()), status = field(data, "status", String.serializer()))
                     "DealUpdated" -> DealUpdated(id = field(data, "id", String.serializer()))
+                    "FormsChanged" -> FormsChanged
                     "NoteChanged" -> NoteChanged(dealId = field(data, "dealId", String.serializer()), id = field(data, "id", String.serializer()))
                     "SettingsChanged" -> SettingsChanged
                     "StagesChanged" -> StagesChanged
@@ -928,6 +1050,47 @@ class CrmClient private constructor(
                         enabled = field(fields, "enabled", Boolean.serializer()),
                         created_by = field(fields, "created_by", String.serializer()),
                         created_at = field(fields, "created_at", U64AsString),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `ConnectedForms`. */
+    @Serializable(with = ConnectedForms.Companion.Wire::class)
+    data class ConnectedForms(
+        val app: String,
+        val name: String,
+        val connectedBy: String,
+        val connectedAt: ULong,
+    ) {
+        companion object {
+            /** `ConnectedForms`'s JSON form. */
+            internal object Wire : KSerializer<ConnectedForms> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: ConnectedForms,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("app", encode(String.serializer(), value.app))
+                            put("name", encode(String.serializer(), value.name))
+                            put("connectedBy", encode(String.serializer(), value.connectedBy))
+                            put("connectedAt", encode(U64AsString, value.connectedAt))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): ConnectedForms {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "ConnectedForms")
+                    return ConnectedForms(
+                        app = field(fields, "app", String.serializer()),
+                        name = field(fields, "name", String.serializer()),
+                        connectedBy = field(fields, "connectedBy", String.serializer()),
+                        connectedAt = field(fields, "connectedAt", U64AsString),
                     )
                 }
             }
@@ -1117,6 +1280,100 @@ class CrmClient private constructor(
                         last_touch_at = field(fields, "last_touch_at", U64AsString.nullable),
                         created_by = field(fields, "created_by", String.serializer()),
                         created_at = field(fields, "created_at", U64AsString),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `FormLead`. */
+    @Serializable(with = FormLead.Companion.Wire::class)
+    data class FormLead(
+        val id: String,
+        val stageId: String,
+        val title: String,
+        val source: String,
+        val name: String,
+        val email: String,
+        val phone: String,
+        val organization: String,
+        val note: String,
+    ) {
+        companion object {
+            /** `FormLead`'s JSON form. */
+            internal object Wire : KSerializer<FormLead> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: FormLead,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("id", encode(String.serializer(), value.id))
+                            put("stageId", encode(String.serializer(), value.stageId))
+                            put("title", encode(String.serializer(), value.title))
+                            put("source", encode(String.serializer(), value.source))
+                            put("name", encode(String.serializer(), value.name))
+                            put("email", encode(String.serializer(), value.email))
+                            put("phone", encode(String.serializer(), value.phone))
+                            put("organization", encode(String.serializer(), value.organization))
+                            put("note", encode(String.serializer(), value.note))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): FormLead {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "FormLead")
+                    return FormLead(
+                        id = field(fields, "id", String.serializer()),
+                        stageId = field(fields, "stageId", String.serializer()),
+                        title = field(fields, "title", String.serializer()),
+                        source = field(fields, "source", String.serializer()),
+                        name = field(fields, "name", String.serializer()),
+                        email = field(fields, "email", String.serializer()),
+                        phone = field(fields, "phone", String.serializer()),
+                        organization = field(fields, "organization", String.serializer()),
+                        note = field(fields, "note", String.serializer()),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `MyFeed`. */
+    @Serializable(with = MyFeed.Companion.Wire::class)
+    data class MyFeed(
+        val feed: String,
+        val code: String,
+        val until: ULong,
+    ) {
+        companion object {
+            /** `MyFeed`'s JSON form. */
+            internal object Wire : KSerializer<MyFeed> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: MyFeed,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("feed", encode(String.serializer(), value.feed))
+                            put("code", encode(String.serializer(), value.code))
+                            put("until", encode(U64AsString, value.until))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): MyFeed {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "MyFeed")
+                    return MyFeed(
+                        feed = field(fields, "feed", String.serializer()),
+                        code = field(fields, "code", String.serializer()),
+                        until = field(fields, "until", U64AsString),
                     )
                 }
             }

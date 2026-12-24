@@ -4,6 +4,7 @@ import { nodeUrl, stripNodeBase } from '@/lib/servedByNode';
 // percent-encoded path segment; a malformed tail degrades to its valid prefix.
 
 const BLOCK_PARAM = 'b'; // `#b=<blockId>` on a doc URL
+const COMMENTS_HASH = '#comments'; // on a doc URL: opens its comments too
 const RETURN_TO_KEY = 'mero-drive:returnTo'; // sessionStorage: survives the sign-in redirect
 const RETURN_OWN_NODE_KEY = 'mero-drive:returnToNode'; // set when returnTo is the user's own page
 
@@ -12,6 +13,7 @@ export type AppRoute = {
   folder?: string;
   doc?: string;
   block?: string;
+  comments?: boolean;
   settings?: boolean;
 };
 
@@ -36,6 +38,7 @@ export function parseAppPath(pathname: string, hash: string): AppRoute | null {
   if (!folder) return { ws };
   const doc = docKind === 'd' ? decode(rawDoc) : undefined;
   if (!doc) return { ws, folder };
+  if (hash === COMMENTS_HASH) return { ws, folder, doc, comments: true };
   const block = new URLSearchParams(hash.replace(/^#/, '')).get(BLOCK_PARAM);
   return block ? { ws, folder, doc, block } : { ws, folder, doc };
 }
@@ -48,6 +51,7 @@ export function appPath(route: AppRoute): string {
   const folderPath = `${base}/f/${encodeURIComponent(route.folder)}`;
   if (!route.doc) return folderPath;
   const docPath = `${folderPath}/d/${encodeURIComponent(route.doc)}`;
+  if (route.comments) return `${docPath}${COMMENTS_HASH}`;
   if (!route.block) return docPath;
   return `${docPath}#${new URLSearchParams({ [BLOCK_PARAM]: route.block })}`;
 }

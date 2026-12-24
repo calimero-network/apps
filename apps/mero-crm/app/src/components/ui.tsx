@@ -8,7 +8,7 @@ import { KindIcon } from './icons';
 
 const btnBase = css`
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-  border-radius: ${t.radiusPill}; font-family: inherit; font-size: 13px; font-weight: 600;
+  border-radius: ${t.radiusControl}; font-family: inherit; font-size: 13px; font-weight: 600;
   min-height: 36px; padding: 0 16px; cursor: pointer; white-space: nowrap; letter-spacing: -0.005em;
   transition: background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out, box-shadow 150ms ease-out;
   &:disabled { opacity: 0.5; cursor: default; }
@@ -22,7 +22,7 @@ export const Button = styled.button<{ $variant?: 'primary' | 'ghost' | 'danger' 
     switch ($variant) {
       case 'primary':
         return `background: ${t.color.accent}; color: ${t.color.onAccent}; border: 1px solid transparent;
-          box-shadow: 0 8px 20px -12px rgba(14, 18, 34, 0.55);
+          box-shadow: none;
           &:hover:not(:disabled) { background: ${t.color.accentHover}; }`;
       case 'danger':
         return `background: transparent; color: ${t.color.danger}; border: 1px solid ${t.color.dangerBorder};
@@ -57,7 +57,7 @@ export const Panel = styled.section`
     svg { color: ${t.color.accentText}; }
   }
   > .help { font-size: 12.5px; color: ${t.color.text3}; margin: -8px 0 14px; line-height: 1.55; max-width: 640px; }
-  @media (max-width: 720px) { padding: 16px; border-radius: 18px; }
+  @media (max-width: 720px) { padding: 16px; border-radius: 14px; }
 `;
 
 export const Page = styled.div`
@@ -91,7 +91,7 @@ export const TableCard = styled.div`
   background: ${t.color.glass}; border: 1px solid ${t.color.edge}; border-radius: ${t.radiusLg};
   -webkit-backdrop-filter: ${t.blur}; backdrop-filter: ${t.blur}; box-shadow: ${t.shadow};
   padding: 6px 10px; overflow-x: auto; min-width: 0;
-  @media (max-width: 720px) { padding: 4px 6px; border-radius: 18px; }
+  @media (max-width: 720px) { padding: 4px 6px; border-radius: 14px; }
 `;
 
 const control = css`
@@ -169,8 +169,8 @@ export const Table = styled.table`
   tbody tr:last-child td { border-bottom: none; }
   tbody tr { cursor: pointer; transition: background 120ms ease-out; }
   tbody tr:hover td { background: ${t.color.hover}; }
-  tbody tr:hover td:first-child { border-radius: 12px 0 0 12px; }
-  tbody tr:hover td:last-child { border-radius: 0 12px 12px 0; }
+  tbody tr:hover td:first-child { border-radius: 8px 0 0 8px; }
+  tbody tr:hover td:last-child { border-radius: 0 8px 8px 0; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
   .muted { color: ${t.color.text3}; font-size: 12px; }
   .title { font-weight: 600; color: ${t.color.text}; }
@@ -183,10 +183,10 @@ export const Table = styled.table`
 
 export const Tabs = styled.div`
   display: inline-flex; background: ${t.color.raised2}; border: 1px solid ${t.color.border};
-  border-radius: ${t.radiusPill}; padding: 4px; gap: 2px; max-width: 100%; overflow-x: auto;
+  border-radius: ${t.radiusControl}; padding: 4px; gap: 2px; max-width: 100%; overflow-x: auto;
   button {
     font-family: inherit; font-size: 12.5px; font-weight: 600; color: ${t.color.text2}; white-space: nowrap;
-    background: transparent; border: none; border-radius: ${t.radiusPill}; padding: 6px 14px; cursor: pointer;
+    background: transparent; border: none; border-radius: ${t.radiusControl}; padding: 6px 14px; cursor: pointer;
     transition: background 150ms ease-out, color 150ms ease-out;
     &:hover { color: ${t.color.text}; }
     &:focus-visible { outline: none; box-shadow: 0 0 0 3px ${t.focus}; }

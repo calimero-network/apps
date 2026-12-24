@@ -37,11 +37,11 @@ public enum SheetsFormat {
         return "\(key.prefix(4))…\(key.suffix(4))"
     }
 
-    /// Index into the eight avatar swatches, stable per seed (the web's `avatarColor`).
+    /// Index into the six avatar swatches, stable per seed (the web's `avatarColor`).
     public static func swatch(seed: String) -> Int {
         var h: Int32 = 0
         for unit in seed.utf16 { h = h &* 31 &+ Int32(unit) }
-        return Int(h.magnitude % 8)
+        return Int(h.magnitude % 6)
     }
 
     /// Plain words for a failure: Calimero 1.0's errors and the contract's own

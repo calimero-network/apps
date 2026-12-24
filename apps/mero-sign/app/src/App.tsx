@@ -1,6 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Routes, Route, BrowserRouter } from 'react-router-dom';
 import { nodeBasename as servedBasename } from '@calimero-apps/node-served';
+import {
+  FeedConnect,
+  FeedConnectSignIn,
+  useFeedConnectPending,
+  useFeedSync,
+} from '@calimero-apps/passkey';
 import { ThemeProvider } from './contexts/ThemeContext';
 import AgreementsPage from './pages/app/AgreementsPage';
 import WorkspacesPage from './pages/app/WorkspacesPage';
@@ -11,12 +17,19 @@ import NotFound from './components/NotFound';
 import LandingPage from './pages/landing/LandingPage';
 import InvitationHandlerPopup from './components/InvitationHandlerPopup';
 import InvitationPage from './components/InvitationPage';
+import { useActiveWorkspace } from './lib/activeWorkspace';
+import { feedApp } from './lib/feed';
 import { pendingInvite } from './lib/invites';
 import { useCalimero } from './lib/useCalimero';
-import { SignInModal } from './lib/loginGate';
+import { SignInBody, SignInModal } from './lib/loginGate';
 import { ROUTES, type Screen } from './routes';
 import type { SessionDeps } from './session';
-import { SessionProvider, useSessionApi } from './sessionContext';
+import {
+  SessionProvider,
+  useMaybeSignedIn,
+  useSessionApi,
+  type SignedIn,
+} from './sessionContext';
 
 /** Relative, so the same build runs at / and under the node's served path. */
 const BASE = servedBasename(new URL(window.location.href), '/');
@@ -85,7 +98,7 @@ function Screenful({
         <WorkspacesPage resume />
       ) : (
         // ⚠️ `onConnect` is load-bearing. The landing template leaves this hook
-        // for apps whose sign-in is not the shared popup, and Hyperfeed Sign is one
+        // for apps whose sign-in is not the shared popup, and Calimero Sign is one
         // — it is on `@calimero-network/calimero-client` rather than mero-react,
         // so `landing:generate` writes it no `loginPopup`. It used to open the
         // sidebar; the sidebar is gone, so it opens a modal instead. Without
@@ -96,10 +109,27 @@ function Screenful({
   }
 }
 
+/** Connects this person's agreements to their Hyperfeed feed when it asked, and keeps the open workspace's connected. */
+function FeedLink({ session }: { session: SignedIn }) {
+  const app = useMemo(() => feedApp(session), [session]);
+  useFeedSync(app, useActiveWorkspace());
+  return (
+    <FeedConnect
+      {...app}
+      target={session.target}
+      appName="Sign"
+      noun={['agreement', 'agreements']}
+      env={import.meta.env}
+    />
+  );
+}
+
 function AppContent() {
   const { isAuthenticated, login } = useCalimero();
   const { api } = useSessionApi();
+  const signedIn = useMaybeSignedIn();
   const [notNow, setNotNow] = useState(false);
+  const [connectingFeed, notNowFeed] = useFeedConnectPending();
 
   // Restoring a stored session: render nothing rather than flash the
   // connect screen at someone already signed in.
@@ -113,6 +143,14 @@ function AppContent() {
   // token.
   if (api.session.status === 'signed-out' && !notNow && pendingInvite()) {
     return <InvitationPage onNotNow={() => setNotNow(true)} />;
+  }
+
+  if (!signedIn && connectingFeed) {
+    return (
+      <FeedConnectSignIn appName="Sign" onNotNow={notNowFeed}>
+        <SignInBody titleId="feed-signin-title" />
+      </FeedConnectSignIn>
+    );
   }
 
   return (
@@ -134,6 +172,7 @@ function AppContent() {
         ))}
       </Routes>
       <SignInModal />
+      {signedIn && <FeedLink session={signedIn} />}
       {/* Invitations are captured at APP level, not per page: a link can land
           on any route. Capture runs in main.tsx before React mounts, so the
           token survives the passkey sign-up, and the prompt waits for a

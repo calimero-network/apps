@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What waits for the person's approval (an update of Mero Chat, a node
+/// What waits for the person's approval (an update of Calimero Chat, a node
 /// release): "Review" first shows the request's confirmation code, then opens
 /// the node's consent page in the system browser, which shows the same code.
 /// Nothing shows when there is nothing to approve.
@@ -53,7 +53,7 @@ struct ApprovalsCard: View {
                         .disabled(model.approving != nil)
                     }
                     .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.ink(4)))
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.ink(4)))
                 }
             }
             .padding(.bottom, 20)
@@ -86,7 +86,7 @@ struct ConfirmationCodeSheet: View {
                 .padding(.top, 8)
             Text("Check this code").font(Theme.font(20, .bold)).foregroundStyle(Theme.ink)
             Text(code)
-                .font(.system(size: 34, weight: .semibold, design: .monospaced))
+                .font(.brandMono(34, .semibold))
                 .foregroundStyle(Theme.ink)
                 .accessibilityIdentifier("confirmationCode")
             Text("Your node's approval page opens next and shows a code. Approve only if it is this one.")

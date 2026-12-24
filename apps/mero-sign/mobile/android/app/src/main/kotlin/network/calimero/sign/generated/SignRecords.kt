@@ -1,4 +1,4 @@
-// The contract, as Mero Sign's component ABI (`logic/res/abi.json`) declares it: methods,
+// The contract, as Calimero Sign's component ABI (`logic/res/abi.json`) declares it: methods,
 // arguments and answer fields in camelCase, every u64 a decimal string in arguments (answers may
 // carry either), accounts as account-id strings, blob ids as 64 lowercase hex digits, timestamps in
 // milliseconds, and a refusal as `422 APP_ERROR {code, fields}` (`NotFound`, `Forbidden`, `Invalid`,
@@ -41,6 +41,7 @@ object SignContract {
             "listJoinedContexts",
             "listParticipants",
             "listSignatures",
+            "myFeed",
             "resolvePrivateIdentity",
             "searchDocumentByEmbedding",
             "whoami",
@@ -50,9 +51,12 @@ object SignContract {
     val CALLS: Set<String> =
         setOf(
             "addParticipant",
+            "connectFeed",
             "createSignature",
             "deleteDocument",
             "deleteSignature",
+            "disconnectFeed",
+            "feedClosed",
             "joinSharedContext",
             "leaveSharedContext",
             "markParticipantSigned",

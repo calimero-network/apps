@@ -3,136 +3,131 @@
    means the UI stalls on every offline load - the one condition this app is
    built for. It also disclosed every viewer's IP to a third party.
    Variable builds: one file per family covers all weights we use. */
-@import '@fontsource-variable/inter';
 @import '@fontsource-variable/jetbrains-mono';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* The fleet's light glass (@calimero-apps/glass, imported first in index.tsx).
-   This app's tint lights the colour fields behind the frame. */
+/* The Calimero brand book (@calimero-apps/glass/calimero.css, imported first in index.tsx). */
 :root {
-  --glass-tint: #a3e635;
+  --glass-tint: #2b6be4;
 }
 
 @layer base {
-  /* Light glass on the app's own tokens: the values below are the shared
-     --glass-* colours written as HSL channels, because Tailwind reads every
-     token as hsl(var(--token) / alpha). --primary is the near-black glass ink,
-     a fill only, under --primary-foreground; accent text, icons and rings use
-     --primary-ink (the glass accent blue). Translucent glass belongs to the
-     frame (top bar, sidebar); --card stays opaque paper for the documents.
+  /* The brand book's colours on the app's own tokens, written as HSL channels
+     because Tailwind reads every token as hsl(var(--token) / alpha). --primary is
+     the blue, a fill only, under --primary-foreground; accent text, icons and
+     rings use --primary-ink.
      The landing hero (.cal-lp-a) follows the landing page's theme, not the app's. */
   :root,
   [data-cal-lp-theme='light'] .cal-lp-a {
     /* Native controls (scrollbars, checkboxes, date pickers) follow the theme instead of staying light. */
     color-scheme: light;
 
-    --background: 228 38.5% 97.5%; /* --glass-ground #f6f7fb */
-    --foreground: 228 41.7% 9.4%; /* --glass-ink #0e1222 */
+    --background: 60 18.2% 95.7%; /* #f6f6f2 */
+    --foreground: 260 7.7% 7.6%; /* #131215 */
 
-    --card: 0 0% 100%; /* --glass-surface-solid */
-    --card-foreground: 228 41.7% 9.4%;
+    --card: 0 0% 100%; /* #ffffff */
+    --card-foreground: 260 7.7% 7.6%; /* #131215 */
 
-    --popover: 0 0% 100%;
-    --popover-foreground: 228 41.7% 9.4%;
+    --popover: 0 0% 100%; /* #ffffff */
+    --popover-foreground: 260 7.7% 7.6%; /* #131215 */
 
-    --primary: 228 41.7% 9.4%; /* --glass-ink */
-    --primary-foreground: 0 0% 100%; /* --glass-on-ink */
-    --primary-ink: 228.9 63.1% 51.2%; /* --glass-accent #3451d1 */
+    --primary: 219.2 77.4% 53.1%; /* #2b6be4 */
+    --primary-foreground: 0 0% 100%; /* #ffffff */
+    --primary-ink: 218.9 71% 48.6%; /* #2462d4 */
 
     /* The current selection: an accent wash, pre-blended so it stays opaque. */
-    --selected: 230 60% 94.1%;
-    --selected-foreground: 228 41.7% 9.4%;
+    --selected: 219.2 76.5% 93.3%; /* #e1eafb */
+    --selected-foreground: 260 7.7% 7.6%; /* #131215 */
 
-    --secondary: 228 15.2% 93.5%; /* --glass-sunken on the ground */
-    --secondary-foreground: 226.2 17.8% 28.6%; /* --glass-ink-2 */
+    --secondary: 60 13.6% 91.4%; /* #ecece6 */
+    --secondary-foreground: 60 4.3% 22.9%; /* #3d3d38 */
 
-    --muted: 228 15.2% 93.5%;
-    --muted-foreground: 226.2 10.5% 48.6%; /* --glass-muted */
+    --muted: 60 13.6% 91.4%; /* #ecece6 */
+    --muted-foreground: 60 3% 38.8%; /* #666660 */
 
-    --accent: 230 15% 92.2%;
-    --accent-foreground: 228 41.7% 9.4%;
+    --accent: 60 13.6% 91.4%; /* #ecece6 */
+    --accent-foreground: 260 7.7% 7.6%; /* #131215 */
 
-    --destructive: 338 73% 37%; /* --glass-bad-ink */
+    --destructive: 9 70.4% 37.1%; /* #a1301c */
     --destructive-foreground: 0 0% 100%;
 
-    --border: 222.9 14.3% 90.4%; /* --glass-line on the ground */
-    --input: 230 10.3% 88.6%;
+    --border: 60 9.3% 83.1%; /* #d8d8d0 */
+    --input: 60 9.3% 83.1%; /* #d8d8d0 */
     --ring: var(--primary-ink);
 
-    --radius: 0.875rem;
+    --radius: 0.5rem;
 
     /* Custom tokens */
-    --success: 155 81% 23%; /* --glass-good-ink */
+    --success: 150 58.2% 26.3%; /* #1c6a43 */
     --success-foreground: 0 0% 100%;
-    --warning: 38 92% 50%;
+    --warning: 39.1 100% 27.1%; /* #8a5a00 */
     --warning-foreground: 0 0% 100%;
-    --warning-ink: 26 90% 37%;
+    --warning-ink: 39.2 100% 24.3%; /* #7c5100 */
 
     /* Encryption/Security accent */
-    --secure: 155 81% 23%;
+    --secure: 150 58.2% 26.3%; /* #1c6a43 */
     --secure-foreground: 0 0% 100%;
-    --secure-muted: 149 67% 90%; /* --glass-good-bg */
+    --secure-muted: 144 31.9% 90.8%; /* #e0efe6 */
 
     /* Sync status */
-    --synced: 152 66% 40%;
-    --syncing: 38 92% 50%;
-    --offline: 226.2 10.5% 48.6%;
+    --synced: 150 58.2% 26.3%; /* #1c6a43 */
+    --syncing: 39.1 100% 27.1%; /* #8a5a00 */
+    --offline: 60 2.9% 40.4%; /* #6a6a64 */
   }
 
-  /* Smoked glass: the glass dark values, same structure. */
   .dark,
   [data-cal-lp-theme='dark'] .cal-lp-a {
     color-scheme: dark;
 
-    --background: 226.2 37.1% 6.9%; /* #0b0e18 */
-    --foreground: 226.7 31% 94.3%; /* #eceef5 */
+    --background: 260 7.7% 7.6%; /* #131215 */
+    --foreground: 0 0% 98.8%; /* #fcfcfc */
 
-    --card: 225.7 32.3% 12.7%; /* #161b2b */
-    --card-foreground: 226.7 31% 94.3%;
+    --card: 252 6.7% 14.7%; /* #242328 */
+    --card-foreground: 0 0% 98.8%; /* #fcfcfc */
 
-    --popover: 225.7 32.3% 12.7%;
-    --popover-foreground: 226.7 31% 94.3%;
+    --popover: 252 6.7% 14.7%; /* #242328 */
+    --popover-foreground: 0 0% 98.8%; /* #fcfcfc */
 
-    --primary: 226.7 31% 94.3%; /* the ink, light on dark */
-    --primary-foreground: 226.2 37.1% 6.9%;
-    --primary-ink: 227.5 100% 80.2%; /* #9aafff */
+    --primary: 219.2 77.4% 53.1%; /* #2b6be4 */
+    --primary-foreground: 0 0% 100%; /* #ffffff */
+    --primary-ink: 213.7 100% 65.1%; /* #4d9bff */
 
-    --selected: 226 28% 25%;
-    --selected-foreground: 226.7 31% 94.3%;
+    --selected: 221.1 43.2% 15.9%; /* #17223a */
+    --selected-foreground: 0 0% 98.8%; /* #fcfcfc */
 
-    --secondary: 225 22% 18%;
-    --secondary-foreground: 223.3 19.1% 81.6%;
+    --secondary: 255 6.9% 11.4%; /* #1c1b1f */
+    --secondary-foreground: 0 0% 69.8%; /* #b2b2b2 */
 
-    --muted: 225 22% 18%;
-    --muted-foreground: 224.4 13.8% 61.8%;
+    --muted: 255 6.9% 11.4%; /* #1c1b1f */
+    --muted-foreground: 0 0% 60.4%; /* #9a9a9a */
 
-    --accent: 225 22% 18%;
-    --accent-foreground: 226.7 31% 94.3%;
+    --accent: 255 6.9% 11.4%; /* #1c1b1f */
+    --accent-foreground: 0 0% 98.8%; /* #fcfcfc */
 
-    --destructive: 339 87% 76%; /* #f78bb0 */
+    --destructive: 9.9 100% 72.5%; /* #ff8a73 */
     --destructive-foreground: 226.2 37.1% 6.9%;
 
-    --border: 224 17% 21%;
-    --input: 224 17% 21%;
+    --border: 252 4.2% 23.3%; /* #3a393e */
+    --input: 252 4.2% 23.3%; /* #3a393e */
     --ring: var(--primary-ink);
 
     /* Custom tokens - dark */
-    --success: 150 61% 69%; /* #7fe0b0 */
+    --success: 148.5 47.4% 58.2%; /* #62c792 */
     --success-foreground: 226.2 37.1% 6.9%;
-    --warning: 38 85% 55%;
+    --warning: 39.1 73.8% 58%; /* #e3ac45 */
     --warning-foreground: 226.2 37.1% 6.9%;
-    --warning-ink: 43 96% 56%;
+    --warning-ink: 39.1 73.8% 58%; /* #e3ac45 */
 
-    --secure: 150 61% 69%;
+    --secure: 148.5 47.4% 58.2%; /* #62c792 */
     --secure-foreground: 226.2 37.1% 6.9%;
-    --secure-muted: 156 57% 13%; /* #0e3324 */
+    --secure-muted: 143.6 41.2% 13.3%; /* #14301f */
 
-    --synced: 150 61% 60%;
-    --syncing: 38 85% 55%;
-    --offline: 224 14% 50%;
+    --synced: 148.5 47.4% 58.2%; /* #62c792 */
+    --syncing: 39.1 73.8% 58%; /* #e3ac45 */
+    --offline: 0 0% 55.7%; /* #8e8e8e */
   }
 }
 
@@ -194,7 +189,7 @@ html .bn-container[data-color-scheme='dark'] {
   --bn-colors-disabled-background: hsl(var(--muted));
   --bn-colors-border: hsl(var(--border));
   --bn-colors-side-menu: hsl(var(--muted-foreground));
-  --bn-border-radius: 0.75rem;
+  --bn-border-radius: 0.5rem;
   --bn-font-family: var(--glass-font);
 }
 

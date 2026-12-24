@@ -262,6 +262,27 @@ class SheetsClient private constructor(
         )
     }
 
+    /** call `connectFeed`. */
+    suspend fun connectFeed(
+        feed: String,
+        code: String,
+        name: String,
+        team: String? = null,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "connectFeed",
+            buildJsonObject {
+                put("feed", encode(String.serializer(), feed))
+                put("code", encode(String.serializer(), code))
+                put("name", encode(String.serializer(), name))
+                if (team != null) put("team", encode(String.serializer().nullable, team))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `createPrivateSheet`. */
     suspend fun createPrivateSheet(
         name: String,
@@ -349,6 +370,18 @@ class SheetsClient private constructor(
             Boolean.serializer(),
         )
 
+    /** call `disconnectFeed`. */
+    suspend fun disconnectFeed(
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "disconnectFeed",
+            JsonObject(emptyMap()),
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `dropLink`. */
     suspend fun dropLink(
         fromContext: String,
@@ -416,6 +449,18 @@ class SheetsClient private constructor(
             minIndex,
             ListSerializer(Sheet.serializer()),
         )
+
+    /** call `feedClosed`. */
+    suspend fun feedClosed(
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "feedClosed",
+            JsonObject(emptyMap()),
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
 
     /** view `getActivity`. */
     suspend fun getActivity(
@@ -745,6 +790,19 @@ class SheetsClient private constructor(
             stale,
             minIndex,
             ListSerializer(Sheet.serializer()),
+        )
+
+    /** view `myFeed`. */
+    suspend fun myFeed(
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): MyFeed? =
+        invokeView(
+            "myFeed",
+            JsonObject(emptyMap()),
+            stale,
+            minIndex,
+            MyFeed.serializer().nullable,
         )
 
     /** call `protectRange`. */
@@ -2380,6 +2438,44 @@ class SheetsClient private constructor(
                         updated_at = field(fields, "updated_at", U64AsString),
                         account = field(fields, "account", String.serializer()),
                         role = field(fields, "role", String.serializer()),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `MyFeed`. */
+    @Serializable(with = MyFeed.Companion.Wire::class)
+    data class MyFeed(
+        val feed: String,
+        val code: String,
+        val until: ULong,
+    ) {
+        companion object {
+            /** `MyFeed`'s JSON form. */
+            internal object Wire : KSerializer<MyFeed> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: MyFeed,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("feed", encode(String.serializer(), value.feed))
+                            put("code", encode(String.serializer(), value.code))
+                            put("until", encode(U64AsString, value.until))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): MyFeed {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "MyFeed")
+                    return MyFeed(
+                        feed = field(fields, "feed", String.serializer()),
+                        code = field(fields, "code", String.serializer()),
+                        until = field(fields, "until", U64AsString),
                     )
                 }
             }

@@ -854,6 +854,21 @@
           {
             "properties": {
               "data": {
+                "$ref": "#/components/schemas/FormsChangedEvent"
+              },
+              "kind": {
+                "const": "FormsChanged"
+              }
+            },
+            "required": [
+              "kind",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
                 "$ref": "#/components/schemas/NoteChangedEvent"
               },
               "kind": {
@@ -974,6 +989,220 @@
           "error",
           "message",
           "details"
+        ],
+        "type": "object"
+      },
+      "ConnectFeedArgs": {
+        "description": "The arguments of `connectFeed`, by name.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "feed": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "feed",
+          "code",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ConnectFeedRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/ConnectFeedArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "ConnectFeedResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "ConnectFormsArgs": {
+        "description": "The arguments of `connectForms`, by name.",
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ConnectFormsRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/ConnectFormsArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "ConnectFormsResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "ConnectedForms": {
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "connectedAt": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          },
+          "connectedBy": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "name",
+          "connectedBy",
+          "connectedAt"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "ConnectedForms"
+      },
+      "ConnectedFormsArgs": {
+        "description": "The arguments of `connectedForms`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "ConnectedFormsRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/ConnectedFormsArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "ConnectedFormsResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectedForms"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "receipt"
         ],
         "type": "object"
       },
@@ -1287,6 +1516,62 @@
         ],
         "type": "object",
         "x-calimero-abi-type": "DealDetail"
+      },
+      "DealFromFormArgs": {
+        "description": "The arguments of `dealFromForm`, by name.",
+        "properties": {
+          "lead": {
+            "$ref": "#/components/schemas/FormLead"
+          }
+        },
+        "required": [
+          "lead"
+        ],
+        "type": "object"
+      },
+      "DealFromFormRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/DealFromFormArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "DealFromFormResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
       },
       "DealMovedEvent": {
         "properties": {
@@ -1826,6 +2111,110 @@
         ],
         "type": "object"
       },
+      "DisconnectFeedArgs": {
+        "description": "The arguments of `disconnectFeed`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "DisconnectFeedRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/DisconnectFeedArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "DisconnectFeedResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "DisconnectFormsArgs": {
+        "description": "The arguments of `disconnectForms`, by name.",
+        "properties": {
+          "app": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app"
+        ],
+        "type": "object"
+      },
+      "DisconnectFormsRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/DisconnectFormsArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "args"
+        ],
+        "type": "object"
+      },
+      "DisconnectFormsResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "EventFrame": {
         "oneOf": [
           {
@@ -2011,6 +2400,26 @@
           {
             "properties": {
               "data": {
+                "$ref": "#/components/schemas/FormsChangedEvent"
+              },
+              "event": {
+                "const": "FormsChanged"
+              },
+              "id": {
+                "description": "`<index>:<seq>`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "event",
+              "data"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "data": {
                 "$ref": "#/components/schemas/NoteChangedEvent"
               },
               "event": {
@@ -2070,6 +2479,54 @@
           }
         ]
       },
+      "FeedClosedArgs": {
+        "description": "The arguments of `feedClosed`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "FeedClosedRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/FeedClosedArgs"
+          },
+          "idempotencyKey": {
+            "description": "A retry with the same key is answered once, from the first run.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "FeedClosedResponse": {
+        "properties": {
+          "events": {
+            "description": "The events the call emitted that the caller is in the audience of.",
+            "items": {
+              "$ref": "#/components/schemas/CallEvent"
+            },
+            "type": "array"
+          },
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "type": "null"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
       "ForbiddenError": {
         "properties": {
           "message": {
@@ -2079,6 +2536,55 @@
         "required": [
           "message"
         ],
+        "type": "object"
+      },
+      "FormLead": {
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "organization": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "stageId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "stageId",
+          "title",
+          "source",
+          "name",
+          "email",
+          "phone",
+          "organization",
+          "note"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "FormLead"
+      },
+      "FormsChangedEvent": {
+        "properties": {},
+        "required": [],
         "type": "object"
       },
       "GetDealArgs": {
@@ -2689,6 +3195,86 @@
           "index",
           "result",
           "events",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "MyFeed": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "feed": {
+            "type": "string"
+          },
+          "until": {
+            "description": "A u64 as a decimal string (0..=18446744073709551615).",
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "type": "string",
+            "x-calimero-type": "u64"
+          }
+        },
+        "required": [
+          "feed",
+          "code",
+          "until"
+        ],
+        "type": "object",
+        "x-calimero-abi-type": "MyFeed"
+      },
+      "MyFeedArgs": {
+        "description": "The arguments of `myFeed`, by name.",
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "MyFeedRequest": {
+        "properties": {
+          "args": {
+            "$ref": "#/components/schemas/MyFeedArgs"
+          },
+          "consistency": {
+            "default": "strong",
+            "description": "`strong` reads the leader's latest state; `stale` any replica at least as new as `minIndex`.",
+            "enum": [
+              "strong",
+              "stale"
+            ],
+            "type": "string"
+          },
+          "minIndex": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "MyFeedResponse": {
+        "properties": {
+          "index": {
+            "description": "The log index the answer reflects.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MyFeed"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "index",
+          "result",
           "receipt"
         ],
         "type": "object"
@@ -3899,6 +4485,207 @@
         "x-calimero-publisher-description": "Adds a stage at the end of the pipeline. Returns its id. Takes a name of\n1 to 120 characters and a win probability of 0 to 100; a pipeline holds\nat most 12 stages. Emits `StagesChanged`."
       }
     },
+    "/apps/{app}/methods/connectFeed": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"connectFeed\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "connectFeed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectFeedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectFeedResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `connectFeed`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Sends what needs the caller here (a deal or an activity given to them, a\nnote on a deal of theirs) to their Hyperfeed feed too, from now on. `feed` and `code` come\nfrom the feed; `name` is this pipeline's, as the feed lists it; `team` is the\nteam that gives the caller the pipeline, checked before every alert, and\n`null` where everyone in the organization has it."
+      }
+    },
+    "/apps/{app}/methods/connectForms": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"connectForms\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "connectForms",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectFormsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectFormsResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `connectForms`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Lets a Calimero Forms workspace (`app`, its instance in this\norganization) add deals here by itself: one per response it sends, made\nin the caller's name. Until this, it is refused."
+      }
+    },
+    "/apps/{app}/methods/connectedForms": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"connectedForms\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "connectedForms",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectedFormsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectedFormsResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `connectedForms`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "The Forms workspaces that may add deals here."
+      }
+    },
     "/apps/{app}/methods/createContact": {
       "post": {
         "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"createContact\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
@@ -4031,6 +4818,76 @@
           "public": false
         },
         "x-calimero-publisher-description": "Adds a new deal to a stage of the pipeline. The caller is recorded as\nits creator, and its id is returned. Runs the stage's automations.\n`NotFound` for an unknown stage or contact; `Invalid` for a blank title\nor a field over 120 characters. Emits `DealCreated`, then\n`AutomationFired` per rule that ran."
+      }
+    },
+    "/apps/{app}/methods/dealFromForm": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"dealFromForm\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "dealFromForm",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DealFromFormRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DealFromFormResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `dealFromForm`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "allowApps": [
+            "*"
+          ],
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "A connected Forms workspace sends one response to become a deal. The\nanswer goes back as a message (`crmAnswered`): the deal, or why there is\nnone, since a refusal here would never reach it. The same response sent\ntwice is one deal."
       }
     },
     "/apps/{app}/methods/deleteActivity": {
@@ -4433,6 +5290,210 @@
           "public": false
         },
         "x-calimero-publisher-description": "Removes a stage and its automations from the pipeline. Refused\n(`Invalid`) while any open deal sits in it, and for the last remaining\nstage: a pipeline always has somewhere to put a deal. A closed deal that\nclosed from it and is reopened later is shown in the first stage. Emits\n`StagesChanged`."
+      }
+    },
+    "/apps/{app}/methods/disconnectFeed": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"disconnectFeed\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "disconnectFeed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisconnectFeedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisconnectFeedResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `disconnectFeed`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Stops sending the caller's alerts to their feed."
+      }
+    },
+    "/apps/{app}/methods/disconnectForms": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"disconnectForms\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "disconnectForms",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisconnectFormsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisconnectFormsResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `disconnectForms`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "Stops a Forms workspace adding deals. The deals it made stay."
+      }
+    },
+    "/apps/{app}/methods/feedClosed": {
+      "post": {
+        "description": "A call: runs as `POST /apps/{app}/intents` with `method: \"feedClosed\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "feedClosed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedClosedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedClosedResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "call `feedClosed`",
+        "tags": [
+          "call"
+        ],
+        "x-calimero-method": {
+          "allowApps": [
+            "*"
+          ],
+          "confirm": false,
+          "kind": "call",
+          "public": false
+        },
+        "x-calimero-publisher-description": "A feed's owner disconnected it there: stop sending to it."
       }
     },
     "/apps/{app}/methods/getDeal": {
@@ -5103,6 +6164,73 @@
           "public": false
         },
         "x-calimero-publisher-description": "Moves an open deal to another stage. Runs that stage's automations.\nMoving to the stage it is already in is a no-op; a closed deal is\n`Invalid`. Emits `DealMoved`, then `AutomationFired` per rule that ran."
+      }
+    },
+    "/apps/{app}/methods/myFeed": {
+      "post": {
+        "description": "A view: runs as `POST /apps/{app}/views` with `method: \"myFeed\"`.\n\nThe ABI lists the app's errors for the whole app, not per method: any of them may answer `422 APP_ERROR`.",
+        "operationId": "myFeed",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/app"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MyFeedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyFeedResponse"
+                }
+              }
+            },
+            "description": "The method ran."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "410": {
+            "$ref": "#/components/responses/Gone"
+          },
+          "422": {
+            "$ref": "#/components/responses/AppError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "view `myFeed`",
+        "tags": [
+          "view"
+        ],
+        "x-calimero-method": {
+          "confirm": false,
+          "kind": "view",
+          "public": false
+        },
+        "x-calimero-publisher-description": "The feed the caller's alerts go to; `null` when none, or when it lapsed."
       }
     },
     "/apps/{app}/methods/reopenDeal": {

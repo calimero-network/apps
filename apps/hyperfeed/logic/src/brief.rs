@@ -31,6 +31,8 @@ pub const MAX_SITUATION_REASON: usize = 240;
 pub const MAX_SITUATION_AUTHOR: usize = 120;
 /// The agent's urgency, 0 (whenever) to 100 (now).
 pub const MAX_SITUATION_SCORE: u32 = 100;
+/// The answer it suggests: what a reply takes.
+pub const MAX_SITUATION_DRAFT: usize = 2_000;
 /// How many chains keep a situation; one more drops the one written longest ago.
 pub const MAX_SITUATIONS: usize = 200;
 /// How far ahead a default may be set.
@@ -49,6 +51,8 @@ pub struct Situation {
     pub sources: u32,
     pub apps: u32,
     pub author: String,
+    pub draft: String,
+    pub draft_for: String,
     pub updated_at: u64,
 }
 
@@ -75,6 +79,12 @@ pub struct SituationInput {
     pub apps: u32,
     /// Who writes it: "mero-bot@studio".
     pub author: String,
+    /// The answer it suggests to the row `draft_for`, for you to edit and send:
+    /// a reply's text, or one of its options. Both may be empty.
+    #[serde(default)]
+    pub draft: String,
+    #[serde(default)]
+    pub draft_for: String,
 }
 
 /// A chain's situation, as [`crate::Hyperfeed::situations`] returns it.
@@ -91,6 +101,9 @@ pub struct SituationView {
     pub sources: u32,
     pub apps: u32,
     pub author: String,
+    /// The answer it suggests to the row `draft_for`; empty for none.
+    pub draft: String,
+    pub draft_for: String,
     /// When it was written (ms).
     pub updated_at: u64,
 }
@@ -144,6 +157,8 @@ impl Situation {
             sources: input.sources,
             apps: input.apps,
             author: text("author", &input.author, MAX_SITUATION_AUTHOR, true)?,
+            draft: text("draft", &input.draft, MAX_SITUATION_DRAFT, false)?,
+            draft_for: text("draft_for", &input.draft_for, 256, true)?,
             updated_at,
         })
     }
@@ -160,6 +175,8 @@ impl Situation {
             sources: self.sources,
             apps: self.apps,
             author: self.author.clone(),
+            draft: self.draft.clone(),
+            draft_for: self.draft_for.clone(),
             updated_at: self.updated_at,
         }
     }

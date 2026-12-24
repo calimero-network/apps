@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../sessionContext";
 import { teamOfBoard } from "../api/rpc";
 import { useShell } from "../components/shell/shellContext";
@@ -21,6 +21,8 @@ export default function BoardResolver() {
   const { teams } = useShell();
   const { nodeUrl } = useAuth();
   const navigate = useNavigate();
+  // `?comment=` goes on to the board.
+  const { search } = useLocation();
 
   useEffect(() => {
     if (!projectId || (!teams.listed && !teams.error)) return;
@@ -28,7 +30,7 @@ export default function BoardResolver() {
     const ids = teams.teams.map((t) => t.groupId);
     const last = readLastVisit(nodeUrl);
     const go = (team: string) => {
-      if (!cancelled) navigate(`/teams/${team}/projects/${projectId}`, { replace: true });
+      if (!cancelled) navigate(`/teams/${team}/projects/${projectId}${search}`, { replace: true });
     };
 
     (async () => {
@@ -41,7 +43,7 @@ export default function BoardResolver() {
       go(pickTeam(ids, last.team) ?? "unknown");
     })();
     return () => { cancelled = true; };
-  }, [projectId, teams.listed, teams.error, teams.teams, nodeUrl, navigate]);
+  }, [projectId, teams.listed, teams.error, teams.teams, nodeUrl, navigate, search]);
 
   return (
     <div className={styles.scroll}>

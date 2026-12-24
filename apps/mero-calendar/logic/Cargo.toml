@@ -1,6 +1,6 @@
 [package]
 name = "mero-calendar"
-description = "Hyperfeed Calendar: shared team calendars, private events and booking links, on the component SDK"
+description = "Calimero Calendar: shared team calendars, private events and booking links, on the component SDK"
 # NOT the release version: the release workflow takes the next appVersion from
 # the registry and passes it to `meroctl app pack --app-version`. Cargo
 # requires the field; bundling locally without --app-version uses it.
@@ -22,6 +22,9 @@ crate-type = ["cdylib"]
 [dependencies]
 calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# What a person is sent into their Hyperfeed feed, and how.
+calimero-feed-link = { path = "../../../packages/feed-link" }
 # Booking links are keyed by the SHA-256 of their API key (the guest's token).
 sha2 = { version = "0.10", default-features = false }
 
@@ -30,14 +33,13 @@ sha2 = { version = "0.10", default-features = false }
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47", features = ["testing"] }
 calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
-serde_json = "1"
 sha2 = { version = "0.10", default-features = false }
 
 # Read by `meroctl app pack`, with the keys
 # `cargo mero bundle` reads for a v1 app.
 [package.metadata.calimero]
 package = "com.calimero.mero-calendar"
-name = "Hyperfeed Calendar"
+name = "Calimero Calendar"
 description = "Shared team calendars, private events and booking links on Calimero."
 author = "Calimero"
 # The slug IS the package id: deep links resolve by `Application.package`.

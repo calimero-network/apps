@@ -23,10 +23,10 @@ final class FormatTests: XCTestCase {
     }
 
     func testSwatchMatchesWeb() {
-        // The web's `(h * 31 + c) | 0` over "label:bug" → |h| % 8.
+        // The web's `(h * 31 + c) | 0` over "label:bug" → |h| % 6.
         var h: Int32 = 0
         for u in "label:bug".utf16 { h = h &* 31 &+ Int32(u) }
-        XCTAssertEqual(TrackerFormat.labelSwatch("bug"), Int(abs(Int64(h)) % 8))
+        XCTAssertEqual(TrackerFormat.labelSwatch("bug"), Int(abs(Int64(h)) % 6))
         XCTAssertEqual(TrackerFormat.labelSwatch("bug"), TrackerFormat.labelSwatch("bug"))
     }
 
@@ -46,12 +46,32 @@ final class FormatTests: XCTestCase {
         XCTAssertNil(TrackerFormat.repoName(fromURL: "core"))
     }
 
-    func testFixPrompt() {
-        let issue = FakeTracker.issue("issue-1-a", title: "Crash")
-        let prompt = TrackerFormat.fixPrompt(issue, repoURL: "https://github.com/a/b")
-        XCTAssertTrue(prompt.hasPrefix("You are fixing a tracked issue."))
-        XCTAssertTrue(prompt.contains("Issue issue-1-a: Crash\nRepository: https://github.com/a/b\n\n## Summary\nS"))
-        XCTAssertFalse(TrackerFormat.fixPrompt(issue, repoURL: " ").contains("Repository:"))
+    func testPromptLeavesOutWhatIsBlank() {
+        var issue = FakeTracker.issue("issue-1-a", title: "Crash")
+        let prompt = TrackerFormat.prompt(issue, link: "https://example.com")
+        XCTAssertTrue(prompt.hasPrefix("# Crash\n\nType: Bug\nPriority: high\nProject: https://example.com\n\n## Description\nS"))
+        XCTAssertTrue(prompt.contains("Reproduce it first"))
+        issue.kind = "Task"
+        issue.impact = ""
+        issue.repro = " "
+        issue.resolutionCriteria = ""
+        let task = TrackerFormat.prompt(issue, link: " ")
+        for absent in ["Project:", "Who it affects", "Steps to reproduce", "Done when", "bug"] {
+            XCTAssertFalse(task.contains(absent), absent)
+        }
+    }
+
+    func testDueDays() throws {
+        let noon = try XCTUnwrap(TrackerFormat.date(day: "2027-03-01")).addingTimeInterval(12 * 3600)
+        XCTAssertEqual(TrackerFormat.day(noon), "2027-03-01")
+        var issue = FakeTracker.issue("i")
+        XCTAssertFalse(TrackerFormat.isOverdue(issue, now: noon))
+        issue.due = "2027-03-01"
+        XCTAssertFalse(TrackerFormat.isOverdue(issue, now: noon))
+        issue.due = "2027-02-28"
+        XCTAssertTrue(TrackerFormat.isOverdue(issue, now: noon))
+        issue.status = "Done"
+        XCTAssertFalse(TrackerFormat.isOverdue(issue, now: noon))
     }
 
     func testKeyTruncation() {

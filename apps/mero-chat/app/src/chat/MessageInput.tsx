@@ -39,7 +39,7 @@ const MentionDropdown = styled.ul`
   right: 16px;
   background: var(--glass-surface-solid);
   border: 1px solid var(--glass-line);
-  border-radius: 10px;
+  border-radius: 8px;
   list-style: none;
   margin: 0;
   padding: 4px 0;
@@ -163,7 +163,7 @@ const DropOverlay = styled.div`
   align-items: center;
   justify-content: center;
   border: 1px dashed var(--glass-accent);
-  border-radius: 20px;
+  border-radius: 14px;
   background-color: var(--glass-surface-solid);
   color: var(--glass-ink);
   font-size: 14px;

@@ -30,7 +30,7 @@ type Naming = { org: string; route: string };
  *    redeemed only on the click, as v1 joined only on the click, and joining
  *    goes to the route the link opened (e.g. `/issue-tracker/board`). Your name in the
  *    workspace is asked right after joining, once, unless it already has one;
- *    every repository in it then uses that name.
+ *    every project in it then uses that name.
  *
  * A member of the invited workspace is told so by the dialog, and continuing
  * runs the same follow-up as a join. A spent invite (used, expired, revoked)

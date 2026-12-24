@@ -26,8 +26,8 @@ struct SignInView: View {
             Theme.ground.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    AppMark(size: 64).padding(.top, 48)
-                    Text("Hyperfeed Design")
+                    BrandMark(size: 64).padding(.top, 48)
+                    Text("Calimero Design")
                         .font(Theme.heading(34))
                         .foregroundStyle(Theme.ink)
                         .padding(.top, 24)
@@ -76,7 +76,7 @@ struct SignInView: View {
 
             Button(action: submit) {
                 HStack(spacing: 10) {
-                    if busy { ProgressView().tint(Theme.ink) }
+                    if busy { ProgressView().tint(Theme.onAccent) }
                     Text(primaryTitle)
                 }
             }
@@ -181,9 +181,9 @@ private extension View {
         self.font(Theme.body(16))
             .padding(.horizontal, 14)
             .frame(minHeight: 48)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.lineStrong, lineWidth: Theme.hairline))
+                RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.lineStrong, lineWidth: Theme.hairline))
     }
 }
 
@@ -197,8 +197,8 @@ private struct Feature: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 36, height: 36)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line, lineWidth: Theme.hairline))
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line, lineWidth: Theme.hairline))
             Text(text).font(Theme.body(15)).foregroundStyle(Theme.ink2)
         }
     }

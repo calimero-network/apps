@@ -18,6 +18,8 @@ import network.calimero.issues.contract.IssueView
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 /** Names and fixed values shared with the web app (`app/src/config.ts`, `theme.ts`). */
 object Tracker {
@@ -27,17 +29,22 @@ object Tracker {
     /** The board's columns, in order (the contract's statuses). */
     val statuses = listOf("Open", "In progress", "Blocked", "Done")
 
+    const val BUG = "Bug"
+
+    /** What an issue is (the contract's kinds). A bug also says who it affects and how to reproduce it. */
+    val kinds = listOf("Task", BUG, "Request")
+
     /** Priorities, low to urgent (the contract's values). */
     val priorities = listOf("low", "medium", "high", "urgent")
 
     /** What a new issue starts at, as on the web. */
-    const val DEFAULT_PRIORITY = "high"
+    const val DEFAULT_PRIORITY = "medium"
 
     /** How often to re-read while the node's event stream is not available, in ms. */
     const val POLL_INTERVAL_MS = 5_000L
 }
 
-/** Pure presentation helpers, the twins of `app/src/utils/display.ts`, `search.ts` and `fixPrompt.ts`. */
+/** Pure presentation helpers, the twins of `app/src/utils/display.ts`, `search.ts` and `issuePrompt.ts`. */
 @Suppress("TooManyFunctions")
 object TrackerFormat {
     private val issueId = Regex("^issue-\\d+-([0-9a-z]+)$", RegexOption.IGNORE_CASE)
@@ -83,17 +90,17 @@ object TrackerFormat {
     /** `4f8a…c2e1` for a hex key; anything that is not one passes through. */
     fun truncateKey(key: String): String = if (key.length >= 32 && ' ' !in key) "${key.take(4)}…${key.takeLast(4)}" else key
 
-    /** Index into the eight label swatches, stable per label (the web's `labelColor`). */
+    /** Index into the six label swatches, stable per label (the web's `labelColor`). */
     fun labelSwatch(label: String): Int = swatch("label:$label")
 
-    /** Index into the eight avatar swatches, stable per seed (the web's `avatarColor`). */
+    /** Index into the six avatar swatches, stable per seed (the web's `avatarColor`). */
     fun swatch(seed: String): Int {
         var h = 0
         for (c in seed) h = h * 31 + c.code
-        return (Math.abs(h.toLong()) % 8).toInt()
+        return (Math.abs(h.toLong()) % 6).toInt()
     }
 
-    /** Case-insensitive match over id, title, the four sections and labels. */
+    /** Case-insensitive match over id, title, text and labels. */
     fun matches(
         issue: IssueView,
         query: String,
@@ -107,7 +114,7 @@ object TrackerFormat {
     /** `"sync, crdt , "` → `["sync", "crdt"]`. */
     fun parseLabels(text: String): List<String> = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
-    /** A repository's display name from its URL: `https://github.com/acme/core.git` → `core`. */
+    /** A project's display name from its link: `https://github.com/acme/core.git` → `core`. */
     fun repoNameFromUrl(url: String): String? {
         var s = url.trim().trimEnd('/')
         if (s.endsWith(".git")) s = s.dropLast(4)
@@ -116,38 +123,52 @@ object TrackerFormat {
         return last.takeIf { it.isNotEmpty() && ':' !in it }
     }
 
-    /** The "Copy fix prompt" text (keep in step with `app/src/utils/fixPrompt.ts`). */
-    fun fixPrompt(
+    /** The "Copy as prompt" text (keep in step with `app/src/utils/issuePrompt.ts`). */
+    fun prompt(
         issue: IssueView,
-        repoUrl: String?,
+        link: String?,
     ): String {
-        val repo = repoUrl?.trim().orEmpty()
-        val repoLine = if (repo.isEmpty()) "" else "\nRepository: $repo"
-        return """
-            |You are fixing a tracked issue. Work systematically; do not skip validation.
-            |
-            |Issue ${issue.id}: ${issue.title}$repoLine
-            |
-            |## Summary
-            |${issue.summary}
-            |
-            |## Impact
-            |${issue.impact}
-            |
-            |## Repro
-            |${issue.repro}
-            |
-            |## Resolution criteria
-            |${issue.resolutionCriteria}
-            |
-            |## Instructions
-            |1. Reproduce first: follow the repro steps/logs above and confirm the bug exists before changing any code. If you cannot reproduce, stop and report why.
-            |2. Find the root cause, not the symptom. Check every caller of anything you change.
-            |3. Fix with the smallest correct change.
-            |4. Validate per this repo's AGENTS.md: choose unit tests vs merobox e2e workflow according to the bug type, add the regression test, and prove the fix against every resolution criterion above.
-            |5. Open a PR describing what changed and the test plan (no agent attribution anywhere).
-            |6. Babysit the PR: address meroreviewer comments, resolve threads without replying to them, iterate until LGTM and CI is green.
-            """.trimMargin()
+        fun section(
+            title: String,
+            text: String,
+        ) = if (text.isBlank()) "" else "## $title\n${text.trim()}"
+        val facts =
+            listOf(
+                "Type: ${issue.kind}",
+                "Priority: ${issue.priority}",
+                issue.due?.let { "Due: $it" }.orEmpty(),
+                if (issue.labels.isEmpty()) "" else "Labels: ${issue.labels.joinToString(", ")}",
+                if (link.isNullOrBlank()) "" else "Project: ${link.trim()}",
+            )
+        val ask =
+            when (issue.kind) {
+                Tracker.BUG -> "Find the cause of this bug and fix it. Reproduce it first; if you cannot, say so and stop."
+                "Request" -> "Work out how to meet this request. If something important is unclear, ask before you start."
+                else -> "Help me complete this task. Say what you would do first, then do it."
+            }
+        val check = if (issue.resolutionCriteria.isBlank()) "" else " Check the result against every point under \"Done when\"."
+        return listOf(
+            "# ${issue.title}",
+            facts.filter { it.isNotEmpty() }.joinToString("\n"),
+            section("Description", issue.summary),
+            section("Who it affects", issue.impact),
+            section("Steps to reproduce", issue.repro),
+            section("Done when", issue.resolutionCriteria),
+            "## What to do\n$ask$check",
+        ).filter { it.isNotEmpty() }.joinToString("\n\n")
+    }
+
+    /** `Mar 1` for a stored `YYYY-MM-DD` day, or the text itself when it is not one. */
+    fun dayLabel(day: String): String =
+        runCatching { LocalDate.parse(day).format(DateTimeFormatter.ofPattern("MMM d")) }.getOrDefault(day)
+
+    /** Past its day and not done. The day itself still counts as on time. */
+    fun isOverdue(
+        issue: IssueView,
+        today: LocalDate = LocalDate.now(),
+    ): Boolean {
+        val due = issue.due ?: return false
+        return issue.status != "Done" && due < today.toString()
     }
 
     /** Plain words for a failure. */

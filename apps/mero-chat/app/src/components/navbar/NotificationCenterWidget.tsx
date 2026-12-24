@@ -37,9 +37,9 @@ const NotificationBadge = styled.span`
   position: absolute;
   top: 4px;
   right: 4px;
-  background-color: var(--glass-ink);
-  color: var(--glass-on-ink);
-  border-radius: 10px;
+  background-color: var(--glass-primary);
+  color: var(--glass-on-primary);
+  border-radius: 8px;
   min-width: 18px;
   height: 18px;
   display: flex;
@@ -58,7 +58,7 @@ const NotificationDropdown = styled.div<{ $isOpen: boolean }>`
   max-height: 600px;
   background-color: var(--glass-surface-solid);
   border: 1px solid var(--glass-line);
-  border-radius: 12px;
+  border-radius: 8px;
   box-shadow: var(--chat-pop-shadow);
   z-index: 1000;
   display: ${(props) => (props.$isOpen ? "block" : "none")};

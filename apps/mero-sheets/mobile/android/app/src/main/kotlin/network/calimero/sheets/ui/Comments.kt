@@ -50,7 +50,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -121,7 +120,7 @@ fun ThreadCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(Icons.Outlined.TableChart, contentDescription = null, tint = Palette.ink, modifier = Modifier.size(14.dp))
-                    Text(location, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, color = Palette.ink)
+                    Text(location, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = Brand.mono, color = Palette.ink)
                 }
             }
             if (thread.root.resolved) {
@@ -136,11 +135,11 @@ fun ThreadCard(
                     if (thread.root.resolved) "Reopen" else "Resolve",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Palette.ink,
+                    color = if (thread.root.resolved) Palette.ink else Palette.accentText,
                     modifier =
                         Modifier
                             .clip(CircleShape)
-                            .background(if (thread.root.resolved) Palette.sunken else Palette.lime)
+                            .background(if (thread.root.resolved) Palette.sunken else Palette.accentSoft)
                             .clickable(enabled = !busy) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 run { model.setResolved(thread, !thread.root.resolved) }
@@ -268,7 +267,7 @@ private fun CommentRow(
     }
 }
 
-/** The lime round send button of every composer. */
+/** The blue round send button of every composer. */
 @Composable
 fun SendButton(
     enabled: Boolean,
@@ -280,14 +279,14 @@ fun SendButton(
         Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .background(if (enabled) Palette.lime else Palette.lime.copy(alpha = 0.45f))
+            .background(if (enabled) Palette.accent else Palette.accent.copy(alpha = 0.45f))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (busy) {
-            CircularProgressIndicator(Modifier.size(18.dp), color = Palette.ink, strokeWidth = 2.dp)
+            CircularProgressIndicator(Modifier.size(18.dp), color = Palette.onAccent, strokeWidth = 2.dp)
         } else {
-            Icon(Icons.Filled.ArrowUpward, contentDescription = description, tint = Palette.ink, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.ArrowUpward, contentDescription = description, tint = Palette.onAccent, modifier = Modifier.size(20.dp))
         }
     }
 }

@@ -10,20 +10,10 @@
  * app's `[package.metadata.calimero]` table at generate time. Everything below
  * is what the TOML does not carry.
  *
- * `displayName` is the one deliberate exception. Five apps spell their name
- * closed-up or off-pattern in the registry (`MeroDesign`, `MeroPass`,
- * `MeroPixArt`, `P2P Sheets`, `MeroSign`) and every app should read the same
- * way, so the spaced spelling is used wherever a PERSON sees the name — this
- * landing page, and the app's own `<title>`, PWA manifest, navbar brand and
- * copy, which were standardised to match.
- *
- * ⚠️ It is a PRESENTATION choice and it stops at the frontend. The Cargo
- * `[package.metadata.calimero]` tables are left EXACTLY as published — the
- * registry still lists `MeroDesign`, `MeroPass`, `MeroPixArt`, `P2P Sheets`
- * and `MeroSign`, and the package ids, slugs and bundles are untouched. Nothing
- * in a published `.mpk`, an installed copy or an invite link moves. Generated
- * client classes (`MeroPassClient`) and log prefixes keep their old spelling
- * too: they are identifiers, not the product name.
+ * `displayName` is the exception, for an app whose name on its page differs
+ * from the one in its metadata. It is a presentation choice: package ids,
+ * slugs, generated client classes (`MeroPassClient`) and log prefixes are
+ * identifiers, not the product name, and keep their spelling.
  *
  * Omit it and the page uses the metadata name verbatim.
  *
@@ -67,6 +57,7 @@ import { DOCS } from './docs.config.mjs';
 export const APPS = {
 
   'mero-chess': {
+    ownConnect: true,
     // A component app (calimero-sdk, merod local, CalimeroClient): no
     // Playwright, so no generated landing spec. docs/COMPONENT-APPS.md.
     e2eDir: null,
@@ -179,6 +170,7 @@ export const APPS = {
     ],
   },
   'mero-kombat': {
+    ownConnect: true,
     // A component app (calimero-sdk, merod local, CalimeroClient): no
     // Playwright, so no generated landing spec. docs/COMPONENT-APPS.md.
     e2eDir: null,
@@ -235,6 +227,7 @@ export const APPS = {
     ],
   },
   battleships: {
+    ownConnect: true,
     // A component app (calimero-sdk, merod local, CalimeroClient): no
     // Playwright, so no generated landing spec. docs/COMPONENT-APPS.md.
     e2eDir: null,
@@ -349,10 +342,8 @@ export const APPS = {
     ],
     overview: {
       headline: 'Team chat only its members can read.',
-      // Recorded from the real app by `pnpm landing:media` in apps/mero-chat/app,
-      // against an invented node (e2e/media) — the pages, composer and thread
-      // panel are production code. The chapter times match CHAPTERS in
-      // e2e/media/record.mjs.
+      // Recorded from the real app on `merod local`: `record:landing` in e2e/cross-app
+      // (landing-media.record.ts). The chapter times match its scenes.
       showcase: {
         heading: 'A launch, planned in one channel',
         sub: 'Recorded from the real app — the composer, the thread panel and the reactions are the ones you get.',
@@ -424,7 +415,7 @@ export const APPS = {
   },
 
   'mero-design': {
-    displayName: 'Mero Design',
+    displayName: 'Calimero Design',
     // A component app (calimero-sdk, merod local, CalimeroClient): no
     // Playwright, so no generated landing spec. docs/COMPONENT-APPS.md.
     e2eDir: null,
@@ -447,8 +438,8 @@ export const APPS = {
     overview: {
       // Same line calimero.network uses for design, so the two pages agree.
       headline: 'Your canvas. Your pixels. Your team.',
-      // Recorded from the real app (v1) by a Playwright harness the component
-      // port removed; the clips stay as they are.
+      // Recorded from the real app on `merod local`: `record:landing` in e2e/cross-app
+      // (landing-media.record.ts). The chapter times match its scenes.
       showcase: {
         heading: 'From a note to a new design, together',
         sub: 'Recorded from the real editor on the bundled Web design starter — nothing staged, nothing mocked up.',
@@ -604,7 +595,7 @@ export const APPS = {
 
 
   'mero-crm': {
-    displayName: 'Mero CRM',
+    displayName: 'Calimero CRM',
     // A component app (Calimero 1.0): sign-in is the app's own passkey modal,
     // handed to the landing page as `onConnect`; there is no mero-react popup.
     ownConnect: true,
@@ -630,7 +621,7 @@ export const APPS = {
   },
 
   'mero-forms': {
-    displayName: 'Mero Forms',
+    displayName: 'Calimero Forms',
     // A component app (Calimero 1.0): sign-in is the app's own passkey modal,
     // handed to the landing page as `onConnect`; there is no mero-react popup.
     ownConnect: true,
@@ -651,7 +642,7 @@ export const APPS = {
           { label: 'Who can read them', them: 'Your team, and the vendor', us: 'Your team. A website key can add a response and read nothing' },
           { label: 'Checking answers', them: 'In the form page, if at all', us: 'In the contract, against every question, whoever sends it' },
           { label: 'Your website’s form', them: 'An embed or a third-party script', us: 'Your own backend, answering with a key issued from the app' },
-          { label: 'Following up', them: 'An integration, or a copy and paste', us: 'Send to Mero CRM as a contact and a deal, in one click' },
+          { label: 'Following up', them: 'An integration, or a copy and paste', us: 'Send to Calimero CRM as a contact and a deal, in one click' },
         ],
       },
       closing: {
@@ -659,17 +650,17 @@ export const APPS = {
         body: 'Sign in with a passkey, start a workspace, then start from a template.',
       },
     },
-    trust: ['No form vendor', 'Answers checked by the contract', 'Hands off to Mero CRM'],
+    trust: ['No form vendor', 'Answers checked by the contract', 'Makes deals in Calimero CRM'],
     explainer: [
       'A form builder for a team: short answer, paragraph, email, phone, number, website, date, multiple choice and checkboxes, each required or not, with help text. Responses come in from your website or are entered by hand, and read back as a summary, a table and one response at a time, with a CSV export.',
-      'A workspace of forms is a Calimero app in your organization, and only its team reads the responses. A website answers through a key that is bound to one form and can do nothing else, and any response worth following up goes on to Mero CRM as a contact and a deal.',
+      'A workspace of forms is a Calimero app in your organization, and only its team reads the responses. A website answers through a key that is bound to one form and can do nothing else, and each response can become a contact and a deal in Calimero CRM as it arrives.',
     ],
     features: [
       { icon: 'FileCheck', title: 'Nine kinds of question', body: 'Short answer to checkboxes, required or optional, with help text, reordered and duplicated in a builder that reads like the form it makes.' },
       { icon: 'LockCheck', title: 'Every answer checked', body: 'The contract checks each answer against its question: an email is an email, a choice is one of the options. A tampered website fails loudly instead of storing junk.' },
       { icon: 'ExternalLink', title: 'A link, or your website', body: 'Share a public link anyone can answer without signing in, or give your site’s backend a form key. Either can add responses to its one form and nothing else.' },
       { icon: 'BarChart', title: 'Responses at a glance', body: 'A summary of every choice question, a searchable table, the full response in a panel, and a CSV with one column per question.' },
-      { icon: 'ArrowUpRight', title: 'Straight into Mero CRM', body: 'Map which question is the name, email and company once. Each response becomes a contact and a deal with every answer in a note.' },
+      { icon: 'ArrowUpRight', title: 'Straight into Calimero CRM', body: 'Map which question is the name, email and company once. Each response becomes a contact and a deal with every answer in a note.' },
       { icon: 'Shield', title: 'Kept exactly as sent', body: 'A response stores every question as it was when it was answered, so editing the form never rewrites what people told you.' },
     ],
     faq: [
@@ -682,8 +673,8 @@ export const APPS = {
         a: 'Nothing. Each response keeps every question’s label and kind as they were when it was answered, and a question you removed still shows on the responses that answered it.',
       },
       {
-        q: 'Do I need Mero CRM?',
-        a: 'No. Forms works on its own, with a summary, a table and a CSV export. Linking a form to a Mero CRM pipeline only adds the one-click hand-off.',
+        q: 'Do I need Calimero CRM?',
+        a: 'No. Forms works on its own, with a summary, a table and a CSV export. Connecting a form to a Calimero CRM pipeline only adds the deals.',
       },
       {
         q: 'Can I take a response by hand?',
@@ -702,15 +693,15 @@ export const APPS = {
     themeStorageKey: 'mero-issue-tracker:theme',
     // Calimero 1.0 is reached from the browser (passkeys); no desktop node hand-off.
     availability: 'web',
-    trust: ['Structured issues', 'Copy fix prompt', 'Private to your team'],
+    trust: ['Tasks, bugs and requests', 'List and board', 'Private to your team'],
     explainer: [
-      'A real-time issue board for a small engineering team. Issues are structured around what actually makes a bug actionable — a summary, who it affects, how to reproduce it, and what "fixed" has to satisfy — rather than a free-text box and a pile of labels.',
-      'Any issue copies out as a prompt for an AI coding agent, with its full context, so the agent can hand you back a fix. The board is private to your workspace, held on attested Calimero nodes, not a tenant in someone else’s SaaS.',
+      'A shared place for the work your team has to do. An issue can be a task, a bug or a request, with an owner, a due date, a priority and labels. Only the title is required, so writing one down takes seconds.',
+      'Keep one project for a product launch, another for the office move, another for bugs. Everyone in the workspace sees the same list and board, held on attested Calimero nodes rather than in someone else’s SaaS.',
     ],
     features: [
-      { icon: 'FileCheck', title: 'Structured issues', body: 'Summary, impact, reproduction steps and resolution criteria — the four things that make a bug fixable.' },
-      { icon: 'Refresh', title: 'Real-time board', body: 'Triage together. Status moves and comments reach every member’s screen as they happen.' },
-      { icon: 'Zap', title: 'Copy fix prompt', body: 'Render any issue as a prompt for a coding agent, with its context attached, in one click.' },
+      { icon: 'FileCheck', title: 'Any kind of work', body: 'Tasks, bugs and requests in one place. A bug also asks who it affects and how to reproduce it; nothing else does.' },
+      { icon: 'Refresh', title: 'A board that keeps up', body: 'Work through a list or a board. Status changes and comments reach every member’s screen as they happen.' },
+      { icon: 'Zap', title: 'Owners and due dates', body: 'Assign an issue as you write it, and see at a glance what is overdue. Any issue also copies out as a prompt for an AI assistant.' },
       { icon: 'Shield', title: 'Private to your team', body: 'A workspace you own, on attested nodes, not a product that reserves the right to read it.' },
     ],
   },
@@ -833,7 +824,7 @@ export const APPS = {
   },
 
   'mero-sheets': {
-    displayName: 'Mero Sheets',
+    displayName: 'Calimero Sheets',
     // A component app (calimero-sdk, merod local, CalimeroClient): no
     // Playwright, so no generated landing spec. docs/COMPONENT-APPS.md.
     e2eDir: null,
@@ -859,11 +850,11 @@ export const APPS = {
     ],
     overview: {
       headline: 'The spreadsheet your team actually owns.',
-      // Recorded from the v1 app on a real node (the Playwright capture that
-      // made it went with the move to Calimero 1.0).
+      // Recorded from the real app on `merod local`: `record:landing` in e2e/cross-app
+      // (landing-media.record.ts). The chapter times match its scenes.
       showcase: {
         heading: 'A budget, filled in together',
-        sub: 'Recorded from the real app, running on a real node — the totals are the app’s own formula engine at work.',
+        sub: 'Recorded from the real app, running on a real cluster — the totals are the app’s own formula engine at work.',
         video: {
           src: '/landing/demo.webm',
           poster: '/landing/demo-poster.jpg',
@@ -952,7 +943,7 @@ export const APPS = {
     // Playwright, so no generated landing spec. docs/COMPONENT-APPS.md.
     // Passes its own passkey sign-in to the landing page as `onConnect`.
     ownConnect: true,
-    displayName: 'Mero Sign',
+    displayName: 'Calimero Sign',
     e2eDir: null,
     // Same light/dark key as the app shell (src/theme.ts), so the landing
     // choice carries through sign-in.
@@ -973,6 +964,7 @@ export const APPS = {
   },
 
   'mero-stream': {
+    ownConnect: true,
     // A component app (calimero-sdk, merod local, CalimeroClient): no
     // Playwright, so no generated landing spec. docs/COMPONENT-APPS.md.
     e2eDir: null,

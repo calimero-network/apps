@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CalimeroError, type CalimeroSession } from '@calimero-network/mero-js';
-import { SessionStore, resolveTarget } from '@calimero-apps/connect';
+import { SessionStore, captureOpenAt, openAtPending, resolveTarget } from '@calimero-apps/connect';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
@@ -117,6 +117,7 @@ function fakeClient(opts: { signedIn?: boolean } = {}) {
     listActivities: [],
     listAutomations: [],
     getSettings: { currency: 'USD', rotting_days: 14 },
+    getDeal: { deal: DEAL, contact: null, notes: [], activities: [] },
   };
   const client = withRoutes({
     nodes: [],
@@ -284,7 +285,7 @@ describe('App', () => {
 
     const dialog = await screen.findByTestId('accept-dialog', {}, SLOW);
     expect(dialog.dataset.token).toBe('tok-xyz');
-    expect(dialog.dataset.app).toBe('Hyperfeed CRM');
+    expect(dialog.dataset.app).toBe('Calimero CRM');
     fireEvent.click(screen.getByTestId('invitation-join'));
     expect(await screen.findByText('Acme 50 seats', {}, SLOW)).toBeTruthy();
     expect(invites.token()).toBeNull();
@@ -305,7 +306,7 @@ describe('App', () => {
     render(<App deps={deps(fakeClient())} />);
 
     expect(await screen.findByTestId('invitation-page', {}, SLOW)).toBeTruthy();
-    expect(screen.getByText(/You've been invited to join the workspace in Hyperfeed CRM/)).toBeTruthy();
+    expect(screen.getByText(/You've been invited to join the workspace in Calimero CRM/)).toBeTruthy();
     expect(screen.getByTestId('signin-passkey')).toBeTruthy();
     // A page, not a popup over the landing hero.
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -483,7 +484,7 @@ describe('App', () => {
 
     it('opens the shared dialog on this app\'s team, and a link that opens the app', async () => {
       const props = await openMembers(true);
-      expect(props).toMatchObject({ org: 'org-1', teams: ['team-crm'], appName: 'Hyperfeed CRM' });
+      expect(props).toMatchObject({ org: 'org-1', teams: ['team-crm'], appName: 'Calimero CRM' });
       const base = new URL(props.linkBase);
       expect(base.searchParams.get('org')).toBe('org-1');
       expect(base.searchParams.get('to')).toBe('/crm/members');
@@ -497,7 +498,7 @@ describe('App', () => {
 
     it('says an invite gives this app only where the org keeps its apps apart', async () => {
       await openMembers(true, 'shared');
-      expect(screen.getByTestId('invite-note').textContent).toMatch(/Invites to Hyperfeed CRM only/);
+      expect(screen.getByTestId('invite-note').textContent).toMatch(/Invites to Calimero CRM only/);
     });
   });
 
@@ -716,5 +717,65 @@ describe('the release the open pipeline runs (useInstanceRelease)', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(client.getApp).not.toHaveBeenCalled();
     expect(release.navigate).not.toHaveBeenCalled();
+  });
+});
+
+/** The page as Hyperfeed opens it for one row (`index.tsx` takes the place off the address first). */
+function openedAt(query: string) {
+  window.history.replaceState(null, '', `/${query}`);
+  captureOpenAt();
+}
+
+describe('a place a Hyperfeed row opens', () => {
+  /** Two workspaces, the row's pipeline the second of the second one; the first is the one open last. */
+  function client(opts: { signedIn?: boolean } = {}) {
+    const c = fakeClient(opts);
+    const app = (appId: string, name: string, org: string) => ({
+      appId, name, owner: 'acct-alice', org, bundle: 'bundle-hash', package: null, version: null,
+    });
+    c.me.mockResolvedValue({
+      accountId: 'acct-alice',
+      orgs: [
+        { orgId: 'org-1', name: 'Platform', role: 'owner' },
+        { orgId: 'org-2', name: 'Sales', role: 'member' },
+      ],
+    });
+    c.listApps.mockResolvedValue([app('app-1', 'web', 'org-1'), app('app-a', 'a', 'org-2'), app('app-b', 'b', 'org-2')]);
+    writeActiveNs('org-1');
+    if (opts.signedIn) storeSession();
+    return c;
+  }
+  const where = () => window.location.pathname + window.location.search;
+
+  it('opens the deal in its own workspace and pipeline', async () => {
+    openedAt(`?open=app-b&item=${DEAL.id}`);
+    const c = client({ signedIn: true });
+    render(<App deps={deps(c)} />);
+    await waitFor(() => expect(c.view).toHaveBeenCalledWith('app-b', 'getDeal', { dealId: DEAL.id }), SLOW);
+    expect(where()).toBe(`/crm/deals/${DEAL.id}`);
+    expect(readActiveNs()).toBe('org-2');
+    expect(c.view.mock.calls.some(([app]) => app === 'app-1')).toBe(false);
+    // Once: a reload stays where the person went since.
+    expect(openAtPending()).toBeNull();
+  });
+
+  it('opens it after a sign-in too, and the activities when the row has no deal', async () => {
+    openedAt('?open=app-b&item=');
+    const c = client();
+    render(<App deps={deps(c)} />);
+    await openSignIn();
+    fireEvent.click(screen.getByTestId('signin-passkey'));
+    await waitFor(() => expect(where()).toBe('/crm/activities'), SLOW);
+    await waitFor(() => expect(c.view).toHaveBeenCalledWith('app-b', 'listActivities', expect.anything()), SLOW);
+  });
+
+  it('stays on the front page when it names nothing this person reaches', async () => {
+    openedAt('?open=app-gone&item=x-1');
+    const c = client({ signedIn: true });
+    render(<App deps={deps(c)} />);
+    expect(await screen.findByText('Acme 50 seats', {}, SLOW)).toBeTruthy();
+    expect(where()).toBe('/crm');
+    expect(readActiveNs()).toBe('org-1');
+    expect(openAtPending()).toBeNull();
   });
 });

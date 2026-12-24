@@ -62,7 +62,7 @@ const Select = styled.select`
   background-position: right 0.75rem center;
   background-size: 16px;
   border: 1px solid color-mix(in srgb, var(--glass-ink) 10%, transparent);
-  border-radius: 10px;
+  border-radius: 8px;
   color: var(--glass-ink);
   font-size: 0.8rem;
   cursor: pointer;
@@ -97,18 +97,18 @@ const Message = styled.div<{ type?: "success" | "error" | "info" }>`
   text-align: center;
   color: ${({ type }) =>
     type === "success"
-      ? "#27ae60"
+      ? "var(--glass-good-ink)"
       : type === "error"
-        ? "#e74c3c"
+        ? "var(--glass-bad-ink)"
         : type === "info"
-          ? "#3b82f6"
+          ? "var(--glass-accent)"
           : "var(--glass-ink-2)"};
 `;
 
 const NewUsernameBanner = styled.div`
   font-size: 0.68rem;
   padding: 0.45rem 0.65rem;
-  border-radius: 10px;
+  border-radius: 8px;
   background: rgba(59, 130, 246, 0.08);
   border: 1px solid rgba(59, 130, 246, 0.22);
   color: var(--glass-accent);

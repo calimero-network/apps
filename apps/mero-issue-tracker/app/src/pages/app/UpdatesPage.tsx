@@ -4,14 +4,14 @@ import { WorkspaceUpdates } from '@calimero-apps/passkey';
 import { tokens as t } from '../../theme';
 import { useAppCtx } from './appContext';
 
-/** Whether a newer release is available for the open repo, and its approval for an owner or admin of the workspace. */
+/** Whether a newer release is available for the open project, and its approval for an owner or admin of the workspace. */
 export default function UpdatesPage(): React.ReactElement {
   const { ws } = useAppCtx();
-  const repo = ws.repos.find((r) => r.contextId === ws.activeRepo);
+  const project = ws.projects.find((r) => r.contextId === ws.activeProject);
   return (
     <Wrap>
       <Card data-testid="updates-page">
-        {ws.activeRepo && <WorkspaceUpdates appId={ws.activeRepo} subject={repo && `the repository ${repo.name}`} />}
+        {ws.activeProject && <WorkspaceUpdates appId={ws.activeProject} subject={project && `the project ${project.name}`} />}
       </Card>
     </Wrap>
   );

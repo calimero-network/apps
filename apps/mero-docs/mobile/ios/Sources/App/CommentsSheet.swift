@@ -105,19 +105,19 @@ struct CommentsSheet: View {
                     .accessibilityIdentifier("comments.field")
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.lineStrong, lineWidth: Theme.hairline))
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.lineStrong, lineWidth: Theme.hairline))
                 Button(action: send) {
                     Group {
                         if sending {
-                            ProgressView().tint(Theme.ink)
+                            ProgressView().tint(Theme.onAccent)
                         } else {
                             Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
                         }
                     }
-                    .foregroundStyle(Theme.ink)
+                    .foregroundStyle(Theme.onAccent)
                     .frame(width: 40, height: 40)
-                    .background(Theme.lime.opacity(canSend ? 1 : 0.45), in: Circle())
+                    .background(Theme.accent.opacity(canSend ? 1 : 0.45), in: Circle())
                 }
                 .disabled(!canSend)
                 .accessibilityLabel("Send")
@@ -169,7 +169,7 @@ private struct BlockQuote: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 1.5).fill(Theme.lime).frame(width: 3)
+            RoundedRectangle(cornerRadius: 1.5).fill(Theme.accent).frame(width: 3)
             Text(text.isEmpty ? "A block that is no longer in the document" : text)
                 .font(Theme.body(large ? 15 : 13))
                 .foregroundStyle(text.isEmpty ? Theme.faint : Theme.ink2)

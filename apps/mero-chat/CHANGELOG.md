@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Your Hyperfeed feed.** Connected from Hyperfeed's settings, Chat sends mentions, direct
+  messages, `@everyone` and replies in your threads to your feed, with Chat closed, and you answer
+  from there. Disconnect in Chat's settings (`connectFeed`, `disconnectFeed`, `myFeed`).
+
 - **Workspaces and invites through the node's consent page** on Calimero Cloud.
   There Chat is served from its package's frontend origin, and since
   core#4934 a session opened there may not create an organization, mint an invite or redeem one (`403 FORBIDDEN: a session opened

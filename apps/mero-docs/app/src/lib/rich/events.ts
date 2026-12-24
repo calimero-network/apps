@@ -14,6 +14,8 @@ const RICH_KINDS = [
 
 const META_KINDS = ['DocTagsChanged', 'DocArchived', 'DocUnarchived']; // change what get_doc returns
 
+const COMMENT_KINDS = ['CommentAdded', 'CommentEdited', 'CommentDeleted'];
+
 type RichKind = (typeof RICH_KINDS)[number];
 
 export type RichEvent =
@@ -34,6 +36,11 @@ export function parseMetaChanges(data: unknown): string[] {
     const id = asRecord(value)?.id;
     return META_KINDS.includes(kind) && typeof id === 'string' ? [id] : [];
   });
+}
+
+/** Whether a delivered payload touches a comment. Its event names the comment, not the document. */
+export function hasCommentChange(data: unknown): boolean {
+  return variants(data).some(([kind]) => COMMENT_KINDS.includes(kind));
 }
 
 /** Each event in the payload as its variant name and decoded value. */

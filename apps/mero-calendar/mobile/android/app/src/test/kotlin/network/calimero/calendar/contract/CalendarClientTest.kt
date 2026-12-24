@@ -23,6 +23,7 @@ class CalendarClientTest {
                 "bookSlot", "cancelBooking", "createBookingLink", "createEvent", "createPrivateEvent", "deleteBookingLink",
                 "deleteEvent", "deletePrivateEvent", "getAvailableSlots", "getBookingPage", "getEvents", "getMembers",
                 "getPrivateEvents", "listBookingLinks", "rescheduleBooking", "setUsername", "updateEvent", "updatePrivateEvent",
+                "connectFeed", "disconnectFeed", "feedClosed", "myFeed",
             ),
             (CalendarMethods.CALLS + CalendarMethods.VIEWS).toSet(),
         )

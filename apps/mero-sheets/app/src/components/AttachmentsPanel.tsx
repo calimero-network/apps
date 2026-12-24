@@ -129,7 +129,7 @@ const CloseBtn = styled.button`
 `;
 const Bar = styled.div`
   display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid ${C.line};
-  button { padding: 7px 14px; font-size: 13px; font-weight: 600; border-radius: 999px; cursor: pointer; color: var(--glass-on-ink); background: var(--glass-ink); border: none; }
+  button { padding: 7px 14px; font-size: 13px; font-weight: 600; border-radius: 999px; cursor: pointer; color: var(--glass-on-primary); background: var(--glass-primary); border: none; }
   button:disabled { opacity: 0.5; }
   span { font-size: 11.5px; color: ${C.mutedSoft}; }
 `;

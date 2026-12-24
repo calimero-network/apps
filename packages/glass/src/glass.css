@@ -34,6 +34,12 @@
   --glass-edge: rgba(255, 255, 255, 0.9);
   --glass-on-ink: #ffffff;
 
+  /* A view's main action. Ink here; a theme on top (calimero.css) may give it
+     a colour, so controls read these and not the ink. */
+  --glass-primary: var(--glass-ink);
+  --glass-primary-hover: var(--glass-ink-2);
+  --glass-on-primary: var(--glass-on-ink);
+
   /* Text and links; --glass-accent-solid is a fill white text sits on. */
   --glass-accent: #3451d1;
   --glass-accent-solid: #3e63f5;
@@ -54,6 +60,9 @@
   --glass-radius-sm: 10px;
   --glass-radius: 16px;
   --glass-radius-lg: 22px;
+  /* Buttons and other controls: pills here. */
+  --glass-radius-control: 999px;
+  --glass-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --glass-font: 'Figtree Variable', 'Figtree', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
   --glass-fields:
@@ -153,7 +162,7 @@
   min-height: 40px;
   padding: 0 18px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--glass-surface-solid);
   color: var(--glass-ink);
   box-shadow: inset 0 0 0 1px var(--glass-line-strong);
@@ -162,8 +171,8 @@
 }
 
 .glass-btn--primary {
-  background: var(--glass-ink);
-  color: var(--glass-on-ink);
+  background: var(--glass-primary);
+  color: var(--glass-on-primary);
   box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
 }
 
@@ -197,7 +206,7 @@
    mero-react's LoginModal ("Connect to Calimero", the landing page's popup and
    ConnectButton's dialog) and ConnectButton read `--mero-*` variables, which
    default to its dark green. Set here, every app on glass gets the dialog
-   Mero Pass designed for its landing page: a solid floating surface, ink for
+   Calimero Pass designed for its landing page: a solid floating surface, ink for
    the primary action and the selected choice, glass lines. The values point at
    glass tokens, so the app's dark switch carries over by itself (the fleet
    marks dark on <html>, where these resolve).
@@ -214,9 +223,9 @@ html:root {
   --mero-bg-tertiary: var(--glass-sunken);
   --mero-text: var(--glass-ink);
   --mero-text-secondary: var(--glass-muted);
-  --mero-accent: var(--glass-ink);
-  --mero-accent-hover: var(--glass-ink-2);
-  --mero-on-primary: var(--glass-on-ink);
+  --mero-accent: var(--glass-primary);
+  --mero-accent-hover: var(--glass-primary-hover);
+  --mero-on-primary: var(--glass-on-primary);
   --mero-border: var(--glass-line-strong);
   --mero-error: var(--glass-bad-ink);
   --mero-overlay: rgba(14, 18, 34, 0.32);
@@ -256,9 +265,9 @@ body > .mero-invite-overlay {
   --mero-bg-tertiary: var(--glass-sunken);
   --mero-text: var(--glass-ink);
   --mero-text-secondary: var(--glass-muted);
-  --mero-accent: var(--glass-ink);
-  --mero-accent-hover: var(--glass-ink-2);
-  --mero-on-primary: var(--glass-on-ink);
+  --mero-accent: var(--glass-primary);
+  --mero-accent-hover: var(--glass-primary-hover);
+  --mero-on-primary: var(--glass-on-primary);
   --mero-border: var(--glass-line-strong);
   --mero-error: var(--glass-bad-ink);
   --mero-radius: var(--glass-radius-sm);
@@ -276,7 +285,7 @@ body > .mero-invite-overlay .mero-invite-dialog {
 body > .mero-invite-overlay .mero-invite-button {
   min-height: 40px;
   padding: 0 18px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font: 600 14.5px/1 var(--glass-font);
 }
 

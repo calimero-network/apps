@@ -2,7 +2,7 @@ import MeroKitUI
 import SignCore
 import SwiftUI
 
-/// The front door: what Hyperfeed Sign is, and a passkey on the cluster. A
+/// The front door: what Calimero Sign is, and a passkey on the cluster. A
 /// developer can point the app at another node (a `merod local` cluster with
 /// mock attestation).
 struct SignInView: View {
@@ -16,15 +16,11 @@ struct SignInView: View {
         VStack(spacing: 0) {
             Spacer()
             VStack(spacing: 20) {
-                Image(systemName: "signature")
-                    .font(.system(size: 34, weight: .semibold))
-                    .foregroundStyle(Palette.ink)
-                    .frame(width: 84, height: 84)
-                    .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Palette.lime))
+                BrandMark(size: 84)
                 VStack(spacing: 10) {
-                    Text("Hyperfeed Sign").font(Typeface.display(34)).foregroundStyle(Palette.ink)
+                    Text("Calimero Sign").font(Typeface.display(34)).foregroundStyle(Palette.ink)
                     Text("Review and sign agreements with the people who sign them. Documents live on your workspace's attested Calimero cluster.")
-                        .font(.system(size: 17))
+                        .font(.brand(17))
                         .foregroundStyle(Palette.muted)
                         .multilineTextAlignment(.center)
                 }
@@ -32,19 +28,19 @@ struct SignInView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "envelope.open")
                         Text("You're invited to sign “\(invitedTo)”. Sign in to accept.")
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.brand(15, .medium))
                     }
                     .foregroundStyle(Palette.ink)
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.limeSoft))
+                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.accentSoft))
                 }
             }
             .padding(.horizontal, 28)
             Spacer()
             VStack(spacing: 12) {
                 if let error = session.client.errorMessage {
-                    Text(error).font(.system(size: 14)).foregroundStyle(Palette.danger).multilineTextAlignment(.center)
+                    Text(error).font(.brand(14)).foregroundStyle(Palette.danger).multilineTextAlignment(.center)
                         .accessibilityIdentifier("signInError")
                 }
                 if session.client.nodeURL == nil {
@@ -61,7 +57,7 @@ struct SignInView: View {
                         run { await signIn() }
                     } label: {
                         if busy {
-                            ProgressView().tint(Palette.ink)
+                            ProgressView().tint(Palette.onAccent)
                         } else {
                             Label("Sign in with a passkey", systemImage: "person.badge.key")
                         }
@@ -74,10 +70,10 @@ struct SignInView: View {
                         .disabled(busy)
                 }
                 HStack(spacing: 6) {
-                    Text(nodeLine).font(.system(size: 13)).foregroundStyle(Palette.muted).lineLimit(2)
+                    Text(nodeLine).font(.brand(13)).foregroundStyle(Palette.muted).lineLimit(2)
                     if session.client.nodeURL != nil {
                         Button("Change") { choosingNode = true }
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.brand(13, .semibold))
                             .accessibilityIdentifier("changeNodeButton")
                     }
                 }
@@ -153,13 +149,13 @@ private struct NameSheet: View {
                 cancel: { dismiss() }, act: { submit(trimmed) })
             VStack(alignment: .leading, spacing: 12) {
                 Text("Your name is what the people you sign with see. A new passkey on this phone signs you in from now on.")
-                    .font(.system(size: 15)).foregroundStyle(Palette.muted)
+                    .font(.brand(15)).foregroundStyle(Palette.muted)
                 TextField("Your name", text: $name)
-                    .font(.system(size: 16))
+                    .font(.brand(16))
                     .textContentType(.name)
                     .focused($focused)
                     .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.sunken))
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.sunken))
                 Spacer()
             }
             .padding(16)
@@ -198,19 +194,19 @@ private struct NodeSheet: View {
                 cancel: { dismiss() }, act: { submit(trimmed, allowMock) })
             VStack(alignment: .leading, spacing: 12) {
                 Text("Your workspace's cluster name, or the address of one of its nodes. The app checks the node's attestation before it sends anything.")
-                    .font(.system(size: 15)).foregroundStyle(Palette.muted)
+                    .font(.brand(15)).foregroundStyle(Palette.muted)
                 TextField("your-team, or https://node.your-team.calimero.network", text: $url)
-                    .font(.system(size: 15, design: .monospaced))
+                    .font(.brandMono(15))
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.sunken))
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.sunken))
                 Toggle(isOn: $allowMock) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Development node").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
+                        Text("Development node").font(.brand(15, .semibold)).foregroundStyle(Palette.ink)
                         Text("Trust mock attestation, as `merod local` serves. Never for a real cluster.")
-                            .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                            .font(.brand(13)).foregroundStyle(Palette.muted)
                     }
                 }
                 .tint(Palette.ink)
@@ -234,9 +230,9 @@ struct InvitationSheet: View {
             case .idle:
                 EmptyView()
             case .confirm(let title):
-                header(symbol: "envelope.open", tone: Palette.limeSoft, title: "Open “\(title)”?")
+                header(symbol: "envelope.open", tone: Palette.accentSoft, title: "Open “\(title)”?")
                 Text("You'll join its workspace and be registered as a signer of this agreement.")
-                    .font(.system(size: 16)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                    .font(.brand(16)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                 Spacer(minLength: 0)
                 Button("Join and open") { accept() }.buttonStyle(PrimaryButtonStyle())
                 Button("Not now") { model.reset() }.buttonStyle(SecondaryButtonStyle())
@@ -244,20 +240,20 @@ struct InvitationSheet: View {
                 ProgressView().tint(Palette.ink).controlSize(.large).padding(.top, 12)
                 Text("Joining “\(title)”").font(Typeface.display(22)).foregroundStyle(Palette.ink)
                     .multilineTextAlignment(.center)
-                Text(step).font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.inkSoft)
+                Text(step).font(.brand(15, .medium)).foregroundStyle(Palette.inkSoft)
                 Text("This can take a moment.")
-                    .font(.system(size: 14)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                    .font(.brand(14)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                 Spacer(minLength: 0)
             case .joined(let destination):
                 header(
-                    symbol: "checkmark", tone: Palette.lime,
+                    symbol: "checkmark", tone: Palette.accentSoft,
                     title: "You're in “\(destination.agreement?.name ?? destination.workspaceName)”")
                 Text(
                     destination.agreement == nil
                         ? "Its agreements appear in your inbox as they sync."
                         : "Its documents are ready to review."
                 )
-                .font(.system(size: 16)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                .font(.brand(16)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                 Spacer(minLength: 0)
                 Button("Open") {
                     open(destination)
@@ -266,7 +262,7 @@ struct InvitationSheet: View {
                 .buttonStyle(PrimaryButtonStyle())
             case .failed(let message):
                 header(symbol: "exclamationmark.triangle", tone: Palette.dangerSoft, title: "Couldn't join")
-                Text(message).font(.system(size: 16)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                Text(message).font(.brand(16)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
                 Spacer(minLength: 0)
                 if model.invitation != nil {
                     Button("Try again") { accept() }.buttonStyle(PrimaryButtonStyle())
@@ -330,15 +326,15 @@ struct PasteInvitationSheet: View {
                 })
             VStack(alignment: .leading, spacing: 12) {
                 Text("Paste the link you were sent to sign an agreement.")
-                    .font(.system(size: 15)).foregroundStyle(Palette.muted)
+                    .font(.brand(15)).foregroundStyle(Palette.muted)
                 TextField("https://links.calimero.network/…", text: $text, axis: .vertical)
-                    .font(.system(size: 15, design: .monospaced))
+                    .font(.brandMono(15))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .focused($focused)
                     .lineLimit(3...6)
                     .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.sunken))
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.sunken))
                 if UIPasteboard.general.hasStrings {
                     Button {
                         text = UIPasteboard.general.string ?? ""

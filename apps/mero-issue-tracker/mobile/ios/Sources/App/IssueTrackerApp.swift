@@ -9,12 +9,15 @@ struct IssueTrackerApp: App {
         packageName: Tracker.packageName, callback: AppConfig.callback, config: AppConfig.providerConfig,
         keychainService: AppConfig.keychainService)
 
+    init() {
+        Brand.styleBars()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(session)
-                .preferredColorScheme(.light)
-                .tint(Theme.ink)
+                .brandRoot()
                 .task { if !DemoMode.isOn { await session.restore() } }
                 // Invitation links, and the consent page sending the person back.
                 .onOpenURL { url in Task { await session.handle(url) } }

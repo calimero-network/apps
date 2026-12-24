@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { FeedSetting } from "@calimero-apps/passkey";
+import { feedMethods, feedSources } from "../api/feed";
 import SettingsSection from "./SettingsSection";
 import { IconClose } from "./HomeIcons";
 import type { Project } from "../types";
@@ -109,6 +111,7 @@ export default function SettingsPanel({
           <>
             <h3 className={styles.sectionTitle} title={teamName}>{teamName}</h3>
             <SettingsSection key={teamId} type="team" id={teamId} name={teamName} />
+            <FeedSetting appName="Design" org={teamId} sources={feedSources} methods={feedMethods} />
             {/* Deleting a namespace is a node's own operation; an account's
                 relay has no form of it, so an account admin is offered
                 neither. */}

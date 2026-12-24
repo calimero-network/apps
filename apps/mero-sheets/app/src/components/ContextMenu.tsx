@@ -107,7 +107,7 @@ const Menu = styled.div`
   padding: 6px;
   background: var(--glass-surface-solid);
   border: 1px solid var(--glass-edge);
-  border-radius: 16px;
+  border-radius: 14px;
   font-family: var(--glass-font);
   box-shadow: var(--glass-shadow-float);
 `;
@@ -137,7 +137,7 @@ const MenuItem = styled.button`
   color: ${C.ink};
   background: transparent;
   border: none;
-  border-radius: 10px;
+  border-radius: 8px;
   cursor: pointer;
   text-align: left;
   &:hover { background: var(--glass-sunken); }

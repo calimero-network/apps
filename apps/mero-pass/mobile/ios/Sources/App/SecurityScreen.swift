@@ -20,10 +20,10 @@ struct SecurityScreen: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("THIS PHONE").font(.system(size: 12, weight: .semibold)).tracking(0.8).foregroundStyle(Palette.muted)
+                    Text("THIS PHONE").font(.brand(12, .semibold)).tracking(0.8).foregroundStyle(Palette.muted)
                     Text("Security").font(Typeface.display(28)).foregroundStyle(Palette.ink)
                     Text("How this phone guards its key, how you get back in if you lose it, and your account.")
-                        .font(.system(size: 15)).foregroundStyle(Palette.muted)
+                        .font(.brand(15)).foregroundStyle(Palette.muted)
                 }
                 .listRowBackground(Color.clear)
                 if let error = model.error {
@@ -40,7 +40,7 @@ struct SecurityScreen: View {
             Section {
                 Label {
                     Text("Its key is kept in the Keychain on this device only, never backed up or synced, and opened with \(LockScreen.biometryName).")
-                        .font(.system(size: 14)).foregroundStyle(Palette.inkSoft)
+                        .font(.brand(14)).foregroundStyle(Palette.inkSoft)
                 } icon: {
                     Image(systemName: LockScreen.biometrySymbol).foregroundStyle(Palette.ink)
                 }
@@ -60,23 +60,23 @@ struct SecurityScreen: View {
                 SectionLabel(text: "This phone")
             } footer: {
                 Text("Leaving the app for longer than this clears every vault key from memory. Copied passwords leave the clipboard after \(PassConstants.clipboardSeconds) seconds regardless.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    .font(.brand(12)).foregroundStyle(Palette.muted)
             }
 
             Section {
                 Text(
                     "A code that opens every vault it was given, from a phone or browser that has nothing else. Write it down or keep it in another password manager: whoever reads it can do the same."
                 )
-                .font(.system(size: 14)).foregroundStyle(Palette.inkSoft)
+                .font(.brand(14)).foregroundStyle(Palette.inkSoft)
                 if let code = model.shownCode {
                     VStack(alignment: .leading, spacing: 12) {
                         Banner(tone: .warn, symbol: "eye", title: "Shown once.", text: "Store it now; it is not kept anywhere.")
                         Text(code)
-                            .font(.system(size: 17, weight: .semibold, design: .monospaced))
+                            .font(.brandMono(17, .semibold))
                             .foregroundStyle(Palette.ink)
                             .padding(14)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.limeSoft))
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.accentSoft))
                             .textSelection(.enabled)
                         HStack(spacing: 10) {
                             Button {
@@ -95,7 +95,7 @@ struct SecurityScreen: View {
                             "One is set up (\($0.fingerprint.prefix(12))…); vaults you open here get it automatically. Creating a new one replaces it in every vault."
                         } ?? "None is set up from this phone."
                     )
-                    .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                    .font(.brand(13)).foregroundStyle(Palette.muted)
                     Button {
                         if model.recovery == nil { createRecovery() } else { confirmReplace = true }
                     } label: {
@@ -121,7 +121,7 @@ struct SecurityScreen: View {
                 SectionLabel(text: "Restore this phone")
             } footer: {
                 Text("Lost every other device? Your recovery code hands this phone the keys of every vault it was given.")
-                    .font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    .font(.brand(12)).foregroundStyle(Palette.muted)
             }
 
             Section {
@@ -150,7 +150,7 @@ struct SecurityScreen: View {
             Text("The old code stops opening your vaults.")
         }
         .sheet(isPresented: $approvals) { ApprovalsSheet(style: .app) }
-        .confirmationDialog("Sign out of Hyperfeed Pass?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+        .confirmationDialog("Sign out of Calimero Pass?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out") {
                 keeper.lock()
                 Task { await session.signOut() }

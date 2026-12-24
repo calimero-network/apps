@@ -134,7 +134,7 @@ fun TextBox(
         placeholder = { Text(placeholder, color = Palette.ink3) },
         singleLine = singleLine,
         minLines = minLines,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(8.dp),
         keyboardOptions = KeyboardOptions(capitalization = capitalization, keyboardType = keyboard),
         colors =
             OutlinedTextFieldDefaults.colors(
@@ -167,7 +167,7 @@ fun PickerField(
         Box {
             Surface(
                 onClick = { open = true },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = Palette.surface,
                 border = BorderStroke(1.dp, Palette.hairline),
                 modifier = Modifier.fillMaxWidth(),
@@ -210,7 +210,7 @@ fun BoxScope.NoticeToast(
         val shown = notice ?: return@AnimatedVisibility
         Surface(
             onClick = onDone,
-            shape = RoundedCornerShape(999.dp),
+            shape = RoundedCornerShape(14.dp),
             color = Palette.surface,
             border = BorderStroke(1.dp, Palette.hairline),
             shadowElevation = 6.dp,

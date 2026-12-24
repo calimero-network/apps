@@ -40,6 +40,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use calimero_feed_link as feed_link;
 use calimero_sdk::env::{Caller, OrgRole};
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
@@ -372,6 +373,18 @@ struct Share {
     expires_at: u64, // seconds
 }
 
+/// Where the caller's alerts go, as `myFeed` returns it to them alone: enough to
+/// connect their other boards to the same feed.
+#[derive(Debug, Clone, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct MyFeed {
+    pub feed: String,
+    pub code: String,
+    /// When it lapses unless they keep using this app: ms since the epoch.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub until: u64,
+}
+
 /// What a share token grants beyond the common fields: one share.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -417,6 +430,8 @@ pub struct MeroDesign {
     /// Snapshot links by share id: a share names its file, so the file stays
     /// while the share lives. Revoking removes the record.
     shares: UnorderedMap<String, Share>,
+    /// Account → the Hyperfeed feed its comments and replies are also sent to.
+    feeds: UnorderedMap<String, feed_link::Link>,
 }
 
 #[app::logic]
@@ -1108,33 +1123,35 @@ impl MeroDesign {
         };
         let _ = self.comments.insert(&id, &comment)?;
         env::emit(Event::CommentAdded { id }, Audience::All)?;
-        Ok(())
+        self.alert_comment(&comment)
     }
 
-    /// Reply to a comment. Editors only; the author is the caller. Does nothing if
-    /// the comment does not exist. Emits `CommentUpdated`.
+    /// Reply to a comment. Editors only; the author is the caller. The contract picks
+    /// `replyId` and `createdAt` (now) when they are left out. `Invalid` when the
+    /// comment does not exist. Emits `CommentUpdated`.
     pub fn add_reply(
         &mut self,
         comment_id: String,
-        reply_id: String,
+        reply_id: Option<String>,
         content: String,
-        created_at: u64,
+        created_at: Option<u64>,
     ) -> app::Result<()> {
         let author = self.require_editor()?;
-        if !self.comments.contains(&comment_id)? {
-            return Ok(());
-        }
+        let Some(comment) = self.comments.get(&comment_id)? else {
+            return Err(invalid("this comment was deleted"));
+        };
         let reply = CommentReply {
-            id: reply_id.clone(),
+            id: reply_id.unwrap_or_else(|| hex(&env::random_bytes(16))),
             content,
             author,
-            created_at,
+            created_at: created_at.unwrap_or_else(env::time_now),
         };
-        let _ = self
-            .replies
-            .insert(&(comment_id.clone(), created_at, reply_id), &reply)?;
+        let _ = self.replies.insert(
+            &(comment_id.clone(), reply.created_at, reply.id.clone()),
+            &reply,
+        )?;
         env::emit(Event::CommentUpdated { id: comment_id }, Audience::All)?;
-        Ok(())
+        self.alert_reply(&comment, &reply)
     }
 
     /// Delete one reply. Editors only. Does nothing, and emits nothing, if the
@@ -1205,6 +1222,78 @@ impl MeroDesign {
                 Ok(c)
             })
             .collect()
+    }
+
+    // ── the person's Hyperfeed feed ──────────────────────────────────────────
+
+    /// Sends what needs the caller here (a comment on a board of
+    /// theirs, a reply on a comment they wrote or replied to) to their
+    /// Hyperfeed feed too, from now on. `feed` and `code` come from the feed; `name` is
+    /// this board's, as the feed lists it; `team` is the team that gives the caller the
+    /// board, checked before every alert, and `null` where everyone in the organization
+    /// has it.
+    pub fn connect_feed(
+        &mut self,
+        feed: String,
+        code: String,
+        name: String,
+        team: Option<String>,
+    ) -> app::Result<()> {
+        let me = person()?;
+        if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
+            return Err(invalid("you are not in that team"));
+        }
+        let link =
+            feed_link::Link::new(feed, code, &name, team, env::time_now()).map_err(invalid)?;
+        if let Some(old) = self.feeds.insert(&me, &link)? {
+            if old.feed != link.feed {
+                env::xcall(&old.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            }
+        }
+        env::xcall(
+            &link.feed,
+            feed_link::CONNECT,
+            &feed_link::connect_args(&link),
+        )
+    }
+
+    /// Stops sending the caller's alerts to their feed.
+    pub fn disconnect_feed(&mut self) -> app::Result<()> {
+        if let Some(link) = self.feeds.remove(&person()?)? {
+            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+        }
+        Ok(())
+    }
+
+    /// The feed the caller's alerts go to; `null` when none, or when it lapsed.
+    #[app::view]
+    pub fn my_feed(&self) -> app::Result<Option<MyFeed>> {
+        let link = self.feeds.get(&person()?)?;
+        Ok(link.filter(|l| l.live(env::time_now())).map(|l| MyFeed {
+            feed: l.feed,
+            code: l.code,
+            until: l.until,
+        }))
+    }
+
+    /// A feed's owner disconnected it there: stop sending to it.
+    #[app::allow(app = "*")]
+    pub fn feed_closed(&mut self) -> app::Result<()> {
+        let Caller::App(feed) = env::caller() else {
+            return Err(invalid("only a feed says this"));
+        };
+        let gone: Vec<String> = self
+            .feeds
+            .iter()
+            .filter_map(|entry| match entry {
+                Ok((who, link)) => (link.feed == feed).then_some(Ok(who)),
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<Result<_, _>>()?;
+        for who in gone {
+            let _ = self.feeds.remove(&who)?;
+        }
+        Ok(())
     }
 
     // ── pointers ─────────────────────────────────────────────────────────────
@@ -1468,6 +1557,128 @@ impl MeroDesign {
             .collect())
     }
 
+    /// The feed `who`'s alerts go to, while they may still see this board: not for
+    /// what they did themselves (`by`).
+    fn feed_of(&self, who: &String, by: &str) -> app::Result<Option<feed_link::Link>> {
+        if who == by || env::org_role(who).is_none() {
+            return Ok(None);
+        }
+        let link = self.feeds.get(who)?;
+        Ok(link.filter(|l| {
+            l.live(env::time_now()) && l.team.as_ref().is_none_or(|t| env::in_team(who, t))
+        }))
+    }
+
+    /// Renews `who`'s link to their feed: they just used the board, so they still reach it.
+    fn keep_feed(&mut self, who: &String) -> app::Result<()> {
+        let now = env::time_now();
+        if let Some(link) = self.feeds.get(who)?.and_then(|l| l.renewed(now)) {
+            let _ = self.feeds.insert(who, &link)?;
+        }
+        Ok(())
+    }
+
+    /// Tells the board's owner about a comment on it.
+    fn alert_comment(&mut self, comment: &Comment) -> app::Result<()> {
+        self.keep_feed(&comment.author)?;
+        let Some(owner) = self.owner.get()? else {
+            return Ok(());
+        };
+        let Some(link) = self.feed_of(&owner, &comment.author)? else {
+            return Ok(());
+        };
+        self.send(
+            &owner,
+            &link,
+            &comment.id,
+            "CommentAdded",
+            // The same comment written again is no news.
+            format!("comment:{}", comment.id),
+            format!("Commented on {}", link.name),
+            &comment.author,
+            &comment.content,
+        )
+    }
+
+    /// Tells whoever wrote the comment, and whoever replied to it, about a reply.
+    fn alert_reply(&mut self, comment: &Comment, reply: &CommentReply) -> app::Result<()> {
+        self.keep_feed(&reply.author)?;
+        if self.feeds.len()? == 0 {
+            return Ok(());
+        }
+        // The first thousand replies name the people in all but the longest thread.
+        let thread = [KeyPart::Str(comment.id.clone())];
+        let replies = self
+            .replies
+            .prefix(&thread, FindOpts::default().limit(BATCH))?
+            .items;
+        let mut others: BTreeSet<String> = replies.into_iter().map(|(_, r)| r.author).collect();
+        let _ = others.remove(&comment.author);
+        let mut sent = 0;
+        for who in std::iter::once(&comment.author).chain(&others) {
+            let Some(link) = self.feed_of(who, &reply.author)? else {
+                continue;
+            };
+            if sent == feed_link::MAX_ALERTS {
+                break;
+            }
+            sent += 1;
+            let title = if *who == comment.author {
+                "Replied to your comment"
+            } else {
+                "Replied to a comment you replied to"
+            };
+            self.send(
+                who,
+                &link,
+                &comment.id,
+                "CommentUpdated",
+                format!("reply:{}", reply.id),
+                title.to_owned(),
+                &reply.author,
+                &reply.content,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Sends `who`'s feed what `from` wrote on comment `comment_id`, to answer with a
+    /// reply while `who` may write on the board.
+    #[allow(clippy::too_many_arguments)]
+    fn send(
+        &self,
+        who: &str,
+        link: &feed_link::Link,
+        comment_id: &str,
+        event: &'static str,
+        key: String,
+        title: String,
+        from: &str,
+        text: &str,
+    ) -> app::Result<()> {
+        let note = feed_link::Note {
+            key,
+            event,
+            kind: feed_link::Kind::Message,
+            title,
+            body: text.to_owned(),
+            // Names live in the organization: the feed reads it from `from_id`.
+            from: String::new(),
+            place: link.name.clone(),
+            needs_you: true,
+            fields: serde_json::json!({
+                "from_id": from, "text": text, "where": link.name, "is_dm": false,
+                "comment_id": comment_id,
+            }),
+            reply: self.is_editor(who)?.then(|| feed_link::Reply {
+                prompt: "Reply to the comment".to_owned(),
+                method: "add_reply",
+                args: serde_json::json!({ "comment_id": comment_id, "content": "=answer" }),
+            }),
+        };
+        env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))
+    }
+
     fn require_owner(&self) -> app::Result<String> {
         let me = caller()?;
         if self.owner.get()?.as_deref() != Some(me.as_str()) {
@@ -1582,6 +1793,15 @@ fn caller() -> app::Result<String> {
         Caller::Public | Caller::System | Caller::App(_) | Caller::Visitor { .. } => {
             Err(AppError::login_required())
         }
+    }
+}
+
+/// The account itself, not a key acting for it: a key must not say where its
+/// owner's alerts go.
+fn person() -> app::Result<String> {
+    match env::caller() {
+        Caller::Account(account) => Ok(account),
+        _ => Err(AppError::login_required()),
     }
 }
 

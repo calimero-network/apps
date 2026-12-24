@@ -32,11 +32,11 @@ struct RichTextView: View {
                 .overlay(alignment: .leading) { Rectangle().fill(Theme.accent).frame(width: 3) }
         case .code(let code):
             Text(code)
-                .font(.system(size: size - 1, design: .monospaced))
+                .font(.brandMono(size - 1))
                 .foregroundStyle(Theme.ink)
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.sunken))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.sunken))
                 .textSelection(.enabled)
         case .list(let ordered, let items):
             VStack(alignment: .leading, spacing: 2) {
@@ -59,7 +59,7 @@ struct RichTextView: View {
             var piece = AttributedString(run.text)
             let weight: Font.Weight = run.style.contains(.bold) ? .bold : .regular
             if run.style.contains(.code) {
-                piece.font = .system(size: size - 1, design: .monospaced)
+                piece.font = .brandMono(size - 1)
                 piece.backgroundColor = Theme.sunken
             } else {
                 var font = Theme.font(size, weight)

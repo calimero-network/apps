@@ -165,6 +165,13 @@ export interface Member {
   role: string;
 }
 
+/** The app type `MyFeed`. */
+export interface MyFeed {
+  feed: string;
+  code: string;
+  until: string;
+}
+
 /** The app type `NamedRange`. */
 export interface NamedRange {
   name: string;
@@ -349,6 +356,14 @@ export interface ClearCellArgs {
   sheetId: string;
   rowId: string;
   colId: string;
+}
+
+/** The arguments of `connectFeed`. */
+export interface ConnectFeedArgs {
+  feed: string;
+  code: string;
+  name: string;
+  team?: string | null;
 }
 
 /** The arguments of `createPrivateSheet`. */
@@ -896,6 +911,8 @@ export interface MeroSheetsApi {
   attachmentPart(args: AttachmentPartArgs, data: Uint8Array | Blob, options?: BodyCallOptions): Promise<number>;
   /** call `clearCell`. */
   clearCell(args: ClearCellArgs, options?: CallOptions): Promise<null>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<null>;
   /** call `createPrivateSheet`. */
   createPrivateSheet(args: CreatePrivateSheetArgs, options?: CallOptions): Promise<string>;
   /** call `createSheet`. */
@@ -908,6 +925,8 @@ export interface MeroSheetsApi {
   deletePrivateSheet(args: DeletePrivateSheetArgs, options?: CallOptions): Promise<null>;
   /** call `deleteSheet`. */
   deleteSheet(args: DeleteSheetArgs, options?: CallOptions): Promise<boolean>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<null>;
   /** call `dropLink`. */
   dropLink(args: DropLinkArgs, options?: CallOptions): Promise<null>;
   /** call `editComment`. */
@@ -916,6 +935,8 @@ export interface MeroSheetsApi {
   editNote(args: EditNoteArgs, options?: CallOptions): Promise<null>;
   /** view `exportAll`. */
   exportAll(options?: ViewOptions): Promise<Sheet[]>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<null>;
   /** view `getActivity`. */
   getActivity(args: GetActivityArgs, options?: ViewOptions): Promise<ActivityEntry[]>;
   /** view `getAllCells`. */
@@ -964,6 +985,8 @@ export interface MeroSheetsApi {
   join(args: JoinArgs, options?: CallOptions): Promise<null>;
   /** view `listSheets`. */
   listSheets(options?: ViewOptions): Promise<Sheet[]>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** call `protectRange`. */
   protectRange(args: ProtectRangeArgs, options?: CallOptions): Promise<string>;
   /** call `publishRange`. */
@@ -1039,6 +1062,8 @@ export interface MeroSheetsRawApi {
   applyStyleOps(args: ApplyStyleOpsArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `clearCell`. */
   clearCell(args: ClearCellArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `createPrivateSheet`. */
   createPrivateSheet(args: CreatePrivateSheetArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `createSheet`. */
@@ -1051,6 +1076,8 @@ export interface MeroSheetsRawApi {
   deletePrivateSheet(args: DeletePrivateSheetArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteSheet`. */
   deleteSheet(args: DeleteSheetArgs, options?: CallOptions): Promise<CallAnswer<boolean>>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `dropLink`. */
   dropLink(args: DropLinkArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `editComment`. */
@@ -1059,6 +1086,8 @@ export interface MeroSheetsRawApi {
   editNote(args: EditNoteArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `exportAll`. */
   exportAll(options?: ViewOptions): Promise<ViewAnswer<Sheet[]>>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getActivity`. */
   getActivity(args: GetActivityArgs, options?: ViewOptions): Promise<ViewAnswer<ActivityEntry[]>>;
   /** view `getAllCells`. */
@@ -1107,6 +1136,8 @@ export interface MeroSheetsRawApi {
   join(args: JoinArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `listSheets`. */
   listSheets(options?: ViewOptions): Promise<ViewAnswer<Sheet[]>>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** call `protectRange`. */
   protectRange(args: ProtectRangeArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `publishRange`. */
@@ -1185,16 +1216,19 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
       applyPrivateCellOps: (args, options = {}) => this.#call<null>('applyPrivateCellOps', args, options),
       applyStyleOps: (args, options = {}) => this.#call<null>('applyStyleOps', args, options),
       clearCell: (args, options = {}) => this.#call<null>('clearCell', args, options),
+      connectFeed: (args, options = {}) => this.#call<null>('connectFeed', args, options),
       createPrivateSheet: (args, options = {}) => this.#call<string>('createPrivateSheet', args, options),
       createSheet: (args, options = {}) => this.#call<string>('createSheet', args, options),
       deleteComment: (args, options = {}) => this.#call<null>('deleteComment', args, options),
       deleteNamedRange: (args, options = {}) => this.#call<null>('deleteNamedRange', args, options),
       deletePrivateSheet: (args, options = {}) => this.#call<null>('deletePrivateSheet', args, options),
       deleteSheet: (args, options = {}) => this.#call<boolean>('deleteSheet', args, options),
+      disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
       dropLink: (args, options = {}) => this.#call<null>('dropLink', args, options),
       editComment: (args, options = {}) => this.#call<null>('editComment', args, options),
       editNote: (args, options = {}) => this.#call<null>('editNote', args, options),
       exportAll: (options = {}) => this.#view<Sheet[]>('exportAll', {}, options),
+      feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getActivity: (args, options = {}) => this.#view<ActivityEntry[]>('getActivity', args, options),
       getAllCells: (options = {}) => this.#view<Cell[]>('getAllCells', {}, options),
       getAttachments: (options = {}) => this.#view<Attachment[]>('getAttachments', {}, options),
@@ -1219,6 +1253,7 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
       initProject: (args, options = {}) => this.#call<string>('initProject', args, options),
       join: (args, options = {}) => this.#call<null>('join', args, options),
       listSheets: (options = {}) => this.#view<Sheet[]>('listSheets', {}, options),
+      myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       protectRange: (args, options = {}) => this.#call<string>('protectRange', args, options),
       publishRange: (args, options = {}) => this.#call<string>('publishRange', args, options),
       pushPublication: (args, options = {}) => this.#view<LinkPush>('pushPublication', args, options),
@@ -1354,6 +1389,11 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<null>('clearCell', args, options)).result;
   }
 
+  /** call `connectFeed`. */
+  async connectFeed(args: ConnectFeedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('connectFeed', args, options)).result;
+  }
+
   /** call `createPrivateSheet`. */
   async createPrivateSheet(args: CreatePrivateSheetArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('createPrivateSheet', args, options)).result;
@@ -1384,6 +1424,11 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<boolean>('deleteSheet', args, options)).result;
   }
 
+  /** call `disconnectFeed`. */
+  async disconnectFeed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('disconnectFeed', {}, options)).result;
+  }
+
   /** call `dropLink`. */
   async dropLink(args: DropLinkArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('dropLink', args, options)).result;
@@ -1402,6 +1447,11 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
   /** view `exportAll`. */
   async exportAll(options: ViewOptions = {}): Promise<Sheet[]> {
     return (await this.#view<Sheet[]>('exportAll', {}, options)).result;
+  }
+
+  /** call `feedClosed`. */
+  async feedClosed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('feedClosed', {}, options)).result;
   }
 
   /** view `getActivity`. */
@@ -1522,6 +1572,11 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
   /** view `listSheets`. */
   async listSheets(options: ViewOptions = {}): Promise<Sheet[]> {
     return (await this.#view<Sheet[]>('listSheets', {}, options)).result;
+  }
+
+  /** view `myFeed`. */
+  async myFeed(options: ViewOptions = {}): Promise<MyFeed | null> {
+    return (await this.#view<MyFeed | null>('myFeed', {}, options)).result;
   }
 
   /** call `protectRange`. */

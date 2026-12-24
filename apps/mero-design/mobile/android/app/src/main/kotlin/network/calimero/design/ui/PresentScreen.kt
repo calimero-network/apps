@@ -137,7 +137,7 @@ fun PresentScreen(
                                 Box(
                                     Modifier
                                         .size(width = if (i == pager.currentPage) 18.dp else 6.dp, height = 6.dp)
-                                        .background(if (i == pager.currentPage) DesignTheme.lime else Color.White.copy(alpha = 0.3f), CircleShape),
+                                        .background(if (i == pager.currentPage) DesignTheme.onAccent else Color.White.copy(alpha = 0.3f), CircleShape),
                                 )
                             }
                         }
@@ -167,8 +167,8 @@ fun PresentScreen(
                                 Modifier
                                     .fillMaxWidth()
                                     .height(110.dp)
-                                    .background(DesignTheme.sunken, RoundedCornerShape(10.dp))
-                                    .border(if (selected) 2.dp else DesignTheme.hairline, if (selected) DesignTheme.ink else DesignTheme.line, RoundedCornerShape(10.dp)),
+                                    .background(DesignTheme.sunken, RoundedCornerShape(8.dp))
+                                    .border(if (selected) 2.dp else DesignTheme.hairline, if (selected) DesignTheme.ink else DesignTheme.line, RoundedCornerShape(8.dp)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 val density = LocalDensity.current

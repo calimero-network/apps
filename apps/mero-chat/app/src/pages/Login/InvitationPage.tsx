@@ -28,7 +28,7 @@ const Card = styled.div`
   width: min(420px, 100%);
   box-sizing: border-box;
   padding: 1.5rem;
-  border-radius: 20px;
+  border-radius: 14px;
   background: var(--glass-surface-solid);
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shadow-float);
@@ -42,7 +42,7 @@ const Actions = styled.div`
 
 const NotNow = styled.button`
   padding: 0.5rem 1.1rem;
-  border-radius: 10px;
+  border-radius: 8px;
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;

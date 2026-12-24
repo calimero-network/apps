@@ -41,7 +41,7 @@ export function applyTheme(mode: ThemeMode): void {
   document.documentElement.dataset.theme = mode;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', mode === 'light' ? '#f6f7fb' : '#0b0e18');
+    ?.setAttribute('content', mode === 'light' ? '#f6f6f2' : '#131215');
   for (const fn of listeners) fn();
 }
 

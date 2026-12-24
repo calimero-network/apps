@@ -1,4 +1,4 @@
-//! Mero Docs on core's real wasmtime engine (`TestApp`): v1's `TestHost` tests
+//! Calimero Docs on core's real wasmtime engine (`TestApp`): v1's `TestHost` tests
 //! for the docs and registry services method for method, v1's merge and
 //! forged-write tests as what they become under one log and method checks, and
 //! the access and wire checks v1 could not express.
@@ -1741,4 +1741,172 @@ fn a_sweep_examines_a_bounded_batch_per_call() {
     sweep(&mut t);
     sweep(&mut t);
     assert_eq!(held(&t), 0);
+}
+
+// ── the person's Hyperfeed feed ──────────────────────────────────────────────
+
+/// What was sent since the last look, as `(feed, method, input or args)`.
+fn sent(t: &mut TestApp) -> Vec<(String, String, Value)> {
+    t.take_xcalls()
+        .into_iter()
+        .map(|x| {
+            let args = x.args.get("input").cloned().unwrap_or(x.args);
+            (x.app, x.method, args)
+        })
+        .collect()
+}
+
+/// Which feeds got what, by title.
+fn told(t: &mut TestApp) -> Vec<(String, String)> {
+    sent(t)
+        .into_iter()
+        .map(|(feed, _, note)| (feed, s(&note["title"])))
+        .collect()
+}
+
+fn connect(t: &mut TestApp, who: &str, team: Option<&str>) {
+    let feed = format!("feed-{who}");
+    let link = json!({ "feed": feed, "code": "c", "name": "Plans", "team": team });
+    let _ = call(t, who, "connectFeed", link);
+    let got = sent(t);
+    assert_eq!(
+        (got[0].0.as_str(), got[0].1.as_str()),
+        (feed.as_str(), "connectApp")
+    );
+}
+
+/// Answers a note as the feed does: its call, with `text` where the answer goes.
+fn answer(t: &mut TestApp, who: &str, note: &Value, text: &str) -> Value {
+    fn camel(name: &str) -> String {
+        let mut words = name.split('_');
+        let first = words.next().unwrap_or_default().to_owned();
+        words.fold(first, |out, w| out + &w[..1].to_uppercase() + &w[1..])
+    }
+    let reply: Value = serde_json::from_str(note["reply_call"].as_str().unwrap()).unwrap();
+    let args = reply["args"]
+        .as_object()
+        .expect("arguments")
+        .iter()
+        .map(|(k, v)| {
+            let v = if v == "=answer" {
+                json!(text)
+            } else {
+                v.clone()
+            };
+            (camel(k), v)
+        })
+        .collect();
+    call(
+        t,
+        who,
+        &camel(reply["method"].as_str().unwrap()),
+        Value::Object(args),
+    )
+}
+
+#[test]
+fn a_feed_is_disconnected_here_or_by_its_owner_and_never_by_a_key() {
+    let mut t = app();
+    for who in ["owner", "bob"] {
+        connect(&mut t, who, None);
+    }
+    let elsewhere = json!({ "feed": "theirs", "code": "c", "name": "x", "team": null });
+    let mut key = t.api_key("key", "bob");
+    assert!(key.call("connectFeed", elsewhere.clone()).is_err());
+    assert!(key.call("disconnectFeed", json!({})).is_err());
+    assert!(key.view("myFeed", json!({})).is_err());
+    let mut other_team = elsewhere;
+    other_team["team"] = json!("not-mine");
+    assert_eq!(
+        code(t.as_("bob").call("connectFeed", other_team)),
+        "Invalid"
+    );
+    assert_eq!(view(&mut t, "bob", "myFeed", json!({}))["feed"], "feed-bob");
+
+    assert_eq!(code(t.as_("bob").call("feedClosed", json!({}))), "Invalid");
+    t.deliver("feed-bob", "feedClosed", json!({})).unwrap();
+    assert_eq!(view(&mut t, "bob", "myFeed", json!({})), Value::Null);
+    assert_eq!(
+        view(&mut t, "owner", "myFeed", json!({}))["feed"],
+        "feed-owner"
+    );
+
+    let _ = call(&mut t, "owner", "disconnectFeed", json!({}));
+    let left = sent(&mut t);
+    assert_eq!(
+        (left[0].0.as_str(), left[0].1.as_str()),
+        ("feed-owner", "leaveFeed")
+    );
+    assert_eq!(view(&mut t, "owner", "myFeed", json!({})), Value::Null);
+}
+
+#[test]
+fn a_comment_reaches_the_feeds_of_the_documents_creator_and_earlier_commenters() {
+    let mut t = common::app(Org::new().members(["bob", "cy", "dee"]).teams([(
+        "plans".to_owned(),
+        ["owner", "bob", "cy", "dee"].map(str::to_owned).to_vec(),
+    )]));
+    for who in ["owner", "bob", "cy", "dee"] {
+        connect(&mut t, who, Some("plans"));
+    }
+    let d = doc(&mut t, "bob", "Launch plan");
+    let other = doc(&mut t, "dee", " ");
+    let say = |t: &mut TestApp, who: &str, doc: &str, body: &str| {
+        let _ = call(t, who, "addComment", json!({ "docId": doc, "body": body }));
+        sent(t)
+    };
+
+    // Dee has nothing to do with this document, and nobody hears of their own.
+    assert!(say(&mut t, "bob", &d, "Mine").is_empty());
+    let got = say(&mut t, "cy", &d, "When?");
+    assert_eq!(got.len(), 1, "{got:?}");
+    let (feed, method, note) = &got[0];
+    assert_eq!(
+        (feed.as_str(), method.as_str()),
+        ("feed-bob", "postFromApp")
+    );
+    assert_eq!(note["event"], "CommentAdded");
+    assert_eq!(note["item_type"], "message");
+    assert_eq!(note["title"], "Commented on Launch plan");
+    assert_eq!(note["body"], "When?");
+    assert_eq!(note["source_label"], "Plans");
+    let fields: Value = serde_json::from_str(note["fields"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        fields,
+        json!({
+            "from_id": "cy", "text": "When?", "where": "Plans: Launch plan", "is_dm": false, "item": d,
+        })
+    );
+
+    // Bob answers from his feed: Cy, who commented before, hears it once.
+    let _ = answer(&mut t, "bob", note, "Friday");
+    let all = view(&mut t, "bob", "listComments", json!({ "docId": d }));
+    assert!(
+        all.as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["body"] == "Friday" && c["author"] == "bob"),
+        "{all}"
+    );
+    assert_eq!(
+        told(&mut t),
+        [("feed-cy".to_owned(), "Commented on Launch plan".to_owned())]
+    );
+    let _ = say(&mut t, "cy", &d, "Thanks");
+    let mut feeds: Vec<String> = say(&mut t, "owner", &d, "Moved to Monday")
+        .into_iter()
+        .map(|(feed, _, _)| feed)
+        .collect();
+    feeds.sort();
+    assert_eq!(feeds, ["feed-bob", "feed-cy"]);
+    assert_eq!(
+        say(&mut t, "cy", &other, "?")[0].2["title"],
+        "Commented on Untitled"
+    );
+
+    // Out of the organization, or disconnected: nothing more.
+    let _ = call(&mut t, "bob", "disconnectFeed", json!({}));
+    t.remove_member("cy");
+    let _ = sent(&mut t);
+    assert!(say(&mut t, "owner", &d, "Anyone?").is_empty());
 }

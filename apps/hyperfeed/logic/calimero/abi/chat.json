@@ -1,0 +1,986 @@
+{
+  "abiVersion": 1,
+  "errors": {
+    "Banned": {
+      "message": "string"
+    },
+    "Forbidden": {
+      "message": "string"
+    },
+    "Invalid": {
+      "message": "string"
+    },
+    "NotFound": {
+      "message": "string"
+    }
+  },
+  "events": {
+    "InfoUpdated": {},
+    "Initialized": {},
+    "MessageEdited": {
+      "messageId": "string"
+    },
+    "MessageSent": {
+      "messageId": "string"
+    },
+    "MessageSentThread": {
+      "messageId": "string"
+    },
+    "ProfileUpdated": {
+      "account": "string"
+    },
+    "ReactionUpdated": {
+      "messageId": "string"
+    },
+    "RoleUpdated": {
+      "account": "string"
+    }
+  },
+  "methods": {
+    "advanceClock": {
+      "allowSystem": true,
+      "confirm": false,
+      "doc": "Logged and stamped by the leader on every tick, so it moves a view's clock without\nwriting. The interval bounds that lateness (the attribute takes only a literal).",
+      "every": "15m",
+      "kind": "timer",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends the caller's mentions and direct messages here to their Hyperfeed\nfeed too, from now on. `feed` and `code` come from the feed; `team` is the\nteam that gives the caller this channel, checked before every alert, and\n`null` where everyone in the organization has it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "deleteDraft": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Deletes the caller's draft for `channel`.",
+      "kind": "call",
+      "params": [
+        [
+          "channel",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "deleteMessage": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Deletes a message. Its sender blanks it in place (the slot and its\nindex stay). The staff remove anyone's: a reply is removed from its\nthread, a top-level message is hidden and read back blank. Anyone else\nis `Forbidden`. Emits `MessageSentThread` for a reply, `MessageSent` for\na top-level message (as v1).",
+      "kind": "call",
+      "params": [
+        [
+          "messageId",
+          "string"
+        ],
+        [
+          "parentId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "discardUpload": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Forgets a file the caller uploaded and no message or profile names yet\n(an attachment taken off before sending), so the node collects its\nbytes. Answers whether it was forgotten; anything else is kept, a file\nanother member uploaded too among it.",
+      "kind": "call",
+      "params": [
+        [
+          "blobId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending the caller's alerts to their feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "downloadFile": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes of file `blobId`, as a stream; `NotFound` when this\nconversation holds no such file (one only the node's retired per-app\nblob store had).",
+      "kind": "view",
+      "params": [
+        [
+          "blobId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "editMessage": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Replaces the text of the caller's own message (`parentId` names a\nreply's parent). `NotFound` for an unknown message, `Forbidden` for\nsomeone else's. Emits `MessageEdited`.",
+      "kind": "call",
+      "params": [
+        [
+          "messageId",
+          "string"
+        ],
+        [
+          "newMessage",
+          "string"
+        ],
+        [
+          "timestamp",
+          "u64"
+        ],
+        [
+          "parentId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "MessageView"
+    },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "getChannelInfo": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Alias for `getInfo`; `channel` is accepted and ignored.",
+      "kind": "view",
+      "params": [
+        [
+          "channel",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "ContextInfo"
+    },
+    "getDraft": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's draft for `channel`, or \"\".",
+      "kind": "view",
+      "params": [
+        [
+          "channel",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "getInfo": {
+      "allowSystem": false,
+      "confirm": false,
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "ContextInfo"
+    },
+    "getMemberRole": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`identity`'s role; `User` when it has none.",
+      "kind": "view",
+      "params": [
+        [
+          "identity",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "Role"
+    },
+    "getMessageCount": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "How many top-level messages the channel holds (one stored count).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "u64"
+    },
+    "getMessages": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A page of the channel, or of one thread (`parentMessage`), counted back\nfrom the END: offset 0 is the newest page. `limit` defaults to, and is\ncapped at, 1,000. `searchTerm` keeps only messages whose text contains it\n(as `searchMessages` compares), and `totalCount` is then the number of\nmatches. A search here, and a thread, read the whole collection.",
+      "kind": "view",
+      "params": [
+        [
+          "parentMessage",
+          "option<string>"
+        ],
+        [
+          "limit",
+          "option<u32>"
+        ],
+        [
+          "offset",
+          "option<u32>"
+        ],
+        [
+          "searchTerm",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "FullMessageResponse"
+    },
+    "getMessagesFrom": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Top-level messages by ABSOLUTE position, ascending, from `start`: the\nresumable read. `limit` defaults to, and is capped at, 1,000.\n`totalCount` is the channel's length.",
+      "kind": "view",
+      "params": [
+        [
+          "start",
+          "u64"
+        ],
+        [
+          "limit",
+          "option<u32>"
+        ]
+      ],
+      "public": false,
+      "returns": "FullMessageResponse"
+    },
+    "getProfiles": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every member's profile, in account order; at most 1,000.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<UserProfile>"
+    },
+    "getShared": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes behind a `shareLink` token, as a stream, for anyone who holds\nit. Public: the token is the credential, so it is checked here, not by\nthe node. `Invalid` for a token that is forged, malformed or made for\nsomething else, `Forbidden` once expired or revoked, `NotFound` when the\nfile is gone or no visible message carries it, and `Forbidden` once the\nminter is banned or has left the org. A view reads the newest log entry's\ntime, which the clock timer moves every 15 minutes, so an idle\nconversation expires a link at most 15 minutes late.",
+      "kind": "view",
+      "params": [
+        [
+          "token",
+          "string"
+        ]
+      ],
+      "public": false,
+      "publicView": true,
+      "returns": null
+    },
+    "getUnreadCount": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Top-level messages newer than the caller's last read, not their own and\nnot deleted, among the newest `MAX_UNREAD_SCAN` (the count saturates there).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "u32"
+    },
+    "getUnreadMentions": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "As `getUnreadCount`, counting only messages that mention the caller or\n`@everyone` / `@here`.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "u32"
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Founds the conversation. Every argument is optional (a harness or a\ncluster creates the app with none): `contextType` defaults to `Channel`.\nThe app's owner is the creator and the only admin; a non-blank\n`creatorUsername` becomes their profile. Emits `Initialized`.",
+      "kind": "init",
+      "params": [
+        [
+          "name",
+          "option<string>"
+        ],
+        [
+          "contextType",
+          "option<ContextType>"
+        ],
+        [
+          "description",
+          "option<string>"
+        ],
+        [
+          "creatorUsername",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "listRoles": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every account with a role other than `User`, as `[account, role]`; at\nmost 1,000 of each kind.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<tuple<string, Role>>"
+    },
+    "markAsRead": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Records the caller's last-read timestamp (seconds). Emits nothing.",
+      "kind": "call",
+      "params": [
+        [
+          "timestamp",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "markMessagesAsRead": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A no-op kept for clients that call it. Read state is `markAsRead`.",
+      "kind": "view",
+      "params": [
+        [
+          "channel",
+          "option<string>"
+        ],
+        [
+          "timestamp",
+          "option<u64>"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "messagePosition": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The position of the top-level message `messageId`, for opening a search\nhit where it was said (`getMessagesFrom`). A reply, or an unknown id,\nhas none.",
+      "kind": "view",
+      "params": [
+        [
+          "messageId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<u64>"
+    },
+    "myFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<MyFeed>"
+    },
+    "revokeShares": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Withdraws the share links of file `blobId`, or of every file when it is\nnull. A member withdraws only the links they made; an admin withdraws\nevery link of the file, and only an admin may withdraw every file's\n(`Forbidden`). Links minted afterwards are unaffected.",
+      "kind": "call",
+      "params": [
+        [
+          "blobId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "saveDraft": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Saves the caller's draft for `channel`; an empty text deletes it. At\nmost `MAX_MESSAGE_LEN` bytes (`Invalid`).",
+      "kind": "call",
+      "params": [
+        [
+          "channel",
+          "string"
+        ],
+        [
+          "text",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "searchMessages": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Messages whose text contains `query`, newest first by position, each\ntop-level message followed by its replies. The node's full-text index is\nnot available to components at `1.0.0-rc.7`, so this is the bounded walk\n`searchMessagesScan` makes; see there.",
+      "kind": "view",
+      "params": [
+        [
+          "query",
+          "string"
+        ],
+        [
+          "cursor",
+          "option<string>"
+        ],
+        [
+          "limit",
+          "option<u32>"
+        ]
+      ],
+      "public": false,
+      "returns": "SearchPage"
+    },
+    "searchMessagesScan": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Messages whose text contains `query` (markup dropped, folded for case,\naccents and width), walking the channel by position from the newest\nmessage down, each followed by its replies. Deleted and staff-removed\nmessages are never returned. A call stops at `limit` hits (default 20,\nat most 50) or once it read `MAX_SEARCH_ROWS` messages or\n`MAX_SEARCH_BYTES` of text, and returns `nextCursor` to continue.",
+      "kind": "view",
+      "params": [
+        [
+          "query",
+          "string"
+        ],
+        [
+          "cursor",
+          "option<string>"
+        ],
+        [
+          "limit",
+          "option<u32>"
+        ]
+      ],
+      "public": false,
+      "returns": "SearchPage"
+    },
+    "sendMessage": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends a message as the caller: top-level, or a reply to the top-level\nmessage `parentMessage`. `timestamp` is the client's clock in seconds, at\nmost `MAX_CLOCK_SKEW_SECS` ahead of the log's. Attachments name blobs\nuploaded to this app; a file counts toward share links only when the\nsender uploaded it, and shows either way. Emits `MessageSent` or\n`MessageSentThread`.",
+      "kind": "call",
+      "params": [
+        [
+          "message",
+          "string"
+        ],
+        [
+          "mentions",
+          "list<string>"
+        ],
+        [
+          "mentionsUsernames",
+          "list<string>"
+        ],
+        [
+          "parentMessage",
+          "option<string>"
+        ],
+        [
+          "timestamp",
+          "u64"
+        ],
+        [
+          "files",
+          "option<list<AttachmentInput>>"
+        ],
+        [
+          "images",
+          "option<list<AttachmentInput>>"
+        ]
+      ],
+      "public": false,
+      "returns": "MessageView"
+    },
+    "setMemberRole": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Changes `target`'s role. An admin may set any role; a moderator may only\nflip a `User` to `Banned` and back; anyone else is `Forbidden`. An admin\ncannot demote themselves (`Forbidden`). Emits `RoleUpdated` when the role\nchanged.",
+      "kind": "call",
+      "params": [
+        [
+          "target",
+          "string"
+        ],
+        [
+          "role",
+          "Role"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "setProfile": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sets the caller's profile. The username is kept from the first call on\n(only the avatar changes after that); it must not be blank and is at\nmost 50 bytes (`Invalid`). `avatar` is a blob id; `null` keeps the\ncurrent one. Emits `ProfileUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "username",
+          "string"
+        ],
+        [
+          "avatar",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "shareLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A link anyone holding it can read file `blobId` through while the\ndeployer allows public file links. Lasts `ttlSecs` seconds (default one\nday, at most seven). Only someone who uploaded the file can make one, and\nonly while one of their own visible messages carries it. `NotFound` for a\nfile this conversation does not hold or none of the caller's messages\ncarries, `Forbidden` for a file a moderator barred for the caller, a\ncaller who did not upload it and a guest of the instance (whose links\n`getShared` would refuse), `Banned` for a banned member.",
+      "kind": "call",
+      "params": [
+        [
+          "blobId",
+          "string"
+        ],
+        [
+          "ttlSecs",
+          "option<u64>"
+        ]
+      ],
+      "public": false,
+      "returns": "ShareLink"
+    },
+    "unbarFile": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Lifts the bar a staff hide or removal put on file `blobId` for `account`, so a mistaken\nhide is not permanent: they can send and link it again, but links made before stay dead.\nAdmin only (`Forbidden`); `NotFound` for a pair that is not barred.",
+      "kind": "call",
+      "params": [
+        [
+          "blobId",
+          "string"
+        ],
+        [
+          "account",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateInfo": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Renames the conversation or changes its description. Admins only\n(`Forbidden`). Emits `InfoUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "option<string>"
+        ],
+        [
+          "description",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "updateReaction": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Adds or removes the CALLER's reaction to a message. `emoji` must be\n1-64 bytes (`Invalid`); `NotFound` for an unknown message. Emits\n`ReactionUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "messageId",
+          "string"
+        ],
+        [
+          "emoji",
+          "string"
+        ],
+        [
+          "add",
+          "bool"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "uploadFile": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps this call's byte body (at most 16 MiB) as a file of the\nconversation, for an attachment or an avatar; answers its id, which\n`sendMessage` and `setProfile` then name. Sending the same bytes again\nanswers the same id, and every sender is an uploader of it. A banned\nmember is refused (`Banned`).",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "UploadResult"
+    }
+  },
+  "state": {
+    "fields": {
+      "admins": "set",
+      "banEpochs": "unorderedMap",
+      "banned": "set",
+      "barred": "set",
+      "blobShareEpochs": "unorderedMap",
+      "drafts": "unorderedMap",
+      "feeds": "unorderedMap",
+      "fileUses": "unorderedMap",
+      "founding": "cell",
+      "hidden": "set",
+      "info": "cell",
+      "messageIds": "unorderedMap",
+      "messages": "vector",
+      "minterEpochs": "unorderedMap",
+      "mods": "set",
+      "profiles": "unorderedMap",
+      "reactions": "set",
+      "readReceipts": "perUser",
+      "releaseFrom": "cell",
+      "releasing": "unorderedMap",
+      "senderRefs": "unorderedMap",
+      "shareEpoch": "cell",
+      "threadStats": "unorderedMap",
+      "threads": "unorderedMap",
+      "uploaders": "set",
+      "uploads": "unorderedMap"
+    },
+    "version": 1
+  },
+  "types": {
+    "AttachmentInput": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "mimeType",
+          "string"
+        ],
+        [
+          "size",
+          "u64_number"
+        ],
+        [
+          "blobIdStr",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AttachmentView": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "mimeType",
+          "string"
+        ],
+        [
+          "size",
+          "u64"
+        ],
+        [
+          "blobId",
+          "string"
+        ],
+        [
+          "uploadedAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ContextInfo": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "contextType",
+          "ContextType"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "createdAt",
+          "u64"
+        ],
+        [
+          "creator",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ContextType": {
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "Channel"
+        },
+        {
+          "name": "Dm"
+        }
+      ]
+    },
+    "FullMessageResponse": {
+      "fields": [
+        [
+          "totalCount",
+          "u32"
+        ],
+        [
+          "messages",
+          "list<MessageView>"
+        ],
+        [
+          "startPosition",
+          "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MessageView": {
+      "fields": [
+        [
+          "index",
+          "u64"
+        ],
+        [
+          "timestamp",
+          "u64"
+        ],
+        [
+          "sender",
+          "string"
+        ],
+        [
+          "mentions",
+          "list<string>"
+        ],
+        [
+          "mentionsUsernames",
+          "list<string>"
+        ],
+        [
+          "files",
+          "list<AttachmentView>"
+        ],
+        [
+          "images",
+          "list<AttachmentView>"
+        ],
+        [
+          "id",
+          "string"
+        ],
+        [
+          "text",
+          "string"
+        ],
+        [
+          "editedOn",
+          "option<u64>"
+        ],
+        [
+          "reactions",
+          "option<BTreeMap<String,Vec<String>>>"
+        ],
+        [
+          "deleted",
+          "option<bool>"
+        ],
+        [
+          "threadCount",
+          "u32"
+        ],
+        [
+          "threadLastTimestamp",
+          "u64"
+        ],
+        [
+          "parentMessageId",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MyFeed": {
+      "fields": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Role": {
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "User"
+        },
+        {
+          "name": "Mod"
+        },
+        {
+          "name": "Admin"
+        },
+        {
+          "name": "Banned"
+        }
+      ]
+    },
+    "SearchHit": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "parentMessageId",
+          "option<string>"
+        ],
+        [
+          "index",
+          "option<u64>"
+        ],
+        [
+          "timestamp",
+          "u64"
+        ],
+        [
+          "anchorTimestamp",
+          "u64"
+        ],
+        [
+          "sender",
+          "string"
+        ],
+        [
+          "snippet",
+          "string"
+        ],
+        [
+          "matchStart",
+          "u32"
+        ],
+        [
+          "matchEnd",
+          "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SearchPage": {
+      "fields": [
+        [
+          "hits",
+          "list<SearchHit>"
+        ],
+        [
+          "nextCursor",
+          "option<string>"
+        ],
+        [
+          "frontierTimestamp",
+          "option<u64>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ShareLink": {
+      "fields": [
+        [
+          "token",
+          "string"
+        ],
+        [
+          "expiresAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "UploadResult": {
+      "fields": [
+        [
+          "blobId",
+          "string"
+        ],
+        [
+          "size",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "UserProfile": {
+      "fields": [
+        [
+          "identity",
+          "string"
+        ],
+        [
+          "username",
+          "string"
+        ],
+        [
+          "avatar",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    }
+  },
+  "world": "calimero:app@1.1.0"
+}

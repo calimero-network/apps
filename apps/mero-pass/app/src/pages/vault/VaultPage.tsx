@@ -1,5 +1,4 @@
 import {
-  type CSSProperties,
   useCallback,
   useEffect,
   useMemo,
@@ -33,7 +32,6 @@ import {
   CATEGORIES,
   asDate,
   byName,
-  hueOf,
   matches,
   monogramOf,
   who,
@@ -384,7 +382,6 @@ function VaultBody() {
       <div className={styles.bar}>
         <span
           className={styles.barTile}
-          style={{ '--hue': hueOf(vaultName) } as CSSProperties}
           aria-hidden="true"
         >
           {monogramOf(vaultName)}

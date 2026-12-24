@@ -1,78 +1,24 @@
 import { describe, expect, it } from "vitest";
-import type { ResponseView } from "../formsApi";
-import type { ContactView } from "../crmApi";
-import { guessMapping } from "../CrmSettings";
+import { guessMapping, linkTo } from "../CrmSettings";
 import { parseRoute, routeHash } from "../route";
-import { NO_LINK, crmPayload, existingContact, isLinked } from "./crm";
+import { NO_LINK, crmState, isLinked } from "./crm";
 
-const response: ResponseView = {
-  id: "r1",
-  form_id: "f1",
-  answers: [
-    { field_id: "name", label: "Name", kind: "text", values: ["Ada Lovelace"] },
-    { field_id: "email", label: "Email", kind: "email", values: ["ada@example.com"] },
-    { field_id: "company", label: "Company", kind: "text", values: ["Analytical Engines"] },
-    { field_id: "topic", label: "Topic", kind: "checkboxes", values: ["Cloud", "SDK"] },
-    { field_id: "blank", label: "Phone", kind: "phone", values: [] },
-  ],
-  source: "/contact/",
-  created_at: 0,
-  submitted_by: "",
-  archived: false,
-  crm_context: "",
-  crm_deal: "",
-  crm_sent_at: 0,
-  crm_sent_by: "",
-  link: "",
-};
+const link = { ...NO_LINK, context_id: "crm-1", stage_id: "stage-lead", name_field: "name" };
 
-const link = {
-  ...NO_LINK,
-  context_id: "ab".repeat(32),
-  stage_id: "stage-lead",
-  name_field: "name",
-  email_field: "email",
-  organization_field: "company",
-};
-
-describe("the CRM hand-off", () => {
-  it("makes a contact, a deal in the chosen stage, and a note with every answer", () => {
-    const p = crmPayload({ title: "Contact us", crm: link }, response);
-    expect(p.contact).toEqual({
-      name: "Ada Lovelace",
-      email: "ada@example.com",
-      phone: "",
-      organization: "Analytical Engines",
-      job_title: "",
-    });
-    expect(p.deal).toEqual({
-      title: "Ada Lovelace · Analytical Engines",
-      organization: "Analytical Engines",
-      stage_id: "stage-lead",
-      source: "Hyperfeed Forms · Contact us",
-    });
-    expect(p.note).toContain("Topic: Cloud, SDK");
-    expect(p.note).toContain("Sent from: /contact/");
-    expect(p.note).not.toContain("Phone:");
+describe("the CRM link", () => {
+  it("offers to send again once a pipeline is late, not while it may still answer", () => {
+    const r = { crm_deal: "", crm_asked_at: 1_000, crm_error: "" };
+    expect(crmState(r, 2_000)).toBe("sending");
+    expect(crmState(r, 61_001)).toBe("out");
+    expect(crmState({ ...r, crm_asked_at: 0, crm_error: "no" })).toBe("refused");
+    expect(crmState({ ...r, crm_deal: "d" }, 2_000)).toBe("in");
   });
 
-  it("titles the deal from the mapped question, and keeps to the CRM's limits", () => {
-    const long = { ...response, answers: [...response.answers, { field_id: "t", label: "T", kind: "text", values: ["x".repeat(300)] }] };
-    const p = crmPayload({ title: "F", crm: { ...link, title_field: "t" } }, long);
-    expect([...p.deal.title]).toHaveLength(120);
-    expect(p.deal.title.endsWith("…")).toBe(true);
-    expect(p.note).toContain("x".repeat(300));
-  });
-
-  it("falls back when nothing names the contact", () => {
-    const p = crmPayload({ title: "F", crm: { ...link, name_field: "", email_field: "" } }, response);
-    expect(p.contact.name).toBe("Form response");
-  });
-
-  it("reuses the contact with the same email", () => {
-    const contacts = [{ id: "c1", email: " ADA@example.com " }, { id: "c2", email: "" }] as ContactView[];
-    expect(existingContact(contacts, "ada@example.com")?.id).toBe("c1");
-    expect(existingContact(contacts, "")).toBeNull();
+  it("keeps the mapping when the pipeline changes, and sends by itself when new", () => {
+    const choice = { pipeline: "crm-2", pipelineName: "Partners", stage: "s2", stageName: "New" };
+    const fields = [{ id: "full_name", kind: "text", label: "", help: "", required: true, options: [] }];
+    expect(linkTo({ crm: NO_LINK, fields }, choice)).toMatchObject({ context_id: "crm-2", name_field: "full_name", automatic: true });
+    expect(linkTo({ crm: link, fields }, choice)).toMatchObject({ context_id: "crm-2", stage_name: "New", name_field: "name", automatic: false });
   });
 
   it("knows a linked form", () => {
@@ -102,6 +48,8 @@ describe("routes", () => {
   it("round-trips a form tab through the hash", () => {
     const r = { page: "form" as const, id: "abc123", tab: "connect" as const };
     expect(parseRoute(routeHash(r))).toEqual(r);
+    const open = { page: "form" as const, id: "abc123", tab: "responses" as const, response: "d4e5" };
+    expect(parseRoute(routeHash(open))).toEqual(open);
     expect(parseRoute("#/form/abc123/nope")).toEqual({ page: "form", id: "abc123", tab: "responses" });
     expect(parseRoute("#/form/NOT-HEX")).toEqual({ page: "forms" });
     expect(parseRoute("#/team")).toEqual({ page: "team" });

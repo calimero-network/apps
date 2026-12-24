@@ -252,11 +252,11 @@ private fun StageStrip(deal: DealView) {
                 Surface(
                     onClick = { scope.launch { model.move(deal, stage.id) } },
                     enabled = open && i != index,
-                    shape = RoundedCornerShape(999.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color =
                         when {
-                            i == index -> Palette.lime
-                            i < index -> Palette.limeSoft
+                            i == index -> Palette.accent
+                            i < index -> Palette.accentSoft
                             else -> Palette.surface
                         },
                     border = if (i <= index) null else BorderStroke(1.dp, Palette.hairline),
@@ -265,7 +265,12 @@ private fun StageStrip(deal: DealView) {
                         stage.name,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (i <= index) Palette.ink else Palette.ink2,
+                        color =
+                            when {
+                                i == index -> Palette.onAccent
+                                i < index -> Palette.ink
+                                else -> Palette.ink2
+                            },
                         modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp, vertical = 7.dp),
                     )
                 }

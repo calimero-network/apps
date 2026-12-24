@@ -1,7 +1,7 @@
 // MeroSign Theme Configuration
 export const lightTheme = {
   colors: {
-    primary: '#A9FF1F', // Bright green
+    primary: '#2B6BE4',
     background: '#FFFFFF', // Light background
     surface: '#F8F9FA', // Light surface
     text: '#0E1011', // Dark text
@@ -12,9 +12,9 @@ export const lightTheme = {
     shadow: 'rgba(0, 0, 0, 0.1)',
   },
   gradients: {
-    primary: 'linear-gradient(135deg, #F8F9FA 0%, #E9ECEF 50%, #DEE2E6 100%)',
-    accent: 'linear-gradient(135deg, #A9FF1F 0%, #8ce619 100%)',
-    surface: 'linear-gradient(135deg, #FFFFFF 0%, #F8F9FA 100%)',
+    primary: '#F8F9FA',
+    accent: '#2B6BE4',
+    surface: '#FFFFFF',
   },
   shadows: {
     card: '0 8px 32px rgba(0, 0, 0, 0.08)',
@@ -26,7 +26,7 @@ export const lightTheme = {
 
 export const darkTheme = {
   colors: {
-    primary: '#A9FF1F', // Bright green
+    primary: '#2B6BE4',
     background: '#0E1011', // Dark background
     surface: '#1A1D1F', // Dark surface
     text: '#E8E4E1', // Light text
@@ -37,9 +37,9 @@ export const darkTheme = {
     shadow: 'rgba(169, 255, 31, 0.1)',
   },
   gradients: {
-    primary: 'linear-gradient(135deg, #0E1011 0%, #1a1d1f 50%, #2d3234 100%)',
-    accent: 'linear-gradient(135deg, #A9FF1F 0%, #8ce619 100%)',
-    surface: 'linear-gradient(135deg, #1A1D1F 0%, #2D3234 100%)',
+    primary: '#0E1011',
+    accent: '#2B6BE4',
+    surface: '#1A1D1F',
   },
   shadows: {
     card: '0 8px 32px rgba(169, 255, 31, 0.1)',

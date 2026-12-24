@@ -128,7 +128,7 @@ fun BoardScreen(
     }
 
     Scaffold(
-        containerColor = Color.White,
+        containerColor = DesignTheme.ground,
         topBar = {
             CenterAlignedTopAppBar(
                 title = { Text(title.ifEmpty { "Board" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -221,7 +221,7 @@ fun BoardScreen(
                         }
                     }
                     if (scene.nodes.isEmpty()) {
-                        Box(Modifier.align(Alignment.Center)) {
+                        Box(Modifier.align(Alignment.Center).padding(24.dp).background(DesignTheme.surface, Brand.cardShape)) {
                             EmptyState(Icons.Outlined.CropFree, "This board is empty", "Shapes, text and images added on the web or desktop show up here.")
                         }
                     }
@@ -251,7 +251,7 @@ fun BoardScreen(
     if (infoOpen) BoardInfoSheet(model) { infoOpen = false }
 }
 
-/** A comment's pin: a lime bubble with its number, its point at the bottom left. */
+/** A comment's pin: a blue bubble with its number, its point at the bottom left. */
 @Composable
 private fun CommentPin(
     number: Int,
@@ -263,14 +263,13 @@ private fun CommentPin(
     Box(
         modifier
             .defaultMinSize(28.dp, 28.dp)
-            .shadow(3.dp, shape)
-            .background(DesignTheme.lime, shape)
-            .border(1.5.dp, DesignTheme.ink, shape)
+            .background(DesignTheme.accent, shape)
+            .border(1.5.dp, DesignTheme.onAccent, shape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Text("$number", style = DesignTheme.body(12, FontWeight.Bold, DesignTheme.ink))
+        Text("$number", style = DesignTheme.body(12, FontWeight.Bold, DesignTheme.onAccent))
     }
 }
 
@@ -297,7 +296,7 @@ private fun ViewerStack(viewers: List<Viewer>) {
     val label = if (viewers.size == 1) "1 other person here" else "${viewers.size} other people here"
     Row(Modifier.padding(end = 4.dp).semantics { contentDescription = label }) {
         viewers.take(3).forEachIndexed { i, v ->
-            Avatar(v.account, v.name, 26.dp, Modifier.offset(x = (-8 * i).dp).border(2.dp, Color.White, CircleShape))
+            Avatar(v.account, v.name, 26.dp, Modifier.offset(x = (-8 * i).dp).border(2.dp, DesignTheme.ground, CircleShape))
         }
         if (viewers.size > 3) {
             Box(
@@ -305,7 +304,7 @@ private fun ViewerStack(viewers: List<Viewer>) {
                     .offset(x = (-24).dp)
                     .size(26.dp)
                     .background(DesignTheme.sunken, CircleShape)
-                    .border(2.dp, Color.White, CircleShape),
+                    .border(2.dp, DesignTheme.ground, CircleShape),
                 contentAlignment = Alignment.Center,
             ) { Text("+${viewers.size - 3}", style = DesignTheme.body(11, FontWeight.SemiBold, DesignTheme.ink)) }
         }
@@ -323,9 +322,9 @@ private fun BottomBar(
 ) {
     Row(
         modifier
-            .shadow(8.dp, CircleShape)
-            .background(DesignTheme.surface.copy(alpha = 0.96f), CircleShape)
-            .border(DesignTheme.hairline, DesignTheme.line, CircleShape)
+            .shadow(8.dp, Brand.cardShape)
+            .background(DesignTheme.surface, Brand.cardShape)
+            .border(DesignTheme.hairline, DesignTheme.line, Brand.cardShape)
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -333,14 +332,14 @@ private fun BottomBar(
         Row(
             Modifier
                 .height(44.dp)
-                .background(DesignTheme.lime, CircleShape)
+                .background(DesignTheme.accent, Brand.controlShape)
                 .clickable(onClick = present)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = DesignTheme.ink, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = DesignTheme.onAccent, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Present", style = DesignTheme.body(15, FontWeight.SemiBold, DesignTheme.ink))
+            Text("Present", style = DesignTheme.body(15, FontWeight.SemiBold, DesignTheme.onAccent))
         }
         Row(
             Modifier

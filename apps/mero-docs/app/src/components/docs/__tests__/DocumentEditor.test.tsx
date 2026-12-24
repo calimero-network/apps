@@ -2,7 +2,7 @@
 // this file guards is the loading screen: the shell must leave it once the
 // document read resolves, whichever read wins the race.
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DocDto } from '@/lib/docsApi';
 import { contractErrorFixture } from '@/lib/__tests__/contractErrorFixture';
@@ -27,7 +27,8 @@ let deliver: ((event: unknown) => void) | undefined;
 // would re-run every hook effect that keys on it.
 // A test sets the title through `getTitle`; the read the editor makes answers it without ids.
 const getTitleState = async (params: unknown) => ({ text: await getTitle(params), ids: [] });
-const client = { getDocument, getTitleState };
+const listComments = vi.fn();
+const client = { getDocument, getTitleState, listComments };
 // The folder's docs-context resolution, as useDocs reports it.
 let contextState: {
   contextId: string | null;
@@ -90,6 +91,14 @@ vi.mock('../DocDetails', () => ({
     </div>
   ),
 }));
+vi.mock('@/hooks/useStreamReconnect', () => ({ useStreamReconnect: () => {} }));
+vi.mock('../CommentsPanel', () => ({
+  CommentsPanel: ({ sheet, onClose }: { sheet: boolean; onClose: () => void }) => (
+    <div data-testid="comments" data-sheet={String(sheet)}>
+      <button onClick={onClose}>Close comments</button>
+    </div>
+  ),
+}));
 vi.mock('@/hooks/useOnlineStatus', () => ({ useOnlineStatus: () => online }));
 vi.mock('@/hooks/useFolderPermissions', () => ({
   useFolderPermissions: () => ({ canEditDocs }),
@@ -145,6 +154,9 @@ vi.mock('@/components/editor/EditorShell', () => ({
     focusBlock,
     focusKey,
     tags,
+    commentsOpen,
+    commentCount,
+    onToggleComments,
     detailsOpen,
     onToggleDetails,
     onArchive,
@@ -156,6 +168,9 @@ vi.mock('@/components/editor/EditorShell', () => ({
     imageContextId?: string | null;
     onAddImages?: unknown;
     tags?: React.ReactNode;
+    commentsOpen?: boolean;
+    commentCount?: number;
+    onToggleComments?: () => void;
     detailsOpen?: boolean;
     onToggleDetails?: () => void;
     onArchive?: () => void;
@@ -187,6 +202,9 @@ vi.mock('@/components/editor/EditorShell', () => ({
       {isLoading ? 'Loading document...' : documentName}
       {notice}
       {tags}
+      <button aria-pressed={!!commentsOpen} onClick={onToggleComments}>
+        Comments {commentCount}
+      </button>
       {onToggleDetails && (
         <button aria-pressed={!!detailsOpen} onClick={onToggleDetails}>
           Details
@@ -234,6 +252,7 @@ beforeEach(() => {
   online = true;
   lgUp = true;
   localStorage.clear();
+  listComments.mockResolvedValue([]);
   archive.mockResolvedValue(undefined);
   unarchive.mockResolvedValue(undefined);
   addTag.mockResolvedValue(undefined);
@@ -676,5 +695,38 @@ describe('DocumentEditor', () => {
       );
       await waitFor(() => expect(banner()).toBeTruthy());
     });
+  });
+});
+
+describe('DocumentEditor comments', () => {
+  const editor = () => <DocumentEditor folderId="f" docId="doc-1" onClose={() => {}} onDeleted={() => {}} />;
+  afterEach(() => {
+    location = { pathname: '/app/ns/f/f/d/doc-1', hash: '', key: 'nav-1' };
+  });
+
+  it('counts them on the toggle, and shows them in place of the details', async () => {
+    listComments.mockResolvedValue([
+      { id: 'c1', author: 'bob', docId: 'doc-1', body: 'Hi', createdAt: '1' },
+      { id: 'c2', author: 'bob', docId: 'doc-1', body: 'Ho', createdAt: '2' },
+    ]);
+    render(editor());
+    const toggle = await screen.findByRole('button', { name: 'Comments 2' });
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByTestId('details')).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(screen.getByTestId('comments').dataset.sheet).toBe('false');
+    expect(screen.queryByTestId('details')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.queryByTestId('comments')).toBeNull();
+    expect(screen.getByTestId('details')).toBeTruthy();
+  });
+
+  it('opens with them on a #comments link, as a sheet on a phone', async () => {
+    lgUp = false;
+    location = { ...location, hash: '#comments' };
+    render(editor());
+    expect((await screen.findByTestId('comments')).dataset.sheet).toBe('true');
+    fireEvent.click(screen.getByText('Close comments'));
+    expect(screen.queryByTestId('comments')).toBeNull();
   });
 });

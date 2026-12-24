@@ -57,7 +57,7 @@ const UserList = styled.div`
   }
   ::-webkit-scrollbar-thumb {
     background-color: var(--glass-line-strong);
-    border-radius: 10px;
+    border-radius: 8px;
   }
   ::-webkit-scrollbar-thumb:hover {
     background-color: var(--glass-line-strong);
@@ -70,7 +70,7 @@ const UserList = styled.div`
   }
   html::-webkit-scrollbar-thumb {
     background-color: var(--glass-line-strong);
-    border-radius: 10px;
+    border-radius: 8px;
   }
   html::-webkit-scrollbar-thumb:hover {
     background-color: var(--glass-line-strong);

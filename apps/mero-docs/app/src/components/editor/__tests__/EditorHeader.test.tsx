@@ -32,6 +32,19 @@ describe('EditorHeader back button', () => {
   });
 });
 
+describe('EditorHeader comments', () => {
+  it('toggles them, with their count once there are any', () => {
+    const onToggleComments = vi.fn();
+    const { rerender } = render(<EditorHeader documentName="Plan" onToggleComments={onToggleComments} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Comments' }));
+    expect(onToggleComments).toHaveBeenCalledTimes(1);
+    rerender(<EditorHeader documentName="Plan" onToggleComments={onToggleComments} commentCount={3} commentsOpen />);
+    const button = screen.getByRole('button', { name: 'Comments, 3' });
+    expect(button.textContent).toBe('3');
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+  });
+});
+
 describe('EditorHeader copy link', () => {
   it('copies from a labelled button', () => {
     const onCopyLink = vi.fn();

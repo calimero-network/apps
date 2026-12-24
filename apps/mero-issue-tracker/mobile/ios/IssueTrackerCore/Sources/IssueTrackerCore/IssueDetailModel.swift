@@ -1,13 +1,15 @@
 import Foundation
 
-/// The Edit sheet's four sections.
+/// The Edit sheet's title and text. Only the title is needed.
 public struct SectionsDraft: Equatable, Sendable {
+    public var title: String
     public var summary: String
     public var impact: String
     public var repro: String
     public var resolution: String
 
-    public init(summary: String, impact: String, repro: String, resolution: String) {
+    public init(title: String, summary: String, impact: String, repro: String, resolution: String) {
+        self.title = title
         self.summary = summary
         self.impact = impact
         self.repro = repro
@@ -15,15 +17,17 @@ public struct SectionsDraft: Equatable, Sendable {
     }
 
     public init(_ issue: IssueView) {
-        self.init(summary: issue.summary, impact: issue.impact, repro: issue.repro, resolution: issue.resolutionCriteria)
+        self.init(
+            title: issue.title, summary: issue.summary, impact: issue.impact, repro: issue.repro,
+            resolution: issue.resolutionCriteria)
     }
 
     public var isValid: Bool {
-        [summary, impact, repro, resolution].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 
-/// One issue: its four sections, properties, comment thread, and every write on it.
+/// One issue: what it says, its properties, comment thread, and every write on it.
 @MainActor
 public final class IssueDetailModel: ObservableObject {
     @Published public private(set) var issue: IssueView?
@@ -76,6 +80,17 @@ public final class IssueDetailModel: ObservableObject {
         await perform { try await $0.setStatus(issueId: self.issueId, status: status) }
     }
 
+    public func setKind(_ kind: String) async {
+        guard kind != issue?.kind else { return }
+        await perform { try await $0.setKind(issueId: self.issueId, kind: kind) }
+    }
+
+    /// `YYYY-MM-DD`, or nil for no due date.
+    public func setDue(_ due: String?) async {
+        guard due != issue?.due else { return }
+        await perform { try await $0.setDue(issueId: self.issueId, due: due) }
+    }
+
     public func setPriority(_ priority: String) async {
         guard priority != issue?.priority else { return }
         await perform { try await $0.setPriority(issueId: self.issueId, priority: priority) }
@@ -118,17 +133,18 @@ public final class IssueDetailModel: ObservableObject {
         await perform { try await $0.deleteComment(commentId: commentId) }
     }
 
-    /// Save the sections that changed (`set_summary`, `set_impact`, `set_repro`, `set_resolution_criteria`).
+    /// Save the title and the text that changed; text left empty is cleared.
     @discardableResult
     public func saveSections(_ draft: SectionsDraft) async -> Bool {
         guard let issue else { return false }
         guard draft.isValid else {
-            notice = "All four sections are required."
+            notice = "Give the issue a title."
             return false
         }
         func t(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
         let id = issueId
         return await perform { client in
+            if t(draft.title) != issue.title { try await client.setTitle(issueId: id, title: t(draft.title)) }
             if t(draft.summary) != issue.summary { try await client.setSummary(issueId: id, summary: t(draft.summary)) }
             if t(draft.impact) != issue.impact { try await client.setImpact(issueId: id, impact: t(draft.impact)) }
             if t(draft.repro) != issue.repro { try await client.setRepro(issueId: id, repro: t(draft.repro)) }
@@ -153,8 +169,8 @@ public final class IssueDetailModel: ObservableObject {
         }
     }
 
-    public func fixPrompt(repoURL: String?) -> String? {
-        issue.map { TrackerFormat.fixPrompt($0, repoURL: repoURL) }
+    public func prompt(link: String?) -> String? {
+        issue.map { TrackerFormat.prompt($0, link: link) }
     }
 
     @discardableResult

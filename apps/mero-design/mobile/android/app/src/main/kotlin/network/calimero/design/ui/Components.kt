@@ -2,7 +2,6 @@ package network.calimero.design.ui
 
 import android.content.Context
 import android.content.Intent
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -31,30 +29,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import network.calimero.design.R
 import network.calimero.design.core.DesignFormat
-
-/** The app mark: the web app's icon (a lime curve between two handles). */
-@Composable
-fun AppMark(size: Dp = 56.dp) {
-    Image(
-        painter = painterResource(R.mipmap.ic_launcher),
-        contentDescription = null,
-        modifier = Modifier.size(size).clip(RoundedCornerShape(size * 0.24f)),
-    )
-}
 
 /** A round initials avatar in the member's colour. */
 @Composable
@@ -160,7 +144,7 @@ fun DetailsDisclosure(
                     rows.forEach { (label, value) ->
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(label, style = DesignTheme.body(12, FontWeight.Medium, DesignTheme.muted))
-                            Text(value, style = DesignTheme.body(12).copy(fontFamily = FontFamily.Monospace))
+                            Text(value, style = DesignTheme.body(12).copy(fontFamily = Brand.mono))
                         }
                     }
                 }

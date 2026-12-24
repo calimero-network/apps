@@ -47,7 +47,7 @@ const ChannelListItem = styled.div<{
   justify-content: ${(props) => (props.$isCollapsed ? "center" : "space-between")};
   align-items: center;
   padding: 0.45rem ${(props) => (props.$isCollapsed ? "0" : "0.625rem")};
-  border-radius: 11px;
+  border-radius: 8px;
   cursor: pointer;
   margin-bottom: 2px;
   position: relative;

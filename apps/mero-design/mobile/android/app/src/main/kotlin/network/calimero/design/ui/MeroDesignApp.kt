@@ -61,7 +61,7 @@ fun MeroDesignApp(
             AlertDialog(
                 onDismissRequest = { vm.dismissInvitation() },
                 title = { Text(invitation?.name?.let { "Join $it?" } ?: "Join this team?") },
-                text = { Text("You were invited to a team on Hyperfeed Design. Its boards show up here once you join.") },
+                text = { Text("You were invited to a team on Calimero Design. Its boards show up here once you join.") },
                 confirmButton = {
                     TextButton(onClick = {
                         joining = true
@@ -166,7 +166,7 @@ fun Splash(
 ) {
     Box(Modifier.fillMaxSize().background(DesignTheme.ground), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            AppMark(52.dp)
+            BrandMark(52.dp)
             CircularProgressIndicator(color = DesignTheme.ink, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
             Text(text, style = DesignTheme.body(14, color = DesignTheme.muted))
             actions()

@@ -223,7 +223,7 @@ describe("FeedView", () => {
       { ...noRow, id: "s1", chain: "s1", kind: "action", app: "issue-tracker", method: "set_summary", status: "pending", needs_you: true, title: "set summary in issue-tracker", at, chain_at: at },
     ];
     render(<FeedView feed={staticFeed(items)} query="" />);
-    expect(await rowFor(/Set the summary in Issue Tracker/i)).toBeInTheDocument();
+    expect(await rowFor(/Set the summary in Issues/i)).toBeInTheDocument();
   });
 
   it("titles a command in one line and folds the command behind Details", async () => {
@@ -246,7 +246,7 @@ describe("FeedView", () => {
     expect(details).toHaveTextContent("cargo mero bundle");
     expect(within(row).queryByText(command, { selector: "p" })).not.toBeInTheDocument();
     // An older row titled with the bare method is said in plain words.
-    expect(await rowFor(/Set the summary in Issue Tracker/i)).toBeInTheDocument();
+    expect(await rowFor(/Set the summary in Issues/i)).toBeInTheDocument();
   });
 
   it("leads the #launch chain with the NDA; once approved, the next thing in the chain leads", async () => {
@@ -788,10 +788,10 @@ describe("FeedView", () => {
         name: "Linked",
       });
     await act(async () => {
-      fireEvent.click(within(await linkedNow()).getByRole("button", { name: "Open Sync bug in Issue Tracker" }));
+      fireEvent.click(within(await linkedNow()).getByRole("button", { name: "Open Sync bug in Issues" }));
     });
     expect(opened).toEqual(["issue-tracker:repo"]);
-    expect(await screen.findByRole("complementary", { name: /Issue Tracker/ })).toBeInTheDocument();
+    expect(await screen.findByRole("complementary", { name: /Issues/ })).toBeInTheDocument();
 
     // Linked by hand from its address, and taken off again.
     let linked2 = await linkedNow();

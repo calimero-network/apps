@@ -44,7 +44,7 @@ final class FakeTracker: @unchecked Sendable {
         createdAt: UInt64 = 1_700_000_000_000
     ) -> IssueView {
         IssueView(
-            id: id, title: title, summary: "S", impact: "I", repro: "R", resolutionCriteria: "C", status: status,
+            id: id, kind: "Bug", title: title, summary: "S", impact: "I", repro: "R", resolutionCriteria: "C", status: status,
             priority: priority, assignee: assignee, labels: labels, createdBy: createdBy, createdAt: createdAt)
     }
 
@@ -62,22 +62,26 @@ final class FakeTracker: @unchecked Sendable {
                 guard let issue = issues[ctx]?[s("issueId")] else { throw TrackerError.message("issue not found") }
                 let thread = (comments[ctx] ?? []).filter { $0.issueId == issue.id }
                 return try enc.encode(IssueDetail(issue: issue, comments: thread))
-            case "getRepoInfo":
-                return try enc.encode(RepoInfo(repoUrl: repoURLs[ctx] ?? ""))
-            case "setRepoUrl":
+            case "getProject":
+                return try enc.encode(Project(link: repoURLs[ctx] ?? ""))
+            case "setLink":
                 repoURLs[ctx] = s("url")
             case "createIssue":
                 next += 1
                 let id = "issue-17000000000\(next)-abcdef\(next)"
                 issues[ctx, default: [:]][id] = IssueView(
-                    id: id, title: s("title"), summary: s("summary"), impact: s("impact"), repro: s("repro"),
+                    id: id, kind: s("kind"), title: s("title"), summary: s("summary"), impact: s("impact"), repro: s("repro"),
                     resolutionCriteria: s("resolutionCriteria"), status: "Open", priority: s("priority"),
-                    assignee: nil, labels: (args["labels"] as? [String] ?? []).sorted(), createdBy: account,
+                    assignee: args["assignee"] as? String, due: args["due"] as? String,
+                    labels: (args["labels"] as? [String] ?? []).sorted(), createdBy: account,
                     createdAt: 1_700_000_000_000 + UInt64(next))
                 return try enc.encode(id)
             case "setStatus": update(ctx, s("issueId")) { $0.status = s("status") }
             case "setPriority": update(ctx, s("issueId")) { $0.priority = s("priority") }
             case "setAssignee": update(ctx, s("issueId")) { $0.assignee = args["assignee"] as? String }
+            case "setTitle": update(ctx, s("issueId")) { $0.title = s("title") }
+            case "setKind": update(ctx, s("issueId")) { $0.kind = s("kind") }
+            case "setDue": update(ctx, s("issueId")) { $0.due = args["due"] as? String }
             case "setSummary": update(ctx, s("issueId")) { $0.summary = s("summary") }
             case "setImpact": update(ctx, s("issueId")) { $0.impact = s("impact") }
             case "setRepro": update(ctx, s("issueId")) { $0.repro = s("repro") }

@@ -14,7 +14,7 @@
  *    you still reach it (see `lib/lastWorkspace`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { otherOrgs, targetKey, type OtherOrg } from '@calimero-apps/connect';
+import { openAtPending, otherOrgs, takeOpenAt, targetKey, type OtherOrg } from '@calimero-apps/connect';
 import { useInstanceRelease } from '@calimero-apps/passkey';
 import { describeError } from '../utils/errors';
 import { APP_DISPLAY_NAME } from '../config';
@@ -75,6 +75,8 @@ export interface UseWorkspaceReturn {
   namespacesFailed: boolean;
   retryNamespaces: () => void;
   openWorkspace: (contextId: string) => void;
+  /** The place Hyperfeed pointed at is in no spreadsheet this account reaches. */
+  openAtMissing: boolean;
   /** No workspace holds a spreadsheet yet: the first one needs a workspace the node approves (the shared dialog). */
   needsWorkspace: boolean;
   /** Creates a spreadsheet in the workspace, or in `made`, a workspace the dialog just created. */
@@ -115,7 +117,8 @@ export function useWorkspace(): UseWorkspaceReturn {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [pendingInitName, setPendingInitName] = useState<string | null>(null);
-  const [resumeSettled, setResumeSettled] = useState(() => !readLastWorkspace(memoryKey).contextId);
+  const [resumeSettled, setResumeSettled] = useState(() => !readLastWorkspace(memoryKey).contextId && !openAtPending());
+  const [openAtMissing, setOpenAtMissing] = useState(false);
 
   const refresh = useCallback(async () => {
     setListing(true);
@@ -250,7 +253,8 @@ export function useWorkspace(): UseWorkspaceReturn {
   );
 
   // Reopen the spreadsheet open before the reload, once the cluster has
-  // answered and only if this account still reaches it.
+  // answered and only if this account still reaches it. A place Hyperfeed
+  // pointed at comes first; the page then goes to the item in it.
   useEffect(() => {
     if (resumeSettled) return;
     if (contextId) {
@@ -259,11 +263,23 @@ export function useWorkspace(): UseWorkspaceReturn {
     }
     if (!listed) return;
     setResumeSettled(true);
+    const at = openAtPending();
+    if (at) {
+      const found = instances.find((a) => a.appId === at.app);
+      if (found) {
+        setJoinedNsId(found.org);
+        openWorkspace(found.appId);
+      } else {
+        takeOpenAt();
+        setOpenAtMissing(true);
+      }
+      return;
+    }
     const target = pickResume(namespaceId, workspaces.map((w) => w.contextId), remembered);
     if (target) openWorkspace(target);
     else if (namespaceId === remembered.namespaceId) forgetLastSpreadsheet(memoryKey);
     else forgetLastWorkspace(memoryKey);
-  }, [resumeSettled, contextId, listed, namespaceId, workspaces, remembered, openWorkspace, memoryKey]);
+  }, [resumeSettled, contextId, listed, instances, namespaceId, workspaces, remembered, openWorkspace, memoryKey]);
 
   // Remember what is open, paired with its workspace once that lists it.
   useEffect(() => {
@@ -289,6 +305,7 @@ export function useWorkspace(): UseWorkspaceReturn {
     namespacesFailed: !!listError && !listing,
     retryNamespaces: () => void refresh(),
     openWorkspace,
+    openAtMissing,
     createWorkspace,
     pendingInitName,
     clearPendingInit,
