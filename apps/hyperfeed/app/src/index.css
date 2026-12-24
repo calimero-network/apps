@@ -4902,6 +4902,22 @@ select {
   margin: 0;
 }
 
+.add-apps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 4px 12px;
+  margin: 12px 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.add-apps label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
 /* The offer of Hyperfeed's own recommendations, above the cards. */
 .brief-ai {
   display: flex;

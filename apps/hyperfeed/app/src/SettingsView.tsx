@@ -741,8 +741,8 @@ function PhoneAlerts({ feed }: { feed: Feed }) {
 /**
  * Agents with accounts of their own: a cloud agent is a member of the contexts
  * you invite it to, writing there under its own name. To work this feed it must
- * be added here, under the name it reports in with, and invited to the feed's
- * context. It then does the agent's side of the feed and nothing that decides
+ * be added here, under the name it reports in with, and put on the feed's
+ * team, which is closed to everyone else in the organization. It then does the agent's side of the feed and nothing that decides
  * for you; the drafts it writes for you to send, you send.
  */
 export function AgentAccounts({ feed }: { feed: Feed }) {
@@ -761,7 +761,7 @@ export function AgentAccounts({ feed }: { feed: Feed }) {
       <h2 id="h-agent-accounts">Cloud agents</h2>
       <p className="muted">
         A cloud agent has an account of its own: what it does in your apps carries its name, not yours. Add it here with
-        the account id its page shows, then invite it to this feed and to the contexts it should work in. It drafts
+        the account id its page shows, then add it to this feed's team and to the apps it should work in. It drafts
         messages for you to send, and does the rest itself where you let it.
       </p>
       {accounts.length === 0 ? (

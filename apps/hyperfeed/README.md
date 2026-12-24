@@ -188,6 +188,11 @@ and replies on your boards), Sign (documents to sign, and yours once everyone ha
 responses, for the team) and Pass (devices asking to open a vault, your role; never anything about a
 secret) can be connected, in **Settings → Connected apps**.
 
+- **Adding.** Add apps puts the ones you pick in the feed's organization, all with one approval on the
+  node's page ([`addApps.ts`](app/src/addApps.ts); it needs a node that knows
+  [`addApps`](https://calimero-network.github.io/core/protocol/consent-page/#moderation-and-settings)).
+  Each app then lists that organization by itself. The people you later invite to those apps cannot
+  open your feed: it is on a closed team of its own.
 - **Connecting.** Connect opens the app's own page. The two pages find each other by origin
   ([`feedLink.ts`](../../packages/connect/src/feedLink.ts)), you confirm there, and the app calls
   `connectFeed` on every channel, project, pipeline or other instance you have in the feed's organization. No link carries the
@@ -378,7 +383,7 @@ inside a struct argument or a result keep the contract's snake_case (`{ input: {
 is `422 APP_ERROR` with `{ code: "Invalid" | "Forbidden", fields: { message } }`, `message` being
 the contract's sentence (`not allowed: your agent is off in crm`). Every event goes to everyone the
 feed reaches. Every write must come from the feed's owner, or from an agent account the owner
-added (`addAgentAccount`) and invited into the feed's organization, which makes only the agent's
+added (`addAgentAccount`) and put on the feed's team, which makes only the agent's
 side and speaks only as the name it was added under; anyone else is `Forbidden`.
 
 **The agent's methods**
@@ -657,7 +662,7 @@ pnpm -F hyperfeed lint typecheck test build
 
 `pnpm dev:local hyperfeed` needs `merod` at the root `Cargo.toml`'s `component-core-tag` (see
 [docs/COMPONENT-APPS.md](../../docs/COMPONENT-APPS.md)). Sign up in the browser with a passkey,
-then "Create my feed" makes the feed: an app instance in an organization of its own. `/demo` needs
+then "Create my feed" makes the feed: an app instance in a new organization, on a closed team that holds only you. `/demo` needs
 nothing. The production frontend is the one packed into the bundle (`frontend-dir`), which the
 cluster serves from the package's own origin; its build needs `VITE_CALIMERO_CLUSTER` and
 `VITE_CALIMERO_MIN_RELEASE` (`app/.env.example`).
@@ -677,12 +682,12 @@ component SDK. What a client sees differently:
 | Errors | a string (`FunctionCallError`) | `{ code: "Invalid" \| "Forbidden", fields: { message } }`, the same message; owner/agent refusals are `Forbidden` |
 | Events | the same 22 events and fields | unchanged; sent to everyone the feed reaches (`Audience::All`), guests included |
 | Owner | the context's creator, stored | the app's owner (`env::app_owner()`); `settings.owner` is that account |
-| Who may write | the owner's node identity (any device), agent accounts added | the owner (any device or API key), agent accounts added and invited into the feed's organization; org members and guests not added are `Forbidden`, outsiders `404`, anonymous `401` |
+| Who may write | the owner's node identity (any device), agent accounts added | the owner (any device or API key), agent accounts added and put on the feed's team; anyone else the feed reaches is `Forbidden`, outsiders `404`, anonymous `401` |
 | Time | `env::time_now()` in ns, divided | ms, the log entry's time |
 | Ids | random bytes from the host | `env::random_bytes`, seeded per logged run |
 | Storage | 42 `UnorderedMap`s of mergeable records with last-writer-wins merges | 42 `UnorderedMap<String, _>` of plain records (one leader orders every write, so the merge rules are gone); whole-map reads page through 1,000 rows at a time. Every list inside a stored record is bounded and checked where it is written; a row's history keeps its first step and its latest 63 (v1 trimmed it this way only when merging copies, so a history could grow without bound on one node) |
 | Images | node blobs per context | the feed app's files: sent as the `image` call's byte body, read back with the `imageBytes` stream view; messages name them by id |
-| A feed | a context in a namespace of its own | an app instance in an organization of its own (`createOrg`, `createApp`); renaming sets its metadata's `name` |
+| A feed | a context in a namespace of its own | an app instance on a closed team of its own, in an organization your other apps may share (`createOrg`, `teamCreate`, `createApp`); renaming sets its metadata's `name` |
 | Notification keys | `<context>:<previous root>><root>:<index>` | `<app>:<event id>`, the id the cluster's log gave the event (stable across devices) |
 | The collector | subscribed to every context on the node | follows `client.events` of every other app the account reaches, from where it left off (the first time, from the app's current log index) |
 | Other apps (lens reads, answers, drafts) | `execute` with v1 names | `view`/`call` with the method and top-level argument names in camelCase; lenses keep v1 names |

@@ -1,4 +1,4 @@
-import type { CalimeroClient } from "@calimero-network/mero-js";
+import type { CalimeroClient, ConsentRequest } from "@calimero-network/mero-js";
 import { passkeyConfirm, type PasskeyProvider } from "@calimero-network/mero-js";
 import { getOrgAll, isFrontendBound, type ClientRoutes } from "@calimero-apps/connect";
 import { confirmConsentHandoff } from "@calimero-apps/passkey";
@@ -168,29 +168,31 @@ export async function allowReplies(
     await client.apps.delegate({ app: feed, target }, { confirm: passkeyConfirm(passkey()) });
     return true;
   }
+  return approveInWindow(client, { kind: "delegate", subject: { app: feed, target } }, `Answer in ${connection.name || "this app"} as you`);
+}
+
+/** Asks for `request` on the node's approval page, in a window of its own; whether you approved it. `action` says what it is. */
+export async function approveInWindow(
+  client: ClientRoutes<{ consent: "pageResult" }> & Pick<CalimeroClient, "openConsentPage" | "waitForConsent">,
+  request: { kind: string; subject: object },
+  action: string,
+): Promise<boolean> {
   let went = false;
   let page: Window | null = null;
+  const returnTo = new URL(nodeBasename(), window.location.origin).toString();
   const started = await client.openConsentPage(
-    {
-      kind: "delegate",
-      subject: { app: feed, target },
-      returnTo: new URL(nodeBasename(), window.location.origin).toString(),
-    },
+    // mero-js's types trail the kinds the node takes.
+    { ...request, returnTo } as unknown as ConsentRequest,
     {
       // Your click on Continue is what lets the window open.
-      confirm: async (s) =>
-        (went = await confirmConsentHandoff({
-          code: s.code ?? "",
-          appName: "Hyperfeed",
-          action: `Answer in ${connection.name || "this app"} as you`,
-        })),
+      confirm: async (s) => (went = await confirmConsentHandoff({ code: s.code ?? "", appName: "Hyperfeed", action })),
       navigate: (url) => {
         page = window.open(url, "hyperfeed-consent", POPUP);
       },
     },
   );
   if (!went) return false;
-  if (!page) throw new Error("Your browser blocked the approval window. Allow windows from Hyperfeed and send again.");
+  if (!page) throw new Error("Your browser blocked the approval window. Allow windows from Hyperfeed and try again.");
   const closed = new AbortController();
   const watch = setInterval(() => (page as Window).closed && closed.abort(), POLL_MS);
   try {

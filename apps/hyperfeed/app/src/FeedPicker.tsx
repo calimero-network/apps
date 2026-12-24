@@ -391,8 +391,8 @@ export function FeedSwitcher({ current }: { current: string }) {
 /**
  * Open your feed, or make it.
  *
- * A feed is personal: usually there is exactly one, an app instance in an
- * organization of its own that only the cloud agents you add are invited to.
+ * A feed is personal: usually there is exactly one, an app instance only you
+ * and the cloud agents you add reach.
  */
 export function FeedPicker() {
   const { feeds, loading, error, refetch } = useFeeds();

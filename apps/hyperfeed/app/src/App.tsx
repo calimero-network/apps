@@ -26,6 +26,7 @@ import LandingPage from "./pages/landing/LandingPage";
 import DocsPage from "./pages/landing/DocsPage";
 import { BrandLockup } from "./brand";
 import { AppLauncher } from "./AppLauncher";
+import { appKeyForPackage } from "./apps";
 import { nodeBasename } from "./served";
 
 /**
@@ -132,9 +133,10 @@ function NodeFeedApp({
   const navigate = useNavigate();
   const launcher = (
     <AppLauncher
-      installed={node.installed}
+      installed={node.installed && [...node.installed, ...(connected?.added ?? []).map((p) => appKeyForPackage(p, ""))]}
       href={home}
-      onInstall={node.install ? () => navigate("/settings/controls") : undefined}
+      onInstall={connected?.add ? () => navigate("/settings/apps") : undefined}
+      addable={(app) => Boolean(connected?.pageOf(app))}
     />
   );
   const watching =
