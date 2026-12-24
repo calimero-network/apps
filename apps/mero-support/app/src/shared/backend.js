@@ -44,8 +44,7 @@ async function wrap(p) {
 // The cluster this build talks to (see the top), a client for it with the node shield, and the
 // agent's stored session (session.ts).
 async function meroClient() {
-  const c = await connect();
-  return { m: { browserPasskey, passkeyConfirm }, ...c };
+  return connect();
 }
 
 // ---------------------------------------------------------------- visitors (the widget)
@@ -192,9 +191,28 @@ function devAgent() {
 }
 
 async function clusterAgent() {
-  const { m, client, sessions, restored } = await meroClient();
+  const { client, sessions, restored } = await meroClient();
+  return clusterAgentOf(client, { restored, sync: () => sessions.sync(client), clear: () => sessions.clear() });
+}
+
+/**
+ * The console's backend on a client the page already signed in (the React console: the shared
+ * passkey session of `@calimero-apps/passkey` holds the client and its stored session). `me` is
+ * the signed-in account; `sync` keeps the stored session current after each request (refresh
+ * tokens are single-use). Answers the same object `agentBackend()` does on a cluster.
+ */
+export function agentBackendFor(client, { me: account = "", sync = () => {} } = {}) {
+  const be = clusterAgentOf(client, { restored: true, sync, clear: () => {} });
+  be.setMe(account);
+  return be;
+}
+
+function clusterAgentOf(client, sessions) {
+  const m = { browserPasskey, passkeyConfirm };
+  const { restored } = sessions;
   let desk = "", me = "";
-  const remember = (s) => { sessions.sync(client); return s; };
+  const remember = (s) => { sessions.sync(); return s; };
+  const synced = (p) => p.finally(() => { try { sessions.sync(); } catch { /* storage blocked */ } });
   const who = async () => {
     try { const r = await client.auth.me(); me = r.account || r.accountId || r.id || ""; } catch { me = client.session?.account || ""; }
     return me;
@@ -211,9 +229,10 @@ async function clusterAgent() {
     mode: "cluster",
     get me() { return me; },
     get desk() { return desk; },
+    setMe(account) { me = account || me; },
     async restore() {
       if (!restored) return false;
-      try { await who(); sessions.sync(client); return true; } catch { sessions.clear(); return false; }
+      try { await who(); sessions.sync(); return true; } catch { sessions.clear(); return false; }
     },
     async signIn() { remember(await wrap(client.signIn(m.browserPasskey()))); return who(); },
     async signUp(name, invite) { remember(await wrap(client.signUp(m.browserPasskey(), name, invite ? { invite } : {}))); return who(); },
@@ -226,8 +245,8 @@ async function clusterAgent() {
       return list.filter((a) => !a.package || a.package === PACKAGE).map((a) => a.appId || a.id || a.app).filter(Boolean);
     },
     use(d) { if (d !== desk) orgId = null; desk = d; },
-    view: (method, args = {}) => wrap(client.apps.view({ app: desk, method, args }).then((r) => r.result)),
-    call: (method, args = {}) => wrap(client.apps.call({ app: desk, method, args }).then((r) => r.result)),
+    view: (method, args = {}) => wrap(synced(client.apps.view({ app: desk, method, args })).then((r) => r.result)),
+    call: (method, args = {}) => wrap(synced(client.apps.call({ app: desk, method, args })).then((r) => r.result)),
     async upload(file) {
       const mime = file.type || "application/octet-stream";
       const r = await wrap(client.callWithBody(desk, "uploadFile", { name: file.name, mime }, file));

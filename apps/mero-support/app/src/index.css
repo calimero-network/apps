@@ -1,0 +1,90 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+/* ── App theme tokens: the fleet's light glass (@calimero-apps/glass). ──────
+   index.tsx imports glass.css first; everything here maps this app's own names
+   onto its `--glass-*` values, so components keep their names and only the
+   values move. Light is the default; `<html data-theme="dark">` (set by the
+   person's choice, see theme.ts) switches glass.css to smoked glass and the
+   dark block below follows it.
+   The landing page does NOT use these. */
+:root {
+  --glass-tint: #2b6be4;
+
+  /* The console's view tokens (`tokens` in theme.ts). */
+  --ms-bg: var(--glass-ground);
+  --ms-panel: var(--glass-surface-solid);
+  --ms-glass: var(--glass-surface);
+  --ms-raised: var(--glass-surface-solid);
+  --ms-raised2: var(--glass-sunken);
+  --ms-hover: var(--glass-sunken);
+  --ms-border: var(--glass-line);
+  --ms-border-strong: var(--glass-line-strong);
+  --ms-edge: var(--glass-edge);
+  --ms-text: var(--glass-ink);
+  --ms-text2: var(--glass-ink-2);
+  --ms-text3: var(--glass-muted);
+  --ms-accent: var(--glass-primary);
+  --ms-accent-hover: var(--glass-primary-hover);
+  --ms-accent-text: var(--glass-accent);
+  --ms-accent-dim: var(--glass-accent-tint);
+  --ms-accent-border: color-mix(in srgb, var(--glass-accent) 40%, transparent);
+  --ms-on-accent: var(--glass-on-primary);
+  --ms-scrim: rgba(19, 18, 21, 0.28);
+  --ms-urgent: var(--glass-bad-ink);
+  --ms-high: var(--glass-wait-ink);
+  --ms-medium: var(--glass-accent);
+  --ms-low: var(--glass-muted);
+  --ms-done: var(--glass-good-ink);
+  --ms-good-bg: var(--glass-good-bg);
+  --ms-bad-bg: var(--glass-bad-bg);
+  --ms-log-bg: var(--glass-sunken);
+  --ms-danger: var(--glass-bad-ink);
+  --ms-danger-border: color-mix(in srgb, var(--glass-bad-ink) 35%, transparent);
+  --ms-shadow: var(--glass-shadow);
+  --ms-shadow-float: var(--glass-shadow-float);
+  --ms-lane: var(--glass-sunken);
+  /* Solid content cards (the active nav item, the open conversation) on glass. */
+  --ms-shadow-card: var(--glass-shadow);
+  --ms-shadow-lift: var(--glass-shadow-float);
+  --ms-focus: var(--glass-accent-tint);
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --ms-accent-hover: var(--glass-primary-hover);
+  --ms-accent-dim: var(--glass-accent-tint);
+  --ms-accent-border: color-mix(in srgb, var(--glass-accent) 40%, transparent);
+  --ms-scrim: rgba(4, 6, 12, 0.6);
+  --ms-urgent: var(--glass-bad-ink);
+  --ms-high: var(--glass-wait-ink);
+  --ms-medium: var(--glass-accent);
+  --ms-done: var(--glass-good-ink);
+  --ms-danger-border: color-mix(in srgb, var(--glass-bad-ink) 35%, transparent);
+  --ms-shadow: var(--glass-shadow);
+  --ms-lane: var(--glass-sunken);
+  --ms-shadow-card: var(--glass-shadow);
+  --ms-shadow-lift: var(--glass-shadow-float);
+  --ms-focus: var(--glass-accent-tint);
+  color-scheme: dark;
+}
+
+body {
+  font-family: var(--glass-font);
+  background-color: var(--glass-ground);
+  background-image: var(--glass-fields);
+  background-attachment: fixed;
+  color: var(--glass-ink);
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
