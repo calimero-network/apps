@@ -1,0 +1,25 @@
+{
+  "name": "Calimero Support",
+  "short_name": "Calimero Support",
+  "description": "A confidential help desk for your website: live chat, tickets and a help center your host never reads.",
+  "display": "standalone",
+  "background_color": "#f6f6f2",
+  "theme_color": "#f6f6f2",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "id": "/",
+  "scope": "/",
+  "start_url": "/"
+}

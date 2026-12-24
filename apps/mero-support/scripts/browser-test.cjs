@@ -5,6 +5,12 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const SHOTS = process.env.SHOTS || require('os').tmpdir();
 // A small valid PNG (24x24, orange).
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAH0lEQVR4nGP4HyVPFcQwatCoQaMGjRo0atCoQQNvEACQl04uZAv52AAAAABJRU5ErkJggg==', 'base64');
+// The console's conversation rows, and its devserver sign-in: a desk and a development account.
+const ITEM = '[data-testid="conversation-item"]';
+async function signIn(page, account) {
+  await page.goto('http://127.0.0.1:7878/');
+  await page.evaluate((a) => { localStorage.setItem('support.desk', 'acme'); localStorage.setItem('support.account', a); }, account);
+}
 (async () => {
   const b = await chromium.launch();
   const errs = [];
@@ -55,13 +61,12 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAH0lEQVR
   await site.screenshot({ path: SHOTS + '/3_widget_sent.png' });
   // The agent in the console.
   const con = await (await b.newContext({ viewport: { width: 1400, height: 860 } })).newPage(); watch(con, 'console');
-  await con.goto('http://127.0.0.1:7878/console/');
-  await con.evaluate(() => localStorage.setItem('support.account', 'bob'));
-  await con.goto('http://127.0.0.1:7878/console/#/open');
-  await con.waitForSelector('.list .item', { timeout: 15000 });
-  const firstSubj = await con.textContent('.list .item .subj');
+  await signIn(con, 'bob');
+  await con.goto('http://127.0.0.1:7878/app/inbox/open');
+  await con.waitForSelector(ITEM, { timeout: 15000 });
+  const firstSubj = await con.textContent(ITEM + ' .subj');
   if (!firstSubj.includes('restore a single file')) throw new Error('the new chat is not at the top of the inbox');
-  await con.click('.list .item');
+  await con.click(ITEM);
   await con.waitForSelector('#reply');
   // Suggested answers from the knowledge base, for what the customer asked.
   await con.waitForSelector('.sugg .s', { timeout: 10000 });
@@ -73,33 +78,30 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAH0lEQVR
   console.log('  ok  the agent downloads it whole');
   // A second agent opens the same conversation: each sees the other through presence.
   const con2 = await (await b.newContext({ viewport: { width: 1400, height: 860 } })).newPage(); watch(con2, 'cy');
-  await con2.goto('http://127.0.0.1:7878/console/');
-  await con2.evaluate(() => localStorage.setItem('support.account', 'cy'));
+  await signIn(con2, 'cy');
   await con2.goto(con.url());
-  await con2.reload();  // the account is read at load: a hash change alone would keep the default
   await con2.waitForSelector('#reply', { timeout: 15000 });
-  await con.waitForSelector('#here:not([hidden]):has-text("cy")', { timeout: 15000 });
+  await con.waitForSelector('[data-testid="here"]:has-text("cy")', { timeout: 15000 });
   await con2.click('[data-tab="note"]');
   await con2.type('#reply', 'Checking the logs', { delay: 20 });
-  await con.waitForSelector('#here:has-text("writing a note")', { timeout: 15000 });
+  await con.waitForSelector('[data-testid="here"]:has-text("writing a note")', { timeout: 15000 });
   await con2.close();
   console.log('  ok  agents see who else has the conversation open, and who is writing a note (presence)');
   // The customer types; the agent sees it.
   await fr.type('#text', 'Also', { delay: 20 });
-  await con.waitForSelector('#typing:not([hidden])', { timeout: 10000 });
-  if (!(await con.textContent('#typing')).includes('typing')) throw new Error('no typing indicator in the console');
+  await con.waitForSelector('[data-testid="typing"]:has-text("typing")', { timeout: 10000 });
   console.log('  ok  the agent sees the customer typing');
   await fr.fill('#text', '');
   await con.type('#reply', 'Hi! Personal keeps 30 days of versions, so 3 months back is only on Team (90 days). Want me to upgrade you for a month free?', { delay: 2 });
   await fr.waitForSelector('#typing:not([hidden])', { timeout: 10000 });
   console.log('  ok  the customer sees the agent typing');
-  await con.click('.sugg [data-link]');
-  await con.setInputFiles('#attach', { name: 'plans.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 plans and retention') });
-  await con.waitForSelector('#files .chip');
+  await con.click('.sugg button:has-text("Send the article")');
+  await con.setInputFiles('[data-testid="attach"]', { name: 'plans.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 plans and retention') });
+  await con.waitForSelector('[data-testid="compose"] .files .chip');
   await con.screenshot({ path: SHOTS + '/4a_console_compose.png' });
-  await con.click('#send-pending');
+  await con.click('[data-testid="send-pending"]');
   await con.waitForTimeout(1200);
-  await con.click('[data-tab="note"]'); await con.fill('#reply', 'Offered a free month of Team; check with billing'); await con.click('#compose button[type=submit]');
+  await con.click('[data-tab="note"]'); await con.fill('#reply', 'Offered a free month of Team; check with billing'); await con.click('[data-testid="send"]');
   await con.waitForTimeout(800);
   await con.screenshot({ path: SHOTS + '/4_console_thread.png' });
   // The reply reaches the widget by polling; the note never does.
@@ -117,7 +119,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAH0lEQVR
   console.log('  ok  the agent\'s reply reaches the widget; the internal note does not');
   await site.screenshot({ path: SHOTS + '/5_widget_reply.png' });
   // Solve; the widget asks for a rating.
-  await con.fill('#reply', 'Done, enjoy!'); await con.click('[data-tab="reply"]'); await con.fill('#reply', 'Done, enjoy!'); await con.click('#send-solved');
+  await con.fill('#reply', 'Done, enjoy!'); await con.click('[data-tab="reply"]'); await con.fill('#reply', 'Done, enjoy!'); await con.click('[data-testid="send-solved"]');
   await fr.waitForSelector('[data-rate="good"]', { timeout: 10000 });
   await fr.click('[data-rate="good"]');
   await fr.waitForSelector('.note', { timeout: 10000 });
@@ -125,28 +127,27 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAH0lEQVR
   await site.screenshot({ path: SHOTS + '/6_widget_rated.png' });
   // Identity verification on the website: sign in, then the console shows a verified customer.
   await site.click('#account button'); await site.waitForTimeout(1500);
-  await con.goto('http://127.0.0.1:7878/console/#/reports'); await con.waitForSelector('.cards');
+  await con.goto('http://127.0.0.1:7878/app/reports'); await con.waitForSelector('text=Median first reply');
   await con.screenshot({ path: SHOTS + '/7_reports.png' });
-  await con.goto('http://127.0.0.1:7878/console/#/kb/1'); await con.waitForSelector('#af');
+  await con.goto('http://127.0.0.1:7878/app/kb/1'); await con.waitForSelector('[data-testid="kb-editor"]');
   await con.screenshot({ path: SHOTS + '/7b_kb.png' });
-  await con.goto('http://127.0.0.1:7878/console/#/settings'); await con.waitForSelector('#hf');
+  await con.goto('http://127.0.0.1:7878/app/settings'); await con.waitForSelector('#hours');
   await con.screenshot({ path: SHOTS + '/8_settings.png', fullPage: true });
-  await con.goto('http://127.0.0.1:7878/console/#/open'); await con.waitForSelector('.list .item');
-  const verified = await con.$$eval('.pill.verified', e => e.length);
+  await con.goto('http://127.0.0.1:7878/app/inbox/open'); await con.waitForSelector(ITEM);
+  await con.waitForTimeout(1500);
+  const verified = await con.$$eval(ITEM + ' .verified', e => e.length);
   if (verified < 1) throw new Error('no verified customer in the inbox');
   console.log('  ok  a signed-in website user shows as verified');
   // An admin makes the embed code (its token is shown once); a customer writes meanwhile. The
   // live refresh must not redraw Settings and take the code away.
   const adm = await (await b.newContext({ viewport: { width: 1400, height: 860 } })).newPage(); watch(adm, 'ada');
-  await adm.goto('http://127.0.0.1:7878/console/');
-  await adm.evaluate(() => localStorage.setItem('support.account', 'ada'));
-  await adm.reload();
-  await adm.goto('http://127.0.0.1:7878/console/#/settings'); await adm.waitForSelector('#mk:not([disabled])');
+  await signIn(adm, 'ada');
+  await adm.goto('http://127.0.0.1:7878/app/settings'); await adm.waitForSelector('#mk:not([disabled])');
   await adm.click('#mk');
-  await adm.waitForSelector('#embed pre', { timeout: 15000 });
+  await adm.waitForSelector('[data-testid="embed"] pre', { timeout: 15000 });
   await fr.fill('#text', 'One more thing'); await fr.click('#send button');
   await adm.waitForTimeout(2500);
-  if (!(await adm.$('#embed pre'))) throw new Error('a live refresh redrew Settings and took the embed code away');
+  if (!(await adm.$('[data-testid="embed"] pre'))) throw new Error('a live refresh redrew Settings and took the embed code away');
   await adm.close();
   console.log('  ok  the embed code stays on screen while customers write (Settings is not redrawn live)');
   // Mobile widget.

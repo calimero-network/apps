@@ -1220,4 +1220,68 @@ export const DOCS = {
       { title: 'No game server', body: 'Seed plus overrides is the entire world. Nobody hosts it.' },
     ],
   },
+
+  'mero-support': {
+    docs: [
+      {
+        id: 'concepts',
+        heading: 'The words, and what they mean here',
+        paragraphs: [
+          'A help desk is your support team and the inboxes it answers. Customers write in from the widget on your website; agents answer from the console.',
+        ],
+        concepts: [
+          { term: 'Organization', def: 'Your support team: the people who can be agents. Owners and admins change the desk’s settings and invite agents.' },
+          { term: 'Desk', def: 'One inbox, and one app in the organization: its conversations, knowledge base, widget and settings. Most teams need one; add another per product or language.' },
+          { term: 'Conversation', def: 'A live chat from the widget, or a ticket an agent opened for a customer who called or emailed. Open, pending (waiting for the customer), solved or closed.' },
+          { term: 'Internal note', def: 'A message in a conversation that only agents see. Customers never receive it.' },
+          { term: 'Public link', def: 'What the widget uses to reach the desk: it may call the customer methods only, and each visitor only ever sees their own conversations.' },
+          { term: 'First-response target', def: 'Minutes to the first reply, per priority. The inbox shows when a reply is due and flags breaches.' },
+        ],
+      },
+      {
+        id: 'start',
+        heading: 'Getting started',
+        steps: [
+          { title: 'Sign in', body: 'Press Sign in and use a passkey, or create an account with a new one.' },
+          { title: 'Create your help desk', body: 'Name the organization and yourself, approve it with your passkey, and its first desk opens.' },
+          { title: 'Put the widget on your website', body: 'In Settings, create a public link and paste the script tag it gives you before </body>.' },
+          { title: 'Answer', body: 'Mark yourself available. New chats arrive live, go round robin to available agents, and appear in the inbox with their customer and suggested answers.' },
+        ],
+      },
+      {
+        id: 'sharing',
+        heading: 'Working as a team',
+        paragraphs: [
+          'Invite agents with a link from the sidebar or the Agents page; they join with a passkey. Everyone in the organization works the same inbox.',
+          'Agents see who else has a conversation open and who is writing a reply or a note, so two people do not answer the same customer. Presence never enters the desk’s log.',
+          'Assign a conversation to anyone, or leave it unassigned for whoever is free. Saved replies insert common answers; the knowledge base suggests the rest.',
+        ],
+      },
+      {
+        id: 'storage',
+        heading: 'What is stored, and where',
+        bullets: [
+          'Conversations, messages, attachments, articles and settings, in one app per desk on attested Calimero nodes, which apply every change in one ordered log.',
+          'Visitors sign their requests with a key their browser keeps; the desk stores who they are, and identity verification marks signed-in customers your server vouched for.',
+          'The identity-verification secret is write-only: nobody reads it back.',
+          'Agents’ files reach customers only while bytes egress is on, which the desk’s owner or an admin switches with a passkey.',
+        ],
+      },
+      {
+        id: 'trouble',
+        heading: 'When something looks wrong',
+        concepts: [
+          { term: 'The widget says you are away', def: 'Nobody is marked available, or it is outside business hours. Customers can still write; the conversation waits in the inbox.' },
+          { term: 'Settings are greyed out', def: 'Only the organization’s owners and admins change the widget, hours, targets and identity verification. Every agent sets their own name.' },
+          { term: 'A customer cannot open a file', def: 'Bytes egress is off for the desk. Settings shows its state and, for the owner or an admin, the switch.' },
+        ],
+      },
+    ],
+    previewSteps: [
+      { title: 'A customer writes in', body: 'A chat from the widget appears in Open, live, with the customer’s name and the first line of what they asked.' },
+      { title: 'It routes itself', body: 'New chats go round robin to the agents marked available; the one it went to sees it under Mine.' },
+      { title: 'An answer is suggested', body: 'The knowledge base matched the customer’s words: one click puts the article in the reply as a draft.' },
+      { title: 'Solved, and rated', body: 'Send · solved closes the loop, and the customer rates the conversation from the widget.' },
+    ],
+  },
 };

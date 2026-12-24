@@ -87,5 +87,5 @@ bob.call("reply", id=k, body="We keep versions for 30 days on Personal and 90 da
 ken.call("rate", id=k, rating="bad", comment="I hoped for longer on Personal")
 
 print(f"seeded desk {DESK}: 5 conversations, {len(ARTICLES)} help-center articles, a public link, identity verification on")
-print(f"  agents:       {SERVER}/console/   (pick bob, cy or ada at the top right)")
+print(f"  agents:       {SERVER}/app   (sign in as bob, cy or ada)")
 print("  demo website: http://127.0.0.1:8080/  (the widget is the button in the corner)")

@@ -993,6 +993,33 @@ export const APPS = {
     ],
   },
 
+  'mero-support': {
+    displayName: 'Calimero Support',
+    // A component app (Calimero 1.0): sign-in is the app's own passkey modal,
+    // handed to the landing page as `onConnect`; there is no mero-react popup.
+    ownConnect: true,
+    // No Playwright: the console's suite is vitest, and the devserver is driven by hand.
+    e2eDir: null,
+    // Same light/dark key as the console (src/theme.ts), so the landing
+    // choice carries through sign-in.
+    themeStorageKey: 'mero-support:theme',
+    // Calimero 1.0 is reached from the browser (passkeys); no desktop node hand-off.
+    availability: 'web',
+    trust: ['No helpdesk vendor reads your tickets', 'Live chat, tickets and help center', 'Per desk, not per seat'],
+    explainer: [
+      'A customer support desk with what a support team uses every day: an inbox of live chats and tickets with assignment, status, priority and tags, internal notes, saved replies, a knowledge base that suggests answers, first-response targets, business hours and satisfaction ratings. Customers reach it through a chat widget on your website.',
+      'Each desk is an app in your organization, held on attested Calimero nodes. Your customers’ conversations are what a helpdesk vendor would otherwise keep a copy of; here nobody outside your team can read them, and the widget only ever shows a visitor their own conversations.',
+    ],
+    features: [
+      { icon: 'MessageCircle', title: 'Live chat and tickets', body: 'A widget for your website that chats in real time, with typing on both sides, files and a help center. Tickets from phone or email land in the same inbox.' },
+      { icon: 'Target', title: 'An inbox that routes itself', body: 'New chats go round robin to the agents who are available. Views for open, pending, yours and unassigned, with live counts, presence and collision warnings.' },
+      { icon: 'FileText', title: 'Answers that write themselves', body: 'Published articles are suggested to customers while they type, and to agents next to every conversation: use one as a draft or send the link.' },
+      { icon: 'Clock', title: 'Targets and hours', body: 'First-response targets per priority, with what is due and what is late flagged in the inbox. Business hours and an away message for the widget.' },
+      { icon: 'BarChart', title: 'Reports', body: 'Open and solved, median first reply and resolution, SLA breaches, satisfaction and load per agent, computed by the desk over its own data.' },
+      { icon: 'ShieldCheck', title: 'Private by construction', body: 'Conversations stay inside attested nodes for your organization. Identity verification marks signed-in customers, and files reach customers only if you switch it on.' },
+    ],
+  },
+
 };
 
 /**

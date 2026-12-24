@@ -1,15 +1,26 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Mero Support</title>
-    <link rel="icon" type="image/png" href="./icon-512.png" />
-    <!-- The package's entry: the agent console. A file, not a directory: a served frontend answers
-         a path it has no file for with this entry page. -->
-    <meta http-equiv="refresh" content="0; url=console/index.html" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Calimero Support</title>
+    <meta name="theme-color" content="#f6f6f2" />
+
+    <link rel="icon" href="./favicon.ico" sizes="48x48" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Calimero Support" />
+
+    <!-- Theme before first paint: light unless the person picked dark
+         (src/theme.ts owns the key and does the same at runtime). -->
+    <script src="./theme-init.js"></script>
   </head>
   <body>
-    <a href="console/index.html">Open the agent console</a>
+    <div id="root"></div>
+    <script type="module" src="./src/index.tsx"></script>
   </body>
 </html>

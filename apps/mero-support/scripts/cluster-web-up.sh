@@ -43,8 +43,8 @@ $ADA instance access "$APP" --grant org >/dev/null
 $ADA app egress "$APP" on --dev-passkey "$S/ada/dev-passkey.json" >/dev/null
 
 LABEL=$(python3 -c 'import base64,hashlib,sys; print(base64.b32encode(hashlib.sha256(b"calimero.app-host.v1\0"+sys.argv[1].encode()).digest()).decode().lower().rstrip("="))' "$PKG")
-SERVED="http://$LABEL.localhost:2501/app/$APP/console/index.html?app=$APP"
-CONSOLE="http://localhost:3000/console/index.html?app=$APP"
+SERVED="http://$LABEL.localhost:2501/app/$APP/?app=$APP"
+CONSOLE="http://localhost:3000/?app=$APP"
 curl -sf "http://$LABEL.localhost:2501/.well-known/calimero.json" -o "$S/well-known.json" || { echo "the cluster does not serve $PKG's frontend" >&2; exit 1; }
 
 say "public link and identity secret"

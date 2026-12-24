@@ -2680,19 +2680,52 @@ importers:
       '@calimero-apps/connect':
         specifier: workspace:*
         version: link:../../../packages/connect
+      '@calimero-apps/glass':
+        specifier: workspace:*
+        version: link:../../../packages/glass
+      '@calimero-apps/install':
+        specifier: workspace:*
+        version: link:../../../packages/install
+      '@calimero-apps/members':
+        specifier: workspace:*
+        version: link:../../../packages/members
+      '@calimero-apps/names':
+        specifier: workspace:*
+        version: link:../../../packages/names
+      '@calimero-apps/node-served':
+        specifier: workspace:*
+        version: link:../../../packages/node-served
       '@calimero-apps/passkey':
         specifier: workspace:*
         version: link:../../../packages/passkey
+      '@calimero-network/mero-design':
+        specifier: 'catalog:'
+        version: 1.0.0-rc.47(@floating-ui/dom@1.8.0)(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@calimero-network/mero-icons':
+        specifier: 'catalog:'
+        version: 1.0.0-rc.47(react@19.2.8)
       '@calimero-network/mero-js':
         specifier: catalog:component
         version: 1.0.0-rc.47
+      '@calimero-network/mero-react':
+        specifier: catalog:component
+        version: 1.0.0-rc.47(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: 'catalog:'
         version: 19.2.8
       react-dom:
         specifier: 'catalog:'
         version: 19.2.8(react@19.2.8)
+      react-router-dom:
+        specifier: 'catalog:'
+        version: 7.18.8(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      styled-components:
+        specifier: ^6.1.11
+        version: 6.5.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
     devDependencies:
+      '@calimero-apps/test-setup':
+        specifier: workspace:*
+        version: link:../../../packages/test-setup
       '@eslint/js':
         specifier: 'catalog:'
         version: 9.39.5
@@ -2708,9 +2741,21 @@ importers:
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.2.5(@types/react@19.2.18)
+      '@types/styled-components':
+        specifier: ^5.1.34
+        version: 5.1.36
+      '@vitejs/plugin-react':
+        specifier: 'catalog:'
+        version: 4.7.0(vite@6.4.6(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.103.1)(terser@5.51.4)(tsx@4.23.13))
       eslint:
         specifier: 'catalog:'
         version: 9.39.5(jiti@2.7.0)
+      eslint-plugin-react-hooks:
+        specifier: 'catalog:'
+        version: 5.2.0(eslint@9.39.5(jiti@2.7.0))
+      eslint-plugin-react-refresh:
+        specifier: 'catalog:'
+        version: 0.4.26(eslint@9.39.5(jiti@2.7.0))
       globals:
         specifier: 'catalog:'
         version: 16.5.0
