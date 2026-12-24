@@ -4910,6 +4910,9 @@ select {
   padding: 0;
   list-style: none;
 }
+.add-apps-go {
+  align-self: flex-start;
+}
 .add-apps label {
   display: flex;
   align-items: center;

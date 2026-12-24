@@ -36,7 +36,7 @@ export function NewFeedDialog() {
       defaultSelfName={lastUsedName()}
       open={open}
       onClose={closeNewFeed}
-      onCreated={(made) => void finishNewFeed(live, made)}
+      onCreated={(made) => void finishNewFeed(live, made, passkey())}
       labels={LABELS}
     />
   );

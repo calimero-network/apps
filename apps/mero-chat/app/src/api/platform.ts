@@ -301,12 +301,24 @@ export async function myOrgs(): Promise<Array<{ orgId: string; name: string; rol
 }
 
 /**
- * The workspaces: the orgs this account is in that hold a chat instance. An
+ * The workspaces: the orgs this account is in that hold a chat instance, or
+ * that Chat was added to and no one opened yet ({@link awaitsGeneral}). An
  * org made for another app (a Mero Blocks world) is not one, and is offered
  * only through "Connect to an existing organization" ({@link otherChatOrgs}).
  */
 export function chatOrgs(): Promise<Array<{ orgId: string; name: string; role: string }>> {
-  return cached("orgs:chat", () => run((c) => orgsWithApp(c, chatSource())));
+  return cached("orgs:chat", () => run((c) => orgsWithApp(c, chatSource(), { marked: true })));
+}
+
+/**
+ * Whether Chat was added to `org` (from Hyperfeed, say) and holds no channel
+ * yet, and this account owns or administers it: they make #general by opening
+ * it. Anyone else may just not see the channels it has.
+ */
+export async function awaitsGeneral(org: string): Promise<boolean> {
+  const role = (await chatOrgs()).find((o) => o.orgId === org)?.role ?? "";
+  if (!ORG_ADMIN.has(role)) return false;
+  return !(await run((c) => orgsWithApp(c, chatSource()))).some((o) => o.orgId === org);
 }
 
 /** The account's other orgs where chat may be added, with what each holds. */

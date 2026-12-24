@@ -281,6 +281,12 @@ export default function NamespaceEntryPopup({ isAuthenticated, isConfigSet, onLo
     setError("");
 
     try {
+      if (await api.current.awaitsGeneral(namespaceId)) await createChannel(namespaceId, GENERAL_CHANNEL, true);
+    } catch {
+      // The workspace opens without it, and a channel can be made there.
+    }
+
+    try {
       const storedIdentity = getGroupMemberIdentity(namespaceId);
       const res = await api.current.resolveCurrentMemberIdentity(namespaceId, storedIdentity);
 

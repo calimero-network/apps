@@ -50,7 +50,7 @@ describe("Settings → Add apps", () => {
   const pages = { "com.calimero.chat": "https://chat.test/", "com.calimero.mero-crm": "https://crm.test/", "com.calimero.mero-sign": "https://sign.test/" };
 
   it("adds the apps you pick with one approval, and offers none you have", async () => {
-    const add = vi.fn(async () => {});
+    const add = vi.fn(async () => "You are not an admin there.");
     render(<ConnectedAppsSection apps={apps({ pages, added: ["com.calimero.mero-sign"], add })} />);
     const section = within(screen.getByRole("region", { name: "Add apps" }));
     expect(section.queryByRole("checkbox", { name: /Sign/ })).toBeNull();
@@ -59,7 +59,7 @@ describe("Settings → Add apps", () => {
     fireEvent.click(section.getByRole("checkbox", { name: /CRM/ }));
     fireEvent.click(section.getByRole("button", { name: "Add 2 apps" }));
     expect(add).toHaveBeenCalledWith(["com.calimero.chat", "com.calimero.mero-crm"]);
-    await section.findByRole("button", { name: "Add 2 apps" });
+    expect((await section.findByRole("alert")).textContent).toBe("You are not an admin there.");
   });
 
   it("adds nothing beside a feed the whole organization can read", () => {

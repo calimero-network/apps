@@ -37,8 +37,8 @@ export interface ConnectedApps {
   disconnect: (app: string) => Promise<void>;
   /** The packages the feed's organization has, as far as Hyperfeed can tell ({@link addedApps}). */
   added: readonly string[];
-  /** Adds packages to the feed's organization; absent while it can hold no others. */
-  add?: (packages: string[]) => Promise<void>;
+  /** Adds packages to the feed's organization, answering why it could not; absent while it can hold no others. */
+  add?: (packages: string[]) => Promise<string | null>;
   /** Everyone in the feed's organization can read it, so no one else may join: a feed made by an earlier Hyperfeed. */
   open: boolean;
   /** Your organizations with no feed of yours. */
@@ -155,12 +155,12 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
 
   const add = useCallback(
     async (packages: string[]) => {
-      if (!client || !place) return;
-      setError(null);
+      if (!client || !place) return null;
       try {
         if (await addApps(client, place.org, packages)) setAdded(addedApps(place.org));
+        return null;
       } catch (e) {
-        setError(describeError(e));
+        return describeError(e);
       }
     },
     [client, place],
@@ -194,6 +194,7 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
 function AddApps({ apps }: { apps: ConnectedApps }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const more = CONNECTABLE.filter((c) => apps.pages[c.package] && !apps.added.includes(c.package));
   const chosen = picked.filter((p) => more.some((c) => c.package === p));
   if (more.length === 0) return null;
@@ -223,13 +224,21 @@ function AddApps({ apps }: { apps: ConnectedApps }) {
               </li>
             ))}
           </ul>
+          {failed && (
+            <div className="error" role="alert">
+              {failed}
+            </div>
+          )}
           <button
             type="button"
-            className="primary small"
+            className="primary small add-apps-go"
             disabled={busy || chosen.length === 0}
             onClick={() => {
               setBusy(true);
-              void apps.add!(chosen).finally(() => setBusy(false));
+              setFailed(null);
+              void apps.add!(chosen)
+                .then(setFailed)
+                .finally(() => setBusy(false));
             }}
           >
             {busy ? "Waiting for your approval…" : chosen.length > 1 ? `Add ${chosen.length} apps` : "Add app"}
