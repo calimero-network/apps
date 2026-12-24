@@ -19,7 +19,7 @@ each app, and talk to it about any of it.
 | Tests | [`logic/tests/harness.rs`](logic/tests/harness.rs): every method on core's real wasmtime engine (`TestApp`), v1's `TestHost` tests one for one (`tests/harness/`); [`logic/scenarios/`](logic/scenarios): `feed.json` (v1's merobox workflow) and `access.json` (who may write what), run by `cargo test` and as real accounts on `merod local` in CI |
 | Frontend | [`app/`](app): Vite, React and mero-js `CalimeroClient` through [`@calimero-apps/connect`](../../packages/connect). `/` (feed), `/chat` and `/settings` run against your cluster; signed out, it is the one sign-in for Hyperfeed and its apps ([Signing in](#signing-in)). Settings has a section per path: `/settings/controls`, `/settings/rules` (the language your agents answer in, English by default, your general rules, which every agent keeps, and rules for one agent only), `/settings/agents`, `/settings/lenses`, `/settings/alerts` (`/controls` lands on the first). Controls lists the core apps (Chat, Calendar, Sheets, Issues, Docs, CRM, Sign, Pass): those you reach are set app by app. The apps grid in the top bar, beside the bell, is a launcher for every app Hyperfeed supports: each opens in a new tab and signs in on its own. The bell in the top bar counts what needs you, whatever the feed shows, with the lenses and rules your agent proposed in Settings, and lists it one line each: a click opens it in place on the feed, with its buttons, a question or approval from a chat included. **The feed is where you act; Chat is the history.** What you ask your agent, from the top of the feed or on a row (with images, picked, pasted or dropped, as in Chat), opens in place: your agent's steps as it works, with Stop, then its answer as markdown, with cards for the PRs and runs it links to and Merge on them. A task post opens its chain in place too, and Team does the same under its ask box: what you ask, a card you Discuss, your agent's chains and the bell's row. A long answer shows its first lines on the row, the rest behind More. Every conversation offers Open chat, or Continue in chat once it runs long, for its whole thread |
 
-| Site | [`landing/`](landing): the landing page, the docs and `/demo` (the app's own screens in memory), a Vercel project of its own. It signs nobody in: "Open your feed" links to the app |
+| Site | [`landing/`](landing): the landing page, the docs and `/demo` (the app's own screens in memory), at [hyperfeed.me](https://hyperfeed.me), a Vercel project of its own. It signs nobody in: "Open your feed" links to the app |
 
 ## Signing in
 
@@ -39,7 +39,7 @@ for, and an app with no Hyperfeed beside it (a bare local node) shows a small si
 | Build setting | |
 | --- | --- |
 | `VITE_HYPERFEED_APP_URL` | Site: where "Open your feed" goes. Default: where Calimero Cloud serves `com.calimero.hyperfeed` |
-| `VITE_HYPERFEED_SITE_URL` | App: the site, linked from the sign-in. No link when unset |
+| `VITE_HYPERFEED_SITE_URL` | App: the site, linked from the sign-in. Default: `https://hyperfeed.me/` |
 
 ## Why it needs a contract of its own
 

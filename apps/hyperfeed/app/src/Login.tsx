@@ -4,8 +4,8 @@ import { BrandLockup } from "./brand";
 import { askedApp } from "./openApp";
 import { LISTING, useSessionApi } from "./session";
 
-/** Hyperfeed's site (`../landing`), once it has an address. */
-const SITE_URL: string | undefined = import.meta.env.VITE_HYPERFEED_SITE_URL;
+/** Hyperfeed's site (`../landing`). */
+const SITE_URL: string = import.meta.env.VITE_HYPERFEED_SITE_URL || "https://hyperfeed.me/";
 
 /**
  * The one sign-in for Hyperfeed and its apps: a passkey, or a new account with
@@ -30,11 +30,9 @@ export function Login() {
             <PasskeySignIn api={api} />
           </>
         )}
-        {SITE_URL && (
-          <a className="login-about" href={SITE_URL}>
-            About Hyperfeed
-          </a>
-        )}
+        <a className="login-about" href={SITE_URL}>
+          About Hyperfeed
+        </a>
       </section>
     </main>
   );
