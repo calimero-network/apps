@@ -25,7 +25,7 @@ export const HYPERFEED_NAMES: Readonly<Record<string, string>> = {
 
 /** `https://{name}.hyperfeed.me`, or `null` for a package that is none of Hyperfeed's. */
 export function hyperfeedOrigin(pkg: string): string | null {
-  const name = Object.hasOwn(HYPERFEED_NAMES, pkg) ? HYPERFEED_NAMES[pkg] : undefined;
+  const name = Object.prototype.hasOwnProperty.call(HYPERFEED_NAMES, pkg) ? HYPERFEED_NAMES[pkg] : undefined;
   return name ? `https://${name}.${HYPERFEED_DOMAIN}` : null;
 }
 

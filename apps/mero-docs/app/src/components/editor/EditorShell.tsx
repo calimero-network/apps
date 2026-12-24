@@ -58,6 +58,7 @@ import { DocAwareLinkToolbar, DocLinkHover } from './DocLinkHover';
 import { DocLinkNav } from './blocknote/DocLinkNav';
 import { DocLinkPicker } from './blocknote/DocLinkPicker';
 import { EditorSlashMenu } from './blocknote/EditorSlashMenu';
+import { EmojiPicker } from './blocknote/EmojiPicker';
 import { BlockFormattingToolbar } from './blocknote/BlockFormattingToolbar';
 import {
   followDocLink,
@@ -503,6 +504,7 @@ export const EditorShell: React.FC<EditorShellProps> = ({
                         sideMenu={false}
                         linkToolbar={false}
                         slashMenu={false}
+                        emojiPicker={false}
                         formattingToolbar={false}
                         filePanel={false}
                       >
@@ -520,6 +522,7 @@ export const EditorShell: React.FC<EditorShellProps> = ({
                           editor={editor}
                           pickImage={pickImage}
                         />
+                        <EmojiPicker />
                       </BlockNoteView>
                     </ImageContext.Provider>
                   </div>
