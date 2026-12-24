@@ -21,6 +21,7 @@ import {
   type KeyValueStorage,
 } from "@calimero-apps/connect";
 
+import { SIGN_UP_ON_NODE, SIGN_UP_ON_NODE_WAITING } from "./accountPage";
 import { PasskeySignIn, type PasskeySignInApi } from "./PasskeySignIn";
 import { isPasskeyCancel, usePasskeySession, type SessionDeps } from "./session";
 import { withRoutes } from "@calimero-apps/connect/testing";
@@ -486,5 +487,28 @@ describe("sign-up policy", () => {
     await waitFor(() => expect(result.current.session.status).toBe("signed-out"));
     await act(() => result.current.signUp());
     expect(result.current.error).toBe(SIGN_UP_INVITE_ONLY);
+  });
+});
+
+describe("PasskeySignIn on a cluster", () => {
+  it("opens the node's page with no label asked, and Cancel closes it", () => {
+    const api = {
+      busy: false,
+      error: null,
+      signIn: vi.fn(async () => {}),
+      signUp: vi.fn(async () => {}),
+      cancelSignUp: vi.fn(),
+      signsUpOnNode: true,
+      signUpAccess: "allowed" as const,
+    };
+    const { rerender } = render(<PasskeySignIn api={api} />);
+    screen.getByText(SIGN_UP_ON_NODE);
+    // In the click itself, or the browser blocks the window.
+    fireEvent.click(screen.getByTestId("signup-passkey"));
+    expect(api.signUp).toHaveBeenCalledWith("");
+    rerender(<PasskeySignIn api={{ ...api, busy: true }} />);
+    expect(screen.getByTestId("signup-passkey").textContent).toBe(SIGN_UP_ON_NODE_WAITING);
+    fireEvent.click(screen.getByTestId("signup-cancel"));
+    expect(api.cancelSignUp).toHaveBeenCalled();
   });
 });

@@ -32,6 +32,8 @@ import {
   type Target,
 } from "@calimero-apps/connect";
 import { thisClusterPasskey } from "./knownPasskeys";
+import { resumeAccountPage, SignInToFinish, signsUpOnNode, signUpOnNode, type AccountPageAsk, type AccountPageClient } from "./accountPage";
+import { pendingNativeSignIn } from "./native";
 import { labelledPasskey, passkeyAppName, passkeyCluster } from "./passkeyName";
 import { describeSignUpNotFinished, isPasskeyCancel, isPromptStuck, signUpFlow, type SignUpFlow } from "./signUpFlow";
 
@@ -148,12 +150,14 @@ type SignUpWithSignal = (
 
 /** Sign in on `target` offering only its passkeys; remembers the account here. */
 export async function signInHere(
-  client: Pick<CalimeroClient, "signIn">,
+  client: Pick<CalimeroClient, "signIn"> & Partial<Pick<CalimeroClient, "useHolder">>,
   target: Target,
   passkey: PasskeyProvider,
   storage?: KeyValueStorage,
   { signal }: CeremonySignal = {},
 ): Promise<{ accountId: string }> {
+  // The native app that gets this session does not have this browser's key.
+  if (pendingNativeSignIn()) client.useHolder?.(undefined);
   // Typed loosely: the installed mero-js may not take `signal` yet.
   const signIn = client.signIn.bind(client) as unknown as SignInWithSignal;
   const here = passkeyHere(passkey, target, storage);
@@ -177,6 +181,8 @@ export function signUpFlowHere(
 }
 
 export interface SignUpHereOptions extends CeremonySignal {
+  /** The app's package id: the node's account page names it, and binds the session to it. */
+  package: string;
   /** The new account's name; optional. */
   name?: string;
   /** The invite token the page holds, if any. */
@@ -208,22 +214,30 @@ export interface SignUpHereOptions extends CeremonySignal {
 }
 
 /**
- * Create an account on `target` with `passkey` (a {@link signUpFlowHere}'s).
+ * Create an account on `target`: on the node's own page for a cluster
+ * ({@link signUpOnNode}; call this from the click), here with `passkey` (a
+ * {@link signUpFlowHere}'s) for `merod local` or a node without that page.
  * `joined` is set when the page's invite went with it and `join` asked for
  * that: the account is in the invite's organization, and nothing is left to
  * redeem (redeeming again would spend another use).
  */
 export async function signUpHere(
   client: Pick<CalimeroClient, "signUp"> &
+    AccountPageClient &
     ClientRoutes<{ auth: "me" }> &
     Partial<ClientRoutes<{ orgs: "memberMetadata" }>>,
   target: Target,
   passkey: PasskeyProvider,
-  options: SignUpHereOptions = {},
+  options: SignUpHereOptions,
 ): Promise<{ accountId: string; joined: JoinedAtSignUp | null }> {
   const { name = "", invite = null, policy, join = false, nameInOrg = false, storage, signal } = options;
   const carried = signUpInviteHere(policy, invite, join);
   const trimmed = name.trim();
+  if (signsUpOnNode(target)) {
+    const ask = { invite: carried, join, name: trimmed, nameInOrg };
+    const made = await signUpOnNode(client, { ...ask, package: options.package, ...(signal ? { signal } : {}) });
+    if (made) return signedUp(client, target, made, ask, storage);
+  }
   const named = labelledPasskey(passkey, {
     person: trimmed,
     label: options.passkeyLabel ?? "",
@@ -234,17 +248,51 @@ export async function signUpHere(
   const signUp = client.signUp.bind(client) as unknown as SignUpWithSignal;
   const extra = { ...(carried ? { invite: carried } : {}), ...(signal ? { signal } : {}) };
   const made = Object.keys(extra).length ? await signUp(named, trimmed, extra) : await signUp(named, trimmed);
+  return signedUp(client, target, made, { invite: carried, join, name: trimmed, nameInOrg }, storage);
+}
+
+type SignedUpClient = ClientRoutes<{ auth: "me" }> & Partial<ClientRoutes<{ orgs: "memberMetadata" }>>;
+
+/** What follows a new account: the hint kept here, and what its invite joined. */
+async function signedUp(
+  client: SignedUpClient,
+  target: Target,
+  made: { accountId: string },
+  { invite, join, name, nameInOrg }: AccountPageAsk,
+  storage: KeyValueStorage | undefined,
+): Promise<{ accountId: string; joined: JoinedAtSignUp | null }> {
   const { accountId } = made;
   rememberAccountHere(target, storage);
   // The org from the sign-up's answer when the node names it there (mero-js
   // passes the node's answer through), else the new account's only one.
   const said = (made as { org?: unknown }).org;
   const joined =
-    carried && join
-      ? { invite: carried, org: typeof said === "string" && said ? said : await soleOrg(client) }
+    invite && join
+      ? { invite, org: typeof said === "string" && said ? said : await soleOrg(client) }
       : null;
-  if (nameInOrg && joined?.org && trimmed) await nameJoinedOrg(client, joined.org, accountId, trimmed);
+  if (nameInOrg && joined?.org && name) await nameJoinedOrg(client, joined.org, accountId, name);
   return { accountId, joined };
+}
+
+/**
+ * On load, before the stored session is restored: finishes a sign-up whose tab
+ * went to the node's page and came back ({@link resumeAccountPage}), as
+ * {@link signUpHere} would have answered; `null` for every other load.
+ */
+export async function resumeSignUpHere(
+  client: SignedUpClient & AccountPageClient & Partial<Pick<CalimeroClient, "useSession" | "signOut">>,
+  target: Target,
+  storage?: KeyValueStorage,
+): Promise<{ accountId: string; joined: JoinedAtSignUp | null } | null> {
+  const back = await resumeAccountPage(client);
+  if (!back) return null;
+  const made = await signedUp(client, target, back, back.ask, storage);
+  if (pendingNativeSignIn()) {
+    // This session is tied to this browser's key, which the app cannot use.
+    await client.signOut?.().catch(() => {});
+    throw new SignInToFinish();
+  }
+  return made;
 }
 
 /**

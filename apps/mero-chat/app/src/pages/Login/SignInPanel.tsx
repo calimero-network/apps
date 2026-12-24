@@ -11,6 +11,7 @@ import {
   LISTING,
   approveSignUp,
   cancelSignUp,
+  signsUpHereOnNode,
   signIn,
   signUp,
   useCalimero,
@@ -105,6 +106,7 @@ export default function SignInPanel({
       stage: signUpStage,
       approve: approveSignUp,
       cancelSignUp,
+      signsUpOnNode: signsUpHereOnNode(),
       signIn: () => run(signIn),
       signUp: (name = "") =>
         run(async () => {

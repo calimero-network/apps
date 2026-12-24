@@ -21,6 +21,7 @@ import {
   knownAccountHere,
   signInHere,
   signUpFlowHere,
+  resumeSignUpHere,
   signUpHere,
   type JoinedAtSignUp,
 } from "@calimero-apps/passkey/ceremony";
@@ -75,7 +76,10 @@ export async function connect(deps: SessionDeps = defaultDeps): Promise<Phase> {
     // The page keeps the shield for its life, signed in or out, so nothing unbinds it.
     bindNodeShield(client, describeTarget(target), target.kind === "local");
     const sessions = new SessionStore(APP, target, deps.storage);
-    if (sessions.restore(client) && client.session) {
+    // A sign-up that went to the node's page in this tab comes back signed in.
+    const made = await resumeSignUpHere(client, target, deps.storage).catch(() => null);
+    if (made) sessions.sync(client);
+    if ((made || sessions.restore(client)) && client.session) {
       return { status: "signed-in", client, target, sessions, accountId: client.session.accountId };
     }
     return { status: "signed-out", client, target, sessions };
@@ -119,6 +123,7 @@ export async function signUp(
   passkey: PasskeyProvider = deps.passkey(),
 ): Promise<SignedIn & { joined: JoinedAtSignUp | null }> {
   const { accountId, joined } = await signUpHere(phase.client, phase.target, passkey, {
+    package: PACKAGE,
     name,
     invite,
     policy,

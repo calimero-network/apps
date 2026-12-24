@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { signUpNotice } from "@calimero-apps/connect";
+import { SIGN_UP_ON_NODE, SIGN_UP_ON_NODE_WAITING } from "./accountPage";
 import type { SessionApi } from "./session";
 import { SIGN_UP_CONFIRMING, SIGN_UP_READY } from "./signUpFlow";
 import { SIGN_IN_HINT, noAccountCopy } from "./ceremony";
@@ -26,6 +27,7 @@ export type PasskeySignInApi = Pick<SessionApi, "busy" | "error" | "signIn" | "s
       | "knownAccount"
       | "inviteRefused"
       | "passkeyName"
+      | "signsUpOnNode"
     >
   >;
 
@@ -52,7 +54,8 @@ export interface PasskeySignInProps {
    * Also ask the new account for an optional name on that step (the
    * account's own, which an app may show as the person's, e.g. in its people
    * lists). Off by default. With `askLabel` off, "Create an account" still
-   * opens the step to ask it.
+   * opens the step to ask it. Where a sign-up opens the node's own page
+   * (`api.signsUpOnNode`) no label is asked: that page names the passkey.
    */
   askName?: boolean;
   /** Replaces the one-line hint under the sign-in button (no invite). */
@@ -137,6 +140,8 @@ function Spinner() {
  * an account" (or with why no account can be made here); that button stays the
  * only way to create one.
  *
+ * - **Signing up on a cluster** opens the node's own page ({@link SIGN_UP_ON_NODE}),
+ *   and this panel waits for it, with Cancel.
  * - **Labelling the passkey** (after "Create an account"): an optional label,
  *   what the passkey will be saved as, "Create passkey" (which signs up) and
  *   "Back".
@@ -150,11 +155,14 @@ export function PasskeySignIn({
   api,
   joining,
   invited,
-  askLabel = true,
+  askLabel: labelAsked = true,
   askName = false,
   hint,
   className,
 }: PasskeySignInProps) {
+  const onNode = api.signsUpOnNode ?? false;
+  const askLabel = labelAsked && !onNode;
+  const beforeSignUp = onNode ? SIGN_UP_ON_NODE : SIGN_UP_TWO_PROMPTS;
   const [running, setRunning] = useState<"in" | "up" | null>(null);
   /** "Create an account" was pressed: the label step shows. */
   const [labelling, setLabelling] = useState(false);
@@ -219,6 +227,14 @@ export function PasskeySignIn({
     if (askLabel || askName) setLabelling(true);
     else signUp();
   };
+
+  const signingUpCopy = onNode ? SIGN_UP_ON_NODE_WAITING : "Creating your passkey…";
+  // The node's window may be behind this one: Cancel closes it.
+  const cancelLine = onNode && running === "up" && api.cancelSignUp && (
+    <button type="button" className="cp-passkey__link" data-testid="signup-cancel" onClick={() => api.cancelSignUp?.()}>
+      Cancel
+    </button>
+  );
 
   const rootClass = className ? `cp-passkey ${className}` : "cp-passkey";
 
@@ -324,10 +340,11 @@ export function PasskeySignIn({
           )}
           <button type="submit" className="cp-passkey__primary" data-testid="signup-create" disabled={api.busy}>
             {running === "up" ? <Spinner /> : <PasskeyIcon />}
-            <span>{running === "up" ? "Creating your passkey…" : "Create passkey"}</span>
+            <span>{running === "up" ? signingUpCopy : onNode ? "Continue" : "Create passkey"}</span>
           </button>
         </form>
-        <p className="cp-passkey__hint">{SIGN_UP_TWO_PROMPTS}</p>
+        <p className="cp-passkey__hint">{beforeSignUp}</p>
+        {cancelLine}
         {errorLine}
         <button
           type="button"
@@ -359,9 +376,16 @@ export function PasskeySignIn({
           onClick={create}
         >
           {running === "up" ? <Spinner /> : <PlusIcon />}
-          <span>{joining ? `Create your account and join ${joining}` : "Create your account and join"}</span>
+          <span>
+            {running === "up" && onNode
+              ? signingUpCopy
+              : joining
+                ? `Create your account and join ${joining}`
+                : "Create your account and join"}
+          </span>
         </button>
-        <p className="cp-passkey__hint">{SIGN_UP_TWO_PROMPTS}</p>
+        <p className="cp-passkey__hint">{beforeSignUp}</p>
+        {cancelLine}
         {api.error && !noAccount && errorLine}
         <button
           type="button"
@@ -455,12 +479,13 @@ export function PasskeySignIn({
         onClick={create}
       >
         {running === "up" ? <Spinner /> : <PlusIcon />}
-        <span>{running === "up" ? "Creating your passkey…" : "Create an account"}</span>
+        <span>{running === "up" ? signingUpCopy : "Create an account"}</span>
       </button>
 
       <p className="cp-passkey__hint" id={noticeId} data-testid={notice ? "signup-unavailable" : undefined}>
-        {notice ?? SIGN_UP_TWO_PROMPTS}
+        {notice ?? beforeSignUp}
       </p>
+      {cancelLine}
 
       {!unknownFirst && errorLine}
       {api.inviteRefused && canSignUp && (

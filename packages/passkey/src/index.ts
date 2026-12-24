@@ -1,3 +1,4 @@
+export { AccountPageClosed, SIGN_UP_ON_NODE, SIGN_UP_ON_NODE_WAITING, SignInToFinish, signsUpOnNode } from "./accountPage";
 export { knownPasskeys, thisClusterPasskey } from "./knownPasskeys";
 export {
   labelledName,
@@ -16,6 +17,7 @@ export {
   passkeyHere,
   passkeyUnknownAfter,
   rememberAccountHere,
+  resumeSignUpHere,
   signInHere,
   SIGN_IN_HINT,
   signUpFlowHere,

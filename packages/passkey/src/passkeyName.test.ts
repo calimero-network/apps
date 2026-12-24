@@ -87,7 +87,8 @@ describe("passkey names", () => {
         return { accountId: "acct-1" };
       }),
     } as unknown as CalimeroClient;
-    await signUpHere(client, CLOUD, passkey, {
+    await signUpHere(client, { kind: "local", nodes: ["http://127.0.0.1:2501"] }, passkey, {
+      package: "com.calimero.test",
       passkeyLabel: " Work laptop ",
       policy: { policy: "open", orgInvites: true, signUpInvites: true, inviteRequired: false, ...POLICY },
       appName: "Sylence",

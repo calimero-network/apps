@@ -45,6 +45,8 @@ import {
   passkeyUnknownAfter,
   signInHere,
   signUpFlowHere,
+  resumeSignUpHere,
+  signsUpOnNode,
   signUpHere,
   type CeremonyFailure,
   type ListingProps,
@@ -236,7 +238,20 @@ export function startCalimero(): Promise<void> {
       if (import.meta.env.DEV) countCalls(client);
       sessions = new SessionStore(APP, target);
       loadSignUpPolicy(client);
+      // A sign-up that went to the node's page in this tab comes back signed in.
+      let made: Awaited<ReturnType<typeof resumeSignUpHere>> = null;
+      try {
+        made = await resumeSignUpHere(client, target);
+      } catch (e) {
+        set({ failure: { error: e, during: "sign-up" } });
+      }
       set({ knownAccount: knownAccountHere(target) });
+      if (made) {
+        sessions.sync(client);
+        if (made.joined) noteJoined(made.joined.org, "");
+        set({ status: "signed-in", accountId: made.accountId, message: null });
+        return;
+      }
       // A native sign-in starts fresh: the app gets a session of its own.
       if (!pendingNativeSignIn() && sessions.restore(client) && client.session) {
         set({ status: "signed-in", accountId: client.session.accountId, message: null });
@@ -299,6 +314,13 @@ export function getAccountId(): string {
  * refused (`signUpFlow`).
  */
 let flow: SignUpFlow | null = null;
+/** Closes the node's page a sign-up opened. */
+let nodePage: AbortController | null = null;
+
+/** A sign-up here opens the node's own page. */
+export function signsUpHereOnNode(): boolean {
+  return target !== null && signsUpOnNode(target);
+}
 
 async function ceremony(
   during: CeremonyFailure["during"],
@@ -345,10 +367,13 @@ export function signUp(name = ""): Promise<void> {
     set({ signUpStage: current.stage, confirmFailure: current.confirmFailure }),
   );
   flow = current;
+  const nodeSignUp = (nodePage = new AbortController());
   return ceremony(
     "sign-up",
     async (c, t) => {
       const made = await signUpHere(c, t, current.passkey, {
+        package: APP_PACKAGE,
+        signal: nodeSignUp.signal,
         name,
         invite: pendingInvite(),
         policy: state.policy,
@@ -357,19 +382,23 @@ export function signUp(name = ""): Promise<void> {
         // (its member metadata), so it is not asked again.
         nameInOrg: true,
       });
-      if (made.joined) {
-        // Before the session reads as signed in, so the picker's first load
-        // already sees it.
-        if (made.joined.org) {
-          if (name.trim()) setMessengerDisplayName(name.trim(), made.joined.org);
-          markJoinedAwaitingName(made.joined.org);
-        }
-        dropInvite();
-      }
+      if (made.joined) noteJoined(made.joined.org, name.trim());
       return made;
     },
     current,
   );
+}
+
+/**
+ * A sign-up joined a workspace with its invite. Called before the session
+ * reads as signed in, so the picker's first load already sees it.
+ */
+function noteJoined(org: string | null, name: string): void {
+  if (org) {
+    if (name) setMessengerDisplayName(name, org);
+    markJoinedAwaitingName(org);
+  }
+  dropInvite();
 }
 
 /** The click that starts a sign-up's second prompt, which creates the account. */
@@ -380,6 +409,7 @@ export function approveSignUp(): void {
 /** Give up a sign-up at its Approve step (or on leaving the sign-in): quiet. */
 export function cancelSignUp(): void {
   flow?.cancel();
+  nodePage?.abort();
 }
 
 export async function signOut(): Promise<void> {

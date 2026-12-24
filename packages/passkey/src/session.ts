@@ -27,12 +27,14 @@ import { isPasskeyCancel, type SignUpFlow, type SignUpStage } from "./signUpFlow
 import { watchUpgrades } from "./upgrade";
 import { bindNodeShield } from "./NodeShield";
 import { passkeyAppName, passkeyCluster, passkeyName } from "./passkeyName";
+import { signsUpOnNode } from "./accountPage";
 import {
   describeCeremonyFailure,
   knownAccountHere,
   noAccountHereAfter,
   passkeyHere,
   passkeyUnknownAfter,
+  resumeSignUpHere,
   signInHere,
   signUpFlowHere,
   signUpHere,
@@ -140,6 +142,8 @@ export interface SessionApi {
   approve?(): void;
   /** Gives up a sign-up waiting at `approve`: no account is made. Quiet. */
   cancelSignUp?(): void;
+  /** A sign-up opens the node's own page ({@link signsUpOnNode}): there is no passkey to label here, and no prompt. */
+  signsUpOnNode?: boolean;
   /** Whether the page holds an invite token. */
   hasInvite?: boolean;
   /** This browser has signed in to an account on this cluster before (a hint kept in storage). */
@@ -254,6 +258,8 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
   const [busy, setBusy] = useState(false);
   /** The sign-up in flight, if any, and what the control shows of it ({@link signUpFlow}). */
   const flowRef = useRef<SignUpFlow | null>(null);
+  /** Closes the node's page a sign-up opened. */
+  const nodeSignUp = useRef<AbortController | null>(null);
   const [flowView, setFlowView] = useState<{ stage: SignUpStage | null; confirmFailure: { error: unknown } | null }>({
     stage: null,
     confirmFailure: null,
@@ -269,6 +275,19 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
   const loggingOut = useRef<Promise<void> | null>(null);
   /** The policy read in flight, which a sign-up pressed before it lands waits for. */
   const policyRead = useRef<Promise<SignUpPolicy | null | undefined> | null>(null);
+
+  /** A sign-up joined with the page's invite: the app opens what it pointed at, and nothing is left to redeem. */
+  const inviteStore = useRef(invites);
+  inviteStore.current = invites;
+  const joinedWith = useCallback(
+    (made: JoinedAtSignUp, pending: PendingInvite | null) => {
+      if (!joined.current) return;
+      setJoinedInvite(made.invite);
+      joined.current(made, pending);
+      if (inviteStore.current?.token() === made.invite) inviteStore.current.drop();
+    },
+    [],
+  );
 
   useEffect(() => {
     let live = true;
@@ -290,7 +309,22 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
         const sessions = new SessionStore(app, target, deps.storage);
         if (!live) return;
         setStore(sessions);
+        let made: Awaited<ReturnType<typeof resumeSignUpHere>> = null;
+        try {
+          made = await resumeSignUpHere(client, target, hintStorage);
+        } catch (e) {
+          if (live) setFailure({ error: e, during: "sign-up" });
+        }
+        // Stored before anything else: a page mounted twice restores it.
+        if (made) sessions.sync(client);
+        if (!live) return;
         setKnownAccount(knownAccountHere(target, hintStorage));
+        if (made) {
+          inviteStore.current?.bind(target);
+          if (made.joined) joinedWith(made.joined, inviteStore.current?.pending() ?? null);
+          setSession({ status: "signed-in", client, target, accountId: made.accountId });
+          return;
+        }
         if (!sessions.restore(client) || !client.session) {
           setSession({ status: "signed-out", client, target });
           return;
@@ -325,7 +359,7 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
     return () => {
       live = false;
     };
-  }, [app, deps, pkg, hintStorage]);
+  }, [app, deps, pkg, hintStorage, joinedWith]);
 
   // Read once per client, while signed out, so the sign-up control is right
   // before anyone presses it.
@@ -449,9 +483,12 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
         async (c, target) => {
           const passkey = flow ? flow.passkey : passkeyHere(deps.passkey(), target, hintStorage);
           const pending = invites?.pending() ?? null;
+          nodeSignUp.current = signsUpOnNode(target) ? new AbortController() : null;
           let made: Awaited<ReturnType<typeof signUpHere>>;
           try {
             made = await signUpHere(c, target, passkey, {
+              package: pkg ?? "",
+              ...(nodeSignUp.current ? { signal: nodeSignUp.current.signal } : {}),
               name,
               ...(signUpOptions?.passkeyLabel ? { passkeyLabel: signUpOptions.passkeyLabel } : {}),
               invite: inviteToken,
@@ -473,23 +510,22 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
             }
             throw e;
           }
-          if (made.joined && joined.current) {
-            setJoinedInvite(made.joined.invite);
-            joined.current(made.joined, pending);
-            if (invites?.token() === made.joined.invite) invites.drop();
-          }
+          if (made.joined) joinedWith(made.joined, pending);
           return made;
         },
         flow,
       );
     },
-    [ceremony, deps, signedOutTarget, hintStorage, inviteToken, policy, join, approveWithClick, invites, appName],
+    [ceremony, deps, signedOutTarget, hintStorage, inviteToken, policy, join, approveWithClick, invites, appName, pkg, joinedWith],
   );
 
   const approve = useCallback(() => flowRef.current?.approve(), []);
-  const cancelSignUp = useCallback(() => flowRef.current?.cancel(), []);
+  const cancelSignUp = useCallback(() => {
+    flowRef.current?.cancel();
+    nodeSignUp.current?.abort();
+  }, []);
   // Leaving the page mid sign-up ends it, so nothing waits on a click.
-  useEffect(() => () => flowRef.current?.cancel(), []);
+  useEffect(() => cancelSignUp, [cancelSignUp]);
 
   // Signed out first, then `/auth/logout`. The other way round, the app kept
   // seeing "signed-in" while the node had already revoked the session, so the
@@ -530,6 +566,8 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
     [signedOutTarget, policy, appName],
   );
 
+  const onNode = signedOutTarget !== null && signsUpOnNode(signedOutTarget);
+
   return useMemo(
     () => ({
       session,
@@ -548,6 +586,7 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
       stage: flowView.stage,
       approve,
       cancelSignUp,
+      signsUpOnNode: onNode,
       hasInvite: inviteToken !== null,
       knownAccount,
       joinedInvite,
@@ -569,6 +608,7 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
       flowView.stage,
       approve,
       cancelSignUp,
+      onNode,
       inviteToken,
       knownAccount,
       joinedInvite,
