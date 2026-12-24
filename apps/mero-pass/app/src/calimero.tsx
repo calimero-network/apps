@@ -94,6 +94,8 @@ export interface Calimero {
   approve?(): void;
   /** Give up the sign-up at its Approve step. Quiet: no error is shown. */
   cancelSignUp?(): void;
+  /** A sign-up opens the node's own page. */
+  signsUpOnNode?: boolean;
   /** A passkey for a step-up (`412 CONFIRM_REQUIRED`): invites, member changes. */
   passkey(): PasskeyProvider;
   /** Keeps the stored session current; run after requests. */
@@ -189,6 +191,7 @@ export function CalimeroProvider({
       stage: api.stage,
       approve: api.approve,
       cancelSignUp: api.cancelSignUp,
+      signsUpOnNode: api.signsUpOnNode,
       passkey: deps.passkey,
       after,
     };

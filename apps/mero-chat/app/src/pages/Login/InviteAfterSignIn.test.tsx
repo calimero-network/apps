@@ -66,6 +66,7 @@ vi.mock("../../api/calimero", () => ({
   ),
   approveSignUp: vi.fn(),
   cancelSignUp: vi.fn(),
+  signsUpHereOnNode: () => false,
   getAccountId: () => "acct-me",
   passkey: () => ({}),
 }));

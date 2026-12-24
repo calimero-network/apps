@@ -388,6 +388,11 @@ export function servedCluster(manifest: FrontendManifest | null = servedManifest
   return name && CLUSTER_NAME.test(name) ? name : null;
 }
 
+/** The package this page is served as, from the manifest {@link servedNodes} last read; `null` off a served page. */
+export function servedPackage(manifest: FrontendManifest | null = servedManifest): string | null {
+  return text(manifest?.package) ?? null;
+}
+
 /**
  * `target` with the served node list when it is a cloud target on a served page.
  *

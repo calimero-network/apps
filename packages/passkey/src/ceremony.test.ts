@@ -65,9 +65,9 @@ describe("the shared ceremony", () => {
     expect(client.signIn.mock.calls[0]).toHaveLength(1);
     await signInHere(c, TARGET, pk(), memory(), { signal });
     expect(client.signIn.mock.calls[1]?.[1]).toEqual({ signal });
-    await signUpHere(c, TARGET, pk(), { name: "Ada", storage: memory() });
+    await signUpHere(c, TARGET, pk(), { package: "com.calimero.test", name: "Ada", storage: memory() });
     expect(client.signUp.mock.calls[0]).toEqual([expect.anything(), "Ada"]);
-    await signUpHere(c, TARGET, pk(), { name: "Ada", invite: "tok", join: true, storage: memory(), signal });
+    await signUpHere(c, TARGET, pk(), { package: "com.calimero.test", name: "Ada", invite: "tok", join: true, storage: memory(), signal });
     expect(client.signUp.mock.calls[1]?.[2]).toEqual({ invite: "tok", signal });
   });
 
@@ -81,7 +81,7 @@ describe("the shared ceremony", () => {
       signUp: vi.fn(async () => ({ accountId: "acct-new" })),
       me: vi.fn(async () => ({ orgs: [{ orgId: "org-1" }] })),
     };
-    const made = await signUpHere(withRoutes(client), TARGET, pk(), {
+    const made = await signUpHere(withRoutes(client), TARGET, pk(), { package: "com.calimero.test",
       invite: "tok",
       policy: policy("open"),
       join: true,
@@ -101,7 +101,7 @@ describe("the shared ceremony", () => {
       })),
       setMemberMetadata: vi.fn(async () => {}),
     };
-    const made = await signUpHere(withRoutes(client), TARGET, pk(), {
+    const made = await signUpHere(withRoutes(client), TARGET, pk(), { package: "com.calimero.test",
       name: "Eve",
       invite: "tok",
       policy: policy("open"),
@@ -118,7 +118,7 @@ describe("the shared ceremony", () => {
       signUp: vi.fn(async () => ({ accountId: "acct-new", org: "org-said" })),
       me: vi.fn(async () => ({ orgs: [{ orgId: "org-1" }, { orgId: "org-2" }] })),
     };
-    const made = await signUpHere(withRoutes(client), TARGET, pk(), {
+    const made = await signUpHere(withRoutes(client), TARGET, pk(), { package: "com.calimero.test",
       invite: "tok",
       policy: policy("open"),
       join: true,
@@ -137,16 +137,16 @@ describe("the shared ceremony", () => {
     const c = withRoutes(client);
     const opts = { invite: "tok", policy: policy("open"), join: true, nameInOrg: true, storage: memory() };
     // Not asked (the default): an app that names people per org itself keeps asking.
-    await signUpHere(c, TARGET, pk(), { ...opts, nameInOrg: false, name: "Eve" });
+    await signUpHere(c, TARGET, pk(), { package: "com.calimero.test", ...opts, nameInOrg: false, name: "Eve" });
     expect(client.setMemberMetadata).not.toHaveBeenCalled();
-    await signUpHere(c, TARGET, pk(), { ...opts, name: "  Eve " });
+    await signUpHere(c, TARGET, pk(), { package: "com.calimero.test", ...opts, name: "  Eve " });
     expect(client.setMemberMetadata).toHaveBeenCalledWith("org-1", "acct-new", { name: "Eve" });
     // No name, or no join: nothing to write.
-    await signUpHere(c, TARGET, pk(), { ...opts, name: " " });
-    await signUpHere(c, TARGET, pk(), { name: "Eve", storage: memory() });
+    await signUpHere(c, TARGET, pk(), { package: "com.calimero.test", ...opts, name: " " });
+    await signUpHere(c, TARGET, pk(), { package: "com.calimero.test", name: "Eve", storage: memory() });
     expect(client.setMemberMetadata).toHaveBeenCalledTimes(1);
     client.setMemberMetadata.mockRejectedValueOnce(new Error("refused"));
-    const made = await signUpHere(c, TARGET, pk(), { ...opts, name: "Eve" });
+    const made = await signUpHere(c, TARGET, pk(), { package: "com.calimero.test", ...opts, name: "Eve" });
     expect(made.joined).toEqual({ invite: "tok", org: "org-1" });
   });
 

@@ -6,9 +6,11 @@ import {
   ConfirmPromptBlocked,
   DirectoryError,
   LoginRequired,
+  PasskeySiteRefused,
   SignUpRefused,
   TrapError,
   UnavailableError,
+  browserSessionHolder,
   type CalimeroSession,
 } from "@calimero-network/mero-js";
 
@@ -28,6 +30,14 @@ export interface ClientOptions {
  * sent to it.
  */
 export async function createClient(target: Target, options: ClientOptions = {}): Promise<CalimeroClient> {
+  const client = await connectClient(target, options);
+  // The node's account page hands its session to this browser's own key, and
+  // every later load refreshes the session with that key.
+  if (target.kind === "cloud") client.useHolder(browserSessionHolder());
+  return client;
+}
+
+async function connectClient(target: Target, options: ClientOptions): Promise<CalimeroClient> {
   const policy = policyFor(target);
   const fetcher = options.fetch ? { fetch: options.fetch } : {};
   if (target.kind === "local") {
@@ -182,6 +192,10 @@ export const PASSKEY_UNKNOWN_HERE_MESSAGE = `${PASSKEY_UNKNOWN_LEAD} You can cre
 /** The same, on a cluster that lets this page create an account (the panel's own create button is the way on). */
 export const PASSKEY_UNKNOWN_SIGN_UP_MESSAGE = `${PASSKEY_UNKNOWN_LEAD} You can create a new account below.`;
 
+/** A passkey made on another app's own page, before accounts were made on the node's. */
+export const PASSKEY_SITE_MESSAGE =
+  "This passkey was made inside another app and works only there. Create an account here, or sign in with another passkey.";
+
 /** The node's own words in a refusal, without mero-js's `"{status} {code}: "` prefix. */
 function nodeMessage(error: CalimeroError): string {
   const prefix = `${error.status} ${error.code}: `;
@@ -235,6 +249,7 @@ export function describeSignInError(error: unknown, access: SignUpAccess = "unkn
     return notice ? `${PASSKEY_UNKNOWN_LEAD} ${notice}` : PASSKEY_UNKNOWN_HERE_MESSAGE;
   }
   if (error instanceof SignUpRefused) return describeSignUpRefused(error);
+  if (error instanceof PasskeySiteRefused) return PASSKEY_SITE_MESSAGE;
   if (error instanceof LoginRequired) {
     return `The cluster refused this passkey: ${nodeMessage(error) || "no reason given"}`;
   }

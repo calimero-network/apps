@@ -262,7 +262,7 @@ describe("createClient", () => {
   });
 
   it("reaches a cloud cluster by name through the directory", async () => {
-    const connect = vi.spyOn(CalimeroClient, "connect").mockResolvedValue({} as CalimeroClient);
+    const connect = vi.spyOn(CalimeroClient, "connect").mockResolvedValue({ useHolder: () => {} } as unknown as CalimeroClient);
     await createClient({ kind: "cloud", cluster: "eu-shared-1", minReleaseVersion: "2.3.109", zone: "z" });
     expect(connect).toHaveBeenCalledWith({
       cluster: "eu-shared-1",

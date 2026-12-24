@@ -18,14 +18,22 @@ account, nothing to install, no permissions to grant.
   | Invite, no account here (none seen in this browser) | "Create your account and join {joining}": one click starts the sign-up with the invite | "Already have an account here? Join with your passkey" as a link |
   | Invite, an account here | "Join {joining} with your passkey" | no passkey/account for this cluster (`PasskeyUnknownHere`, or the prompt closed with none chosen): switches in place to create-account, one sentence, invite kept |
   | No invite | "Sign in with passkey" | "New here? Create an account", disabled with the reason on an `invite` or `closed` cluster |
-  | Signing up | "Create your passkey in the browser prompt…" | the approval prompt right after; "Approve with your new passkey" only when that prompt failed or was refused |
+  | Signing up on a cluster | "Finish in the Calimero window…", with Cancel | the node's own page makes the passkey and hands the session back |
+  | Signing up on `merod local` | "Create your passkey in the browser prompt…" | the approval prompt right after; "Approve with your new passkey" only when that prompt failed or was refused |
 
   "An account here" is a hint the hook keeps per cluster (`accountHintKey`)
   once this browser signs in or up. Errors are plain words with the next step;
   a dismissed prompt is a quiet cancel, except a sign-up's approval, which
   waits at Approve with `SIGN_UP_NOT_FINISHED`. Pass `askName` to offer an
   optional name.
-- Sign-up is two browser prompts since core rc.10: create the passkey, then
+- On a cluster an account is always made on the node's own page
+  ([the account page](https://calimero-network.github.io/core/protocol/consent-page/#the-account-page)), never here.
+  A passkey made on an app's page answers on that page alone, so an account made there is refused everything the node asks a passkey for on its own page, starting with its first workspace, and nothing can repair it.
+  `signUpHere` opens that page in a popup, or sends the tab there on a phone or where the popup is blocked; call it from the click.
+  It takes the app's `package` for that.
+  An app that connects without the hook awaits `resumeSignUpHere(client, target, storage)` before it restores a stored session, so a tab that went there comes back signed in.
+  `createClient` gives a cluster's client the browser's holder key, which the page's session is bound to.
+- On `merod local`, and against a node older than the account page, sign-up happens here. It is two browser prompts since core rc.10: create the passkey, then
   approve once with it (core's `412 CONFIRM_REQUIRED` on the account it
   creates). The hook wraps the passkey (`signUpFlow`): the second prompt is
   asked right after the first, and waits for the person's click
