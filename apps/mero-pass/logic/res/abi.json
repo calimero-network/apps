@@ -67,6 +67,53 @@
       "public": false,
       "returns": "string"
     },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends what needs the caller in this vault (a device waiting for approval,\na change to their access) to their Hyperfeed feed too, from now on. Never\nanything about a secret. `feed` and `code` come from the feed; `name` is\nthis vault's, as the feed lists it; `team` is the organization's team that\ngives the caller the vault, checked before every alert, and `null` where\neveryone in the organization has it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending the caller's alerts to their feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
     "getAuditLogs": {
       "allowSystem": false,
       "confirm": false,
@@ -139,6 +186,15 @@
       "params": [],
       "public": false,
       "returns": "list<SecretView>"
+    },
+    "myFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<MyFeed>"
     },
     "purgeSecret": {
       "allowSystem": false,
@@ -375,6 +431,7 @@
       "currentKey": "cell",
       "defaultRole": "cell",
       "devices": "table",
+      "feeds": "unorderedMap",
       "history": "table",
       "keyWraps": "table",
       "members": "table",
@@ -509,6 +566,23 @@
         [
           "devices",
           "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MyFeed": {
+      "fields": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
+          "u64"
         ]
       ],
       "kind": "record"

@@ -24,7 +24,7 @@ import { nodeBasename } from "@calimero-apps/node-served";
 
 /** The product name as people say it (the package slug is
  *  package slug, `mero-crm`); matches index.html's <title>. */
-const PRODUCT_NAME = "Hyperfeed CRM";
+const PRODUCT_NAME = "Calimero CRM";
 
 export interface SidebarProps {
   openDeals: number;
@@ -291,7 +291,7 @@ const Aside = styled.aside<{ $variant: "rail" | "drawer" }>`
   min-height: 0;
   overflow: hidden;
   border: 1px solid ${t.color.edge};
-  border-radius: 24px;
+  border-radius: 14px;
   ${({ $variant }) =>
     $variant === "rail"
       ? `
@@ -319,8 +319,8 @@ const Brand = styled.div`
   gap: 10px;
   padding: 18px 18px 8px;
   img {
-    border-radius: 9px;
-    box-shadow: 0 6px 14px -8px rgba(14, 18, 34, 0.6);
+    border-radius: 8px;
+    box-shadow: none;
     flex: 0 0 auto;
   }
   .name {
@@ -347,7 +347,7 @@ const Switcher = styled.div`
     border: 1px solid ${t.color.border};
     border-radius: 14px;
     padding: 9px 12px;
-    box-shadow: ${t.shadowCard};
+    box-shadow: none;
     color: ${t.color.text};
     font-weight: 650;
     font-size: 13.5px;
@@ -375,7 +375,7 @@ const Switcher = styled.div`
     color: ${t.color.text2};
     background: transparent;
     border: 1px solid ${t.color.borderStrong};
-    border-radius: ${t.radiusPill};
+    border-radius: ${t.radiusControl};
     min-height: 30px;
     padding: 0 10px;
     cursor: pointer;
@@ -420,7 +420,7 @@ const Pipelines = styled.div`
     color: ${t.color.text2};
     background: transparent;
     border: 1px solid ${t.color.border};
-    border-radius: ${t.radiusPill};
+    border-radius: ${t.radiusControl};
     cursor: pointer;
     &:hover:not(:disabled) {
       background: ${t.color.hover};
@@ -497,7 +497,7 @@ const Item = styled(NavLink)<{ $active?: boolean }>`
   gap: 11px;
   min-height: 40px;
   padding: 0 12px;
-  border-radius: 13px;
+  border-radius: 8px;
   color: ${t.color.text2};
   font-size: 13.5px;
   font-weight: 550;
@@ -514,7 +514,7 @@ const Item = styled(NavLink)<{ $active?: boolean }>`
     min-width: 22px;
     height: 20px;
     padding: 0 7px;
-    border-radius: 999px;
+    border-radius: var(--glass-radius-control);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -598,8 +598,8 @@ const Footer = styled.div`
     padding: 8px 6px 8px 8px;
     background: ${t.color.raised};
     border: 1px solid ${t.color.border};
-    border-radius: 16px;
-    box-shadow: ${t.shadowCard};
+    border-radius: 14px;
+    box-shadow: none;
   }
   .me-meta {
     display: flex;
@@ -630,7 +630,7 @@ const Footer = styled.div`
     display: inline-grid;
     place-items: center;
     border: none;
-    border-radius: ${t.radiusPill};
+    border-radius: ${t.radiusControl};
     background: transparent;
     color: ${t.color.text2};
     cursor: pointer;

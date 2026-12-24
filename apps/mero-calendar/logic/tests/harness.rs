@@ -1070,3 +1070,145 @@ fn malformed_arguments_and_v1_names_are_refused() {
         json!([])
     );
 }
+
+// ── the person's Hyperfeed feed ──────────────────────────────────────────────
+
+/// What was sent since the last look, as `(method, input or args)`.
+fn sent(t: &mut TestApp) -> Vec<(String, Value)> {
+    t.take_xcalls()
+        .into_iter()
+        .map(|x| {
+            let args = x.args.get("input").cloned().unwrap_or(x.args);
+            (x.method, args)
+        })
+        .collect()
+}
+
+fn titles(t: &mut TestApp) -> Vec<String> {
+    sent(t)
+        .into_iter()
+        .map(|(_, note)| note["title"].as_str().expect("a title").to_owned())
+        .collect()
+}
+
+fn connect(t: &mut TestApp, who: &str) {
+    let feed = format!("feed-{who}");
+    call(
+        t,
+        who,
+        "connectFeed",
+        json!({ "feed": feed, "code": "c", "name": "Team", "team": null }),
+    );
+    assert_eq!(sent(t)[0].0, "connectApp");
+}
+
+#[test]
+fn an_invitation_a_new_time_and_a_cancellation_reach_the_feeds_of_those_invited() {
+    let mut t = app();
+    at_sunday(&mut t);
+    connect(&mut t, "bob");
+    connect(&mut t, "owner");
+
+    let made = call(
+        &mut t,
+        "owner",
+        "createEvent",
+        json!({ "eventData": event(&["bob", "cy"]) }),
+    );
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "only Bob's feed: {got:?}");
+    assert_eq!(got[0].1["item_type"], "invite");
+    assert_eq!(got[0].1["needs_you"], true, "a feed files the rest away");
+    assert_eq!(got[0].1["title"], "Invited you to Standup");
+    let fields: Value = serde_json::from_str(got[0].1["fields"].as_str().unwrap()).unwrap();
+    assert_eq!(fields["when"], "2026-07-06T09:00:00.000Z");
+    assert_eq!(fields["item"], made, "its row opens the event");
+
+    let change = |t: &mut TestApp, data: Value| {
+        call(
+            t,
+            "owner",
+            "updateEvent",
+            json!({ "eventId": made, "eventData": data }),
+        );
+        titles(t)
+    };
+    // The same time as a browser writes it, and new words, are no news.
+    let same = json!({ "start": "Mon Jul 06 2026 11:00:00 GMT+0200 (CEST)", "color": "red" });
+    assert!(change(&mut t, same).is_empty());
+    assert_eq!(
+        change(&mut t, json!({ "end": "2026-07-06T10:00:00.000Z" })),
+        ["Moved Standup"]
+    );
+    assert!(change(&mut t, json!({ "peers": ["cy"] })).is_empty());
+    assert_eq!(
+        change(&mut t, json!({ "peers": ["cy", "bob"] })),
+        ["Invited you to Standup"]
+    );
+
+    call(&mut t, "owner", "deleteEvent", json!({ "eventId": made }));
+    assert_eq!(titles(&mut t), ["Cancelled Standup"]);
+
+    // One that is over is nobody's news.
+    t.set_time(MONDAY + DAY);
+    call(
+        &mut t,
+        "owner",
+        "createEvent",
+        json!({ "eventData": event(&["bob"]) }),
+    );
+    assert!(titles(&mut t).is_empty());
+}
+
+#[test]
+fn a_guests_booking_reaches_the_owners_feed_and_the_guest_cannot_redirect_it() {
+    let mut t = app();
+    at_sunday(&mut t);
+    connect(&mut t, "owner");
+    call(
+        &mut t,
+        "owner",
+        "createBookingLink",
+        json!({ "link": link("tok") }),
+    );
+    let as_guest = |t: &mut TestApp, method: &str, args: Value| {
+        let answer = t.api_key("key-tok", "owner").call(method, args);
+        let notes = sent(t);
+        let items: Vec<Value> = notes
+            .iter()
+            .map(|(_, note)| {
+                let fields = note["fields"].as_str().expect("fields");
+                serde_json::from_str::<Value>(fields).unwrap()["item"].clone()
+            })
+            .collect();
+        let titles: Vec<Value> = notes
+            .iter()
+            .map(|(_, note)| note["title"].clone())
+            .collect();
+        (answer, titles, items)
+    };
+    let elsewhere = json!({ "feed": "theirs", "code": "c", "name": "x", "team": null });
+    assert!(as_guest(&mut t, "connectFeed", elsewhere).0.is_err());
+    assert!(as_guest(&mut t, "disconnectFeed", json!({})).0.is_err());
+
+    let at = |hour: u64| (MONDAY + hour * HOUR).to_string();
+    let book = json!({ "token": "tok", "startMs": at(9), "guest": guest() });
+    let (booked, title, items) = as_guest(&mut t, "bookSlot", book);
+    assert_eq!(title, ["Gina Guest booked Intro call"]);
+    booked.expect("booked");
+    let mine = view(&mut t, "owner", "getPrivateEvents", json!({}));
+    assert_eq!(items, [mine[0]["id"].clone()], "its row opens the meeting");
+    assert_eq!(
+        as_guest(
+            &mut t,
+            "rescheduleBooking",
+            json!({ "token": "tok", "startMs": at(10) })
+        )
+        .1,
+        ["Gina Guest moved Intro call"]
+    );
+    assert_eq!(
+        as_guest(&mut t, "cancelBooking", json!({ "token": "tok" })).1,
+        ["Gina Guest cancelled Intro call"]
+    );
+}

@@ -3,9 +3,9 @@ import Foundation
 import IssueTrackerCore
 import MeroKit
 
-/// Hyperfeed Issue Tracker's demo: three team workspaces, their repositories, and
+/// Calimero Issues' demo: three team workspaces, their projects, and
 /// a few weeks of issues and comments, answered in the generated client's wire
-/// shape (`list_issues`, `get_issue`, `get_repo_info`, ...). Writes change the
+/// shape (`list_issues`, `get_issue`, `get_project`, ...). Writes change the
 /// fixtures, so the tour can move, file and comment on issues.
 enum IssuesDemo {
     static let meName = "Lena Ortiz"
@@ -16,7 +16,7 @@ enum IssuesDemo {
     static let fieldOps = DemoIds.hex("workspace:Field Ops")
     static let guild = DemoIds.hex("workspace:Open Source Guild")
 
-    /// Repo name → GitHub URL, per workspace. The first repo of Northwind Platform opens first.
+    /// Project name → link, per workspace. The first project of Northwind Platform opens first.
     static let repos: [(workspace: String, name: String, url: String)] = [
         (platform, "sync-engine", "https://github.com/northwind-labs/sync-engine"),
         (platform, "mobile-app", "https://github.com/northwind-labs/mobile-app"),
@@ -109,22 +109,23 @@ enum IssuesDemo {
                 let issue = repo.issues[try index(call.string("issueId"))]
                 let thread = repo.comments.filter { $0.issueId == issue.id }.sorted { $0.createdAt < $1.createdAt }
                 return try DemoReply.json(IssueDetail(issue: issue, comments: thread))
-            case "getRepoInfo":
-                return try DemoReply.json(RepoInfo(repoUrl: repo.url))
+            case "getProject":
+                return try DemoReply.json(Project(link: repo.url))
             case "getStatusCounts":
                 return try DemoReply.json(Tracker.statuses.map { s in
                     StatusCount(status: s, count: UInt64(repo.issues.filter { $0.status == s }.count))
                 })
-            case "setRepoUrl":
+            case "setLink":
                 repo.url = call.string("url") ?? ""
             case "createIssue":
                 let id = mint("issue", now)
                 repo.issues.append(
                     IssueView(
-                        id: id, title: call.string("title") ?? "", summary: call.string("summary") ?? "",
+                        id: id, kind: call.string("kind") ?? "Task", title: call.string("title") ?? "", summary: call.string("summary") ?? "",
                         impact: call.string("impact") ?? "", repro: call.string("repro") ?? "",
                         resolutionCriteria: call.string("resolutionCriteria") ?? "", status: "Open",
-                        priority: call.string("priority") ?? Tracker.defaultPriority, assignee: nil,
+                        priority: call.string("priority") ?? Tracker.defaultPriority, assignee: call.string("assignee"),
+                        due: call.string("due"),
                         labels: Array(Set(call.strings("labels") ?? [])).sorted(), createdBy: IssuesDemo.me,
                         createdAt: IssuesDemo.ms(ago: 0, from: now)))
                 return try DemoReply.json(id)
@@ -148,6 +149,12 @@ enum IssuesDemo {
             case "removeLabel":
                 let i = try index(call.string("issueId"))
                 repo.issues[i].labels.removeAll { $0 == call.string("label") }
+            case "setTitle":
+                repo.issues[try index(call.string("issueId"))].title = call.string("title") ?? ""
+            case "setKind":
+                repo.issues[try index(call.string("issueId"))].kind = call.string("kind") ?? "Task"
+            case "setDue":
+                repo.issues[try index(call.string("issueId"))].due = call.string("due")
             case "setSummary":
                 repo.issues[try index(call.string("issueId"))].summary = call.string("summary") ?? ""
             case "setImpact":
@@ -219,7 +226,7 @@ enum IssuesDemo {
                 let id = "issue-\(IssuesDemo.ms(ago: item.ago, from: now))-\(DemoIds.hex("issue:\(name):\(item.title)").prefix(8))"
                 repo.issues.append(
                     IssueView(
-                        id: id, title: item.title, summary: item.summary, impact: item.impact, repro: item.repro,
+                        id: id, kind: Tracker.bug, title: item.title, summary: item.summary, impact: item.impact, repro: item.repro,
                         resolutionCriteria: item.resolution, status: item.status, priority: item.priority,
                         assignee: item.assignee, labels: item.labels.sorted(), createdBy: IssuesDemo.person(item.by),
                         createdAt: IssuesDemo.ms(ago: item.ago, from: now)))

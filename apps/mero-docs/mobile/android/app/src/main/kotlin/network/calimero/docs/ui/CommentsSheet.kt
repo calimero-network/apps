@@ -182,8 +182,8 @@ fun CommentsSheet(
                     Box(
                         Modifier
                             .weight(1f)
-                            .background(DocsTheme.surface, RoundedCornerShape(20.dp))
-                            .border(DocsTheme.hairline, DocsTheme.lineStrong, RoundedCornerShape(20.dp))
+                            .background(DocsTheme.surface, RoundedCornerShape(14.dp))
+                            .border(DocsTheme.hairline, DocsTheme.lineStrong, RoundedCornerShape(14.dp))
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
                         if (draft.isEmpty()) {
@@ -209,13 +209,13 @@ fun CommentsSheet(
                     Box(
                         Modifier
                             .size(40.dp)
-                            .background(DocsTheme.lime.copy(alpha = if (canSend) 1f else 0.45f), CircleShape)
+                            .background(DocsTheme.accent.copy(alpha = if (canSend) 1f else 0.45f), CircleShape)
                             .clickable(enabled = canSend, onClick = send)
                             .semantics { contentDescription = "Send" },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (sending) {
-                            CircularProgressIndicator(color = DocsTheme.ink, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            CircularProgressIndicator(color = DocsTheme.onAccent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                         } else {
                             Icon(Icons.Outlined.ArrowUpward, contentDescription = null, tint = DocsTheme.ink, modifier = Modifier.size(20.dp))
                         }
@@ -234,7 +234,7 @@ private fun BlockQuote(
     large: Boolean = false,
 ) {
     Row(modifier.height(IntrinsicSize.Min)) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(DocsTheme.lime, RoundedCornerShape(2.dp)))
+        Box(Modifier.width(3.dp).fillMaxHeight().background(DocsTheme.accent, RoundedCornerShape(2.dp)))
         Spacer(Modifier.width(10.dp))
         Text(
             text.ifEmpty { "A block that is no longer in the document" },

@@ -1,6 +1,6 @@
-# Hyperfeed Docs: native mobile apps
+# Calimero Docs: native mobile apps
 
-Native iOS and Android readers for Hyperfeed Docs, next to the web editor (`../app`) and the
+Native iOS and Android readers for Calimero Docs, next to the web editor (`../app`) and the
 contract (`../logic`, package `com.calimero.mero-drive-docs`, one component on Calimero 1.0).
 They have the same screens, copy, icons (SF Symbols and the matching Material icons) and behaviour,
 and both run on Calimero 1.0: a passkey account on a Calimero Cloud cluster (or a development
@@ -22,7 +22,7 @@ editor and its CRDT binding live. What both apps do:
 - **Sign in** with a passkey on your Calimero Cloud cluster, or on a development node (see *How
   the apps reach Calimero*). The session is kept in the Keychain / encrypted preferences and
   restored at launch.
-- **Workspaces**: the account's organizations running Hyperfeed Docs. Pull to refresh.
+- **Workspaces**: the account's organizations running Calimero Docs. Pull to refresh.
 - **Workspace**: search, **Recent** (the documents this phone opened last here, kept on the phone
   as the web keeps them in `localStorage`), the top-level **Folders**, and **Recently updated**
   (every document, newest change first: the web's Home table). Swipe a document to share its link.
@@ -38,7 +38,7 @@ editor and its CRDT binding live. What both apps do:
   comment on it, copy a link to it, or copy its text. A link to another document opens it here;
   a mention shows as the member; other links open in the browser.
 - **Comments**: a sheet with every thread, or one block's. Comment on the document or on a block,
-  reply to any comment (replies nest under their thread). Blocks with comments carry a lime count
+  reply to any comment (replies nest under their thread). Blocks with comments carry a blue count
   badge that opens their threads.
 - **Share**: the web's own link, `https://mero-docs.vercel.app/app/<workspace>/f/<folder>/d/<doc>`
   (with `#b=<block>` for one block), so it opens in the web app and in these apps. Android offers
@@ -67,7 +67,7 @@ Drawn: paragraphs, headings (levels 1 to 3), bullet, numbered and check lists (w
 BlockNote's numbering), quotes, code blocks, images (the `blob:` reference read as a blob of
 the folder's app instance), dividers, alignment and BlockNote's text and background colours; inline bold,
 italic, underline, strike, code, colours and links. Any other block kind shows the web's notice,
-"This block needs a newer version of Hyperfeed Docs."
+"This block needs a newer version of Calimero Docs."
 
 Each block's text is the contract's Fugue `RichText` for it, read as the web reads it: its
 `spans` in order, each a run of equally formatted characters with its marks as strings (`"true"`
@@ -88,7 +88,7 @@ Both apps talk to a node of a Calimero 1.0 cluster over the sealed channel
 (`calimero/sealed-http/v2`, after the node's TDX attestation is verified) and sign in with a
 passkey; they run no node. `MeroAppSession` builds the SDK's `CalimeroAppBackend`:
 
-| Hyperfeed Docs | `MeroInstanceBackend` | Calimero 1.0 |
+| Calimero Docs | `MeroInstanceBackend` | Calimero 1.0 |
 | --- | --- | --- |
 | workspace | namespace | organization |
 | folder | subgroup | team (its docs instance in team metadata `docsApp`) |

@@ -137,7 +137,7 @@ struct CalendarScreen: View {
                 .buttonStyle(PillButtonStyle())
                 .accessibilityIdentifier("calendar.today")
         }
-        .font(.system(size: 15, weight: .semibold))
+        .font(.brand(15, .semibold))
         .foregroundStyle(Theme.ink)
     }
 
@@ -254,12 +254,12 @@ private struct DayCell: View {
     }
 
     private var background: Color {
-        if isSelected { return Theme.lime }
-        if isToday { return Theme.ink }
+        if isSelected { return Theme.accent }
+        if isToday { return Theme.accentSoft }
         return .clear
     }
 
-    private var foreground: Color { isToday && !isSelected ? .white : Theme.ink }
+    private var foreground: Color { isSelected ? Theme.onAccent : Theme.ink }
 }
 
 // MARK: - Agenda
@@ -377,7 +377,7 @@ struct EventRow: View {
 struct CompactLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 4) {
-            configuration.icon.font(.system(size: 10, weight: .semibold))
+            configuration.icon.font(.brand(10, .semibold))
             configuration.title
         }
     }

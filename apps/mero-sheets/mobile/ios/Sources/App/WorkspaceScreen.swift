@@ -17,12 +17,12 @@ struct WorkspaceScreen: View {
                     Section {
                         HStack(spacing: 14) {
                             Text(String(WorkspaceModel.displayName(ns).prefix(1)).uppercased())
-                                .font(Theme.heading(20)).foregroundStyle(Theme.ink)
-                                .frame(width: 48, height: 48).background(Theme.lime, in: RoundedRectangle(cornerRadius: 14))
+                                .font(Theme.heading(20)).foregroundStyle(Theme.onAccent)
+                                .frame(width: 48, height: 48).background(Theme.accent, in: RoundedRectangle(cornerRadius: 14))
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(WorkspaceModel.displayName(ns)).font(Theme.heading(18)).foregroundStyle(Theme.ink)
                                 Text(ns.memberCount == 1 ? "1 member" : "\(ns.memberCount) members")
-                                    .font(.system(size: 13)).foregroundStyle(Theme.text3)
+                                    .font(.brand(13)).foregroundStyle(Theme.text3)
                             }
                         }
                         .padding(.vertical, 4)
@@ -86,7 +86,7 @@ struct WorkspaceScreen: View {
             .sheet(isPresented: $approvals) {
                 ApprovalsSheet(style: .app, orgs: workspace.workspaces.map { ($0.id, WorkspaceModel.displayName($0)) })
             }
-            .confirmationDialog("Sign out of Hyperfeed Sheets?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            .confirmationDialog("Sign out of Calimero Sheets?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive, action: signOut)
             }
         }

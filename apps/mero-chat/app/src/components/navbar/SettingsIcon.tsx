@@ -10,7 +10,7 @@ const SettingsIconWrapper = styled.button`
   display: flex;
   align-items: center;
   gap: 0.375rem;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   stroke: var(--glass-muted);
   padding: 0.375rem;
   width: 36px;

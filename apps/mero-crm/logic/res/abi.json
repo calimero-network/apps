@@ -42,6 +42,7 @@
     "DealUpdated": {
       "id": "string"
     },
+    "FormsChanged": {},
     "NoteChanged": {
       "dealId": "string",
       "id": "string"
@@ -150,6 +151,59 @@
       "public": false,
       "returns": "string"
     },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends what needs the caller here (a deal or an activity given to them, a\nnote on a deal of theirs) to their Hyperfeed feed too, from now on. `feed` and `code` come\nfrom the feed; `name` is this pipeline's, as the feed lists it; `team` is the\nteam that gives the caller the pipeline, checked before every alert, and\n`null` where everyone in the organization has it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "connectForms": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Lets a Calimero Forms workspace (`app`, its instance in this\norganization) add deals here by itself: one per response it sends, made\nin the caller's name. Until this, it is refused.",
+      "kind": "call",
+      "params": [
+        [
+          "app",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "connectedForms": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The Forms workspaces that may add deals here.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<ConnectedForms>"
+    },
     "createContact": {
       "allowSystem": false,
       "confirm": false,
@@ -221,6 +275,23 @@
       ],
       "public": false,
       "returns": "string"
+    },
+    "dealFromForm": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A connected Forms workspace sends one response to become a deal. The\nanswer goes back as a message (`crmAnswered`): the deal, or why there is\nnone, since a refusal here would never reach it. The same response sent\ntwice is one deal.",
+      "kind": "call",
+      "params": [
+        [
+          "lead",
+          "FormLead"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "deleteActivity": {
       "allowSystem": false,
@@ -303,6 +374,41 @@
           "string"
         ]
       ],
+      "public": false,
+      "returns": null
+    },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending the caller's alerts to their feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "disconnectForms": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops a Forms workspace adding deals. The deals it made stay.",
+      "kind": "call",
+      "params": [
+        [
+          "app",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
       "public": false,
       "returns": null
     },
@@ -454,6 +560,15 @@
       ],
       "public": false,
       "returns": null
+    },
+    "myFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<MyFeed>"
     },
     "reopenDeal": {
       "allowSystem": false,
@@ -671,6 +786,9 @@
       "contacts": "table",
       "currency": "cell",
       "deals": "table",
+      "feeds": "unorderedMap",
+      "formDeals": "unorderedMap",
+      "formSources": "unorderedMap",
       "notes": "table",
       "rottingDays": "cell",
       "stages": "table"
@@ -771,6 +889,27 @@
         ],
         [
           "created_at",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ConnectedForms": {
+      "fields": [
+        [
+          "app",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "connectedBy",
+          "string"
+        ],
+        [
+          "connectedAt",
           "u64"
         ]
       ],
@@ -922,6 +1061,64 @@
         ],
         [
           "created_at",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "FormLead": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "stageId",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "source",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "email",
+          "string"
+        ],
+        [
+          "phone",
+          "string"
+        ],
+        [
+          "organization",
+          "string"
+        ],
+        [
+          "note",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MyFeed": {
+      "fields": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
           "u64"
         ]
       ],

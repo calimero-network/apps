@@ -38,7 +38,7 @@ describe("people-first rows", () => {
     // A title that already says what happened leads as it is.
     expect(said({ status: "failed", app: "crm", title: "Couldn't move deal" })).toBe("Agent in CRM couldn't move deal");
     expect(said({ status: "pending", app: "sign", title: 'Prepared "NDA" for your signature' })).toBe('Agent in Sign prepared "NDA" for your signature');
-    expect(said({ app: "issue-tracker", title: "Filed: Create my feed fails" })).toBe("Agent in Issue Tracker filed Create my feed fails");
+    expect(said({ app: "issue-tracker", title: "Filed: Create my feed fails" })).toBe("Agent in Issues filed Create my feed fails");
   });
 
   it("leads with you when your decision was the last thing that happened", () => {
@@ -49,7 +49,7 @@ describe("people-first rows", () => {
 
   it("says an older row titled with a bare method in plain words", () => {
     expect(said({ app: "issue-tracker", method: "set_summary", title: "set summary in issue-tracker" })).toBe(
-      "Agent in Issue Tracker set the summary in Issue Tracker",
+      "Agent in Issues set the summary in Issues",
     );
   });
 

@@ -1,4 +1,4 @@
-// The pipeline's answers, as Mero CRM's component ABI (`logic/res/abi.json`) declares them: v1's
+// The pipeline's answers, as Calimero CRM's component ABI (`logic/res/abi.json`) declares them: v1's
 // snake_case fields, every u64 a decimal string both ways. The calls and the answer types are the
 // generated [CrmClient] (`scripts/mobile-codegen.sh` at the repo root).
 
@@ -9,7 +9,18 @@ import network.calimero.crm.generated.client.CrmClient
 /** What the app keeps of the contract beside the generated client. */
 object CrmContract {
     /** The contract's views, by ABI name. */
-    val VIEWS: Set<String> = setOf("getDeal", "getSettings", "listActivities", "listAutomations", "listContacts", "listDeals", "listStages")
+    val VIEWS: Set<String> =
+        setOf(
+            "connectedForms",
+            "getDeal",
+            "getSettings",
+            "listActivities",
+            "listAutomations",
+            "listContacts",
+            "listDeals",
+            "listStages",
+            "myFeed",
+        )
 
     /** The contract's calls, by ABI name. */
     val CALLS: Set<String> =
@@ -18,14 +29,20 @@ object CrmContract {
             "addAutomation",
             "addNote",
             "addStage",
+            "connectFeed",
+            "connectForms",
             "createContact",
             "createDeal",
+            "dealFromForm",
             "deleteActivity",
             "deleteAutomation",
             "deleteContact",
             "deleteDeal",
             "deleteNote",
             "deleteStage",
+            "disconnectFeed",
+            "disconnectForms",
+            "feedClosed",
             "markLost",
             "markWon",
             "moveDeal",

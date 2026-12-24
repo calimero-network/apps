@@ -17,7 +17,7 @@ const UserListItem = styled.div<{
   justify-content: ${(props) => (props.$isCollapsed ? "center" : "space-between")};
   align-items: center;
   padding: 0.4rem ${(props) => (props.$isCollapsed ? "0" : "0.625rem")};
-  border-radius: 11px;
+  border-radius: 8px;
   cursor: pointer;
   margin-bottom: 2px;
   transition: all 0.12s ease;
@@ -71,7 +71,7 @@ const OnlineDot = styled.span<{ $online: boolean }>`
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: ${({ $online }) => ($online ? "#22c55e" : "color-mix(in srgb, var(--glass-ink) 22%, transparent)")};
+  background: ${({ $online }) => ($online ? "var(--glass-good-ink)" : "color-mix(in srgb, var(--glass-ink) 22%, transparent)")};
   border: 1.5px solid var(--glass-surface-solid);
   pointer-events: none;
 `;

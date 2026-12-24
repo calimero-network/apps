@@ -16,16 +16,16 @@ struct SignInView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 Spacer(minLength: 40)
-                AppMark()
+                BrandMark()
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Hyperfeed CRM").font(.largeTitle.weight(.bold)).foregroundStyle(Palette.ink)
+                    Text("Calimero CRM").font(.brand(.largeTitle, .bold)).foregroundStyle(Palette.ink)
                     Text("A simple, private sales CRM: deals, the people behind them, and what to do next.")
-                        .font(.body).foregroundStyle(Palette.ink2)
+                        .font(.brand(.body)).foregroundStyle(Palette.ink2)
                 }
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(points, id: \.1) { icon, text in
                         Label {
-                            Text(text).font(.subheadline).foregroundStyle(Palette.ink)
+                            Text(text).font(.brand(.subheadline)).foregroundStyle(Palette.ink)
                         } icon: {
                             Image(systemName: icon).foregroundStyle(Palette.ink)
                         }
@@ -34,7 +34,7 @@ struct SignInView: View {
                 if session.pendingInvitation != nil {
                     Card {
                         Label("You're invited to a workspace. Sign in to join it.", systemImage: "envelope.open")
-                            .font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink)
+                            .font(.brand(.subheadline, .medium)).foregroundStyle(Palette.ink)
                     }
                 }
                 CloudSignInPanel(style: .app)
@@ -44,19 +44,5 @@ struct SignInView: View {
             .padding(.bottom, 32)
         }
         .screenBackground()
-    }
-}
-
-/// The lime rounded square with the pipeline glyph.
-struct AppMark: View {
-    var size: CGFloat = 64
-    var body: some View {
-        RoundedRectangle(cornerRadius: size / 3.5, style: .continuous)
-            .fill(Palette.lime)
-            .frame(width: size, height: size)
-            .overlay(
-                Image(systemName: "rectangle.split.3x1")
-                    .font(.system(size: size * 0.45, weight: .semibold))
-                    .foregroundStyle(Palette.ink))
     }
 }

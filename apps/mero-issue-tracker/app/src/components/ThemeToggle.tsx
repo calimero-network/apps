@@ -22,7 +22,7 @@ export default function ThemeToggle({ className }: { className?: string }): Reac
 }
 
 const Btn = styled.button`
-  flex: 0 0 auto; width: 38px; height: 38px; border-radius: ${t.radiusPill};
+  flex: 0 0 auto; width: 38px; height: 38px; border-radius: ${t.radiusControl};
   display: inline-grid; place-items: center; cursor: pointer;
   color: ${t.color.text2}; background: transparent; border: 1px solid transparent;
   transition: color 150ms ease-out, background 150ms ease-out;

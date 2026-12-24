@@ -24,7 +24,7 @@
           "mentions": [],
           "mentions_usernames": [],
           "parent_message": null,
-          "timestamp": "=now_s()",
+          "timestamp": "=str(now_s())",
           "files": null,
           "images": null
         }

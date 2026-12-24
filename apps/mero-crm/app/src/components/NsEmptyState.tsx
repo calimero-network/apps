@@ -149,7 +149,7 @@ const Corner = styled.div`
     font-weight: 600;
     padding: 9px 16px;
     cursor: pointer;
-    border-radius: ${t.radiusPill};
+    border-radius: ${t.radiusControl};
     color: ${t.color.text};
     background: ${t.color.raised};
     border: 1px solid ${t.color.border};
@@ -167,7 +167,7 @@ const Panel = styled.div`
   -webkit-backdrop-filter: ${t.blur};
   backdrop-filter: ${t.blur};
   border: 1px solid ${t.color.edge};
-  border-radius: 26px;
+  border-radius: 14px;
   box-shadow: ${t.shadow};
   @media (max-width: 720px) {
     padding: 32px 22px;
@@ -178,14 +178,14 @@ const Panel = styled.div`
     width: 46px;
     height: 46px;
     margin-bottom: 18px;
-    border-radius: 12px;
+    border-radius: 8px;
     background: ${t.color.accentDim};
     border: 1px solid ${t.color.accentBorder};
     color: ${t.color.accentText};
   }
   h1 {
     font-size: 24px;
-    font-weight: 750;
+    font-weight: 700;
     letter-spacing: -0.035em;
     margin: 0 0 10px;
   }
@@ -219,7 +219,7 @@ const Panel = styled.div`
   }
   .row button {
     font-family: inherit;
-    border-radius: ${t.radiusPill};
+    border-radius: ${t.radiusControl};
     font-size: 13.5px;
     font-weight: 600;
     min-height: 42px;

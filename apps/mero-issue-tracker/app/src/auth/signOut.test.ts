@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { signOut } from './signOut';
-import { readActiveNs, readActiveRepo, writeActiveNs, writeActiveRepo } from '../hooks/workspacePersistence';
+import { readActiveNs, readActiveProject, writeActiveNs, writeActiveProject } from '../hooks/workspacePersistence';
 
 // Node environment (no jsdom): an in-memory localStorage.
 class FakeStorage implements Storage {
@@ -20,7 +20,7 @@ beforeEach(() => {
 describe('signOut', () => {
   it('drops the session and the workspace selection, and keeps the theme', () => {
     writeActiveNs('ns-1');
-    writeActiveRepo('ns-1', 'ctx-1');
+    writeActiveProject('ns-1', 'ctx-1');
     localStorage.setItem('issue-tracker:alias-set:ns-1:acc-1', '1');
     localStorage.setItem('mero-issue-tracker:theme', 'dark');
     const logout = vi.fn();
@@ -29,7 +29,7 @@ describe('signOut', () => {
 
     expect(logout).toHaveBeenCalledTimes(1);
     expect(readActiveNs()).toBeNull();
-    expect(readActiveRepo('ns-1')).toBeNull();
+    expect(readActiveProject('ns-1')).toBeNull();
     expect(localStorage.getItem('issue-tracker:alias-set:ns-1:acc-1')).toBeNull();
     expect(localStorage.getItem('mero-issue-tracker:theme')).toBe('dark');
   });

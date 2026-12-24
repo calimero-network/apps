@@ -1,6 +1,6 @@
 // The fleet's shared light-glass look. First, so this app's own stylesheet
 // (index.css maps its tokens onto these) overrides it, never the reverse.
-import '@calimero-apps/glass/glass.css';
+import '@calimero-apps/glass/calimero.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@calimero-network/mero-design/styles.css';
@@ -13,6 +13,7 @@ import { invites, migrateLegacyInvite } from './workspaces';
 import { applyTheme, readStoredTheme } from './theme';
 import { registerServiceWorker } from "@calimero-apps/install";
 import { installConsentDefaults } from './orgConsent';
+import { captureFeedConnect, captureOpenAt } from '@calimero-apps/connect';
 
 // Installable as an app (Chrome, Edge); not in dev and not on a node.
 registerServiceWorker();
@@ -30,6 +31,10 @@ applyTheme(readStoredTheme());
 // An invite an earlier build stored under its own keys moves over first, so a
 // fresh link wins.
 migrateLegacyInvite();
+// Opened by Hyperfeed to connect a feed (`#connect-feed`), kept through a sign-in too.
+captureFeedConnect();
+// Or at one row's place (`?open=&item=`), kept through a sign-in the same way.
+captureOpenAt();
 invites.capture(window.location, { basename: nodeBasename(new URL(window.location.href), '/') });
 
 // Inject theme tokens as CSS vars so components can read them via

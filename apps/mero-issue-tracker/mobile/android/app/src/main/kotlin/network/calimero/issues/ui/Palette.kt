@@ -1,7 +1,5 @@
 package network.calimero.issues.ui
 
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -10,20 +8,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * The Calimero light look: lime fills with ink on them, near-black text, white cards with hairline
+ * The brand book: blue fills with white on them, near-black text, white cards with hairline
  * borders on a very light grey ground. The same values as the iOS app's `Theme`.
  */
 object Palette {
-    val lime = Color(0xFFA5FF11)
-    val ink = Color(0xFF0B0B0C)
-    val ground = Color(0xFFF5F6F8)
-    val surface = Color.White
-    val sunken = Color(0xFFF0F1F4)
-    val line = Color(0xFFE3E5EA)
-    val lineStrong = Color(0xFFCDD0D7)
-    val text2 = Color(0xFF4A4D55)
-    val text3 = Color(0xFF868B95)
-    val danger = Color(0xFFC2304A)
+    val accent: Color get() = Brand.accent
+    val accentSoft: Color get() = Brand.accentSoft
+    val onAccent: Color get() = Brand.onAccent
+    val accentText: Color get() = Brand.accentText
+    val ink: Color get() = Brand.ink
+    val ground: Color get() = Brand.paper
+    val surface: Color get() = Brand.card
+    val sunken: Color get() = Brand.surface
+    val line: Color get() = Brand.line
+    val lineStrong: Color get() = Brand.line
+    val text2: Color get() = Brand.body
+    val text3: Color get() = Brand.muted
+    val danger: Color get() = Brand.danger
 
     val radius = 14.dp
     val gutter = 16.dp
@@ -31,23 +32,26 @@ object Palette {
     /** Status dots, as on the web. */
     fun status(status: String): Color =
         when (status) {
-            "In progress" -> Color(0xFFB86E0F)
-            "Blocked" -> Color(0xFFD0384D)
-            "Done" -> Color(0xFF1F9A5B)
-            else -> Color(0xFF7A8094)
+            "In progress" -> Brand.warning
+            "Blocked" -> Brand.danger
+            "Done" -> Brand.success
+            else -> Brand.muted
         }
 
     fun priority(priority: String): Color =
         when (priority) {
-            "urgent" -> Color(0xFFD0384D)
-            "high" -> Color(0xFFB86E0F)
-            "medium" -> Color(0xFF4F6FA3)
+            "urgent" -> Brand.danger
+            "high" -> Brand.warning
+            "medium" -> Brand.accentText
             else -> text3
         }
 
-    /** The web's eight label/avatar swatches. */
+    /** Letters on a swatch: the swatches are light in both themes. */
+    val onSwatch = Color(0xFF131215)
+
+    /** The web's six label and avatar swatches. */
     val swatches =
-        listOf(0xFFA5FF3F, 0xFF5FA8D3, 0xFFC77DBB, 0xFF8B9AA8, 0xFF6E8BB5, 0xFFE0A04B, 0xFF7FC96B, 0xFFB47FD6).map { Color(it) }
+        listOf(0xFFC3D6F8, 0xFFD8D8D0, 0xFFA9C4F4, 0xFFE1EAFB, 0xFFC9C9BF, 0xFF8FB2F0).map { Color(it) }
 
     val semibold = FontWeight.SemiBold
 
@@ -56,29 +60,5 @@ object Palette {
 
 @Composable
 fun IssuesTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme =
-            lightColorScheme(
-                primary = Palette.ink,
-                onPrimary = Color.White,
-                primaryContainer = Palette.lime,
-                onPrimaryContainer = Palette.ink,
-                secondaryContainer = Palette.lime,
-                onSecondaryContainer = Palette.ink,
-                background = Palette.ground,
-                onBackground = Palette.ink,
-                surface = Palette.ground,
-                onSurface = Palette.ink,
-                surfaceVariant = Palette.sunken,
-                onSurfaceVariant = Palette.text2,
-                surfaceContainer = Palette.surface,
-                surfaceContainerLow = Palette.surface,
-                surfaceContainerHigh = Palette.surface,
-                surfaceContainerHighest = Palette.sunken,
-                outline = Palette.lineStrong,
-                outlineVariant = Palette.line,
-                error = Palette.danger,
-            ),
-        content = content,
-    )
+    BrandTheme(content = content)
 }

@@ -7,6 +7,8 @@ import PriorityGlyph from '../../components/PriorityGlyph';
 import StatusDot from '../../components/StatusDot';
 import AvatarGlyph from '../../components/AvatarGlyph';
 import LabelChip from '../../components/LabelChip';
+import KindGlyph from '../../components/KindGlyph';
+import DueBadge from '../../components/DueBadge';
 import { EmptyCard } from '../../components/ui';
 import { matchesQuery } from '../../utils/search';
 import { relativeTime, shortIssueId } from '../../utils/display';
@@ -51,6 +53,7 @@ export default function BoardPage(): React.ReactElement {
                   onClick={() => navigate(`${APP_ROUTE}/issues/${issue.id}`)}
                 >
                   <div className="top">
+                    <KindGlyph kind={issue.kind} />
                     <PriorityGlyph priority={issue.priority} boxSize={15} />
                     <span className="bc-id">{shortIssueId(issue.id)}</span>
                     <span className="bc-time">{relativeTime(issue.created_at)}</span>
@@ -60,6 +63,7 @@ export default function BoardPage(): React.ReactElement {
                     <span className="labels">
                       {issue.labels.slice(0, 2).map((l) => <LabelChip key={l} label={l} />)}
                     </span>
+                    <DueBadge due={issue.due} status={issue.status} />
                     <AvatarGlyph
                       seed={issue.assignee && aliases.hasAlias(issue.assignee) ? aliases.resolve(issue.assignee) : issue.assignee}
                       size="sm"

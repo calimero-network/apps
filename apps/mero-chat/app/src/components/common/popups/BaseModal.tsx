@@ -35,7 +35,7 @@ const Overlay = styled.div`
   justify-content: center;
   align-items: center;
   background: var(--chat-scrim);
-  backdrop-filter: blur(10px);
+  backdrop-filter: none;
 `;
 
 const OverlayChild = styled(Overlay)`
@@ -47,7 +47,7 @@ const sharedContainer = css`
   background: var(--glass-surface-solid);
   border: 1px solid color-mix(in srgb, var(--glass-ink) 8%, transparent);
   padding: 1.75rem;
-  border-radius: 16px;
+  border-radius: 14px;
   width: 480px;
   max-width: calc(100vw - 2rem);
   height: fit-content;

@@ -27,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -168,7 +167,7 @@ fun ApprovalsSheet(
             title = { Text("Confirmation code") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(pending.code, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
+                    Text(pending.code, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, fontFamily = Brand.mono)
                     Text("The approval page will show this code. Approve only if it shows the same code.", color = Palette.ink2)
                 }
             },

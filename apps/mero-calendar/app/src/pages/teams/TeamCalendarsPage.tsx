@@ -14,6 +14,8 @@ import {
 import TeamMembersPanel from "./TeamMembersPanel";
 import CalendarLogo from "../../components/common/logo/CalendarLogo";
 import { InstallAppIconButton } from "@calimero-apps/install";
+import { FeedSetting } from "@calimero-apps/passkey";
+import { useFeedApp } from "../../api/feed";
 import ThemeToggle from "../../components/common/theme-toggle/ThemeToggle";
 import LogoutButton from "../../components/common/logout-button/LogoutButton";
 import { useToast } from "../../contexts/ToastContext";
@@ -51,6 +53,7 @@ export default function TeamCalendarsPage() {
   const { teamId = "" } = useParams();
   const { showToast } = useToast();
   const { client, accountId, source, passkey, after, targetKey } = useSignedIn();
+  const { sources, methods } = useFeedApp();
 
   const [calendars, setCalendars] = useState<CalendarEntry[]>([]);
   const [teamName, setTeamName] = useState(() => teamLabel(teamId, getStoredTeamName(teamId)));
@@ -160,7 +163,7 @@ export default function TeamCalendarsPage() {
       setNewName("");
       navigate(`/teams/${teamId}/calendar/${contextId}`);
     } catch (err) {
-      // Adding Hyperfeed Calendar to this organization is an admin's step in
+      // Adding Calimero Calendar to this organization is an admin's step in
       // Calimero Home (the header links there): say so as it is.
       showToast(err instanceof ManageInHomeError ? err.message : `Could not create calendar: ${messageOf(err)}`);
     } finally {
@@ -195,7 +198,7 @@ export default function TeamCalendarsPage() {
     <div className={styles.root}>
       <header className={styles.header}>
         <span className={styles.logo}>
-          <CalendarLogo size={24} color="var(--accent)" /> Hyperfeed Calendar
+          <CalendarLogo size={24} /> Calimero Calendar
         </span>
         <div className={styles.headerRight}>
           <InstallAppIconButton className="mc-theme-toggle" />
@@ -280,7 +283,7 @@ export default function TeamCalendarsPage() {
                       data-testid={`calendar-card-${cid}`}
                     >
                       <span className={styles.cardIcon}>
-                        <CalendarLogo size={18} color="var(--accent)" />
+                        <CalendarLogo size={18} />
                       </span>
                       <span className={styles.cardName}>{nameOf(cid)}</span>
                       <span className={styles.cardSub}>{cid.slice(0, 12)}…</span>
@@ -341,6 +344,7 @@ export default function TeamCalendarsPage() {
                 ))}
               </div>
             )}
+            <FeedSetting appName="Calendar" org={teamId || null} sources={sources} methods={methods} />
           </>
         )}
       </main>

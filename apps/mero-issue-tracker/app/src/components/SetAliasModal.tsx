@@ -84,7 +84,7 @@ const Overlay = styled.div`
   background: ${t.color.scrim};
   /* The overlay is fixed itself and holds only its dialog, so this blur
      cannot trap anything. */
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
   animation: ${fadeIn} 0.15s ease both;
 `;
 const Dialog = styled.div`
@@ -100,7 +100,7 @@ const Dialog = styled.div`
 const Close = styled.button`
   position: absolute; top: 16px; right: 16px; width: 32px; height: 32px;
   display: grid; place-items: center; font-size: 20px; line-height: 1;
-  color: ${t.color.text3}; background: transparent; border: none; border-radius: 999px; cursor: pointer;
+  color: ${t.color.text3}; background: transparent; border: none; border-radius: var(--glass-radius-control); cursor: pointer;
   &:hover { background: ${t.color.hover}; color: ${t.color.text}; }
 `;
 const Field = styled.div`
@@ -132,7 +132,7 @@ const PrimaryBtn = styled.button`
   ${btn}
   min-width: 120px; display: inline-flex; align-items: center; justify-content: center;
   color: ${t.color.onAccent}; background: ${t.color.accent}; border: 1px solid transparent;
-  box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+  box-shadow: none;
   &:hover:not(:disabled) { background: ${t.color.accentHover}; }
 `;
 const ErrorLine = styled.p`margin: 12px 0 0; font-size: 12.5px; color: ${t.color.urgent};`;

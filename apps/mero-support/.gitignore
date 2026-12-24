@@ -1,0 +1,6 @@
+# The devserver (not a CI build): its target dir, the frontend build it serves, its data.
+devserver/target/
+app/dist-devserver/
+devserver/.devserver/
+.devserver/
+__pycache__/

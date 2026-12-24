@@ -16,8 +16,8 @@ import Topbar from './Topbar';
  */
 export default function Shell({
   sidebar,
-  repoName,
-  repoUrl,
+  projectName,
+  link,
   onNewIssue,
   searchQuery,
   onSearchChange,
@@ -25,8 +25,8 @@ export default function Shell({
   children,
 }: {
   sidebar: SidebarProps;
-  repoName: string | null;
-  repoUrl: string;
+  projectName: string | null;
+  link: string;
   onNewIssue: () => void;
   searchQuery: string;
   onSearchChange: (query: string) => void;
@@ -53,8 +53,8 @@ export default function Shell({
         <Topbar
           onOpenNav={narrow ? () => setNavOpen(true) : undefined}
           onNewIssue={onNewIssue}
-          repoName={repoName}
-          repoUrl={repoUrl}
+          projectName={projectName}
+          link={link}
           searchQuery={searchQuery}
           onSearchChange={onSearchChange}
           searchInputRef={searchInputRef}

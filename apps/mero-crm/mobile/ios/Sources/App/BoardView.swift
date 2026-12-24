@@ -119,8 +119,8 @@ struct StatPill: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
-            Text(value).font(.subheadline.weight(.bold)).foregroundStyle(Palette.ink)
-            Text(label).font(.footnote).foregroundStyle(Palette.ink2)
+            Text(value).font(.brand(.subheadline, .bold)).foregroundStyle(Palette.ink)
+            Text(label).font(.brand(.footnote)).foregroundStyle(Palette.ink2)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
@@ -144,26 +144,26 @@ private struct StageColumn: View {
             VStack(spacing: 10) {
                 Card(spacing: 8) {
                     HStack(spacing: 8) {
-                        Text(stage.name).font(.headline).foregroundStyle(Palette.ink).lineLimit(1)
+                        Text(stage.name).font(.brand(.headline)).foregroundStyle(Palette.ink).lineLimit(1)
                         Pill(text: "\(cards.count)")
                         Spacer()
                         Button(action: onAdd) {
-                            Image(systemName: "plus").font(.footnote.weight(.bold)).foregroundStyle(Palette.ink)
+                            Image(systemName: "plus").font(.footnote.weight(.bold)).foregroundStyle(Palette.onAccent)
                                 .frame(width: 30, height: 30)
-                                .background(Palette.lime, in: Circle())
+                                .background(Palette.accent, in: Circle())
                         }
                         .accessibilityLabel("Add deal to \(stage.name)")
                     }
                     HStack(alignment: .firstTextBaseline) {
                         Text(Money.format(total, currency: model.currency, compact: true))
-                            .font(.title3.weight(.bold)).foregroundStyle(Palette.ink)
+                            .font(.brand(.title3, .bold)).foregroundStyle(Palette.ink)
                         Spacer()
-                        Text("\(stage.probability)% win").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink3)
+                        Text("\(stage.probability)% win").font(.brand(.footnote, .semibold)).foregroundStyle(Palette.ink3)
                     }
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Palette.sunken)
-                            Capsule().fill(Palette.lime).frame(width: geo.size.width * CGFloat(stage.probability) / 100)
+                            Capsule().fill(Palette.accent).frame(width: geo.size.width * CGFloat(stage.probability) / 100)
                         }
                     }
                     .frame(height: 4)
@@ -175,7 +175,7 @@ private struct StageColumn: View {
                     Button(action: onAdd) {
                         VStack(spacing: 6) {
                             Image(systemName: "plus.circle").font(.title3)
-                            Text("No deals in this stage. Add one.").font(.subheadline)
+                            Text("No deals in this stage. Add one.").font(.brand(.subheadline))
                         }
                         .foregroundStyle(Palette.ink2)
                         .frame(maxWidth: .infinity)
@@ -207,15 +207,15 @@ struct DealCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 8) {
                     HealthDot(health: health).padding(.top, 6)
-                    Text(deal.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text(deal.title).font(.brand(.subheadline, .semibold)).foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: 32)
                 }
                 if !who.isEmpty {
-                    Text(who).font(.footnote).foregroundStyle(Palette.ink2).lineLimit(1)
+                    Text(who).font(.brand(.footnote)).foregroundStyle(Palette.ink2).lineLimit(1)
                 }
                 HStack {
-                    Text(Money.format(deal.value, currency: model.currency)).font(.subheadline.weight(.bold)).foregroundStyle(Palette.ink)
+                    Text(Money.format(deal.value, currency: model.currency)).font(.brand(.subheadline, .bold)).foregroundStyle(Palette.ink)
                     Spacer()
                     Avatar(seed: model.ownerLabel(deal.owner), size: 24)
                 }
@@ -226,7 +226,7 @@ struct DealCard: View {
                         Pill(text: "No next step", fg: Palette.warn, bg: Palette.warnSoft)
                     }
                     if health.rotting {
-                        Text("Idle \(health.idleDays)d").font(.caption.weight(.semibold)).foregroundStyle(Palette.danger)
+                        Text("Idle \(health.idleDays)d").font(.brand(.caption, .semibold)).foregroundStyle(Palette.danger)
                     }
                 }
             }

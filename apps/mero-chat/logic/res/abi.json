@@ -47,6 +47,28 @@
       "public": false,
       "returns": null
     },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends the caller's mentions and direct messages here to their Hyperfeed\nfeed too, from now on. `feed` and `code` come from the feed; `team` is the\nteam that gives the caller this channel, checked before every alert, and\n`null` where everyone in the organization has it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "deleteDraft": {
       "allowSystem": false,
       "confirm": false,
@@ -93,6 +115,15 @@
       "public": false,
       "returns": "bool"
     },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending the caller's alerts to their feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
     "downloadFile": {
       "allowSystem": false,
       "answersStream": true,
@@ -133,6 +164,18 @@
       ],
       "public": false,
       "returns": "MessageView"
+    },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
     },
     "getChannelInfo": {
       "allowSystem": false,
@@ -360,6 +403,15 @@
       ],
       "public": false,
       "returns": "option<u64>"
+    },
+    "myFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<MyFeed>"
     },
     "revokeShares": {
       "allowSystem": false,
@@ -606,6 +658,7 @@
       "barred": "set",
       "blobShareEpochs": "unorderedMap",
       "drafts": "unorderedMap",
+      "feeds": "unorderedMap",
       "fileUses": "unorderedMap",
       "founding": "cell",
       "hidden": "set",
@@ -789,6 +842,23 @@
         [
           "parentMessageId",
           "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MyFeed": {
+      "fields": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
+          "u64"
         ]
       ],
       "kind": "record"

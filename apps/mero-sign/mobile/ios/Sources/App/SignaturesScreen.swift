@@ -11,12 +11,12 @@ struct SignaturesScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("The drawings you sign documents with. They're stored in your own private context and never shared.")
-                    .font(.system(size: 15)).foregroundStyle(Palette.muted)
+                    .font(.brand(15)).foregroundStyle(Palette.muted)
                 Button {
                     drawing = true
                 } label: {
                     if model.isSaving {
-                        ProgressView().tint(Palette.ink)
+                        ProgressView().tint(Palette.onAccent)
                     } else {
                         Label("Draw a new signature", systemImage: "pencil.and.scribble")
                     }

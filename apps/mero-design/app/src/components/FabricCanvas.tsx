@@ -122,6 +122,8 @@ export interface FabricCanvasHandle {
   exportSvg: () => Promise<void>;
   exportSelectedPng: () => Promise<void>;
   exportSelectedSvg: () => Promise<void>;
+  /** Brings a point of the board to the middle of the view, at the zoom it has. */
+  centerOn: (x: number, y: number) => void;
 }
 
 interface Props {
@@ -337,6 +339,13 @@ const FabricCanvas = forwardRef<FabricCanvasHandle, Props>(
           await runExport("SVG", "mero-design-export.svg", (name) => saveText(svg, name, "image/svg+xml"));
         }
       },
+      centerOn(x: number, y: number) {
+        const fc = fabricRef.current;
+        if (!fc) return;
+        const z = fc.getZoom();
+        fc.setViewportTransform([z, 0, 0, z, fc.width / 2 - x * z, fc.height / 2 - y * z]);
+        notifyViewport(z);
+      },
     }));
 
     /* ── canvas dimensions helper ────────────────────────────────── */
@@ -423,6 +432,9 @@ const FabricCanvas = forwardRef<FabricCanvasHandle, Props>(
         const e = opt.e;
         if (spaceHeldRef.current || e.altKey || e.button === 1) {
           panning = true;
+          // Fabric has already begun dragging the shape under the pointer, which
+          // would then trail the board by one step of the pan and be saved there.
+          fc.endCurrentTransform(e);
           panLastX = e.clientX;
           panLastY = e.clientY;
           fc.setCursor("grabbing");
@@ -641,7 +653,7 @@ const FabricCanvas = forwardRef<FabricCanvasHandle, Props>(
     useEffect(() => {
       const fc = fabricRef.current;
       if (!fc) return;
-      fc.skipTargetFind = readOnly || isConnectorTool(useCanvasStore.getState().activeTool);
+      fc.skipTargetFind = readOnly || ignoresShapes(useCanvasStore.getState().activeTool);
       if (readOnly) {
         fc.discardActiveObject();
         fc.selection = false;
@@ -738,8 +750,9 @@ const FabricCanvas = forwardRef<FabricCanvasHandle, Props>(
       fc.isDrawingMode = activeTool === "path" && !readOnly;
       fc.selection = activeTool === "select" && !readOnly;
       // A line or arrow may START on a shape — that is how it docks to one — so
-      // with those tools a press never grabs the shape underneath.
-      fc.skipTargetFind = readOnly || isConnectorTool(activeTool);
+      // with those tools a press never grabs the shape underneath. Nor does the
+      // hand's: it moves the board, not what is on it.
+      fc.skipTargetFind = readOnly || ignoresShapes(activeTool);
 
       if (activeTool === "hand") {
         fc.defaultCursor = "grab";
@@ -1688,6 +1701,11 @@ function nextLayerIndex(elements: Element[]): number {
 const SNAP_PX = 14;
 /** Delay before a rerouted connector is saved — see the reroute effect. */
 const REROUTE_SAVE_MS = 250;
+
+/** Tools whose press never picks up the shape under it. */
+function ignoresShapes(tool: string): boolean {
+  return tool === "hand" || isConnectorTool(tool);
+}
 
 function isConnectorTool(tool: string): boolean {
   return tool === "line" || tool === "arrow";

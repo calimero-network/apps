@@ -1131,3 +1131,206 @@ fn bad_args_unknown_methods_and_calls_as_views_are_refused() {
         "NotAView"
     );
 }
+
+// ── the person's Hyperfeed feed ──────────────────────────────────────────────
+
+/// What was sent since the last look, as `(feed, method, input or args)`.
+fn sent(t: &mut TestApp) -> Vec<(String, String, Value)> {
+    t.take_xcalls()
+        .into_iter()
+        .map(|x| {
+            let args = x.args.get("input").cloned().unwrap_or(x.args);
+            (x.app, x.method, args)
+        })
+        .collect()
+}
+
+/// The notes sent since the last look, as `(feed, title)`.
+fn notes(t: &mut TestApp) -> Vec<(String, String)> {
+    sent(t)
+        .into_iter()
+        .map(|(feed, _, note)| (feed, note["title"].as_str().expect("a title").to_owned()))
+        .collect()
+}
+
+fn told(who: &str, title: &str) -> (String, String) {
+    (format!("feed-{who}"), title.to_owned())
+}
+
+fn connect(t: &mut TestApp, who: &str, name: &str) {
+    let feed = format!("feed-{who}");
+    let args = json!({ "feed": feed, "code": "c", "name": name, "team": null });
+    call(t, who, "connectFeed", args);
+    let hello = sent(t);
+    assert_eq!(
+        (hello[0].0.as_str(), hello[0].1.as_str()),
+        (feed.as_str(), "connectApp")
+    );
+}
+
+/// `agreement()` with `bob` and `cy` as signers, `gus` as a viewer, and a feed for each of the four.
+fn connected_agreement() -> TestApp {
+    let mut t = agreement();
+    join(&mut t, "bob");
+    join(&mut t, "cy");
+    let viewer = json!({ "userIdStr": "gus", "permission": "Read" });
+    call(&mut t, "owner", "addParticipant", viewer);
+    for who in ["owner", "bob", "cy", "gus"] {
+        connect(&mut t, who, "NDA with Acme");
+    }
+    t
+}
+
+#[test]
+fn a_document_asks_its_signers_and_its_uploader_hears_when_all_signed() {
+    let mut t = connected_agreement();
+    let doc = upload(&mut t, "bob");
+    let got = sent(&mut t);
+    let feeds: Vec<_> = got.iter().map(|g| g.0.as_str()).collect();
+    assert_eq!(
+        feeds,
+        ["feed-cy", "feed-owner"],
+        "not a viewer, nor whoever sent it"
+    );
+    let note = &got[0].2;
+    assert_eq!(note["title"], "Needs your signature: nda.pdf");
+    assert_eq!(
+        (&note["event"], &note["item_type"], &note["needs_you"]),
+        (
+            &json!("DocumentUploaded"),
+            &json!("assignment"),
+            &json!(true)
+        )
+    );
+    assert_eq!(note["reply_call"], "", "signing happens in the app");
+    assert_eq!(note["ask"]["kind"], "");
+    let fields: Value = serde_json::from_str(note["fields"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        fields,
+        json!({ "from_id": "bob", "what": "nda.pdf", "where": "NDA with Acme", "document_id": doc })
+    );
+
+    for (who, hash) in [("owner", "h1"), ("bob", "h2")] {
+        consent(&mut t, who, &doc);
+        sign(&mut t, who, &doc, hash).unwrap();
+        assert!(notes(&mut t).is_empty(), "{who}: not everyone signed yet");
+    }
+    consent(&mut t, "cy", &doc);
+    sign(&mut t, "cy", &doc, "h3").unwrap();
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, "feed-bob");
+    assert_eq!(got[0].2["title"], "Everyone signed nda.pdf");
+    assert_eq!(
+        (&got[0].2["event"], &got[0].2["item_type"]),
+        (&json!("DocumentSigned"), &json!("change"))
+    );
+}
+
+#[test]
+fn whoever_signs_last_is_not_told_of_their_own_document() {
+    let mut t = agreement();
+    connect(&mut t, "owner", "NDA with Acme");
+    let doc = upload(&mut t, "owner");
+    consent(&mut t, "owner", &doc);
+    sign(&mut t, "owner", &doc, "h1").unwrap();
+    assert!(notes(&mut t).is_empty());
+}
+
+#[test]
+fn a_deleted_document_tells_whoever_still_had_to_sign_it() {
+    let mut t = connected_agreement();
+    let doc = upload(&mut t, "bob");
+    consent(&mut t, "cy", &doc);
+    sign(&mut t, "cy", &doc, "h1").unwrap();
+    let _ = sent(&mut t);
+    call(
+        &mut t,
+        "owner",
+        "deleteDocument",
+        json!({ "documentId": doc }),
+    );
+    assert_eq!(
+        notes(&mut t),
+        [told("bob", "Deleted nda.pdf")],
+        "cy signed, the owner did it"
+    );
+
+    // One that everyone signed asked nothing more of anyone.
+    let mut t = agreement();
+    let doc = upload(&mut t, "owner");
+    consent(&mut t, "owner", &doc);
+    sign(&mut t, "owner", &doc, "h1").unwrap();
+    join(&mut t, "bob");
+    connect(&mut t, "bob", "NDA with Acme");
+    set_level(&mut t, "owner", "bob", "Admin").unwrap();
+    call(
+        &mut t,
+        "bob",
+        "deleteDocument",
+        json!({ "documentId": doc }),
+    );
+    assert!(notes(&mut t).is_empty());
+}
+
+#[test]
+fn nobody_who_left_and_no_closed_feed_is_asked_to_sign() {
+    let mut t = connected_agreement();
+    t.remove_member("cy");
+    t.deliver("feed-owner", "feedClosed", json!({})).unwrap();
+    assert_eq!(view(&mut t, "owner", "myFeed", json!({})), Value::Null);
+    let _ = upload(&mut t, "bob");
+    assert!(notes(&mut t).is_empty());
+
+    assert_eq!(view(&mut t, "bob", "myFeed", json!({}))["feed"], "feed-bob");
+    call(&mut t, "bob", "disconnectFeed", json!({}));
+    let bye = sent(&mut t);
+    assert_eq!(
+        (bye[0].0.as_str(), bye[0].1.as_str()),
+        ("feed-bob", "leaveFeed")
+    );
+    let _ = upload(&mut t, "owner");
+    assert!(notes(&mut t).is_empty());
+}
+
+#[test]
+fn a_private_library_and_a_key_of_someones_connect_no_feed() {
+    let args = json!({ "feed": "theirs", "code": "c", "name": "x", "team": null });
+    let mut t = library();
+    assert_eq!(
+        code(t.as_("owner").call("connectFeed", args.clone())),
+        "Invalid"
+    );
+    assert!(sent(&mut t).is_empty());
+
+    let mut t = connected_agreement();
+    for (method, args) in [
+        ("connectFeed", args),
+        ("disconnectFeed", json!({})),
+        ("feedClosed", json!({})),
+    ] {
+        assert!(
+            t.api_key("k", "owner").call(method, args).is_err(),
+            "{method}"
+        );
+    }
+    assert_eq!(
+        view(&mut t, "owner", "myFeed", json!({}))["feed"],
+        "feed-owner"
+    );
+}
+
+/// A run sends a limited number of messages: past it the document is still taken.
+#[test]
+fn a_document_with_very_many_signers_is_still_taken() {
+    let people: Vec<String> = (0..120).map(|i| format!("p{i:03}")).collect();
+    let mut t = common::app(Org::new().members(people.iter().map(String::as_str)));
+    let shared = json!({ "isPrivate": false, "contextName": "All hands" });
+    call(&mut t, "owner", "setup", shared);
+    for who in &people {
+        join(&mut t, who);
+        connect(&mut t, who, "All hands");
+    }
+    let _ = upload(&mut t, "owner");
+    assert_eq!(notes(&mut t).len(), 90);
+}

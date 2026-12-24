@@ -12,7 +12,7 @@ const UserListItem = styled.div`
   justify-content: space-between;
   align-items: center;
   padding: 0.45rem 0.625rem;
-  border-radius: 12px;
+  border-radius: 8px;
   cursor: default;
   transition: background 0.12s ease;
 
@@ -151,7 +151,7 @@ const AddMemberField = styled.div`
 const SuggestionsDropdown = styled.div`
   max-height: 180px;
   overflow-y: auto;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--glass-surface-solid);
   border: 1px solid color-mix(in srgb, var(--glass-ink) 8%, transparent);
   position: absolute;

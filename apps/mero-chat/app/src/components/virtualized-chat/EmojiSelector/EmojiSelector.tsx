@@ -27,7 +27,7 @@ const EmojiSelector = (props: EmojiSelectorProps) => {
   const EmojiSelectorWrapper = styled.div`
     pointer-events: auto;
     position: relative;
-    border-radius: 12px;
+    border-radius: 8px;
     background: var(--glass-surface-solid);
     border: 1px solid var(--glass-line-strong);
     width: 375px;

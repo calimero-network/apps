@@ -6,12 +6,12 @@
      which makes it the containing block for any position: fixed descendant —
      so the import confirm it opens is portalled to <body> (ConfirmDialog). */
   position: relative;
-  border-radius: 20px;
+  border-radius: 14px;
   border: 1px solid var(--glass-edge);
   background: var(--glass-surface);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), var(--glass-shadow);
+  box-shadow: var(--glass-shadow);
   font-family: var(--glass-font);
   color: var(--glass-ink);
   padding: 0 8px 0 6px;
@@ -65,7 +65,7 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 11px;
+  border-radius: 8px;
   background: transparent;
   font-size: 12px;
   cursor: pointer;
@@ -74,7 +74,7 @@
 }
 .tool:hover { background: var(--glass-surface-solid); color: var(--glass-ink); }
 .tool:disabled { opacity: 0.35; cursor: not-allowed; }
-.tool.active { background: var(--glass-ink); color: var(--glass-on-ink); box-shadow: 0 8px 16px -8px rgba(14, 18, 34, 0.7); }
+.tool.active { background: var(--glass-primary); color: var(--glass-on-primary); box-shadow: none; }
 
 .section {
   display: flex;
@@ -114,7 +114,7 @@
   height: 34px;
   padding: 0 14px;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--glass-surface-solid);
   box-shadow: inset 0 0 0 1px var(--glass-line-strong);
   font-size: 12.5px;
@@ -141,7 +141,7 @@
   height: 34px;
   padding: 0 15px;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--glass-surface-solid);
   box-shadow: inset 0 0 0 1px var(--glass-line-strong);
   font-size: 12.5px;
@@ -153,8 +153,8 @@
   transition: background 0.1s, color 0.1s;
 }
 .previewBtn:hover { background: var(--glass-sunken); }
-.previewBtnActive { background: var(--glass-ink); border-color: var(--glass-ink); color: var(--glass-on-ink); }
-.presentBtn { margin-left: 2px; background: var(--glass-ink); color: var(--glass-on-ink); box-shadow: 0 10px 22px -10px rgba(14, 18, 34, 0.75); }
+.previewBtnActive { background: var(--glass-primary); border-color: var(--glass-ink); color: var(--glass-on-primary); }
+.presentBtn { margin-left: 2px; background: var(--glass-primary); color: var(--glass-on-primary); box-shadow: none; }
 .presentBtn:hover { background: var(--glass-ink-2); color: var(--glass-on-ink); }
 
 .exportSep {
@@ -174,7 +174,7 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: transparent;
   color: var(--glass-ink-2);
   cursor: pointer;
@@ -182,7 +182,7 @@
   flex-shrink: 0;
 }
 .iconBtn:hover { background: var(--glass-sunken); color: var(--glass-ink); }
-.iconBtnActive { background: var(--glass-ink); color: var(--glass-on-ink); }
+.iconBtnActive { background: var(--glass-primary); color: var(--glass-on-primary); }
 .iconBtnActive:hover { background: var(--glass-ink-2); color: var(--glass-on-ink); }
 
 /* Members */
@@ -201,7 +201,7 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: transparent;
   color: var(--glass-ink-2);
   cursor: pointer;
@@ -219,7 +219,7 @@
   display: grid;
   place-items: center;
   font-size: 10.5px;
-  font-weight: 800;
+  font-weight: 700;
   color: #fff;
   box-shadow: 0 0 0 2px var(--glass-surface-solid);
 }
@@ -233,7 +233,7 @@
   /* Floats over the canvas: solid, never frosted. */
   background: var(--glass-surface-solid);
   border: 1px solid var(--glass-edge);
-  border-radius: 18px;
+  border-radius: 14px;
   box-shadow: var(--glass-shadow-float);
   min-width: 200px;
   z-index: 200;
@@ -295,7 +295,7 @@
   /* Floats over the canvas: solid, never frosted. */
   background: var(--glass-surface-solid);
   border: 1px solid var(--glass-edge);
-  border-radius: 18px;
+  border-radius: 14px;
   box-shadow: var(--glass-shadow-float);
   min-width: 230px;
   max-height: calc(100vh - 90px);
@@ -332,7 +332,7 @@
   text-align: left;
   padding: 7px 12px;
   border: none;
-  border-radius: 11px;
+  border-radius: 8px;
   background: transparent;
   font-size: 12px;
   color: var(--glass-ink);
@@ -356,7 +356,7 @@
     height: auto;
     flex-wrap: wrap;
     row-gap: 6px;
-    border-radius: 18px;
+    border-radius: 14px;
     gap: 4px;
     padding: 6px;
   }

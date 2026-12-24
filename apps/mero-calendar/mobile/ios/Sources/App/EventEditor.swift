@@ -166,9 +166,9 @@ struct EventEditor: View {
                     }
                     Spacer()
                     if draft.peers.contains(person.id) {
-                        Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.ink)
+                        Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.onAccent)
                             .frame(width: 24, height: 24)
-                            .background(Theme.lime, in: Circle())
+                            .background(Theme.accent, in: Circle())
                     }
                 }
             }

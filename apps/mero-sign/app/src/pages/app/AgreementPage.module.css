@@ -25,18 +25,18 @@
   -webkit-backdrop-filter: var(--sign-blur);
   backdrop-filter: var(--sign-blur);
   border: 1px solid var(--sign-edge);
-  box-shadow: var(--sign-highlight), var(--sign-shadow);
+  box-shadow: var(--sign-shadow);
 }
 .heroIcon {
   width: 60px;
   height: 60px;
   flex-shrink: 0;
-  border-radius: 18px;
+  border-radius: 14px;
   display: grid;
   place-items: center;
-  background: var(--glass-grad);
+  background: var(--glass-primary);
   color: #ffffff;
-  box-shadow: 0 14px 30px -16px rgba(62, 99, 245, 0.85);
+  box-shadow: none;
 }
 .heroText {
   min-width: 0;
@@ -54,7 +54,7 @@
 .title {
   font-size: clamp(24px, 3vw, 32px);
   line-height: 1.15;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.03em;
   color: var(--sign-ink);
   overflow-wrap: anywhere;
@@ -86,12 +86,12 @@
   align-self: flex-start;
   gap: 4px;
   padding: 5px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--sign-glass);
   -webkit-backdrop-filter: var(--sign-blur);
   backdrop-filter: var(--sign-blur);
   border: 1px solid var(--sign-edge);
-  box-shadow: var(--sign-highlight), var(--sign-shadow);
+  box-shadow: var(--sign-shadow);
   max-width: 100%;
   overflow-x: auto;
 }
@@ -102,7 +102,7 @@
   height: 40px;
   padding: 0 18px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: transparent;
   font-size: 14px;
   font-weight: 650;
@@ -150,7 +150,7 @@
   -webkit-backdrop-filter: var(--sign-blur);
   backdrop-filter: var(--sign-blur);
   border: 1px solid var(--sign-edge);
-  box-shadow: var(--sign-highlight), var(--sign-shadow);
+  box-shadow: var(--sign-shadow);
   min-width: 0;
 }
 .panelHead {
@@ -162,7 +162,7 @@
   width: 40px;
   height: 40px;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   background: var(--sign-sunken);
@@ -196,7 +196,7 @@
   height: 44px;
   padding: 0 20px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font-size: 14px;
   font-weight: 650;
   white-space: nowrap;
@@ -294,7 +294,7 @@
   height: 34px;
   padding: 0 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--sign-solid);
   box-shadow: inset 0 0 0 1px var(--sign-line-strong);
   font-size: 13px;
@@ -328,14 +328,14 @@
   background: var(--sign-glass);
   -webkit-backdrop-filter: var(--sign-blur);
   backdrop-filter: var(--sign-blur);
-  box-shadow: var(--sign-highlight), var(--sign-shadow);
+  box-shadow: var(--sign-shadow);
   color: var(--sign-ink);
   cursor: pointer;
   transition: transform 160ms ease-out, box-shadow 160ms ease-out;
 }
 .card:hover {
   transform: translateY(-2px);
-  box-shadow: var(--sign-highlight), var(--sign-shadow-float);
+  box-shadow: var(--sign-shadow-float);
 }
 
 /* The thumbnail: a little sheet of paper on a tinted desk. */
@@ -349,10 +349,10 @@
   border-bottom: 1px solid var(--sign-line);
 }
 .thumbSigned {
-  background: linear-gradient(160deg, var(--sign-good-bg), color-mix(in srgb, var(--sign-good-bg) 60%, transparent));
+  background: var(--sign-good-bg);
 }
 .thumbPartial {
-  background: linear-gradient(160deg, var(--sign-busy-bg), color-mix(in srgb, var(--sign-busy-bg) 40%, transparent));
+  background: var(--sign-busy-bg);
 }
 .paper {
   width: 96px;
@@ -363,7 +363,7 @@
   padding: 14px 12px;
   border-radius: 8px 8px 0 0;
   background: #ffffff;
-  box-shadow: 0 -1px 0 rgba(14, 18, 34, 0.04), 0 10px 26px -12px rgba(14, 18, 34, 0.45);
+  box-shadow: 0 -1px 0 rgba(19, 18, 21, 0.04), 0 10px 26px -12px rgba(19, 18, 21, 0.45);
   transition: transform 200ms ease-out;
 }
 .card:hover .paper {
@@ -460,9 +460,9 @@
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--sign-solid);
-  box-shadow: inset 0 0 0 1px var(--sign-line), 0 4px 12px -6px rgba(14, 18, 34, 0.3);
+  box-shadow: inset 0 0 0 1px var(--sign-line), 0 4px 12px -6px rgba(19, 18, 21, 0.3);
   color: var(--sign-ink-2);
   opacity: 0;
   transition: opacity 140ms ease-out;
@@ -488,7 +488,7 @@
   z-index: 20;
   min-width: 170px;
   padding: 6px;
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--sign-solid);
   border: 1px solid var(--sign-edge);
   box-shadow: var(--sign-shadow-float);
@@ -501,7 +501,7 @@
   height: 40px;
   padding: 0 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: none;
   text-align: left;
   font-size: 14px;
@@ -532,7 +532,7 @@
   -webkit-backdrop-filter: var(--sign-blur);
   backdrop-filter: var(--sign-blur);
   border: 1px solid var(--sign-edge);
-  box-shadow: var(--sign-highlight), var(--sign-shadow);
+  box-shadow: var(--sign-shadow);
 }
 .row {
   display: flex;
@@ -552,7 +552,7 @@
   place-items: center;
   flex-shrink: 0;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 700;
   background: var(--sign-sunken);
   color: var(--sign-ink-2);
 }
@@ -614,7 +614,7 @@
   height: 32px;
   padding: 0 12px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--sign-solid);
   box-shadow: inset 0 0 0 1px var(--sign-line-strong);
   font-size: 12.5px;
@@ -653,7 +653,7 @@
 .emptyIcon {
   width: 56px;
   height: 56px;
-  border-radius: 18px;
+  border-radius: 14px;
   display: grid;
   place-items: center;
   background: var(--sign-solid);
@@ -748,7 +748,7 @@
 }
 .modalTitle {
   font-size: 19px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: -0.02em;
   margin-bottom: 6px;
 }

@@ -1,4 +1,4 @@
-# Hyperfeed Issue Tracker for iOS
+# Calimero Issues for iOS
 
 SwiftUI, iOS 16+. See [`../README.md`](../README.md) for the screens, features and SDK notes.
 
@@ -30,13 +30,13 @@ verified). MeroKit's `CalimeroAppBackend` maps the app layer onto the 1.0 API:
 | --- | --- | --- |
 | Sign in / create account / restore / sign out | `MeroClient.connect(cluster:)` or `MeroAppSession.connect(nodeURL:allowMock:)`, `signIn()` / `signUp(name:)` / `restore()` / `signOut()` | `/auth/passkey/{login,register}/{begin,finish}`, `/auth/refresh`; session in the Keychain (`network.calimero.issues`) |
 | Workspaces | `listOrganizations()` / `foundOrganization(name:)` | the account's **orgs** running the tracker (`GET /auth/me`), `POST /orgs` + org metadata |
-| Repositories | `listInstances(groupId:)` / `createInstance` | the org's **app instances** of `com.calimero.mero-issue-tracker` that are in no team (`POST /apps {access: org}`) |
+| Projects | `listInstances(groupId:)` / `createInstance` | the org's **app instances** of `com.calimero.mero-issue-tracker` that are in no team (`POST /apps {access: org}`) |
 | Issues, comments, statuses | `IssueTrackerClient` (component ABI, camelCase) over `contract.bound(to:)` | `POST /apps/{app}/views` (reads), `POST /apps/{app}/intents` (writes) |
 | Live updates | `events(instanceId:)`, polling as a fallback | `GET /apps/{app}/events` (sealed SSE) |
 | Invite / join | `createInvitation` / `joinOrganization` + `session.didJoinOrganization()` | `POST /orgs/{org}/invites` → invite token; `POST /invites/{token}/redeem` |
 | Approvals | `session.pendingApprovals(org:)` + `session.client.requestConsent(_:callback:confirm:)` (`ApprovalsModel`) | `POST /consent/requests` → the node's consent page in the system browser → `GET /consent/{id}/result` |
 
-In the app's words a **workspace** is a Calimero org and a **repository** an app instance.
+In the app's words a **workspace** is a Calimero org and a **project** an app instance.
 
 ### Sign-in
 
@@ -72,7 +72,7 @@ code, then opens the page in the system browser, which shows the same code and r
 
 - `CalimeroClusterURL`: the cluster's node URL. Empty: the sign-in screen asks.
 - `DefaultNodeURL`: the development node the sign-in screen prefills.
-- `MeroPackageVersion`: the version new repositories run. Empty: the latest.
+- `MeroPackageVersion`: the version new projects run. Empty: the latest.
 - `IssuesCallbackScheme` (`mero-issues`) or `IssuesCallbackHost` / `IssuesCallbackPath` for a
   verified https return: where the consent page sends the person back.
 

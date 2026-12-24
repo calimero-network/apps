@@ -48,7 +48,7 @@ struct AgreementsScreen: View {
             if model.sections.isEmpty {
                 EmptyState(
                     symbol: "folder", title: "No agreements yet",
-                    message: "Agreements are created and shared from Hyperfeed Sign on the web. Open the invitation link you were sent to join one.",
+                    message: "Agreements are created and shared from Calimero Sign on the web. Open the invitation link you were sent to join one.",
                     action: ("Open an invitation link", { pasting = true }))
             } else {
                 ForEach(model.sections) { section in
@@ -57,7 +57,7 @@ struct AgreementsScreen: View {
                         if section.agreements.isEmpty {
                             Card {
                                 Text("No agreements in this workspace yet.")
-                                    .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                                    .font(.brand(14)).foregroundStyle(Palette.muted)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(14)
                             }
@@ -89,9 +89,9 @@ struct AgreementsScreen: View {
             HStack(spacing: 12) {
                 Avatar(label: row.agreement.name, seed: row.agreement.contextId, size: 40, square: true, symbol: "doc.on.doc")
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(row.agreement.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text(row.agreement.name).font(.brand(16, .semibold)).foregroundStyle(Palette.ink)
                     Text(row.joined ? "Open" : "Not opened yet — tap to join")
-                        .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                        .font(.brand(13)).foregroundStyle(Palette.muted)
                 }
                 Spacer()
                 if model.opening == row.id {
@@ -163,9 +163,9 @@ struct AgreementScreen: View {
         HStack(spacing: 14) {
             Image(systemName: "signature")
                 .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(Palette.ink)
+                .foregroundStyle(Palette.onAccent)
                 .frame(width: 52, height: 52)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.lime))
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.accent))
             VStack(alignment: .leading, spacing: 4) {
                 Text(model.agreement.name).font(Typeface.display(22)).foregroundStyle(Palette.ink)
                 HStack(spacing: 10) {
@@ -175,7 +175,7 @@ struct AgreementScreen: View {
                         Label("\(snapshot.documents.count)", systemImage: "doc.text")
                     }
                 }
-                .font(.system(size: 13))
+                .font(.brand(13))
                 .foregroundStyle(Palette.muted)
                 .labelStyle(.titleAndIcon)
             }
@@ -188,7 +188,7 @@ struct AgreementScreen: View {
         } else if model.documents.isEmpty {
             EmptyState(
                 symbol: "doc.text", title: "No documents yet",
-                message: "Documents are uploaded from Hyperfeed Sign on the web. They appear here for you to sign.")
+                message: "Documents are uploaded from Calimero Sign on the web. They appear here for you to sign.")
         } else {
             Card {
                 VStack(spacing: 0) {
@@ -229,12 +229,12 @@ struct PersonRowView: View {
             Avatar(label: person.name ?? "", seed: person.account, size: 40)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(person.displayName).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
-                    if person.isMe { Text("(you)").font(.system(size: 14)).foregroundStyle(Palette.muted) }
+                    Text(person.displayName).font(.brand(16, .semibold)).foregroundStyle(Palette.ink)
+                    if person.isMe { Text("(you)").font(.brand(14)).foregroundStyle(Palette.muted) }
                 }
                 HStack(spacing: 6) {
                     Badge(text: level, strong: person.level == .admin)
-                    Text(description).font(.system(size: 13)).foregroundStyle(Palette.muted).lineLimit(2)
+                    Text(description).font(.brand(13)).foregroundStyle(Palette.muted).lineLimit(2)
                 }
             }
             Spacer(minLength: 0)

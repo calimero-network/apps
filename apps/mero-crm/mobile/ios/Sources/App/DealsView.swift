@@ -49,7 +49,7 @@ struct DealsView: View {
                     .listRowSeparator(.hidden)
                     HStack {
                         Text("\(rows.count) deals · \(Money.format(rows.reduce(0) { $0 + $1.value }, currency: model.currency))")
-                            .font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink2)
+                            .font(.brand(.footnote, .semibold)).foregroundStyle(Palette.ink2)
                         Spacer()
                     }
                     .listRowBackground(Color.clear)
@@ -144,12 +144,12 @@ struct DealRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if deal.status == "open" { HealthDot(health: health) }
-                Text(deal.title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(2)
+                Text(deal.title).font(.brand(.subheadline, .semibold)).foregroundStyle(Palette.ink).lineLimit(2)
                 Spacer()
-                Text(Money.format(deal.value, currency: model.currency)).font(.subheadline.weight(.bold)).foregroundStyle(Palette.ink)
+                Text(Money.format(deal.value, currency: model.currency)).font(.brand(.subheadline, .bold)).foregroundStyle(Palette.ink)
             }
             let who = [deal.organization, deal.contactName ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-            if !who.isEmpty { Text(who).font(.footnote).foregroundStyle(Palette.ink2).lineLimit(1) }
+            if !who.isEmpty { Text(who).font(.brand(.footnote)).foregroundStyle(Palette.ink2).lineLimit(1) }
             HStack(spacing: 6) {
                 if deal.status == "open" {
                     Pill(text: model.stage(deal.stageId)?.name ?? "—")
@@ -160,12 +160,12 @@ struct DealRow: View {
                     }
                 } else {
                     StatusPill(status: deal.status)
-                    if !deal.lostReason.isEmpty { Text(deal.lostReason).font(.caption).foregroundStyle(Palette.ink2).lineLimit(1) }
+                    if !deal.lostReason.isEmpty { Text(deal.lostReason).font(.brand(.caption)).foregroundStyle(Palette.ink2).lineLimit(1) }
                 }
                 Spacer()
                 if let close = deal.expectedClose {
                     let late = deal.status == "open" && Days.date(close) < model.calendar.startOfDay(for: model.now())
-                    Text(Days.short(Days.date(close), model.calendar, now: model.now())).font(.caption)
+                    Text(Days.short(Days.date(close), model.calendar, now: model.now())).font(.brand(.caption))
                         .foregroundStyle(late ? Palette.danger : Palette.ink3)
                 }
             }

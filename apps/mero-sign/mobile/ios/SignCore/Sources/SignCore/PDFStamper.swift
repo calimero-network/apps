@@ -176,7 +176,7 @@ final class SignatureStampAnnotation: PDFAnnotation {
         setValue("Signature", forAnnotationKey: .name)
         contents = "Signature"
         // PDFKit otherwise writes the device owner's full name as the author (/T).
-        userName = "Hyperfeed Sign"
+        userName = "Calimero Sign"
     }
 
     required init?(coder: NSCoder) { nil }

@@ -24,9 +24,9 @@ export const sheetIn = keyframes`from { opacity: 0; transform: translateX(24px);
 export const overlay = css`
   position: fixed;
   inset: 0;
-  background: color-mix(in srgb, var(--glass-ground) 38%, rgba(14, 18, 34, 0.32));
-  -webkit-backdrop-filter: blur(6px) saturate(140%);
-  backdrop-filter: blur(6px) saturate(140%);
+  background: color-mix(in srgb, var(--glass-ground) 38%, rgba(19, 18, 21, 0.32));
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   animation: ${fadeIn} 0.18s ease both;
 `;
 
@@ -36,12 +36,12 @@ export const dialogSurface = css`
   position: relative;
   background: var(--glass-surface-solid);
   border: 1px solid var(--glass-edge);
-  border-radius: 22px;
+  border-radius: 14px;
   box-shadow: var(--glass-shadow-float);
   font-family: var(--glass-font);
   color: ${C.ink};
   animation: ${popIn} 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
-  h3 { font-size: 20px; font-weight: 750; letter-spacing: -0.4px; color: ${C.ink}; }
+  h3 { font-size: 20px; font-weight: 700; letter-spacing: -0.4px; color: ${C.ink}; }
 `;
 
 /** A side sheet: floats inset from the right edge as its own rounded card,
@@ -56,7 +56,7 @@ export const sideSheet = css`
   overflow: hidden;
   background: var(--glass-surface-solid);
   border: 1px solid var(--glass-edge);
-  border-radius: 22px;
+  border-radius: 14px;
   box-shadow: var(--glass-shadow-float);
   font-family: var(--glass-font);
   animation: ${sheetIn} 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -65,7 +65,7 @@ export const sideSheet = css`
     width: calc(100vw - 16px);
     height: calc(100% - 16px);
     margin: 8px;
-    border-radius: 20px;
+    border-radius: 14px;
   }
 `;
 
@@ -78,7 +78,7 @@ export const sheetHeader = css`
   padding: 18px 18px 14px 22px;
   border-bottom: 1px solid var(--glass-line);
   flex-shrink: 0;
-  .title { font-size: 16px; font-weight: 750; color: ${C.ink}; letter-spacing: -0.3px; }
+  .title { font-size: 16px; font-weight: 700; color: ${C.ink}; letter-spacing: -0.3px; }
 `;
 
 /** The round × in a sheet or dialog corner. */
@@ -93,7 +93,7 @@ export const closeButton = css`
   color: var(--glass-ink-2);
   background: var(--glass-sunken);
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
   &:hover { background: var(--glass-line-strong); color: ${C.ink}; }
@@ -109,7 +109,7 @@ const pill = css`
   padding: 0 18px;
   font: 600 13.5px/1 var(--glass-font);
   letter-spacing: -0.1px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.18s, box-shadow 0.2s, transform 0.15s, color 0.15s;
@@ -120,10 +120,10 @@ const pill = css`
 /** The near-black primary pill (the glass primary action). */
 export const primaryPill = css`
   ${pill}
-  color: var(--glass-on-ink);
-  background: var(--glass-ink);
+  color: var(--glass-on-primary);
+  background: var(--glass-primary);
   border: none;
-  box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+  box-shadow: none;
   &:hover:not(:disabled) { background: var(--glass-ink-2); transform: translateY(-1px); }
 `;
 
@@ -146,7 +146,7 @@ export const field = css`
   color: ${C.ink};
   background: var(--glass-sunken);
   border: 1px solid var(--glass-line);
-  border-radius: 12px;
+  border-radius: 8px;
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
   &::placeholder { color: ${C.mutedSoft}; }
@@ -162,7 +162,7 @@ export const field = css`
 export const chip = css`
   font: 600 12px/1 var(--glass-font);
   padding: 7px 12px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   border: none;
   background: var(--glass-sunken);
   color: var(--glass-ink-2);
@@ -170,5 +170,5 @@ export const chip = css`
   transition: background 0.15s, color 0.15s;
   &:hover:not(:disabled) { color: ${C.ink}; background: var(--glass-line-strong); }
   &:disabled { opacity: 0.45; cursor: default; }
-  &[aria-pressed='true'], &[aria-pressed='true']:hover:not(:disabled) { background: var(--glass-ink); color: var(--glass-on-ink); }
+  &[aria-pressed='true'], &[aria-pressed='true']:hover:not(:disabled) { background: var(--glass-primary); color: var(--glass-on-primary); }
 `;

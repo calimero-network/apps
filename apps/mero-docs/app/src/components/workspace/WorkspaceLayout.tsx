@@ -380,7 +380,7 @@ export function WorkspaceLayout() {
             )
           )}
 
-          <main className="m-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[22px] border border-white/90 bg-card shadow-[0_14px_36px_-24px_rgba(40,50,110,0.4)] dark:border-white/[0.08]">
+          <main className="m-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-border bg-card">
             {linkTarget === 'no-access' ||
             linkTarget === 'deleted' ||
             linkTarget === 'not-in-workspace' ? (

@@ -1,4 +1,4 @@
-//! Mero Chat: one conversation (a channel or a DM) with threads, reactions,
+//! Calimero Chat: one conversation (a channel or a DM) with threads, reactions,
 //! mentions, attachments, profiles, drafts, read receipts and moderation, on
 //! core's component SDK (`calimero-sdk`).
 //!
@@ -46,6 +46,7 @@
 
 use std::collections::BTreeMap;
 
+use calimero_feed_link as feed_link;
 use calimero_sdk::env::Caller;
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
@@ -382,6 +383,18 @@ pub struct UserProfile {
 
 // ── state ────────────────────────────────────────────────────────────────────
 
+/// Where the caller's alerts go, as `myFeed` returns it to them alone: enough to
+/// connect their other channels to the same feed.
+#[derive(Debug, Clone, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct MyFeed {
+    pub feed: String,
+    pub code: String,
+    /// When it lapses unless they keep using this app: ms since the epoch.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub until: u64,
+}
+
 /// One conversation.
 #[app::state(version = 1)]
 pub struct MeroChat {
@@ -430,6 +443,8 @@ pub struct MeroChat {
     releasing: UnorderedMap<String, u64>,
     /// Where the next sweep of `releasing` resumes; empty = the start.
     release_from: Cell<String>,
+    /// Account → the Hyperfeed feed its mentions and direct messages are also sent to.
+    feeds: UnorderedMap<String, feed_link::Link>,
 }
 
 #[app::logic]
@@ -544,6 +559,7 @@ impl MeroChat {
     /// Records the caller's last-read timestamp (seconds). Emits nothing.
     pub fn mark_as_read(&mut self, timestamp: u64) -> app::Result<String> {
         let _ = self.read_receipts.set(&timestamp)?;
+        self.keep_feed(&account()?)?;
         Ok("ok".to_owned())
     }
 
@@ -748,6 +764,75 @@ impl MeroChat {
         Ok("Role updated".to_owned())
     }
 
+    // ── your Hyperfeed feed ──────────────────────────────────────────────────
+
+    /// Sends the caller's mentions and direct messages here to their Hyperfeed
+    /// feed too, from now on. `feed` and `code` come from the feed; `team` is the
+    /// team that gives the caller this channel, checked before every alert, and
+    /// `null` where everyone in the organization has it.
+    pub fn connect_feed(
+        &mut self,
+        feed: String,
+        code: String,
+        team: Option<String>,
+    ) -> app::Result<()> {
+        let me = self.member()?;
+        if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
+            return Err(forbidden("You are not in that team"));
+        }
+        let link = feed_link::Link::new(feed, code, &self.place()?, team, env::time_now())
+            .map_err(invalid)?;
+        if let Some(old) = self.feeds.insert(&me, &link)? {
+            if old.feed != link.feed {
+                env::xcall(&old.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            }
+        }
+        env::xcall(
+            &link.feed,
+            feed_link::CONNECT,
+            &feed_link::connect_args(&link),
+        )
+    }
+
+    /// Stops sending the caller's alerts to their feed.
+    pub fn disconnect_feed(&mut self) -> app::Result<()> {
+        if let Some(link) = self.feeds.remove(&account()?)? {
+            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+        }
+        Ok(())
+    }
+
+    /// The feed the caller's alerts go to; `null` when none, or when it lapsed.
+    #[app::view]
+    pub fn my_feed(&self) -> app::Result<Option<MyFeed>> {
+        let link = self.feeds.get(&account()?)?;
+        Ok(link.filter(|l| l.live(env::time_now())).map(|l| MyFeed {
+            feed: l.feed,
+            code: l.code,
+            until: l.until,
+        }))
+    }
+
+    /// A feed's owner disconnected it there: stop sending to it.
+    #[app::allow(app = "*")]
+    pub fn feed_closed(&mut self) -> app::Result<()> {
+        let Caller::App(feed) = env::caller() else {
+            return Err(forbidden("Only a feed says this"));
+        };
+        let gone: Vec<String> = self
+            .feeds
+            .iter()
+            .filter_map(|entry| match entry {
+                Ok((who, link)) => (link.feed == feed).then_some(Ok(who)),
+                Err(e) => Some(Err(e)),
+            })
+            .collect::<Result<_, _>>()?;
+        for who in gone {
+            let _ = self.feeds.remove(&who)?;
+        }
+        Ok(())
+    }
+
     // ── messages ─────────────────────────────────────────────────────────────
 
     /// Sends a message as the caller: top-level, or a reply to the top-level
@@ -856,6 +941,7 @@ impl MeroChat {
             stats.count += 1;
             stats.last = stats.last.max(timestamp);
             let _ = self.thread_stats.insert(&parent, &stats)?;
+            self.alert(&msg, Some(&parent))?;
             env::emit(
                 Event::MessageSentThread {
                     message_id: id.clone(),
@@ -868,6 +954,7 @@ impl MeroChat {
         } else {
             let position = self.messages.push(&msg)?;
             let _ = self.message_ids.insert(&id, &Slot::Channel(position))?;
+            self.alert(&msg, None)?;
             env::emit(
                 Event::MessageSent {
                     message_id: id.clone(),
@@ -1611,6 +1698,106 @@ impl MeroChat {
             .into());
         }
         Ok(me)
+    }
+
+    /// This conversation in words: `#launch`, or `DM`.
+    fn place(&self) -> app::Result<String> {
+        let dm = self.founding.get()?.unwrap_or_default().context_type == ContextType::Dm;
+        Ok(if dm {
+            "DM".to_owned()
+        } else {
+            format!("#{}", self.info.get()?.unwrap_or_default().name)
+        })
+    }
+
+    /// Renews `who`'s link to their feed: they just used the channel, so they still reach it.
+    fn keep_feed(&mut self, who: &String) -> app::Result<()> {
+        let now = env::time_now();
+        if let Some(link) = self.feeds.get(who)?.and_then(|l| l.renewed(now)) {
+            let _ = self.feeds.insert(who, &link)?;
+        }
+        Ok(())
+    }
+
+    /// Sends `msg` to the feeds of the people it concerns: those it mentions, everyone
+    /// it calls with `@everyone` or `@here`, and the others in a DM. Never to its
+    /// sender, nor to someone who was banned or can no longer reach the channel.
+    fn alert(&mut self, msg: &StoredMessage, parent: Option<&str>) -> app::Result<()> {
+        self.keep_feed(&msg.sender)?;
+        let now = env::time_now();
+        let dm = self.founding.get()?.unwrap_or_default().context_type == ContextType::Dm;
+        let all = dm
+            || msg
+                .mentions_usernames
+                .iter()
+                .any(|m| m == "everyone" || m == "here");
+        let mut to: Vec<(String, feed_link::Link)> = Vec::new();
+        if all {
+            for entry in self.feeds.iter() {
+                if to.len() == feed_link::MAX_ALERTS {
+                    break;
+                }
+                to.push(entry?);
+            }
+        } else {
+            for who in msg.mentions.iter().take(feed_link::MAX_ALERTS) {
+                if let Some(link) = self.feeds.get(who)? {
+                    to.push((who.clone(), link));
+                }
+            }
+        }
+        to.retain(|(who, link)| {
+            *who != msg.sender
+                && link.live(now)
+                && env::org_role(who).is_some()
+                && link.team.as_ref().is_none_or(|t| env::in_team(who, t))
+        });
+        if to.is_empty() {
+            return Ok(());
+        }
+        let place = self.place()?;
+        let text = feed_link::plain(&msg.text);
+        for (who, link) in to {
+            if self.role_of(&who)? == Role::Banned {
+                continue;
+            }
+            let title = if dm {
+                "Sent you a message".to_owned()
+            } else if msg.mentions.contains(&who) {
+                "Mentioned you".to_owned()
+            } else {
+                format!("Mentioned everyone in {place}")
+            };
+            let note = feed_link::Note {
+                key: msg.id.clone(),
+                event: if parent.is_some() {
+                    "MessageSentThread"
+                } else {
+                    "MessageSent"
+                },
+                kind: feed_link::Kind::Message,
+                title,
+                body: text.clone(),
+                // Names live in the organization: the feed reads it from `from_id`.
+                from: String::new(),
+                place: place.clone(),
+                needs_you: true,
+                fields: serde_json::json!({
+                    "from_id": msg.sender, "text": text, "where": place, "is_dm": dm,
+                }),
+                reply: Some(feed_link::Reply {
+                    prompt: format!("Reply in {place}"),
+                    method: "send_message",
+                    args: serde_json::json!({
+                        "message": "=answer", "mentions": [], "mentions_usernames": [],
+                        "parent_message": parent, "timestamp": "=str(now_s())",
+                        "files": null, "images": null,
+                    }),
+                }),
+            };
+            env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))?;
+        }
+        Ok(())
     }
 
     /// The admin tier is checked first, so a ban flag on an admin cannot lock

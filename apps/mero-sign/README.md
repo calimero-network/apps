@@ -62,6 +62,14 @@ is the last signature's; every signed version stays on record. A `baseHash` that
 is no longer current (someone signed in between) is refused, and the signer
 reopens and signs again.
 
+### Alerts in Hyperfeed
+
+Connected from Hyperfeed, an agreement tells a person's own feed when a document
+needs their signature, when everyone has signed a document they uploaded, and
+when a document they still had to sign was deleted. The workspace page has the
+button that disconnects it. The private signature library sends nothing.
+`/agreements/:agreementId?document=<id>` opens that document.
+
 ### Signature library and the legal assistant
 
 Your signature library is your own private instance: draw a signature, keep it,
@@ -76,23 +84,23 @@ browser; `searchDocumentByEmbedding` answers the assistant's questions from them
 </p>
 
 
-## Hyperfeed Sign's app team
+## Calimero Sign's app team
 
 An organization can hold several apps, each with its own **app team**
-(core#4890; see Calimero Home's README). Hyperfeed Sign reaches its organization only
+(core#4890; see Calimero Home's README). Calimero Sign reaches its organization only
 through `@calimero-apps/connect`'s org-app module
 (`scripts/check-org-app-module.py` fails CI otherwise):
 
-- A new organization made here gets Hyperfeed Sign's team at once, **open**
+- A new organization made here gets Calimero Sign's team at once, **open**
   (`standalone`: everyone in the org has the app). New agreements use
   a `{ kind: "team" }` grant on it, invites name it (`appInvite`), and the
   people shown are its people (`appPeople`).
 - Once an admin keeps the org's apps apart in Calimero Home (`shared`), an
-  invite gives Hyperfeed Sign only (the dialog says so) and only its people are shown.
+  invite gives Calimero Sign only (the dialog says so) and only its people are shown.
   Sign has no organization-level Remove or Leave: an agreement's roster is
   the contract's. The private signature library stays an instance outside any
   organization.
-- Adding Hyperfeed Sign to an organization whose apps have teams makes its team
+- Adding Calimero Sign to an organization whose apps have teams makes its team
   first: owners and admins only (anyone else is told so), open in an open org
   and closed in one that keeps its apps apart.
 - An organization from before app teams stays **legacy** (organization

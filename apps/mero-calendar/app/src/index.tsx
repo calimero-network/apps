@@ -1,10 +1,11 @@
 import "./styles/normalize.css";
 // The fleet's shared light-glass look. First, so this app's own stylesheets
 // (styles/theme.css maps its tokens onto these) override it, never the reverse.
-import "@calimero-apps/glass/glass.css";
+import "@calimero-apps/glass/calimero.css";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
+import { captureFeedConnect, captureOpenAt } from "@calimero-apps/connect";
 import { nodeBasename } from "@calimero-apps/node-served";
 import { ConsentPopupReturn } from "@calimero-network/mero-react";
 import "@calimero-network/mero-design/styles.css";
@@ -27,6 +28,10 @@ registerServiceWorker();
 // Before React mounts: a person opening an invitation link (`?invite=`) is
 // usually not signed in yet, and the token has to survive the passkey sign-up.
 captureInvite();
+// Opened by Hyperfeed to connect a feed (`#connect-feed`), kept through a sign-in too.
+captureFeedConnect();
+// Or at one row's place (`?open=&item=`), kept through a sign-in the same way.
+captureOpenAt();
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
 root.render(

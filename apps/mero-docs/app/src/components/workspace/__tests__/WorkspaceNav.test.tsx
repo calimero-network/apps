@@ -559,6 +559,7 @@ describe('WorkspaceNav', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Create' }));
     expect(createTag).toHaveBeenCalledWith('Launch', '#f59e0b');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The page opens in a later render than the one that closes the dialog.
     await waitFor(() => expect(search).toBe('?tag=launch'));
   });
 

@@ -2,7 +2,7 @@ import MeroKitUI
 import SignCore
 import SwiftUI
 
-/// The status words on a soft tone: lime waiting on you, amber waiting on
+/// The status words on a soft tone: blue waiting on you, amber waiting on
 /// others, green complete.
 struct StatusPill: View {
     let entry: DocumentEntry
@@ -10,7 +10,7 @@ struct StatusPill: View {
     var body: some View {
         let (text, symbol, fill, ink) = style
         Label(text, systemImage: symbol)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.brand(12, .semibold))
             .foregroundStyle(ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -19,7 +19,7 @@ struct StatusPill: View {
 
     private var style: (String, String, Color, Color) {
         switch entry.bucket {
-        case .toSign: return ("Needs your signature", "signature", Palette.lime, Palette.ink)
+        case .toSign: return ("Needs your signature", "signature", Palette.accentSoft, Palette.accentText)
         case .waiting:
             return (
                 entry.iSigned ? "You signed" : SignFormat.status(entry.document.status), "clock", Palette.waitSoft,
@@ -42,21 +42,21 @@ struct DocumentRowView: View {
                 .foregroundStyle(entry.isComplete ? Palette.good : Palette.ink)
                 .frame(width: 44, height: 52)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(entry.isComplete ? Palette.goodSoft : Palette.sunken))
             VStack(alignment: .leading, spacing: 5) {
                 Text(entry.document.name)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.brand(16, .semibold))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)
                 Text(subtitle)
-                    .font(.system(size: 13))
+                    .font(.brand(13))
                     .foregroundStyle(Palette.muted)
                     .lineLimit(1)
                 HStack(spacing: 8) {
                     StatusPill(entry: entry)
                     if !entry.isComplete, entry.progress.required > 0 {
-                        Text(SignFormat.progress(entry)).font(.system(size: 12)).foregroundStyle(Palette.muted)
+                        Text(SignFormat.progress(entry)).font(.brand(12)).foregroundStyle(Palette.muted)
                     }
                 }
             }
@@ -84,12 +84,12 @@ struct SectionLabel: View {
     var body: some View {
         HStack {
             Text(text.uppercased())
-                .font(.system(size: 12, weight: .semibold))
+                .font(.brand(12, .semibold))
                 .tracking(0.6)
                 .foregroundStyle(Palette.muted)
             Spacer()
             if let trailing {
-                Text(trailing).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
+                Text(trailing).font(.brand(12, .medium)).foregroundStyle(Palette.muted)
             }
         }
         .padding(.horizontal, 4)
@@ -134,7 +134,7 @@ struct AccountMenu: View {
                 .foregroundStyle(Palette.ink)
         }
         .accessibilityLabel("Account")
-        .confirmationDialog("Sign out of Hyperfeed Sign?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+        .confirmationDialog("Sign out of Calimero Sign?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await session.signOut() } }
         }
     }

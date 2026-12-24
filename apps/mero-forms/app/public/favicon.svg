@@ -1,9 +1,1 @@
-<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hyperfeed Forms logo">
-  <rect width="64" height="64" rx="14" fill="#14161c"/>
-  <rect x="12" y="15" width="9" height="9" rx="4.5" fill="#7c5cff"/>
-  <rect x="26" y="16.5" width="26" height="6" rx="3" fill="#e8e4ff"/>
-  <rect x="12" y="28" width="9" height="9" rx="4.5" fill="#3a3f4b"/>
-  <rect x="26" y="29.5" width="20" height="6" rx="3" fill="#3a3f4b"/>
-  <rect x="12" y="41" width="9" height="9" rx="4.5" fill="#3a3f4b"/>
-  <rect x="26" y="42.5" width="24" height="6" rx="3" fill="#3a3f4b"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#2b6be4"/><g transform="translate(112 112) scale(12)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></g></svg>

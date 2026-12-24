@@ -5,9 +5,9 @@ import { tokens as t } from '../theme';
 import { APP_ROUTE, PRODUCT_NAME } from '../config';
 import AvatarGlyph from './AvatarGlyph';
 import { SelectMenu } from './Dropdown';
-import type { RepoEntry, Workspace } from '../workspaces';
+import type { ProjectEntry, Workspace } from '../workspaces';
 import {
-  IconAllIssues, IconMyIssues, IconBoard, IconMembers, IconShield, IconUpdate, IconLogout, IconPlus, IconRepo,
+  IconAllIssues, IconMyIssues, IconBoard, IconMembers, IconShield, IconUpdate, IconLogout, IconPlus, IconProject,
 } from './icons';
 import { useSignOut } from '../auth/signOut';
 import { useSessionApi } from '../sessionContext';
@@ -24,23 +24,23 @@ export interface SidebarProps {
   activeNs: string | null;
   onSelectNamespace: (id: string) => void;
   onNewNamespace: () => void;
-  repos: RepoEntry[];
-  activeRepo: string | null;
-  onSelectRepo: (id: string) => void;
-  onAddRepo: () => void;
+  projects: ProjectEntry[];
+  activeProject: string | null;
+  onSelectProject: (id: string) => void;
+  onAddProject: () => void;
   /** False when this member lacks CAN_CREATE_CONTEXT in the workspace. The
    *  button is disabled rather than hidden, so the reason can be read out of
    *  the tooltip instead of the feature appearing not to exist. */
-  canAddRepo: boolean;
+  canAddProject: boolean;
   /** `rail`: the fixed left column on a wide screen. `drawer`: the same
    *  content in the slide-in panel a phone opens from the top bar. */
   variant?: 'rail' | 'drawer';
-  /** Called after a repo is picked, so the drawer can close. */
+  /** Called after a project is picked, so the drawer can close. */
   onPicked?: () => void;
 }
 
 /**
- * The left rail: the app mark, the workspace switcher, repos in the active
+ * The left rail: the app mark, the workspace switcher, projects in the active
  * workspace, primary nav with live counts, and a footer with the peer-sync
  * indicator, who you are, and Log out. On a phone the same content opens as a
  * drawer from the top bar (see Shell).
@@ -55,11 +55,11 @@ export default function Sidebar({
   activeNs,
   onSelectNamespace,
   onNewNamespace,
-  repos,
-  activeRepo,
-  onSelectRepo,
-  onAddRepo,
-  canAddRepo,
+  projects,
+  activeProject,
+  onSelectProject,
+  onAddProject,
+  canAddProject,
   variant = 'rail',
   onPicked,
 }: SidebarProps): React.ReactElement {
@@ -127,37 +127,37 @@ export default function Sidebar({
           </Item>
         </Nav>
 
-        <Repos>
-          <div className="repos-head">
-            <span className="repos-title" title={activeName || undefined}>Repositories</span>
+        <Projects>
+          <div className="projects-head">
+            <span className="projects-title" title={activeName || undefined}>Projects</span>
             <button
-              className="repo-add"
-              data-testid="repo-add-btn"
-              aria-label="Add repository"
-              onClick={onAddRepo}
-              disabled={!canAddRepo}
-              title={canAddRepo ? 'Add repository' : 'An admin has to give you permission to add repositories.'}
+              className="project-add"
+              data-testid="project-add-btn"
+              aria-label="Add project"
+              onClick={onAddProject}
+              disabled={!canAddProject}
+              title={canAddProject ? 'Add project' : 'An admin has to give you permission to add projects.'}
             ><IconPlus size={12} /></button>
           </div>
-          <div className="repos-list">
-            {repos.length === 0 ? (
-              <span className="repos-empty">No repos yet</span>
+          <div className="projects-list">
+            {projects.length === 0 ? (
+              <span className="projects-empty">No projects yet</span>
             ) : (
-              repos.map((r) => (
+              projects.map((r) => (
                 <button
                   key={r.contextId}
-                  data-testid="repo-list-item"
-                  className={`repo-item${r.contextId === activeRepo ? ' active' : ''}`}
-                  onClick={() => { onSelectRepo(r.contextId); onPicked?.(); }}
+                  data-testid="project-list-item"
+                  className={`project-item${r.contextId === activeProject ? ' active' : ''}`}
+                  onClick={() => { onSelectProject(r.contextId); onPicked?.(); }}
                   title={r.name}
                 >
-                  <span className="repo-ico" aria-hidden="true"><IconRepo /></span>
-                  <span className="repo-name">{r.name}</span>
+                  <span className="project-ico" aria-hidden="true"><IconProject /></span>
+                  <span className="project-name">{r.name}</span>
                 </button>
               ))
             )}
           </div>
-        </Repos>
+        </Projects>
       </Scroll>
 
       <Footer>
@@ -187,7 +187,7 @@ export default function Sidebar({
 
 const Aside = styled.aside<{ $variant: 'rail' | 'drawer' }>`
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
-  border: 1px solid ${t.color.edge}; border-radius: 24px;
+  border: 1px solid ${t.color.edge}; border-radius: 14px;
   ${({ $variant }) => ($variant === 'rail' ? `
     /* Frosted frame rail, floating inside the page like the header. Nothing in
        it is position: fixed (menus are absolute), so the blur traps nothing. */
@@ -208,7 +208,7 @@ const Aside = styled.aside<{ $variant: 'rail' | 'drawer' }>`
 `;
 const Brand = styled.div`
   display: flex; align-items: center; gap: 10px; padding: 18px 18px 8px;
-  img { border-radius: 9px; box-shadow: 0 6px 14px -8px rgba(14, 18, 34, 0.6); flex: 0 0 auto; }
+  img { border-radius: 8px; box-shadow: none; flex: 0 0 auto; }
   .name { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
 `;
 const Switcher = styled.div`
@@ -219,7 +219,7 @@ const Switcher = styled.div`
   .ns-ctl { display: flex; width: 100%; }
   .ns-ctl > button {
     background: ${t.color.raised}; border: 1px solid ${t.color.border}; border-radius: 14px;
-    padding: 9px 12px; box-shadow: ${t.shadowCard};
+    padding: 9px 12px; box-shadow: none;
     color: ${t.color.text}; font-weight: 650; font-size: 13.5px; letter-spacing: -0.01em;
   }
   .ns-ctl > button:hover { border-color: ${t.color.borderStrong}; }
@@ -228,13 +228,13 @@ const Switcher = styled.div`
   .ns-actions button {
     display: inline-flex; align-items: center; justify-content: center; gap: 5px;
     font-family: inherit; font-size: 12px; font-weight: 600; color: ${t.color.text2};
-    background: transparent; border: 1px solid ${t.color.borderStrong}; border-radius: ${t.radiusPill};
+    background: transparent; border: 1px solid ${t.color.borderStrong}; border-radius: ${t.radiusControl};
     min-height: 30px; padding: 0 10px; cursor: pointer;
     &:first-child { flex: 1 1 auto; }
     &:hover { color: ${t.color.text}; background: ${t.color.hover}; }
   }
 `;
-/* Nav and repos scroll together when the window is short, so the footer (and
+/* Nav and projects scroll together when the window is short, so the footer (and
    Log out) is always on screen. */
 const Scroll = styled.div`
   flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
@@ -245,12 +245,12 @@ const Nav = styled.nav`
 `;
 const Item = styled(NavLink)<{ $active?: boolean }>`
   display: flex; align-items: center; gap: 11px;
-  min-height: 40px; padding: 0 12px; border-radius: 13px;
+  min-height: 40px; padding: 0 12px; border-radius: 8px;
   color: ${t.color.text2}; font-size: 13.5px; font-weight: 550;
   transition: background 150ms ease-out, color 150ms ease-out, box-shadow 150ms ease-out;
   .ico { color: ${t.color.text3}; display: inline-flex; }
   .count {
-    margin-left: auto; min-width: 22px; height: 20px; padding: 0 7px; border-radius: 999px;
+    margin-left: auto; min-width: 22px; height: 20px; padding: 0 7px; border-radius: var(--glass-radius-control);
     display: inline-flex; align-items: center; justify-content: center;
     font-size: 11px; font-weight: 650; color: ${t.color.text3}; background: ${t.color.raised2};
     font-variant-numeric: tabular-nums;
@@ -262,28 +262,28 @@ const Item = styled(NavLink)<{ $active?: boolean }>`
     .ico { color: ${t.color.accentText}; }
   `}
 `;
-const Repos = styled.div`
+const Projects = styled.div`
   margin: 0 12px; padding: 10px 0 12px; border-top: 1px solid ${t.color.border};
-  .repos-head { display: flex; align-items: center; padding: 4px 6px 6px; }
-  .repos-title { font-size: 11px; color: ${t.color.text3}; font-weight: 600; }
-  .repo-add {
+  .projects-head { display: flex; align-items: center; padding: 4px 6px 6px; }
+  .projects-title { font-size: 11px; color: ${t.color.text3}; font-weight: 600; }
+  .project-add {
     margin-left: auto; width: 24px; height: 24px; display: grid; place-items: center;
-    color: ${t.color.text2}; background: transparent; border: 1px solid ${t.color.border}; border-radius: ${t.radiusPill}; cursor: pointer;
+    color: ${t.color.text2}; background: transparent; border: 1px solid ${t.color.border}; border-radius: ${t.radiusControl}; cursor: pointer;
     &:hover:not(:disabled) { background: ${t.color.hover}; color: ${t.color.text}; }
     &:disabled { opacity: 0.45; cursor: not-allowed; }
   }
-  .repos-list { display: flex; flex-direction: column; gap: 2px; }
-  .repos-empty { padding: 4px 6px 6px; font-size: 12px; color: ${t.color.text3}; }
-  .repo-item {
+  .projects-list { display: flex; flex-direction: column; gap: 2px; }
+  .projects-empty { padding: 4px 6px 6px; font-size: 12px; color: ${t.color.text3}; }
+  .project-item {
     display: flex; align-items: center; gap: 9px; text-align: left; width: 100%;
     min-height: 34px; padding: 0 10px; border: none; background: transparent; border-radius: ${t.radiusSm};
     color: ${t.color.text2}; font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
     &:hover { background: ${t.color.hover}; color: ${t.color.text}; }
   }
-  .repo-item.active { color: ${t.color.text}; font-weight: 650; background: ${t.color.accentDim}; }
-  .repo-item.active .repo-ico { color: ${t.color.accentText}; }
-  .repo-ico { display: inline-flex; color: ${t.color.text3}; flex: 0 0 auto; }
-  .repo-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .project-item.active { color: ${t.color.text}; font-weight: 650; background: ${t.color.accentDim}; }
+  .project-item.active .project-ico { color: ${t.color.accentText}; }
+  .project-ico { display: inline-flex; color: ${t.color.text3}; flex: 0 0 auto; }
+  .project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 `;
 const Footer = styled.div`
   .home-link { padding: 0 4px; font-size: 12px; font-weight: 600; color: ${t.color.accentText}; text-decoration: none; }
@@ -307,7 +307,7 @@ const Footer = styled.div`
   }
   .me-row {
     display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 8px;
-    background: ${t.color.raised}; border: 1px solid ${t.color.border}; border-radius: 16px; box-shadow: ${t.shadowCard};
+    background: ${t.color.raised}; border: 1px solid ${t.color.border}; border-radius: 14px; box-shadow: none;
   }
   .me-meta { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
   .me-name { font-size: 13px; font-weight: 650; }
@@ -315,7 +315,7 @@ const Footer = styled.div`
   .me-key.mono { font-family: ${t.font.mono}; font-size: 11px; color: ${t.color.text3}; }
   .logout {
     flex: 0 0 auto; width: 34px; height: 34px; display: inline-grid; place-items: center;
-    border: none; border-radius: ${t.radiusPill}; background: transparent; color: ${t.color.text2}; cursor: pointer;
+    border: none; border-radius: ${t.radiusControl}; background: transparent; color: ${t.color.text2}; cursor: pointer;
     &:hover { background: ${t.color.badBg}; color: ${t.color.urgent}; }
     &:focus-visible { outline: none; box-shadow: 0 0 0 3px ${t.focus}; }
   }

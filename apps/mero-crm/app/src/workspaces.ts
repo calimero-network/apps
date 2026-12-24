@@ -96,6 +96,16 @@ export async function listPipelines(
     .sort((a, b) => a.name.localeCompare(b.name) || a.contextId.localeCompare(b.contextId));
 }
 
+/** The workspace the pipeline `app` is in, or `null` when this account does not reach it. */
+export async function findOrg(
+  client: ClientRoutes<{ apps: 'list' }>,
+  source: AppSource,
+  app: string,
+): Promise<string | null> {
+  const filter = typeof source === 'string' ? { bundle: source } : { package: source.package };
+  return (await listAppInfos(client, filter)).find((a) => a.appId === app)?.org ?? null;
+}
+
 /**
  * What a member may do unless an admin sets otherwise, as v1 set it at
  * creation: add pipelines and invite people (and join open teams, the node's own
@@ -217,7 +227,7 @@ export async function readMembers(
 }
 
 /**
- * Takes `account` out of the workspace. Where the org has Hyperfeed CRM's own team
+ * Takes `account` out of the workspace. Where the org has Calimero CRM's own team
  * that is off the team, which a session bound to the app's frontend may do
  * itself; they stay in the organization. An org without one (a legacy org)
  * removes them from the organization: on a bound session, on the node's
@@ -244,8 +254,8 @@ export async function removeFromWorkspace(
 
 /**
  * The signed-in account leaves the workspace. In an org that keeps its apps
- * apart that is Hyperfeed CRM only, with `lastApp` set when it was their last app
- * there (offer {@link leaveWorkspaceOrg}); in an org with Hyperfeed CRM's team it
+ * apart that is Calimero CRM only, with `lastApp` set when it was their last app
+ * there (offer {@link leaveWorkspaceOrg}); in an org with Calimero CRM's team it
  * is off that team, staying in the organization. An org without one (a
  * legacy org) is left altogether: on a bound session, on the consent page.
  */

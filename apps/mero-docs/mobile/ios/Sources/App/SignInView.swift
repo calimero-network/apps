@@ -12,8 +12,8 @@ struct SignInView: View {
             Theme.ground.ignoresSafeArea()
             VStack(alignment: .leading, spacing: 0) {
                 Spacer()
-                AppMark(size: 64)
-                Text("Hyperfeed Docs")
+                BrandMark(size: 64)
+                Text("Calimero Docs")
                     .font(Theme.heading(34))
                     .foregroundStyle(Theme.ink)
                     .padding(.top, 24)
@@ -47,8 +47,8 @@ private struct Feature: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 36, height: 36)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line, lineWidth: Theme.hairline))
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line, lineWidth: Theme.hairline))
             Text(text).font(Theme.body(15)).foregroundStyle(Theme.ink2)
         }
     }

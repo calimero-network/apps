@@ -28,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -53,7 +52,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,7 +66,7 @@ import network.calimero.pass.core.InvitationDestination
 import network.calimero.pass.core.InvitationModel
 import network.calimero.pass.core.PassErrorText
 
-/** The front door: what Hyperfeed Pass is, and one way in. */
+/** The front door: what Calimero Pass is, and one way in. */
 @Composable
 fun SignInScreen(
     vm: PassViewModel,
@@ -86,9 +84,9 @@ fun SignInScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(32.dp))
-        HeroIcon(Icons.Filled.Key, 84)
+        BrandMark(84.dp)
         Spacer(Modifier.height(20.dp))
-        Text("Hyperfeed Pass", fontWeight = FontWeight.SemiBold, fontSize = 34.sp, color = Palette.Ink)
+        Text("Calimero Pass", fontWeight = FontWeight.SemiBold, fontSize = 34.sp, color = Palette.Ink)
         Spacer(Modifier.height(10.dp))
         Text(
             "Passwords shared with your team, encrypted on your phone before they leave it.",
@@ -102,7 +100,7 @@ fun SignInScreen(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Palette.LimeSoft)
+                    .background(Palette.AccentSoft)
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -122,9 +120,9 @@ private fun HeroIcon(
     size: Int,
 ) {
     Box(
-        Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.28f).dp)).background(Palette.Lime),
+        Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.28f).dp)).background(Palette.Accent),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size((size * 0.42f).dp)) }
+    ) { Icon(icon, contentDescription = null, tint = Palette.OnAccent, modifier = Modifier.size((size * 0.42f).dp)) }
 }
 
 /** How this phone confirms it is you: what BiometricPrompt may use. */
@@ -214,7 +212,7 @@ fun LockScreen(
         HeroIcon(Icons.Filled.Lock, 76)
         Spacer(Modifier.height(18.dp))
         Text(
-            if (hasKey) "Hyperfeed Pass is locked" else "Protect this phone's key",
+            if (hasKey) "Calimero Pass is locked" else "Protect this phone's key",
             fontWeight = FontWeight.SemiBold,
             fontSize = 26.sp,
             color = Palette.Ink,
@@ -263,7 +261,7 @@ fun InvitationSheet(
             when (val s = stage) {
                 InvitationModel.Stage.Idle -> Unit
                 is InvitationModel.Stage.Confirm -> {
-                    SheetHeader(Icons.Outlined.Drafts, Palette.LimeSoft, "Join “${s.title}”?")
+                    SheetHeader(Icons.Outlined.Drafts, Palette.AccentSoft, "Join “${s.title}”?")
                     SheetText(
                         if (s.isVault) {
                             "This opens “${s.title}”, and the access it grants is the whole of ${s.teamName}: every open vault in the team."
@@ -281,7 +279,7 @@ fun InvitationSheet(
                 }
                 is InvitationModel.Stage.Joined -> {
                     val destination = s.destination
-                    SheetHeader(Icons.Filled.Check, Palette.Lime, "You're in “${destination.vault?.vaultName ?: destination.teamName}”")
+                    SheetHeader(Icons.Filled.Check, Palette.AccentSoft, "You're in “${destination.vault?.vaultName ?: destination.teamName}”")
                     SheetText(
                         if (destination.vault == null) {
                             "Its vaults are on the next screen. Each one opens once a member who holds its key lets this phone in."
@@ -348,14 +346,14 @@ fun InviteLinkSheet(
             Text(
                 link,
                 fontSize = 13.sp,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = Brand.mono,
                 color = Palette.Ink,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(Palette.Sunken)
                         .padding(12.dp),
             )
@@ -400,7 +398,7 @@ fun JoinSheet(
         ) {
             InputField("Invitation link or code", text, { text = it }, placeholder = "https://links.calimero.network/…", multiline = true)
             SecondaryButton("Paste", { Clipboard.paste(context)?.let { text = it } }, compact = true, icon = Icons.Outlined.ContentPaste)
-            Text("Ask someone in the team to invite you from their Hyperfeed Pass.", fontSize = 14.sp, color = Palette.Muted)
+            Text("Ask someone in the team to invite you from their Calimero Pass.", fontSize = 14.sp, color = Palette.Muted)
         }
     }
 }

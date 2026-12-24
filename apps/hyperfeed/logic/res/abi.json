@@ -21,6 +21,7 @@
       "app": "string",
       "status": "string"
     },
+    "AiChanged": {},
     "ArchiveChanged": {
       "count": "u32"
     },
@@ -337,6 +338,166 @@
       "public": false,
       "returns": "FeedItem"
     },
+    "ai": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "How Hyperfeed's own thinking stands: whether it is on, what it used\ntoday, and the chains it is working on.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "AiView"
+    },
+    "aiAnswered": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Confidential Inference's callback: an answer landed. Only this feed's own reaches it.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiAsked": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`aiThink` sent its request. Only the feed's own actions reach it.",
+      "kind": "call",
+      "params": [
+        [
+          "chain",
+          "string"
+        ],
+        [
+          "action",
+          "string"
+        ],
+        [
+          "requestId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiFailed": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`aiThink` could not send its request. Only the feed's own actions reach it.",
+      "kind": "call",
+      "params": [
+        [
+          "chain",
+          "string"
+        ],
+        [
+          "action",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiPrompt": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The prompt `aiThink` sends. Only the action the feed started reads it.",
+      "kind": "view",
+      "params": [
+        [
+          "chain",
+          "string"
+        ],
+        [
+          "action",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
+    },
+    "aiRead": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Reads an answer from Confidential Inference and saves it.",
+      "kind": "action",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiSave": {
+      "allowAction": true,
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Saves the answer `aiRead` read. Only the feed's own actions reach it.",
+      "kind": "call",
+      "params": [
+        [
+          "requestId",
+          "string"
+        ],
+        [
+          "text",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "aiThink": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Asks the model about `chain`. The feed starts it itself; one started by\nanyone else is refused.",
+      "kind": "action",
+      "params": [
+        [
+          "chain",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "answerAsk": {
       "allowSystem": false,
       "confirm": false,
@@ -405,6 +566,20 @@
       "public": false,
       "returns": "u32"
     },
+    "askAi": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Reads one chain again and writes its card anew. Yours only.",
+      "kind": "call",
+      "params": [
+        [
+          "chain",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "AiView"
+    },
     "autoruns": {
       "allowSystem": false,
       "confirm": false,
@@ -413,6 +588,28 @@
       "params": [],
       "public": false,
       "returns": "list<AutorunView>"
+    },
+    "callApp": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Call `method` of a connected app as you: how a row is answered in its\napp. `args` is a JSON object and the answer is JSON, both as the app's\nown. The node refuses it until you allowed this feed there. An agent\nwith a key of yours is held to your rules here.",
+      "kind": "call",
+      "params": [
+        [
+          "app",
+          "string"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "args",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
     },
     "cancelWatch": {
       "allowSystem": false,
@@ -593,6 +790,50 @@
       "public": false,
       "returns": "FeedItem"
     },
+    "connectApp": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "An app introduces itself with your code, and may send you things from then on.",
+      "kind": "call",
+      "params": [
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "connectCode": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The code an app of this kind connects with: the same one until you disconnect it. Yours only.",
+      "kind": "call",
+      "params": [
+        [
+          "appKey",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "connections": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The app instances connected to this feed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<ConnectionView>"
+    },
     "decideActions": {
       "allowSystem": false,
       "confirm": false,
@@ -636,6 +877,20 @@
       ],
       "public": false,
       "returns": "LensView"
+    },
+    "disconnectApp": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Disconnect an app's instances, up to 100 of them, and withdraw its code. How\nmany are left: call again until it is 0.",
+      "kind": "call",
+      "params": [
+        [
+          "appKey",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "u32"
     },
     "dismissRule": {
       "allowSystem": false,
@@ -797,6 +1052,18 @@
       "public": false,
       "returns": "option<FeedItem>"
     },
+    "leaveFeed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A connected app stops sending: you disconnected the feed there.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
     "lenses": {
       "allowSystem": false,
       "confirm": false,
@@ -865,6 +1132,23 @@
       "params": [],
       "public": false,
       "returns": "list<FeedItem>"
+    },
+    "postFromApp": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A connected app sends something that needs you. Any other app is told to stop, and nothing is kept.",
+      "kind": "call",
+      "params": [
+        [
+          "input",
+          "AppNote"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "proposeActions": {
       "allowSystem": false,
@@ -989,6 +1273,28 @@
       ],
       "public": false,
       "returns": "u32"
+    },
+    "readApp": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Read from a connected app as you, under the same checks as [`Hyperfeed::call_app`].",
+      "kind": "view",
+      "params": [
+        [
+          "app",
+          "string"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "args",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
     },
     "recordAction": {
       "allowSystem": false,
@@ -1290,6 +1596,20 @@
       "public": false,
       "returns": null
     },
+    "setAi": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Lets Hyperfeed read what needs you with Confidential Inference: it\nwrites each card, drafts your answers and answers your messages. Off at\nfirst. Turning it on also reads what already waits. Yours only.",
+      "kind": "call",
+      "params": [
+        [
+          "on",
+          "bool"
+        ]
+      ],
+      "public": false,
+      "returns": "AiView"
+    },
     "setAssignment": {
       "allowSystem": false,
       "confirm": false,
@@ -1556,6 +1876,9 @@
       "agent": "unorderedMap",
       "agentAccounts": "unorderedMap",
       "agentRules": "unorderedMap",
+      "ai": "unorderedMap",
+      "aiJobs": "unorderedMap",
+      "aiRequests": "unorderedMap",
       "answers": "unorderedMap",
       "archived": "unorderedMap",
       "asks": "unorderedMap",
@@ -1563,6 +1886,8 @@
       "attachments": "unorderedMap",
       "autoruns": "unorderedMap",
       "checkpoints": "unorderedMap",
+      "connectCodes": "unorderedMap",
+      "connections": "unorderedMap",
       "guards": "unorderedMap",
       "headlines": "unorderedMap",
       "images": "unorderedMap",
@@ -1836,6 +2161,39 @@
       ],
       "kind": "record"
     },
+    "AiView": {
+      "fields": [
+        [
+          "on",
+          "bool"
+        ],
+        [
+          "available",
+          "bool"
+        ],
+        [
+          "model",
+          "string"
+        ],
+        [
+          "used_today",
+          "u32"
+        ],
+        [
+          "daily_limit",
+          "u32"
+        ],
+        [
+          "error",
+          "string"
+        ],
+        [
+          "working",
+          "list<string>"
+        ]
+      ],
+      "kind": "record"
+    },
     "AppCount": {
       "fields": [
         [
@@ -1845,6 +2203,55 @@
         [
           "count",
           "u32"
+        ]
+      ],
+      "kind": "record"
+    },
+    "AppNote": {
+      "fields": [
+        [
+          "key",
+          "string"
+        ],
+        [
+          "event",
+          "string"
+        ],
+        [
+          "item_type",
+          "string"
+        ],
+        [
+          "title",
+          "string"
+        ],
+        [
+          "body",
+          "string"
+        ],
+        [
+          "from",
+          "string"
+        ],
+        [
+          "source_label",
+          "string"
+        ],
+        [
+          "needs_you",
+          "bool"
+        ],
+        [
+          "ask",
+          "Ask"
+        ],
+        [
+          "fields",
+          "string"
+        ],
+        [
+          "reply_call",
+          "string"
         ]
       ],
       "kind": "record"
@@ -2015,6 +2422,27 @@
       ],
       "kind": "record"
     },
+    "ConnectionView": {
+      "fields": [
+        [
+          "app_id",
+          "string"
+        ],
+        [
+          "app",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "added_at",
+          "u64_number"
+        ]
+      ],
+      "kind": "record"
+    },
     "FeedCounts": {
       "fields": [
         [
@@ -2088,6 +2516,10 @@
         ],
         [
           "needs_you",
+          "bool"
+        ],
+        [
+          "settled_by_you",
           "bool"
         ],
         [
@@ -3107,6 +3539,20 @@
         [
           "author",
           "string"
+        ],
+        [
+          "draft",
+          "string",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "draft_for",
+          "string",
+          {
+            "optional": true
+          }
         ]
       ],
       "kind": "record"
@@ -3151,6 +3597,14 @@
         ],
         [
           "author",
+          "string"
+        ],
+        [
+          "draft",
+          "string"
+        ],
+        [
+          "draft_for",
           "string"
         ],
         [

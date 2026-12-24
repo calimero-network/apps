@@ -1,9 +1,9 @@
 import MeroKitUI
 import SwiftUI
 
-/// The landing page at phone width: a nav bar with the Mero Chat mark, the
+/// The landing page at phone width: a nav bar with the Calimero Chat mark, the
 /// hero, a glimpse of a channel, what the app does, and sign-in pinned at the
-/// bottom: Calimero Cloud through Mero Chat's sign-in page (the same sign-in
+/// bottom: Calimero Cloud through Calimero Chat's sign-in page (the same sign-in
 /// as on the web: a passkey, or a new one), or a development node (`merod
 /// local`) with mock attestation and a software passkey kept for it.
 struct SignInView: View {
@@ -37,8 +37,8 @@ struct SignInView: View {
 
     private var navBar: some View {
         HStack(spacing: 10) {
-            AppMark(size: 30)
-            Text("Mero Chat")
+            BrandMark(size: 30)
+            Text("Calimero Chat")
                 .font(Theme.font(18, .bold))
                 .tracking(-0.3)
                 .foregroundStyle(Theme.ink)
@@ -53,7 +53,7 @@ struct SignInView: View {
                     .foregroundStyle(Theme.accent)
                     .padding(.horizontal, 12)
                     .frame(height: 34)
-                    .background(Capsule().fill(Color(light: 0xE3E9FF, dark: 0x1C2650)))
+                    .background(RoundedRectangle(cornerRadius: Brand.controlRadius).fill(Theme.accentSoft))
             }
             .buttonStyle(.plain)
             .disabled(client.isLoading)
@@ -74,11 +74,11 @@ struct SignInView: View {
             .foregroundStyle(Theme.accent)
             .padding(.horizontal, 11)
             .padding(.vertical, 6)
-            .background(Capsule().fill(Color(light: 0xE3E9FF, dark: 0x1C2650)))
+            .background(Capsule().fill(Theme.accentSoft))
 
             (Text("Team chat on ").foregroundColor(Theme.ink)
                 + Text("your own cluster.").foregroundColor(Theme.accent))
-                .font(Theme.font(34, .heavy))
+                .font(Theme.font(34, .semibold))
                 .tracking(-0.8)
                 .lineSpacing(2)
                 .padding(.top, 14)
@@ -100,9 +100,9 @@ struct SignInView: View {
                 Text("launch-planning").font(Theme.font(14, .semibold)).foregroundStyle(Theme.ink)
                 Spacer()
                 HStack(spacing: -6) {
-                    previewAvatar("AM", 0x3E63F5)
-                    previewAvatar("TB", 0xD6336C)
-                    previewAvatar("LK", 0x12B886)
+                    previewAvatar("AM", 0x2B6BE4)
+                    previewAvatar("TB", 0x3D3D38)
+                    previewAvatar("LK", 0x123272)
                 }
             }
             .padding(.horizontal, 14)
@@ -110,17 +110,16 @@ struct SignInView: View {
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
 
             VStack(alignment: .leading, spacing: 12) {
-                previewMessage("Ada Mensah", "AM", 0x3E63F5, "Release notes are final. Shipping Thursday?")
-                previewMessage("Theo Brandt", "TB", 0xD6336C, "RC1 is building now. I'll share the link here.")
+                previewMessage("Ada Mensah", "AM", 0x2B6BE4, "Release notes are final. Out on Thursday?")
+                previewMessage("Theo Brandt", "TB", 0x3D3D38, "RC1 is building now. I'll share the link here.")
             }
             .padding(14)
         }
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Theme.chatCard)
-                .shadow(color: Color(hex: 0x141A3C, alpha: 0.10), radius: 18, y: 10)
         )
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line, lineWidth: 1))
         .accessibilityHidden(true)
     }
 
@@ -165,7 +164,7 @@ struct SignInView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Theme.accent)
                 .frame(width: 36, height: 36)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(light: 0xE3E9FF, dark: 0x1C2650)))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.accentSoft))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(Theme.font(15, .semibold)).foregroundStyle(Theme.ink)
                 Text(detail).font(Theme.font(13)).foregroundStyle(Theme.muted)
@@ -230,7 +229,7 @@ struct SignInView: View {
         Button(action: submit) {
             HStack(spacing: 8) {
                 if client.isLoading {
-                    ProgressView().tint(Theme.onInk)
+                    ProgressView().tint(Theme.onAccent)
                 } else if mode == .signIn {
                     Image(systemName: "person.badge.key.fill")
                 }

@@ -1,6 +1,9 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { useSessionApi } from "./api/sessionContext";
+import { Routes, Route, Navigate, useLocation, useMatch, useNavigate } from "react-router-dom";
+import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync } from "@calimero-apps/passkey";
+import "@calimero-apps/passkey/passkey.css";
+import { useFeedApp } from "./api/feed";
+import { useSessionApi, useSignedIn } from "./api/sessionContext";
 import { deferInvite, inviteDeferred, joinedAtSignUpPending, pendingInvite } from "./api/teams";
 import LandingPage from "./pages/landing/LandingPage";
 import TeamsPage from "./pages/teams/TeamsPage";
@@ -9,8 +12,10 @@ import CalendarPage from "./pages/calendar";
 import BookPage from "./pages/book/BookPage";
 import { ToastProvider } from "./contexts/ToastContext";
 import ConsentReturn from "./components/common/consent-return/ConsentReturn";
+import OpenPlace from "./components/common/open-place/OpenPlace";
 import InvitationPrompt from "./components/common/invitation-prompt/InvitationPrompt";
 import SignInModal from "./components/common/modals/sign-in-modal/SignInModal";
+import SignInPanel from "./components/common/modals/sign-in-modal/SignInPanel";
 import InvitationPage from "./components/common/invitation-page/InvitationPage";
 
 /** Where a signed-out visitor was going when the guard sent them to the front door. */
@@ -58,6 +63,7 @@ function FrontDoor({ bounce }: { bounce: boolean }) {
   const navigate = useNavigate();
   const from = (useLocation().state as FromState)?.from;
   const [signingIn, setSigningIn] = useState(false);
+  const [connectingFeed, notNow] = useFeedConnectPending();
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   const signedIn = api.session.status === "signed-in";
   // Joined at sign-up: InvitationPrompt is opening what the link named. Held
@@ -85,6 +91,13 @@ function FrontDoor({ bounce }: { bounce: boolean }) {
       />
     );
   }
+  if (!signedIn && connectingFeed) {
+    return (
+      <FeedConnectSignIn appName="Calendar" onNotNow={notNow}>
+        <SignInPanel invited={false} />
+      </FeedConnectSignIn>
+    );
+  }
   return (
     <>
       <LandingPage
@@ -97,6 +110,30 @@ function FrontDoor({ bounce }: { bounce: boolean }) {
   );
 }
 
+/** Connects this person's calendars to their Hyperfeed feed when it asked, and keeps the open team's connected. */
+function FeedLink() {
+  const { target } = useSignedIn();
+  const feedApp = useFeedApp();
+  const team = useMatch("/teams/:teamId/*")?.params.teamId ?? null;
+  useFeedSync(feedApp, team);
+  return (
+    <FeedConnect
+      {...feedApp}
+      target={target}
+      appName="Calendar"
+      noun={["calendar", "calendars"]}
+      env={import.meta.env}
+    />
+  );
+}
+
+/** Not on a booking link's page, whose guest has no session of their own. */
+function SignedInFeedLink() {
+  const { api } = useSessionApi();
+  const booking = useMatch("/book");
+  return api.session.status === "signed-in" && !booking ? <FeedLink /> : null;
+}
+
 export default function App() {
   return (
     <ToastProvider>
@@ -104,42 +141,45 @@ export default function App() {
       <ConsentReturn />
       {/* Above the routes: an invitation link can open this app on any page. */}
       <InvitationPrompt />
-      <Routes>
-        {LANDING_PATHS.map((landingPath) => (
-          // Only `/` bounces a signed-in visitor into the app: `/docs` and
-          // `/preview` are reference pages.
-          <Route key={landingPath} path={landingPath} element={<FrontDoor bounce={landingPath === "/"} />} />
-        ))}
-        <Route path="/login" element={<Navigate to="/" replace />} />
-        {/* A booking link's guest: no session, the link's API key is the whole
-            credential. Outside RequireAuth on purpose. */}
-        <Route path="/book" element={<BookPage />} />
-        <Route
-          path="/teams"
-          element={
-            <RequireAuth>
-              <TeamsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/teams/:teamId"
-          element={
-            <RequireAuth>
-              <TeamCalendarsPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/teams/:teamId/calendar/:contextId"
-          element={
-            <RequireAuth>
-              <CalendarPage />
-            </RequireAuth>
-          }
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <SignedInFeedLink />
+      <OpenPlace>
+        <Routes>
+          {LANDING_PATHS.map((landingPath) => (
+            // Only `/` bounces a signed-in visitor into the app: `/docs` and
+            // `/preview` are reference pages.
+            <Route key={landingPath} path={landingPath} element={<FrontDoor bounce={landingPath === "/"} />} />
+          ))}
+          <Route path="/login" element={<Navigate to="/" replace />} />
+          {/* A booking link's guest: no session, the link's API key is the whole
+              credential. Outside RequireAuth on purpose. */}
+          <Route path="/book" element={<BookPage />} />
+          <Route
+            path="/teams"
+            element={
+              <RequireAuth>
+                <TeamsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/teams/:teamId"
+            element={
+              <RequireAuth>
+                <TeamCalendarsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/teams/:teamId/calendar/:contextId"
+            element={
+              <RequireAuth>
+                <CalendarPage />
+              </RequireAuth>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </OpenPlace>
     </ToastProvider>
   );
 }

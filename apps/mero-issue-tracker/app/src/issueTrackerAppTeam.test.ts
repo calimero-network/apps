@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Hyperfeed Issue Tracker's own app team (core#4890), against the shared in-memory
+ * Calimero Issues's own app team (core#4890), against the shared in-memory
  * cluster (`@calimero-apps/connect/testing`), the way mero-chat's
  * `chatAppTeam.test.ts` pins Chat's: a new workspace gets an open team, a
- * repository goes on it, an invite names it, the member list is its people,
+ * project goes on it, an invite names it, the member list is its people,
  * Remove in an org that keeps its apps apart keeps the person in the org,
  * and a legacy org works as before.
  */
@@ -15,7 +15,7 @@ import { orgCluster } from '@calimero-apps/connect/testing';
 
 import { useMemberRoles } from './hooks/useMemberRoles';
 import {
-  addRepo,
+  addProject,
   finishWorkspace,
   leaveWorkspace,
   leaveWorkspaceOrg,
@@ -58,22 +58,22 @@ async function removeWithHook(cluster: ReturnType<typeof orgCluster>, org: strin
   return result.current;
 }
 
-describe('a new workspace gets Hyperfeed Issue Tracker\'s own app team', () => {
-  it('open (standalone), made with `shared: false`, and the first repository is on it', async () => {
+describe('a new workspace gets Calimero Issues\'s own app team', () => {
+  it('open (standalone), made with `shared: false`, and the first project is on it', async () => {
     const { cluster, org } = await workspace();
     const team = cluster.teamOf(org, PKG)!;
     expect(cluster.modeOf(org)).toBe('standalone');
     expect(cluster.callsOf('scopeApps')[0]![2]).toEqual({ apps: [{ package: PKG }], shared: false });
-    const app = await addRepo(cluster.client, SOURCE, org, 'Main', '', passkey);
+    const app = await addProject(cluster.client, SOURCE, org, 'Main', '', passkey);
     expect(cluster.state.apps.get(app)!.grants).toEqual([{ kind: 'team', team }]);
   });
 
-  it('a declined team leaves a legacy workspace, whose repositorys use organization access as before', async () => {
+  it('a declined team leaves a legacy workspace, whose projects use organization access as before', async () => {
     const cluster = orgCluster();
     cluster.state.declined.add('scopeApps');
     const { namespaceId: org } = await createWorkspace(cluster.client, 'Acme', passkey, SOURCE);
     expect(cluster.modeOf(org)).toBe('legacy');
-    await addRepo(cluster.client, SOURCE, org, 'Main', '', passkey);
+    await addProject(cluster.client, SOURCE, org, 'Main', '', passkey);
     expect(cluster.callsOf('createApp')[0]![2]).toEqual({ org });
   });
 
@@ -92,7 +92,7 @@ describe('invites name the app team', () => {
     expect(read.appOnly).toBe(false);
   });
 
-  it('apps kept apart: the same team, and the invite gives Hyperfeed Issue Tracker only', async () => {
+  it('apps kept apart: the same team, and the invite gives Calimero Issues only', async () => {
     const { cluster, org } = await workspace();
     cluster.keepAppsApart(org);
     const read = await readMembers(cluster.client, org, SOURCE);
@@ -117,7 +117,7 @@ describe('the member list is the app team', () => {
     expect(read.appOnly).toBe(false);
   });
 
-  it('apps kept apart: only the people in Hyperfeed Issue Tracker; roles still cover the org', async () => {
+  it('apps kept apart: only the people in Calimero Issues; roles still cover the org', async () => {
     const { cluster, org } = await workspace(people);
     cluster.keepAppsApart(org, { [cluster.teamOf(org, PKG)!]: ['acct-me', 'acct-bob'] });
     const read = await readMembers(cluster.client, org, SOURCE);
@@ -134,7 +134,7 @@ describe('the member list is the app team', () => {
 });
 
 describe('Remove', () => {
-  it('apps kept apart: out of Hyperfeed Issue Tracker (its team), never out of the organization', async () => {
+  it('apps kept apart: out of Calimero Issues (its team), never out of the organization', async () => {
     const { cluster, org } = await workspace({ 'acct-bob': 'member' });
     cluster.keepAppsApart(org);
     const roles = await removeWithHook(cluster, org, 'acct-bob');
@@ -144,7 +144,7 @@ describe('Remove', () => {
     expect(cluster.org(org).members['acct-bob']).toBe('member');
   });
 
-  it('standalone: off Hyperfeed Issue Tracker\'s team (a call the app\'s own session may make); they stay in the organization', async () => {
+  it('standalone: off Calimero Issues\'s team (a call the app\'s own session may make); they stay in the organization', async () => {
     const { cluster, org } = await workspace({ 'acct-bob': 'member' });
     await removeWithHook(cluster, org, 'acct-bob');
     expect(cluster.callsOf('removeTeamMember')[0]!.slice(0, 3)).toEqual([org, cluster.teamOf(org, PKG), 'acct-bob']);
@@ -161,11 +161,11 @@ describe('Remove', () => {
   });
 });
 
-describe('adding Hyperfeed Issue Tracker to an organization whose apps have teams', () => {
+describe('adding Calimero Issues to an organization whose apps have teams', () => {
   it('an admin of an open org: the team is made open, the other app\'s left open', async () => {
     const cluster = orgCluster();
     const org = cluster.addOrg({ mode: 'standalone', role: 'admin' });
-    const app = await addRepo(cluster.client, SOURCE, org, 'Main', '', passkey);
+    const app = await addProject(cluster.client, SOURCE, org, 'Main', '', passkey);
     expect(cluster.callsOf('scopeApps')[0]![2]).toEqual({ apps: [{ package: PKG }], shared: false });
     expect(cluster.modeOf(org)).toBe('standalone');
     expect(cluster.state.apps.get(app)!.grants).toEqual([{ kind: 'team', team: cluster.teamOf(org, PKG) }]);
@@ -174,7 +174,7 @@ describe('adding Hyperfeed Issue Tracker to an organization whose apps have team
   it('an admin of an org that keeps its apps apart: the team is made closed, like the others', async () => {
     const cluster = orgCluster();
     const org = cluster.addOrg({ mode: 'shared', role: 'admin' });
-    await addRepo(cluster.client, SOURCE, org, 'Main', '', passkey);
+    await addProject(cluster.client, SOURCE, org, 'Main', '', passkey);
     expect(cluster.callsOf('scopeApps')[0]![2]).toEqual({ apps: [{ package: PKG }], shared: true });
     expect(cluster.modeOf(org)).toBe('shared');
   });
@@ -182,8 +182,8 @@ describe('adding Hyperfeed Issue Tracker to an organization whose apps have team
   it('a member is told only owners and admins can add it, and nothing is made', async () => {
     const cluster = orgCluster();
     const org = cluster.addOrg({ mode: 'standalone', role: 'member' });
-    await expect(addRepo(cluster.client, SOURCE, org, 'Main', '', passkey)).rejects.toThrow(
-      /owners and admins can add Hyperfeed Issue Tracker/,
+    await expect(addProject(cluster.client, SOURCE, org, 'Main', '', passkey)).rejects.toThrow(
+      /owners and admins can add Calimero Issues/,
     );
     expect(cluster.callsOf('scopeApps')).toEqual([]);
     expect(cluster.callsOf('createApp')).toEqual([]);
@@ -192,14 +192,14 @@ describe('adding Hyperfeed Issue Tracker to an organization whose apps have team
   it('a legacy org keeps organization access: nothing is converted from here', async () => {
     const cluster = orgCluster();
     const org = cluster.addOrg({ mode: 'legacy' });
-    await addRepo(cluster.client, SOURCE, org, 'Main', '', passkey);
+    await addProject(cluster.client, SOURCE, org, 'Main', '', passkey);
     expect(cluster.callsOf('scopeApps')).toEqual([]);
     expect(cluster.callsOf('createApp')[0]![2]).toEqual({ org });
   });
 });
 
 describe('Leave', () => {
-  it('apps kept apart: off Hyperfeed Issue Tracker\'s team only; the organization is offered when it was the last app', async () => {
+  it('apps kept apart: off Calimero Issues\'s team only; the organization is offered when it was the last app', async () => {
     const cluster = orgCluster();
     const org = cluster.addOrg({ mode: 'shared', app: PKG, role: 'member', members: { 'acct-own': 'owner' } });
     const left = await leaveWorkspace(cluster.client, org, SOURCE, passkey);
@@ -220,7 +220,7 @@ describe('Leave', () => {
     expect(cluster.org(org).members['acct-me']).toBe('member');
   });
 
-  it('standalone: off Hyperfeed Issue Tracker\'s team; still in the organization', async () => {
+  it('standalone: off Calimero Issues\'s team; still in the organization', async () => {
     const cluster = orgCluster();
     const org = cluster.addOrg({ mode: 'standalone', app: PKG, role: 'member' });
     expect(await leaveWorkspace(cluster.client, org, SOURCE, passkey)).toEqual({ left: 'app', lastApp: false });

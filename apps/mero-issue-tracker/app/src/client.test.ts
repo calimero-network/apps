@@ -64,8 +64,8 @@ describe("the generated client covers the contract", () => {
 
     expect(await c.deleteComment({ commentId: "x" })).toBe("r1");
     expect(call).toHaveBeenCalledWith("app-1", "deleteComment", { commentId: "x" });
-    expect(await c.getRepoInfo()).toBe("r2");
-    expect(view).toHaveBeenCalledWith("app-1", "getRepoInfo", {});
+    expect(await c.getProject()).toBe("r2");
+    expect(view).toHaveBeenCalledWith("app-1", "getProject", {});
     await expect(c.getStatusCounts()).rejects.toThrow("boom");
     expect(after).toHaveBeenCalledTimes(3);
   });

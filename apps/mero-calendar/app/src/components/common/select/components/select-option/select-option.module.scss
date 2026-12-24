@@ -5,7 +5,7 @@
   align-items: center;
   gap: 10px;
   height: 38px;
-  border-radius: 12px;
+  border-radius: 8px;
   color: var(--mc-text);
   cursor: pointer;
 
@@ -15,7 +15,7 @@
   }
 
   &_selected {
-    font-weight: 650;
+    font-weight: 600;
   }
 
   &__check {
@@ -40,7 +40,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 7px;
+    border-radius: 8px;
     background: var(--glass-sunken);
     color: var(--glass-ink-2);
     font-size: 11px;

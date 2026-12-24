@@ -19,13 +19,13 @@
    is the spreadsheet grid's own surface and the grid must stay crisp and
    solid; `--c-paper2` (grid headers, hovers) is opaque too. */
 :root {
-  --glass-tint: #4ade80;
+  --glass-tint: #2b6be4;
 
-  --c-green: var(--glass-ink);
-  --c-green-hover: var(--glass-ink-2);
+  --c-green: var(--glass-primary);
+  --c-green-hover: var(--glass-primary-hover);
   --c-green-deep: var(--glass-accent);
   --c-green-ink: var(--glass-accent);
-  --c-on-accent: var(--glass-on-ink);
+  --c-on-accent: var(--glass-on-primary);
   --c-ink: var(--glass-ink);
   --c-paper: var(--glass-surface-solid);
   --c-paper2: color-mix(in srgb, var(--glass-ink) 4%, var(--glass-surface-solid));

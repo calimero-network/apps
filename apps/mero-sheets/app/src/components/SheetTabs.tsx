@@ -15,6 +15,15 @@ import { C } from '../theme';
 import { type Sheet } from '../hooks/useSpreadsheet';
 import { describeError } from '../utils/errors';
 
+function LockGlyph() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="11" width="18" height="11" rx="2" />
+      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+    </svg>
+  );
+}
+
 interface SheetTabsProps {
   /** Shared sheets first, then this account's private ones. */
   sheets: Sheet[];
@@ -148,7 +157,7 @@ export default function SheetTabs({
                   />
               ) : (
                 <TabName>
-                  {isPrivate && <span aria-label="Private">🔒 </span>}
+                  {isPrivate && <PrivateMark role="img" aria-label="Private"><LockGlyph /></PrivateMark>}
                   {linkedFrom && <span aria-label="Linked">⇆ </span>}
                   {sheet.name}
                 </TabName>
@@ -188,7 +197,7 @@ export default function SheetTabs({
         aria-label="Add private sheet"
         title="Add a private sheet: only yours, nobody else sees it"
       >
-        🔒
+        <LockGlyph />
       </AddBtn>
     </TabBar>
   );
@@ -229,13 +238,13 @@ const Tab = styled.div<{ $active: boolean }>`
   gap: 6px;
   height: 32px;
   padding: 0 12px 0 14px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
   position: relative;
   background: ${(p) => (p.$active ? 'var(--glass-surface-solid)' : 'transparent')};
-  box-shadow: ${(p) => (p.$active ? '0 1px 2px rgba(14, 18, 34, 0.08), 0 0 0 1px var(--glass-line-strong)' : 'none')};
+  box-shadow: ${(p) => (p.$active ? '0 1px 2px rgba(19, 18, 21, 0.08), 0 0 0 1px var(--glass-line-strong)' : 'none')};
   font-size: 13px;
   font-weight: ${(p) => (p.$active ? 650 : 500)};
   color: ${(p) => (p.$active ? C.ink : 'var(--glass-ink-2)')};
@@ -260,7 +269,7 @@ const RenameInput = styled.input<{ $invalid: boolean }>`
   color: ${C.ink};
   background: ${C.paper};
   border: 1px solid ${(p) => (p.$invalid ? C.danger : C.green)};
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   padding: 3px 10px;
   width: 110px;
   outline: none;
@@ -284,8 +293,8 @@ const RenameError = styled.div`
   /* A deep red in both themes: dark mode's lighter danger red is too pale
      under white text. */
   background: #b91c1c;
-  border-radius: 10px;
-  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.4);
+  border-radius: 8px;
+  box-shadow: none;
   white-space: normal;
 `;
 
@@ -299,7 +308,7 @@ const DeleteBtn = styled.button`
   color: ${C.mutedSoft};
   background: transparent;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   cursor: pointer;
   padding: 0;
   /* Always faintly visible so "delete" is discoverable; brightens on hover. */
@@ -327,7 +336,7 @@ const AddBtn = styled.button`
   color: var(--glass-ink-2);
   background: var(--glass-sunken);
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 
@@ -336,4 +345,10 @@ const AddBtn = styled.button`
     color: ${C.ink};
   }
   &:focus-visible { outline: 2px solid var(--glass-accent); outline-offset: 2px; }
+`;
+
+const PrivateMark = styled.span`
+  display: inline-flex;
+  margin-right: 5px;
+  vertical-align: -1px;
 `;

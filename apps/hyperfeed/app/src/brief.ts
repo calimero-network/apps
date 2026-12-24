@@ -1,5 +1,5 @@
 import type { ActionSetView, AutorunView, FeedItem, SettingsView, SituationView } from "./hyperfeedTypes";
-import { fieldsOf, GUARD_LABELS, laneOf, previewOf } from "./format";
+import { fieldsOf, GUARD_LABELS, laneOf, previewOf, timeOf } from "./format";
 import { groupSets, modeOf } from "./actions/actions";
 import { digestSince, isNoise } from "./team";
 
@@ -44,6 +44,8 @@ export interface Brief {
   undoable: number;
   /** Notifications since `since` that did not need you, by where they came from, the biggest first. */
   filtered: FilteredGroup[];
+  /** What needed you and you answered or marked read, newest first. */
+  yours: FeedItem[];
   /** How many notifications `filtered` holds. */
   filteredCount: number;
 }
@@ -52,17 +54,23 @@ const HOUR = 60 * 60 * 1000;
 
 /**
  * When something is due, in ms, or 0 when it says no time a clock can read:
- * a typed row's `due`, `closes_at` or `when`, given as a number (seconds or
- * milliseconds). "This sprint" is shown as it is, but cannot rank.
+ * a typed row's `due`, `closes_at` or `when` ({@link timeOf}). "This sprint"
+ * is shown as it is, but cannot rank.
  */
 export function dueAt(item: FeedItem, sit?: SituationView): number {
   if (sit?.due_at) return sit.due_at;
   const f = fieldsOf(item);
   for (const k of ["due", "closes_at", "when"]) {
-    const v = f[k];
-    if (typeof v === "number" && v > 0) return v < 1e12 ? v * 1000 : v;
+    const at = timeOf(f[k]);
+    if (at) return at;
   }
   return 0;
+}
+
+/** Whether its time is when something happens (`when`), which passes, rather than a deadline, which is missed. */
+function happens(item: FeedItem, sit?: SituationView): boolean {
+  const f = fieldsOf(item);
+  return !sit?.due_at && !timeOf(f.due) && !timeOf(f.closes_at) && timeOf(f.when) > 0;
 }
 
 /** A due time as a typed row wrote it, when it is words ("This sprint", "Tomorrow 18:00"); "" otherwise. */
@@ -106,7 +114,8 @@ export function urgency(item: FeedItem, now = Date.now(), sit?: SituationView): 
   const due = dueAt(item, sit);
   if (due) {
     const left = due - now;
-    if (left < HOUR) score += 45;
+    if (left < 0 && happens(item, sit)) score += 0;
+    else if (left < HOUR) score += 45;
     else if (left < 24 * HOUR) score += 15;
   }
   score += Math.min(10, Math.max(0, Math.floor((now - waitingSince(item)) / HOUR)));
@@ -132,13 +141,14 @@ function relative(ms: number): string {
 
 /**
  * The pill that says why it is pressing now: "Due 16:00 · in 20 min",
- * "Overdue · 2 h ago", "Due: This sprint", or "Waiting 2 h" once it has
+ * "Overdue · 2 h ago", "Due: This sprint", a meeting's "Mon 09:00 · in 3 h", or "Waiting 2 h" once it has
  * waited half an hour. "" when none of it applies.
  */
 export function pressLine(item: FeedItem, now = Date.now(), sit?: SituationView): { text: string; hot: boolean } | null {
   const due = dueAt(item, sit);
   if (due) {
     const left = due - now;
+    if (happens(item, sit)) return { text: `${clock(due, now)} · ${relative(left)}`, hot: left >= 0 && left < HOUR };
     if (left < 0) return { text: `Overdue · ${relative(left)}`, hot: true };
     return { text: `Due ${clock(due, now)} · ${relative(left)}`, hot: left < HOUR };
   }
@@ -176,9 +186,10 @@ export function briefOf(
   const moving = items.filter((i) => !i.needs_you && laneOf(i) === "progress").sort((a, b) => at(b) - at(a));
   const settled = items.filter((i) => !i.needs_you && laneOf(i) === "done" && !isNoise(i) && at(i) >= since);
   const done = settled.filter(agentLed).sort((a, b) => at(b) - at(a));
+  const yours = settled.filter((i) => i.settled_by_you && !agentLed(i)).sort((a, b) => at(b) - at(a));
   const groups = new Map<string, FilteredGroup>();
   for (const item of settled) {
-    if (item.kind !== "notification") continue;
+    if (item.kind !== "notification" || item.settled_by_you) continue;
     const s = sourceOf(item, appName);
     const g = groups.get(s.key) ?? { key: s.key, app: item.app, where: s.where, items: [] };
     g.items.push(item);
@@ -195,6 +206,7 @@ export function briefOf(
     moving,
     done,
     undoable: done.filter((i) => i.kind === "action" && i.status === "done" && i.undoable).length,
+    yours,
     filtered,
     filteredCount: filtered.reduce((n, g) => n + g.items.length, 0),
   };
@@ -202,9 +214,9 @@ export function briefOf(
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** How many rows "handled" covers: what your agent did, and what was filtered out. */
+/** How many rows "handled" covers: what you settled, what your agent did, and what was filtered out. */
 export function handledCount(b: Brief): number {
-  return b.done.length + b.filteredCount;
+  return b.yours.length + b.done.length + b.filteredCount;
 }
 
 /** The one line on top: "2 decisions for you · 1 moving · 14 handled". "All quiet" when nothing waits or moves. */
@@ -230,7 +242,7 @@ export function greeting(now = Date.now()): string {
 }
 
 /**
- * The paragraph under the greeting: what was taken care of, what was
+ * The paragraph under the greeting: what you and your agent took care of, what was
  * filtered out, what needs you (and how many of those are due within the
  * hour), and what will go ahead on its own.
  */
@@ -243,9 +255,11 @@ export function summaryLine(
 ): string {
   const lead = visited ? "While you were away" : "Today";
   const parts: string[] = [];
+  if (b.yours.length) parts.push(`you handled ${count(b.yours.length, "thing")}`);
   if (b.done.length) parts.push(`your agent took care of ${count(b.done.length, "thing")}`);
-  if (b.filteredCount) parts.push(`filtered out ${count(b.filteredCount, "notification")}`);
-  const head = parts.length ? `${lead} ${parts.join(" and ")}.` : visited ? "Nothing happened while you were away." : "Nothing has happened yet today.";
+  if (b.filteredCount) parts.push(b.done.length ? `filtered out ${count(b.filteredCount, "notification")}` : `${count(b.filteredCount, "notification")} did not need you`);
+  const said = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+  const head = said ? `${lead} ${said}.` : visited ? "Nothing happened while you were away." : "Nothing has happened yet today.";
   const soon = b.decisions.filter((i) => {
     const due = dueAt(i, situations.get(i.chain));
     return due && due - now < HOUR;

@@ -23,7 +23,7 @@ const PreviewCard = styled.a`
   gap: 10px;
   margin-top: 6px;
   padding: 8px 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--glass-ink) 8%, transparent);
   background: color-mix(in srgb, var(--glass-ink) 3%, transparent);
   border-left: 3px solid var(--glass-accent);

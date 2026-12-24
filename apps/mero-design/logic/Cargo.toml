@@ -1,6 +1,6 @@
 [package]
 name = "mero-design"
-description = "Hyperfeed Design — collaborative design tool on Calimero, on the component SDK"
+description = "Calimero Design — collaborative design tool on Calimero, on the component SDK"
 # NOT the release version: the release workflow takes the next appVersion from
 # the registry and passes it to `meroctl app pack --app-version`. Cargo
 # requires the field; bundling locally without --app-version uses it.
@@ -22,6 +22,9 @@ crate-type = ["cdylib"]
 [dependencies]
 calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# What a person is sent into their Hyperfeed feed, and how.
+calimero-feed-link = { path = "../../../packages/feed-link" }
 calimero-share-token = { path = "../../../packages/share-token" }
 
 # The harness (`TestApp`, `run_scenario`) and the builder the tests build this
@@ -29,7 +32,6 @@ calimero-share-token = { path = "../../../packages/share-token" }
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47", features = ["testing"] }
 calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
-serde_json = "1"
 # Signs the tokens the share tests forge, under the harness's app key.
 sha2 = "0.10"
 
@@ -37,13 +39,13 @@ sha2 = "0.10"
 # keys `cargo mero bundle` reads for a v1 app.
 [package.metadata.calimero]
 package = "com.calimero.mero-design"
-name = "Hyperfeed Design"
+name = "Calimero Design"
 description = "Collaborative design tool on Calimero. Figma-style canvas, shared by the members of your organization."
 author = "Calimero"
 # The slug IS the package id: deep links resolve by `Application.package`.
 slug = "com.calimero.mero-design"
 # Embedded into the manifest as a data: URI, so the bundle carries its own
-# mark. Regenerate with `node app/scripts/gen-icons.mjs`.
+# mark. Regenerate with `node scripts/brand-icons.mjs`.
 icon = "../app/public/icon-512.png"
 category = "art-design"
 tags = ["design", "collaboration", "canvas"]

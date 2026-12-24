@@ -347,10 +347,9 @@ struct ConversationView: View {
         VStack(spacing: 8) {
             Image(systemName: "bubble.left.fill")
                 .font(.system(size: 13))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.onInk)
                 .frame(width: 32, height: 32)
                 .background(Circle().fill(Theme.ink))
-                .shadow(color: Theme.accent(40), radius: 10)
             Text(model.thread == nil ? "No messages yet" : "No replies yet")
                 .font(Theme.font(16, .medium)).foregroundStyle(Theme.ink)
             Text(
@@ -518,12 +517,11 @@ struct MessageRow: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background(
-                UnevenRoundedRect(topLeft: 4, others: 18)
+                UnevenRoundedRect(topLeft: 4, others: 14)
                     .fill(Theme.chatCard)
-                    .overlay(UnevenRoundedRect(topLeft: 4, others: 18).fill(mentionsMe ? Theme.accent(9) : .clear))
-                    .shadow(color: Color.black.opacity(0.05), radius: 1, y: 1)
+                    .overlay(UnevenRoundedRect(topLeft: 4, others: 14).fill(mentionsMe ? Theme.accentSoft : .clear))
                     .overlay(
-                        UnevenRoundedRect(topLeft: 4, others: 18)
+                        UnevenRoundedRect(topLeft: 4, others: 14)
                             .stroke(mentionsMe ? Theme.accent(30) : Theme.line, lineWidth: 1))
             )
             .frame(maxWidth: UIScreen.main.bounds.width - 120, alignment: .leading)
@@ -549,7 +547,7 @@ struct MessageRow: View {
                         onAction(.react(emoji))
                     } label: {
                         HStack(spacing: 4) {
-                            Text(emoji).font(.system(size: 15))
+                            Text(emoji).font(.brand(15))
                             Text("\(users.count)").font(Theme.font(12)).foregroundStyle(mine ? Theme.waitInk : Theme.ink)
                         }
                         .padding(.horizontal, 5)
@@ -579,7 +577,7 @@ struct MessageRow: View {
             }
             HStack(spacing: 4) {
                 ForEach(["✅", "👍", "😀"], id: \.self) { emoji in
-                    barButton { Text(emoji).font(.system(size: 15)) } action: { onAction(.react(emoji)) }
+                    barButton { Text(emoji).font(.brand(15)) } action: { onAction(.react(emoji)) }
                 }
                 barButton { Image(systemName: "face.smiling").font(.system(size: 14)) } action: { onAction(.pickEmoji) }
                     .accessibilityLabel("Add reaction")
@@ -714,7 +712,7 @@ struct EditSheet: View {
         }
         .background(
             UnevenRoundedRectangleTop(radius: 8).fill(Theme.surfaceSolid)
-                .shadow(color: Color(hex: 0x141A3C, alpha: 0.25), radius: 20, y: -6)
+                .shadow(color: Color.black.opacity(0.16), radius: 20, y: -6)
                 .ignoresSafeArea(edges: .bottom)
         )
     }

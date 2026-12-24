@@ -24,10 +24,11 @@ public enum CalendarMethods {
     public static let calls: [String] = [
         "setUsername", "createEvent", "updateEvent", "deleteEvent", "createPrivateEvent", "updatePrivateEvent",
         "deletePrivateEvent", "createBookingLink", "deleteBookingLink", "bookSlot", "rescheduleBooking",
-        "cancelBooking",
+        "cancelBooking", "connectFeed", "disconnectFeed", "feedClosed",
     ]
     public static let views: [String] = [
         "getMembers", "getEvents", "getPrivateEvents", "listBookingLinks", "getBookingPage", "getAvailableSlots",
+        "myFeed",
     ]
 }
 

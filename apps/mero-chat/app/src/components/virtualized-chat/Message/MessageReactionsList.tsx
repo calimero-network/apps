@@ -31,7 +31,7 @@ const Container = styled.div`
   flex-direction: column;
   gap: 0.5rem;
   background-color: var(--glass-surface-solid);
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 1rem;
   pointer-events: auto;
   box-shadow: var(--chat-pop-shadow);
@@ -112,7 +112,7 @@ const ReactionsSidebar = styled.div`
   }
   &::-webkit-scrollbar-thumb {
     background-color: color-mix(in srgb, var(--glass-ink) 20%, transparent);
-    border-radius: 10px;
+    border-radius: 8px;
   }
   &::-webkit-scrollbar-thumb:hover {
     background-color: color-mix(in srgb, var(--glass-ink) 30%, transparent);
@@ -174,7 +174,7 @@ const UsersList = styled.div`
   }
   &::-webkit-scrollbar-thumb {
     background-color: color-mix(in srgb, var(--glass-ink) 20%, transparent);
-    border-radius: 10px;
+    border-radius: 8px;
   }
   &::-webkit-scrollbar-thumb:hover {
     background-color: color-mix(in srgb, var(--glass-ink) 30%, transparent);

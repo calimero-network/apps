@@ -8,7 +8,7 @@ import LogoutButton from "../logout-button/LogoutButton";
 import CalendarLogo from "../logo/CalendarLogo";
 
 import styles from "./header.module.scss";
-import { ChevronLeftIcon, ChevronRightIcon } from "../icons/Icons";
+import { ChevronLeftIcon, ChevronRightIcon, LinkIcon } from "../icons/Icons";
 
 interface IHeaderProps {
   onClickArrow: (direction: IDirections) => void;
@@ -44,7 +44,7 @@ const Header: FC<IHeaderProps> = ({
     <header className={styles.header}>
       <div className={styles.lead}>
         <span className={styles.mark} aria-hidden>
-          <CalendarLogo size={22} color="var(--accent)" />
+          <CalendarLogo size={22} />
         </span>
         {onBack && (
           <button
@@ -93,11 +93,13 @@ const Header: FC<IHeaderProps> = ({
         {onOpenBookingLinks && (
           <button
             type="button"
-            className={styles.today}
+            className={styles.booking}
             onClick={onOpenBookingLinks}
+            aria-label="Booking links"
             data-testid="open-booking-links"
           >
-            Booking links
+            <LinkIcon size={17} />
+            <span>Booking links</span>
           </button>
         )}
         <InstallAppIconButton className="mc-theme-toggle" />

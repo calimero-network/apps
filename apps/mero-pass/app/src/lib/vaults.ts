@@ -13,13 +13,13 @@
 // | Admin / Member + capability bits on the namespace | org roles `owner`/`admin`/`member`/`guest` + org capability bits |
 // | joining a context, waiting for sync | nothing: an instance is reachable as soon as the org lets you in |
 //
-// Hyperfeed Pass has its own **app team** in the org (core#4890), through
+// Calimero Pass has its own **app team** in the org (core#4890), through
 // `@calimero-apps/connect`'s org-app module: a new team (org) gets it, open
-// (everyone in the org has Hyperfeed Pass); open vaults use team access on it, so
-// "open" now means "everyone in Hyperfeed Pass here"; invites name it; the member
+// (everyone in the org has Calimero Pass); open vaults use team access on it, so
+// "open" now means "everyone in Calimero Pass here"; invites name it; the member
 // list and an open vault's key audience are its people. Once an admin keeps
-// the org's apps apart in Calimero Home (`shared`), an invite gives Hyperfeed Pass
-// only and Remove takes someone out of Hyperfeed Pass (its team and the
+// the org's apps apart in Calimero Home (`shared`), an invite gives Calimero Pass
+// only and Remove takes someone out of Calimero Pass (its team and the
 // invite-only vault teams the remover may change), not out of the org. An
 // invite-only vault keeps its own top-level team: core lets only an app team's
 // leads create teams below it. An org without an app team (made before app
@@ -139,17 +139,17 @@ export async function readOrg(
   };
 }
 
-/** The name Hyperfeed Pass is added to an organization under, in what an owner or admin is told. */
-export const PRODUCT_NAME = 'Hyperfeed Pass';
+/** The name Calimero Pass is added to an organization under, in what an owner or admin is told. */
+export const PRODUCT_NAME = 'Calimero Pass';
 
-/** Who has Hyperfeed Pass in `view`: its app team, else everyone in the org (no guest once it has app teams). */
+/** Who has Calimero Pass in `view`: its app team, else everyone in the org (no guest once it has app teams). */
 export function passPeople(view: OrgView, source: AppSource | null): string[] {
   return appPeople(view as unknown as AppOrgView, sourcePackage(source));
 }
 
 /**
  * An instance's team as a vault's own: `null` for an open vault, which is on
- * Hyperfeed Pass's app team (or org access); the invite-only vault's team otherwise.
+ * Calimero Pass's app team (or org access); the invite-only vault's team otherwise.
  */
 function vaultTeam(view: OrgView | null, source: AppSource | null, team: string | null): string | null {
   if (!team || !view) return team;
@@ -191,7 +191,7 @@ export async function listInstances(
 
 /**
  * The teams: the orgs this account is in that hold a vault or were made for
- * Hyperfeed Pass, with their vault and member counts. An org made for another app
+ * Calimero Pass, with their vault and member counts. An org made for another app
  * is offered under "Connect to an existing organization" instead.
  */
 export async function listTeams(
@@ -232,7 +232,7 @@ export const MEMBER_DEFAULTS =
 /**
  * What follows a team the node approved: its mark, the member defaults (a
  * passkey step-up, skipped on a session bound to the app; refused, the team
- * stays and `warning` says what it means), Hyperfeed Pass's own team, open, and
+ * stays and `warning` says what it means), Calimero Pass's own team, open, and
  * your name in it.
  */
 export async function finishTeam(
@@ -345,7 +345,7 @@ export async function createVault(
       grants = [{ kind: 'team', team }];
     }
     onStatus('Creating the vault…');
-    // An open vault is on Hyperfeed Pass's team (made first, by an owner or admin,
+    // An open vault is on Calimero Pass's team (made first, by an owner or admin,
     // in an org whose other apps have teams), or org access in a legacy org.
     const contextId = (await conn.client.apps.create({ name: opts.name, ...appTarget(conn.source), ...(grants
         ? { org: opts.namespaceId, grants }
@@ -358,7 +358,7 @@ export async function createVault(
   }
 }
 
-/** The vault created in an org the account connects to Hyperfeed Pass ("Connect to an existing organization"). */
+/** The vault created in an org the account connects to Calimero Pass ("Connect to an existing organization"). */
 export const CONNECTED_VAULT_NAME = 'Shared';
 
 /** Your private vault in an org the node approved: marked personal, with one vault named `name`. */
@@ -418,7 +418,7 @@ export async function vaultAudience(
   try {
     const view = await readOrg(conn.client, opts.namespaceId);
     const team = vaultTeam(view, conn.source, await teamOf(conn.client, opts.vaultId));
-    // An open vault: everyone in Hyperfeed Pass here (its app team, else the org).
+    // An open vault: everyone in Calimero Pass here (its app team, else the org).
     if (!team) return new Set(passPeople(view, conn.source));
     const app = (await listInstances(conn)).find(
       (a) => a.appId === opts.vaultId,
@@ -435,7 +435,7 @@ export async function vaultAudience(
 // ── Invitations ──────────────────────────────────────────────────────────────
 
 /**
- * The teams an invite names: Hyperfeed Pass's app team (`appInviteTeams`), and
+ * The teams an invite names: Calimero Pass's app team (`appInviteTeams`), and
  * `vaultTeam` for an invite-only vault.
  */
 export async function inviteTeams(
@@ -485,7 +485,7 @@ export function memberName(view: OrgView, account: string): string {
 }
 
 /**
- * The people of the team: who has Hyperfeed Pass in the org (its app team, else
+ * The people of the team: who has Calimero Pass in the org (its app team, else
  * every member, no guest once the org has app teams).
  */
 export async function listTeamMembers(
@@ -533,7 +533,7 @@ export async function myCapabilities(
 
 /**
  * Make `account` an org admin or member (a passkey step-up). On a session
- * bound to Hyperfeed Pass's frontend the node refuses an org role, so it is the
+ * bound to Calimero Pass's frontend the node refuses an org role, so it is the
  * consent page's: answers `consent` once the page is opening.
  */
 export async function setMemberRole(
@@ -560,10 +560,10 @@ export async function setMemberRole(
 }
 
 /**
- * Remove `account` from Hyperfeed Pass in the team (a passkey step-up), leaving
- * them in the organization wherever Hyperfeed Pass has its app team there: off
+ * Remove `account` from Calimero Pass in the team (a passkey step-up), leaving
+ * them in the organization wherever Calimero Pass has its app team there: off
  * that team (every open vault) and off the invite-only vaults' teams the
- * remover may change, which a session bound to Hyperfeed Pass's frontend may do
+ * remover may change, which a session bound to Calimero Pass's frontend may do
  * itself. Only an org without the app team (legacy) takes them out of the
  * organization, on the consent page when the session is bound
  * (`removeFromApp`, which then never settles).
@@ -602,7 +602,7 @@ export async function removeTeamMember(
   }
 }
 
-/** Whether the org keeps its apps apart and Hyperfeed Pass has its team there (invites and Remove are Hyperfeed Pass's only). */
+/** Whether the org keeps its apps apart and Calimero Pass has its team there (invites and Remove are Calimero Pass's only). */
 export async function passOnly(conn: Pick<Conn, 'client' | 'source'>, namespaceId: string): Promise<boolean> {
   return isAppOnly((await conn.client.orgs.get({ org: namespaceId })) as AppOrgView, sourcePackage(conn.source));
 }

@@ -59,13 +59,13 @@
 
 .cm-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 30px; padding: 0 12px; border: 0; border-radius: 999px; cursor: pointer;
+  min-height: 30px; padding: 0 12px; border: 0; border-radius: var(--glass-radius-control, 999px); cursor: pointer;
   font-family: inherit; font-size: 12.5px; font-weight: 600; line-height: 1;
   background: var(--glass-surface-solid, #fff); color: var(--glass-ink, #0e1222);
   box-shadow: inset 0 0 0 1px var(--glass-line-strong, rgba(14, 18, 34, 0.14));
 }
 .cm-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.cm-btn--primary { background: var(--glass-ink, #0e1222); color: var(--glass-on-ink, #fff); box-shadow: none; }
+.cm-btn--primary { background: var(--glass-primary, var(--glass-ink, #0e1222)); color: var(--glass-on-primary, var(--glass-on-ink, #fff)); box-shadow: none; }
 .cm-btn--danger { color: var(--glass-bad-ink, #a2194b); }
 .cm-btn--danger-solid { background: var(--glass-bad-ink, #a2194b); color: var(--glass-on-ink, #fff); box-shadow: none; }
 

@@ -211,7 +211,7 @@ const Modal = styled.div`
     display: flex; align-items: center; padding: 20px 20px 4px 24px;
     h3 { font-size: 20px; font-weight: 700; letter-spacing: -0.03em; margin: 0; }
     .close {
-      margin-left: auto; width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center;
+      margin-left: auto; width: 32px; height: 32px; border-radius: var(--glass-radius-control); display: grid; place-items: center;
       background: none; border: none; color: ${t.color.text3}; font-size: 20px; cursor: pointer;
       &:hover { background: ${t.color.hover}; color: ${t.color.text}; }
     }

@@ -1,6 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
-import { useInstanceRelease } from "@calimero-apps/passkey";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useMatch, useNavigate, useParams } from "react-router-dom";
+import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync, useInstanceRelease } from "@calimero-apps/passkey";
+import type { CalimeroClient } from "@calimero-network/mero-js";
+import { feedMethods, feedSources } from "./api/feed";
 import LandingPage from "./pages/landing/LandingPage";
 import DesignShell from "./components/shell/DesignShell";
 import TeamIndex from "./pages/TeamIndex";
@@ -11,6 +13,7 @@ import { ToastProvider } from "./contexts/ToastContext";
 import InvitationPage from "./components/InvitationPage";
 import InvitationPrompt from "./components/InvitationPrompt";
 import SignInModal from "./components/SignInModal";
+import SignInPanel from "./components/SignInPanel";
 import type { SessionDeps } from "./session";
 import { SessionProvider, useAuth, useSessionApi } from "./sessionContext";
 import { nodeBasename } from "./utils/servedByNode";
@@ -81,6 +84,7 @@ function Landing() {
   const { isAuthenticated, isLoading } = useAuth();
   const navigate = useNavigate();
   const [signingIn, setSigningIn] = useState(false);
+  const [connectingFeed, notNow] = useFeedConnectPending();
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   if (!isAuthenticated && !isLoading && !deferred && invites.token()) {
     return (
@@ -90,6 +94,13 @@ function Landing() {
           setDeferred(true);
         }}
       />
+    );
+  }
+  if (!isAuthenticated && !isLoading && connectingFeed) {
+    return (
+      <FeedConnectSignIn appName="Design" onNotNow={notNow}>
+        <SignInPanel invited={false} titleId="feed-signin-title" />
+      </FeedConnectSignIn>
     );
   }
   return (
@@ -104,11 +115,22 @@ function Landing() {
   );
 }
 
+/** Connects this person's boards to their Hyperfeed feed when it asked, and keeps the open team's connected. */
+function FeedLink({ client }: { client: CalimeroClient }) {
+  const { api } = useSessionApi();
+  const app = useMemo(() => ({ client, methods: feedMethods, sources: feedSources }), [client]);
+  useFeedSync(app, useMatch("/teams/:teamId/*")?.params.teamId ?? null);
+  const target = api.session.status === "signed-in" ? api.session.target : null;
+  return <FeedConnect {...app} target={target} appName="Design" noun={["board", "boards"]} env={import.meta.env} />;
+}
+
 function AppRoutes() {
+  const { binding } = useSessionApi();
   return (
     <ToastProvider>
       {/* Above the routes: an invitation link can open this app on any page. */}
       <InvitationPrompt />
+      {binding && <FeedLink client={binding.client} />}
       <Routes>
         {/* The landing page is three pages: `/`, `/docs` and `/preview`. They are
             real URLs so they can be shared and opened cold, which needs a route

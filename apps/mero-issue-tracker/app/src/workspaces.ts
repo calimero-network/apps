@@ -37,8 +37,8 @@ import { consentOptions } from './orgConsent';
  * | v1 | here |
  * |---|---|
  * | a workspace: a namespace of the app | an **organization** (`createOrg`) |
- * | a repo: a context in the namespace (`serviceName: issue-tracker`) | an **app instance** in the org (`createApp(name, source, { org })`) |
- * | the repo name: the context's name | the instance's `name` |
+ * | a project: a context in the namespace (`serviceName: issue-tracker`) | an **app instance** in the org (`createApp(name, source, { org })`) |
+ * | the project name: the context's name | the instance's `name` |
  * | a namespace invitation (signed payload in a deflate+base58 link) | an **org invite** token in `?invite=` naming this app's team (the shared invite dialog; `redeemInvite` after sign-in) |
  * | member aliases: namespace member metadata | org **member metadata** `{ name }` |
  * | `Admin` / `Member` + capability bits | org roles `owner`/`admin`/`member`/`guest` + the same capability bits |
@@ -61,15 +61,15 @@ export interface Workspace {
   role: string;
 }
 
-/** A repository: an app instance of this app in the workspace's org. */
-export interface RepoEntry {
+/** A project: an app instance of this app in the workspace's org. */
+export interface ProjectEntry {
   /** The app instance id. */
   contextId: string;
   name: string;
 }
 
 /**
- * The workspaces: the orgs this account is in that hold repositories or were made
+ * The workspaces: the orgs this account is in that hold projects or were made
  * for this app. An org made for another app (a Hyperfeed Blocks world) is offered
  * only under "Connect to an existing organization" (`otherOrgs`).
  */
@@ -83,11 +83,11 @@ export async function listWorkspaces(
 }
 
 /** The instances of this app (the dev bundle, or the package) in `org`, by name. */
-export async function listRepos(
+export async function listProjects(
   client: ClientRoutes<{ apps: 'list' }>,
   source: AppSource,
   org: string,
-): Promise<RepoEntry[]> {
+): Promise<ProjectEntry[]> {
   const filter = typeof source === 'string' ? { bundle: source } : { package: source.package };
   const apps: AppInfo[] = await listAppInfos(client, filter);
   return apps
@@ -96,9 +96,19 @@ export async function listRepos(
     .sort((a, b) => a.name.localeCompare(b.name) || a.contextId.localeCompare(b.contextId));
 }
 
+/** The workspace the project `app` is in, or `null` when this account does not reach it. */
+export async function findOrg(
+  client: ClientRoutes<{ apps: 'list' }>,
+  source: AppSource,
+  app: string,
+): Promise<string | null> {
+  const filter = typeof source === 'string' ? { bundle: source } : { package: source.package };
+  return (await listAppInfos(client, filter)).find((a) => a.appId === app)?.org ?? null;
+}
+
 /**
  * What a member may do unless an admin sets otherwise, as v1 set it at
- * creation: add repos and invite people (and join open teams, the node's own
+ * creation: add projects and invite people (and join open teams, the node's own
  * default).
  */
 export const MEMBER_DEFAULTS =
@@ -125,19 +135,19 @@ export async function finishWorkspace(
   return {
     namespaceId: made.orgId,
     warning: made.capabilitiesError
-      ? 'The workspace was created, but people you invite will not be able to add repositories or invite others until an admin fixes the defaults on the Members page.'
+      ? 'The workspace was created, but people you invite will not be able to add projects or invite others until an admin fixes the defaults on the Members page.'
       : null,
   };
 }
 
-/** A new repository in `org`, its URL set when given. Answers the instance id. */
-export async function addRepo(
+/** A new project in `org`, its URL set when given. Answers the instance id. */
+export async function addProject(
   client: Pick<CalimeroClient, 'session' | 'events'> &
     ClientRoutes<{ apps: 'create' | 'call' | 'view'; orgs: 'get' | 'appTeamsScope' }>,
   source: AppSource,
   org: string,
   name: string,
-  repoUrl: string,
+  link: string,
   passkey: () => PasskeyProvider,
   after: () => void = () => {},
 ): Promise<string> {
@@ -150,7 +160,7 @@ export async function addRepo(
       ...(await orgInstanceOptions(client, org, source, passkey, PRODUCT_NAME)),
     })
   ).appId;
-  if (repoUrl.trim()) await new MeroIssueTrackerClient(client, appId, { after }).setRepoUrl({ url: repoUrl.trim() });
+  if (link.trim()) await new MeroIssueTrackerClient(client, appId, { after }).setLink({ url: link.trim() });
   return appId;
 }
 
@@ -205,7 +215,7 @@ export async function readMembers(
 }
 
 /**
- * Takes `account` out of the workspace. Where the org has Hyperfeed Issue Tracker's own team
+ * Takes `account` out of the workspace. Where the org has Calimero Issues's own team
  * that is off the team, which a session bound to the app's frontend may do
  * itself; they stay in the organization. An org without one (a legacy org)
  * removes them from the organization: on a bound session, on the node's
@@ -232,8 +242,8 @@ export async function removeFromWorkspace(
 
 /**
  * The signed-in account leaves the workspace. In an org that keeps its apps
- * apart that is Hyperfeed Issue Tracker only, with `lastApp` set when it was their last app
- * there (offer {@link leaveWorkspaceOrg}); in an org with Hyperfeed Issue Tracker's team it
+ * apart that is Calimero Issues only, with `lastApp` set when it was their last app
+ * there (offer {@link leaveWorkspaceOrg}); in an org with Calimero Issues's team it
  * is off that team, staying in the organization. An org without one (a
  * legacy org) is left altogether: on a bound session, on the consent page.
  */

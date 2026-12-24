@@ -11,6 +11,7 @@ import type { Preview, PreviewRow } from "./preview";
 import { currentEndpoint, deviceName, inputOf, pushSupported, subscribe, unsubscribe } from "./push";
 import { AGENT_LIVE_MS } from "./theme";
 import { DEFAULT_LANGUAGE, LANGUAGES, languageOf, languageRule } from "./language";
+import { ConnectedAppsSection, type ConnectedApps } from "./ConnectedApps";
 import { assignedAgent, CODE_APP, privateAgents } from "./assignments";
 
 const AGENT_OPTIONS: { id: AgentMode; label: string }[] = [
@@ -27,10 +28,11 @@ const NOTIFICATION_OPTIONS: { id: NotificationMode; label: string }[] = [
 ];
 
 /** The parts of Settings, each its own page under `/settings/<id>`. */
-export type SettingsSection = "controls" | "actions" | "rules" | "agents" | "lenses" | "alerts";
+export type SettingsSection = "controls" | "apps" | "actions" | "rules" | "agents" | "lenses" | "alerts";
 
 const SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
   { id: "controls", label: "Controls", hint: "What your agent may do, and what always asks you" },
+  { id: "apps", label: "Connected apps", hint: "Which Calimero apps send this feed what needs you" },
   { id: "actions", label: "Actions", hint: "What your agent can do in each app, one action at a time" },
   { id: "rules", label: "Rules", hint: "The language your agents answer in, rules every agent keeps, and rules for one agent" },
   { id: "agents", label: "Agents", hint: "Who works for this feed, and what each can reach" },
@@ -47,7 +49,7 @@ export function settingsSection(id: string | undefined): SettingsSection {
  * Settings, one section at a time: Controls (per-app permissions, pause,
  * guards), Actions (what your agent can do in each app, action by action), Rules (the language your agent answers in, your standing rules and
  * the ones it suggests), Agents (who reports in, what each can reach, how to
- * connect one), Lenses (what the feed reads from each app) and Alerts (phone
+ * connect one), Connected apps (what sends to the feed), Lenses (what the feed reads from each app) and Alerts (phone
  * push). A section a feed cannot have, such as Alerts on a feed made before
  * push, is not listed.
  */
@@ -60,9 +62,12 @@ export function SettingsView({
   base = "",
   installed = null,
   install = null,
+  connected,
 }: {
   feed: Feed;
   contextId: string | null;
+  /** The Calimero apps that send to this feed; absent in the demo. */
+  connected?: ConnectedApps;
   /** The apps installed on your node, by key; null in the demo, or until the node says. */
   installed?: string[] | null;
   /** Install a core app on your node by its package; null where it can't. */
@@ -74,7 +79,7 @@ export function SettingsView({
   base?: string;
 }) {
   const { settings } = feed;
-  const sections = SECTIONS.filter((s) => s.id !== "alerts" || Boolean(feed.loadPush));
+  const sections = SECTIONS.filter((s) => (s.id === "alerts" ? Boolean(feed.loadPush) : s.id === "apps" ? Boolean(connected) : true));
   const current = sections.some((s) => s.id === section) ? section : "controls";
 
   return (
@@ -120,6 +125,8 @@ export function SettingsView({
           <div className="empty">Loading your settings…</div>
         ) : current === "controls" ? (
           <ControlsSection feed={feed} installed={installed} install={install} />
+        ) : current === "apps" && connected ? (
+          <ConnectedAppsSection apps={connected} />
         ) : current === "actions" ? (
           <ActionsSection feed={feed} newFeed={newFeed} />
         ) : current === "rules" ? (
@@ -156,6 +163,41 @@ function usePending() {
     }
   };
   return { pending, write };
+}
+
+/** Hyperfeed's own recommendations: on or off, what they used today, and why they are missing. */
+function RecommendationsPanel({ feed }: { feed: Feed }) {
+  const { pending, write } = usePending();
+  const { ai } = feed;
+  if (!ai) return null;
+  const on = Boolean(pending.ai ?? ai.on);
+  return (
+    <section className="panel wide" aria-labelledby="h-ai">
+      <h2 id="h-ai">Recommendations</h2>
+      <label className="switch">
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={!ai.available || !feed.setAi}
+          onChange={(e) => {
+            const next = e.target.checked;
+            void write("ai", next, () => feed.setAi?.(next) ?? Promise.resolve());
+          }}
+        />
+        <span>Let Hyperfeed read what needs you and recommend what to do</span>
+      </label>
+      <p className="muted">
+        {ai.available
+          ? "What needs you, and what you write in Chat, goes to a language model through Calimero's Confidential Inference. It writes each card, drafts your replies and answers you. It cannot act in your apps, and it never reads an app you set to Off or anything while your agent is paused."
+          : "This feed has no Confidential Inference to ask, so its cards follow fixed rules and only an agent you connect can write recommendations."}
+      </p>
+      {ai.on && (
+        <p className="muted small">
+          {ai.used_today} of {ai.daily_limit} requests used today{ai.error ? ` · last one failed: ${ai.error}` : ""}
+        </p>
+      )}
+    </section>
+  );
 }
 
 /** Per-app permissions and notifications, pause, and the guards. */
@@ -207,6 +249,7 @@ function ControlsSection({
 
   return (
     <div className="controls">
+      <RecommendationsPanel feed={feed} />
       <section className="panel wide" aria-labelledby="h-apps">
         <h2 id="h-apps">What your agent may do, app by app</h2>
         <p className="muted">

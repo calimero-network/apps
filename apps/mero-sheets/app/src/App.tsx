@@ -1,17 +1,19 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { ToastProvider } from '@calimero-network/mero-design';
+import { FeedConnect, FeedConnectSignIn, useFeedConnectPending } from '@calimero-apps/passkey';
 import { nodeBasename } from '@calimero-apps/node-served';
 
 import LandingPage from './pages/landing/LandingPage';
 import AppPage from './pages/app/AppPage';
 import InvitationPage from './components/InvitationPage';
 import InvitationPrompt from './components/InvitationPrompt';
-import SignInModal from './components/SignInModal';
+import SignInModal, { SignInPanel } from './components/SignInModal';
 import { APP_ROUTE } from './config';
+import { useFeedApp } from './feed';
 import { pendingInvite, type AcceptedInvite } from './lib/workspaces';
 import type { SessionDeps } from './session';
-import { SessionProvider, useSessionApi } from './sessionContext';
+import { SessionProvider, useMaybeSignedIn, useSessionApi, useSignedIn } from './sessionContext';
 
 /** Every path the shared landing page serves. See src/pages/landing. */
 const LANDING_PATHS = ['/', '/docs', '/preview'];
@@ -48,6 +50,14 @@ function Landing() {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const [signingIn, setSigningIn] = useState(false);
+  const [connectingFeed, notNow] = useFeedConnectPending();
+  if (connectingFeed && !isAuthenticated) {
+    return (
+      <FeedConnectSignIn appName="Sheets" onNotNow={notNow}>
+        <SignInPanel titleId="feed-signin-title" />
+      </FeedConnectSignIn>
+    );
+  }
   return (
     <>
       <LandingPage
@@ -75,6 +85,20 @@ function AppInvitations() {
   return <InvitationPrompt onJoined={onJoined} />;
 }
 
+/** Connects this person's spreadsheets to their Hyperfeed feed when it asked. */
+function FeedLink() {
+  const { target } = useSignedIn();
+  return (
+    <FeedConnect
+      {...useFeedApp()}
+      target={target}
+      appName="Sheets"
+      noun={['spreadsheet', 'spreadsheets']}
+      env={import.meta.env}
+    />
+  );
+}
+
 /**
  * A signed-out visitor who opened an invitation link sees the invitation as a
  * page, in place of whatever route the link named: no landing hero behind it
@@ -92,12 +116,18 @@ function InvitationGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function SignedInFeedLink() {
+  return useMaybeSignedIn() && <FeedLink />;
+}
+
 export default function App({ deps }: { deps?: SessionDeps } = {}) {
   return (
     <SessionProvider deps={deps}>
       <ToastProvider>
         <BrowserRouter basename={nodeBasename(new URL(window.location.href), '/')}>
           <AppInvitations />
+          {/* Above the routes: Hyperfeed opens this app on any page. */}
+          <SignedInFeedLink />
           <InvitationGate>
             <Routes>
               {LANDING_PATHS.map((landingPath) => (

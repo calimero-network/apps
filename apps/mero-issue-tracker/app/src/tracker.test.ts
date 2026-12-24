@@ -6,6 +6,7 @@ import { withRoutes } from '@calimero-apps/connect/testing';
 
 const WIRE_ISSUE = {
   id: 'issue-1-aa',
+  kind: 'Request',
   title: 'T',
   summary: 's',
   impact: 'i',
@@ -14,6 +15,7 @@ const WIRE_ISSUE = {
   status: 'Open',
   priority: 'high',
   assignee: null,
+  due: '2027-03-01',
   labels: ['bug'],
   createdBy: 'acct-a',
   createdAt: '1700000000000',
@@ -35,6 +37,7 @@ describe('the board through the generated client', () => {
     }));
     const t = new MeroIssueTrackerClient(withRoutes({ call: vi.fn(), view }), 'app-1');
     const detail = toIssueDetail(await t.getIssue({ issueId: 'issue-1-aa' }));
+    expect(detail.issue).toMatchObject({ kind: 'Request', due: '2027-03-01' });
     expect(detail.issue.resolution_criteria).toBe('rc');
     expect(detail.issue.created_by).toBe('acct-a');
     expect(detail.issue.created_at).toBe(1700000000000);
@@ -55,9 +58,10 @@ describe('the board through the generated client', () => {
     const after = vi.fn();
     const t = new MeroIssueTrackerClient(withRoutes({ call, view: vi.fn() }), 'app-1', { after });
     expect(
-      await t.createIssue({ title: 't', summary: 's', impact: 'i', repro: 'r', resolutionCriteria: 'rc', priority: 'low', labels: ['x'] }),
+      await t.createIssue({ kind: 'Task', title: 't', summary: 's', impact: 'i', repro: 'r', resolutionCriteria: 'rc', priority: 'low', labels: ['x'], assignee: null, due: null }),
     ).toBe('issue-9');
     expect(call).toHaveBeenCalledWith('app-1', 'createIssue', {
+      kind: 'Task',
       title: 't',
       summary: 's',
       impact: 'i',
@@ -65,6 +69,8 @@ describe('the board through the generated client', () => {
       resolutionCriteria: 'rc',
       priority: 'low',
       labels: ['x'],
+      assignee: null,
+      due: null,
     });
     await expect(t.deleteIssue({ issueId: 'i' })).rejects.toThrow('boom');
     expect(after).toHaveBeenCalledTimes(2);

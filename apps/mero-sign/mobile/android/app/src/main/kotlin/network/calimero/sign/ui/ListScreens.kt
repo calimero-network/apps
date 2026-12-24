@@ -72,12 +72,12 @@ import network.calimero.sign.generated.client.SignClient.PermissionLevel
 
 // ---- shared pieces ---------------------------------------------------------------------------
 
-/** Lime waiting on you, amber waiting on others, green complete. (iOS `StatusPill`.) */
+/** Blue waiting on you, amber waiting on others, green complete. (iOS `StatusPill`.) */
 @Composable
 fun StatusPill(entry: DocumentEntry) {
     val (text, icon, colors) =
         when (entry.bucket) {
-            InboxBucket.TO_SIGN -> Triple("Needs your signature", Icons.Outlined.Draw, Palette.Lime to Palette.Ink)
+            InboxBucket.TO_SIGN -> Triple("Needs your signature", Icons.Outlined.Draw, Palette.AccentSoft to Palette.AccentText)
             InboxBucket.WAITING ->
                 Triple(if (entry.iSigned) "You signed" else SignFormat.status(entry.document.status), Icons.Outlined.AccessTime, Palette.WaitSoft to Palette.Wait)
             InboxBucket.COMPLETED -> Triple("Signed", Icons.Outlined.Verified, Palette.GoodSoft to Palette.Good)
@@ -103,7 +103,7 @@ fun DocumentRow(
         Box(
             Modifier
                 .size(44.dp, 52.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (entry.isComplete) Palette.GoodSoft else Palette.Sunken),
             contentAlignment = Alignment.Center,
         ) {
@@ -273,7 +273,7 @@ fun InboxScreen(
     }
 }
 
-/** To sign / Waiting / Completed, with counts. Lime marks the selected one. */
+/** To sign / Waiting / Completed, with counts. Blue marks the selected one. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BucketPicker(
@@ -291,7 +291,7 @@ private fun BucketPicker(
                 icon = {},
                 colors =
                     SegmentedButtonDefaults.colors(
-                        activeContainerColor = Palette.Lime,
+                        activeContainerColor = Palette.AccentSoft,
                         activeContentColor = Palette.Ink,
                         inactiveContainerColor = Palette.Surface,
                         inactiveContentColor = Palette.Ink,
@@ -335,7 +335,7 @@ fun AgreementsScreen(
                         EmptyState(
                             Icons.Outlined.Folder,
                             "No agreements yet",
-                            "Agreements are created and shared from Hyperfeed Sign on the web. Open the invitation link you were sent to join one.",
+                            "Agreements are created and shared from Calimero Sign on the web. Open the invitation link you were sent to join one.",
                             action = "Open an invitation link",
                             onAction = openInvitation,
                         )
@@ -409,8 +409,8 @@ fun AgreementScreen(
         TopBar(agreement.name, back = back)
         RefreshingColumn({ model.load() }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(Palette.Lime), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Draw, contentDescription = null, tint = Palette.Ink)
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(Palette.Accent), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Draw, contentDescription = null, tint = Palette.OnAccent)
                 }
                 Spacer(Modifier.width(14.dp))
                 Column {
@@ -433,7 +433,7 @@ fun AgreementScreen(
                         icon = {},
                         colors =
                             SegmentedButtonDefaults.colors(
-                                activeContainerColor = Palette.Lime,
+                                activeContainerColor = Palette.AccentSoft,
                                 activeContentColor = Palette.Ink,
                                 inactiveContainerColor = Palette.Surface,
                                 inactiveContentColor = Palette.Ink,
@@ -453,7 +453,7 @@ fun AgreementScreen(
                             syncing && snapshot == null ->
                                 EmptyState(Icons.Outlined.Sync, "Syncing", "This agreement is still reaching your account. It opens on its own once it arrives.")
                             documents.isEmpty() ->
-                                EmptyState(Icons.Outlined.Description, "No documents yet", "Documents are uploaded from Hyperfeed Sign on the web. They appear here for you to sign.")
+                                EmptyState(Icons.Outlined.Description, "No documents yet", "Documents are uploaded from Calimero Sign on the web. They appear here for you to sign.")
                             else -> CardList(documents) { entry -> DocumentRow(entry, showAgreement = false) { push(Route.Document(entry.agreement, entry.document.id)) } }
                         }
                     } else if (people.isEmpty()) {

@@ -1,0 +1,1386 @@
+{
+  "abiVersion": 1,
+  "errors": {
+    "Forbidden": {
+      "message": "string"
+    },
+    "Invalid": {
+      "message": "string"
+    }
+  },
+  "events": {
+    "BoardUpdated": {},
+    "CommentAdded": {
+      "id": "string"
+    },
+    "CommentDeleted": {
+      "id": "string"
+    },
+    "CommentUpdated": {
+      "id": "string"
+    },
+    "CursorMoved": {
+      "identity": "string"
+    },
+    "ElementAdded": {
+      "id": "string"
+    },
+    "ElementDeleted": {
+      "id": "string"
+    },
+    "ElementUpdated": {
+      "id": "string"
+    },
+    "ElementsAdded": {
+      "ids": "list<string>"
+    },
+    "ElementsDeleted": {
+      "ids": "list<string>"
+    },
+    "ElementsUpdated": {
+      "ids": "list<string>"
+    },
+    "LayerReordered": {},
+    "MemberJoined": {
+      "member": "string"
+    },
+    "MemberUsernameUpdated": {
+      "member": "string"
+    },
+    "OwnerTransferred": {
+      "member": "string"
+    },
+    "RoleUpdated": {
+      "member": "string"
+    }
+  },
+  "methods": {
+    "addComment": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Pin a comment at a canvas point, or replace the comment with the same `id`\n(its replies are kept). Editors only; the author is the caller. Emits `CommentAdded`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "x",
+          "i64"
+        ],
+        [
+          "y",
+          "i64"
+        ],
+        [
+          "content",
+          "string"
+        ],
+        [
+          "createdAt",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "addElement": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Add an element, or replace the element with the same `id`. Editors only\n(`Forbidden`). `createdBy` is set by the contract. For an `image` or `svg`,\n`blobId` names a blob uploaded to this app. Answers the id. Emits `ElementAdded`.",
+      "kind": "call",
+      "params": [
+        [
+          "element",
+          "Element"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "addElements": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`addElement` for many elements in one call (a paste, an import): at most\n200, else `Invalid` and nothing is added. Editors only. Answers the ids in\norder. Emits one `ElementsAdded`.",
+      "kind": "call",
+      "params": [
+        [
+          "elements",
+          "list<Element>"
+        ]
+      ],
+      "public": false,
+      "returns": "list<string>"
+    },
+    "addReply": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Reply to a comment. Editors only; the author is the caller. The contract picks\n`replyId` and `createdAt` (now) when they are left out. `Invalid` when the\ncomment does not exist. Emits `CommentUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "commentId",
+          "string"
+        ],
+        [
+          "replyId",
+          "option<string>"
+        ],
+        [
+          "content",
+          "string"
+        ],
+        [
+          "createdAt",
+          "option<u64>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "blob": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes of the board's file `id` (an element's `blobId`), as a stream.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "bringToFront": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Paint an element above every other one. Editors only. Does nothing for an\nunknown id. Emits `LayerReordered`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "canEdit": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Whether the caller may change the canvas and comments.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "bool"
+    },
+    "clearComments": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete every comment and reply, for every member. Board admin only\n(`Forbidden`). Emits no event, as in v1.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "clearElements": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete every element, for every member. Board admin only (`Forbidden`).\nEmits `LayerReordered`.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "connectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Sends what needs the caller here (a comment on a board of\ntheirs, a reply on a comment they wrote or replied to) to their\nHyperfeed feed too, from now on. `feed` and `code` come from the feed; `name` is\nthis board's, as the feed lists it; `team` is the team that gives the caller the\nboard, checked before every alert, and `null` where everyone in the organization\nhas it.",
+      "kind": "call",
+      "params": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "deleteComment": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete a comment and its replies. Editors only. An unknown id is not an\nerror, and still emits `CommentDeleted`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "deleteElement": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete an element. Editors only. An unknown id is not an error, and still\nemits `ElementDeleted`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "deleteElements": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`deleteElement` for many elements in one call: at most 200 ids, else\n`Invalid`. Editors only. Ids already gone are fine. Emits one `ElementsDeleted`.",
+      "kind": "call",
+      "params": [
+        [
+          "ids",
+          "list<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "deleteReply": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete one reply. Editors only. Does nothing, and emits nothing, if the\nreply is not there. Emits `CommentUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "commentId",
+          "string"
+        ],
+        [
+          "replyId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "disconnectFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops sending the caller's alerts to their feed.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "feedClosed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A feed's owner disconnected it there: stop sending to it.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "getBoard": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The board's name, description, element and member counts, and owner.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "BoardInfo"
+    },
+    "getComments": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The comments, each with its replies oldest first: at most a page of\ncomments (1,000), each with at most a page of replies.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Comment>"
+    },
+    "getCursors": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every pointer's last reported position: at most a page (1,000).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<CursorState>"
+    },
+    "getElement": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One element by id, or `null`.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<Element>"
+    },
+    "getElements": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The canvas in paint order, lowest `layerIndex` first: at most a page\n(1,000 elements). `getElementsPage` reads a larger board page by page.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Element>"
+    },
+    "getElementsByIds": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Several elements by id in one read (the ids a batch event named): those that\nexist, in the order asked. At most 1,000 ids, else `Invalid`.",
+      "kind": "view",
+      "params": [
+        [
+          "ids",
+          "list<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "list<Element>"
+    },
+    "getElementsPage": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One page of the canvas in paint order. `cursor` is the previous page's\n`nextCursor` (`null` for the first page); `limit` 0 means 500, more than\n1,000 means 1,000. New: v1 returned the whole board from `getElements`.",
+      "kind": "view",
+      "params": [
+        [
+          "cursor",
+          "option<string>"
+        ],
+        [
+          "limit",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "ElementPage"
+    },
+    "getMembers": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every member who has joined: at most a page (1,000), by account.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Member>"
+    },
+    "getRole": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A member's effective role: `\"admin\"`, `\"editor\"` or `\"viewer\"`. Anything\nthat names nobody is a viewer.",
+      "kind": "view",
+      "params": [
+        [
+          "member",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "getShared": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "The bytes behind a `shareSnapshot` token, as a stream, for anyone who\nholds it. Public: the token is the credential, so it is checked here.\n`Invalid` for a forged or foreign token, `Forbidden` once expired or\nrevoked or when its maker can no longer edit the board. A view reads the\nnewest log entry's time, so an idle board expires a link a little late.",
+      "kind": "view",
+      "params": [
+        [
+          "token",
+          "string"
+        ]
+      ],
+      "public": false,
+      "publicView": true,
+      "returns": null
+    },
+    "grantEditor": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Let a member change the canvas and comments. Admin only (`Forbidden`);\n`Invalid` when `member` is not an account of the app's organization (they\nneed not have joined the board yet). Emits `RoleUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "member",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The empty board. The node runs it once, when the app is created; the app's\nowner becomes the board's owner and only admin. v1's `name` and\n`description` init arguments are gone: the board's name is the app\ninstance's, and the creator sets it on the board with `updateBoard`.",
+      "kind": "init",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "join": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Add the caller to the board's members, so others see their name. Anyone who\nreaches the app may join; joining grants no editing. Does nothing, and emits\nnothing, if the caller has already joined (`updateMemberUsername` renames).",
+      "kind": "call",
+      "params": [
+        [
+          "username",
+          "string"
+        ],
+        [
+          "avatar",
+          "option<string>"
+        ],
+        [
+          "timestamp",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "listRoles": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Every member who has joined, with their effective role: at most a page (1,000).",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<MemberRole>"
+    },
+    "myFeed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The feed the caller's alerts go to; `null` when none, or when it lapsed.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "option<MyFeed>"
+    },
+    "myRole": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The caller's effective role.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    },
+    "revokeEditor": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Take the editor role away. Admin only (`Forbidden`). An admin's own admin\nrole, and an org admin's editing, are unaffected. Emits `RoleUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "member",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "revokeShares": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Withdraws the caller's snapshot link `shareId`, or every one of theirs when\nit is null; a file no link names any more is released after the grace.\n`Invalid` for a link that is not the caller's.",
+      "kind": "call",
+      "params": [
+        [
+          "shareId",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "sendToBack": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Paint an element below every other one. Editors only. Does nothing for an\nunknown id. Emits `LayerReordered`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "setLayerIndex": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Move one element to a position in the paint order (0 at the back; past the\nend is clamped to the front). Only the elements whose index must change are\nwritten. Editors only. Does nothing if `id` names no element. Emits\n`LayerReordered`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "index",
+          "u32"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "shareSnapshot": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A link anyone holding it can read board file `file` (one `uploadBlob` kept,\ntypically a rendered export) through for a week, while the deployer allows\npublic file links. Editors only. `Invalid` for a file the board does not\nhold or when the board already keeps 100 live links.",
+      "kind": "call",
+      "params": [
+        [
+          "file",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "SnapshotLink"
+    },
+    "transferOwnership": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Hand the board to another account of the organization: it becomes owner and\nadmin, and the caller stops being admin (so loses editing unless also an\neditor). Owner only (`Forbidden`); `Invalid` when `newOwner` is not an\naccount of the app's organization. Emits `OwnerTransferred`.",
+      "kind": "call",
+      "params": [
+        [
+          "newOwner",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateBoard": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Rename or re-describe the board; `null` keeps a field. Owner only\n(`Forbidden`). Emits `BoardUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "option<string>"
+        ],
+        [
+          "description",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateCursor": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Report the caller's pointer position to the other members. Open to everyone\nwho reaches the board, viewers included. One pointer per account (v1: per\ndevice). Emits `CursorMoved`.",
+      "kind": "call",
+      "params": [
+        [
+          "x",
+          "i64"
+        ],
+        [
+          "y",
+          "i64"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateElement": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Move, resize or restyle an element; `null` leaves a field unchanged. Editors\nonly. Does nothing if `id` names no element. Emits `ElementUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "x",
+          "option<i64>"
+        ],
+        [
+          "y",
+          "option<i64>"
+        ],
+        [
+          "width",
+          "option<u32>"
+        ],
+        [
+          "height",
+          "option<u32>"
+        ],
+        [
+          "rotation",
+          "option<i32>"
+        ],
+        [
+          "fill",
+          "option<string>"
+        ],
+        [
+          "stroke",
+          "option<string>"
+        ],
+        [
+          "strokeWidth",
+          "option<u32>"
+        ],
+        [
+          "opacity",
+          "option<u8>"
+        ],
+        [
+          "cornerRadius",
+          "option<u32>"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateElementLabel": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Set or clear an element's label (its layer name and group). Editors only.\nDoes nothing if `id` names no element. Emits `ElementUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "label",
+          "option<string>"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateElementLabels": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`updateElementLabel` for many elements in one call: at most 200, else\n`Invalid`. Editors only. Unknown ids are skipped. Emits one `ElementsUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "labels",
+          "list<LabelUpdate>"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateElements": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "`updateElement` for many elements in one call (a multi-select drag): at most\n200 patches, else `Invalid`. Editors only. Unknown ids are skipped. Emits one\n`ElementsUpdated` naming the ids that existed.",
+      "kind": "call",
+      "params": [
+        [
+          "patches",
+          "list<ElementPatch>"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateMemberUsername": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Rename the caller's own member entry. Does nothing if the caller has not\njoined. Emits `MemberUsernameUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "username",
+          "string"
+        ],
+        [
+          "timestamp",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateShadow": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Set or remove an element's drop shadow: all four fields are replaced, all\n`null` removes it. Editors only. Does nothing if `id` names no element.\nEmits `ElementUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "shadowColor",
+          "option<string>"
+        ],
+        [
+          "shadowOffsetX",
+          "option<i32>"
+        ],
+        [
+          "shadowOffsetY",
+          "option<i32>"
+        ],
+        [
+          "shadowBlur",
+          "option<u32>"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "updateTextStyle": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Change a text element's content or style; `null` leaves a field unchanged.\nEditors only. Does nothing if `id` names no element; on an element that is\nnot text it changes only `updatedAt`. Emits `ElementUpdated`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "content",
+          "option<string>"
+        ],
+        [
+          "fontFamily",
+          "option<string>"
+        ],
+        [
+          "fontSize",
+          "option<u32>"
+        ],
+        [
+          "bold",
+          "option<bool>"
+        ],
+        [
+          "italic",
+          "option<bool>"
+        ],
+        [
+          "textAlign",
+          "option<string>"
+        ],
+        [
+          "verticalAlign",
+          "option<string>"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "uploadBlob": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Keeps this call's byte body (an image or SVG, at most 16 MiB) as one of\nthe board's files and answers its id (64 hex), which an `image` or `svg`\nelement stores as `blobId`. Editors only.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    }
+  },
+  "state": {
+    "fields": {
+      "admins": "set",
+      "comments": "unorderedMap",
+      "cursors": "unorderedMap",
+      "description": "cell",
+      "editors": "set",
+      "elements": "unorderedMap",
+      "feeds": "unorderedMap",
+      "files": "unorderedMap",
+      "layers": "set",
+      "members": "unorderedMap",
+      "name": "cell",
+      "owner": "cell",
+      "releaseFrom": "cell",
+      "releasing": "unorderedMap",
+      "replies": "unorderedMap",
+      "shares": "unorderedMap"
+    },
+    "version": 1
+  },
+  "types": {
+    "BoardInfo": {
+      "fields": [
+        [
+          "name",
+          "string"
+        ],
+        [
+          "description",
+          "string"
+        ],
+        [
+          "elementCount",
+          "u32"
+        ],
+        [
+          "memberCount",
+          "u32"
+        ],
+        [
+          "owner",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Comment": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "x",
+          "i64_number"
+        ],
+        [
+          "y",
+          "i64_number"
+        ],
+        [
+          "content",
+          "string"
+        ],
+        [
+          "author",
+          "string"
+        ],
+        [
+          "createdAt",
+          "u64_number"
+        ],
+        [
+          "replies",
+          "list<CommentReply>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "CommentReply": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "content",
+          "string"
+        ],
+        [
+          "author",
+          "string"
+        ],
+        [
+          "createdAt",
+          "u64_number"
+        ]
+      ],
+      "kind": "record"
+    },
+    "CursorState": {
+      "fields": [
+        [
+          "identity",
+          "string"
+        ],
+        [
+          "account",
+          "string",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "x",
+          "i64_number"
+        ],
+        [
+          "y",
+          "i64_number"
+        ],
+        [
+          "updatedAt",
+          "u64_number"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Element": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "data",
+          "ElementData"
+        ],
+        [
+          "x",
+          "i64_number"
+        ],
+        [
+          "y",
+          "i64_number"
+        ],
+        [
+          "width",
+          "u32"
+        ],
+        [
+          "height",
+          "u32"
+        ],
+        [
+          "rotation",
+          "i32"
+        ],
+        [
+          "fill",
+          "string"
+        ],
+        [
+          "stroke",
+          "string"
+        ],
+        [
+          "strokeWidth",
+          "u32"
+        ],
+        [
+          "opacity",
+          "u8"
+        ],
+        [
+          "layerIndex",
+          "u32"
+        ],
+        [
+          "createdBy",
+          "string"
+        ],
+        [
+          "createdAt",
+          "u64_number"
+        ],
+        [
+          "updatedAt",
+          "u64_number"
+        ],
+        [
+          "shadowColor",
+          "option<string>"
+        ],
+        [
+          "shadowOffsetX",
+          "option<i32>"
+        ],
+        [
+          "shadowOffsetY",
+          "option<i32>"
+        ],
+        [
+          "shadowBlur",
+          "option<u32>"
+        ],
+        [
+          "label",
+          "option<string>"
+        ],
+        [
+          "cornerRadius",
+          "option<u32>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "ElementData": {
+      "kind": "enum",
+      "tag": "kind",
+      "variants": [
+        {
+          "name": "rect"
+        },
+        {
+          "name": "circle"
+        },
+        {
+          "fields": [
+            [
+              "points",
+              "string",
+              {
+                "optional": true
+              }
+            ]
+          ],
+          "name": "line"
+        },
+        {
+          "fields": [
+            [
+              "points",
+              "string",
+              {
+                "optional": true
+              }
+            ]
+          ],
+          "name": "arrow"
+        },
+        {
+          "fields": [
+            [
+              "points",
+              "string"
+            ]
+          ],
+          "name": "path"
+        },
+        {
+          "fields": [
+            [
+              "content",
+              "string"
+            ],
+            [
+              "fontSize",
+              "u32"
+            ],
+            [
+              "fontFamily",
+              "string"
+            ],
+            [
+              "bold",
+              "bool"
+            ],
+            [
+              "italic",
+              "bool"
+            ],
+            [
+              "text_align",
+              "option<string>",
+              {
+                "optional": true
+              }
+            ],
+            [
+              "vertical_align",
+              "option<string>",
+              {
+                "optional": true
+              }
+            ]
+          ],
+          "name": "text"
+        },
+        {
+          "fields": [
+            [
+              "naturalWidth",
+              "u32"
+            ],
+            [
+              "naturalHeight",
+              "u32"
+            ],
+            [
+              "blobId",
+              "string",
+              {
+                "optional": true
+              }
+            ]
+          ],
+          "name": "image"
+        },
+        {
+          "fields": [
+            [
+              "naturalWidth",
+              "u32"
+            ],
+            [
+              "naturalHeight",
+              "u32"
+            ],
+            [
+              "blobId",
+              "string",
+              {
+                "optional": true
+              }
+            ]
+          ],
+          "name": "svg"
+        }
+      ]
+    },
+    "ElementPage": {
+      "fields": [
+        [
+          "items",
+          "list<Element>"
+        ],
+        [
+          "nextCursor",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "ElementPatch": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "x",
+          "option<i64_number>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "y",
+          "option<i64_number>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "width",
+          "option<u32>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "height",
+          "option<u32>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "rotation",
+          "option<i32>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "fill",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "stroke",
+          "option<string>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "stroke_width",
+          "option<u32>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "opacity",
+          "option<u8>",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "corner_radius",
+          "option<u32>",
+          {
+            "optional": true
+          }
+        ]
+      ],
+      "kind": "record"
+    },
+    "LabelUpdate": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "label",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Member": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "username",
+          "string"
+        ],
+        [
+          "avatar",
+          "option<string>"
+        ],
+        [
+          "joinedAt",
+          "u64_number"
+        ],
+        [
+          "usernameUpdatedAt",
+          "u64_number"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MemberRole": {
+      "fields": [
+        [
+          "member",
+          "string"
+        ],
+        [
+          "role",
+          "string"
+        ],
+        [
+          "account",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "MyFeed": {
+      "fields": [
+        [
+          "feed",
+          "string"
+        ],
+        [
+          "code",
+          "string"
+        ],
+        [
+          "until",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SnapshotLink": {
+      "fields": [
+        [
+          "token",
+          "string"
+        ],
+        [
+          "shareId",
+          "string"
+        ],
+        [
+          "expiresAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    }
+  },
+  "world": "calimero:app@1.1.0"
+}

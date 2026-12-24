@@ -6,6 +6,6 @@
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
   if (dark) {
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute('content', '#0b0e18');
+    if (m) m.setAttribute('content', '#131215');
   }
 })();

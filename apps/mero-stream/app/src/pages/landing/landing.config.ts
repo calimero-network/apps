@@ -25,7 +25,7 @@ export const CONFIG: LandingConfig = {
   experimental: true,
   trust: ["Measured, not promised", "Deterministic codec", "Web only"],
   explainer: [
-    "An honest experiment rather than a finished product: how far can the Calimero network carry live video? Hyperfeed Stream exists to find the ceiling and report it, and the number it produces is the point.",
+    "An honest experiment rather than a finished product: how far can the Calimero network carry live video? Mero Stream exists to find the ceiling and report it, and the number it produces is the point.",
     "There are three paths. One runs a deliberately simple integer-only codec inside the app component itself; one stores browser-encoded H.264 in the app’s log; the call carries it over the node’s ephemeral presence channel and stores nothing. Comparing them is what makes the limit legible.",
   ],
   features: [
@@ -53,7 +53,7 @@ export const CONFIG: LandingConfig = {
   faq: [
     {
       q: "Is this production-ready?",
-      a: "No, and it does not claim to be. Hyperfeed Stream is a capacity probe: it exists to measure how much live media a Calimero app can carry. Treat its numbers as findings, not guarantees.",
+      a: "No, and it does not claim to be. Mero Stream is a capacity probe: it exists to measure how much live media a Calimero app can carry. Treat its numbers as findings, not guarantees.",
     },
     {
       q: "Why web only?",
@@ -66,7 +66,7 @@ export const CONFIG: LandingConfig = {
       id: "concepts",
       heading: "The words, and what they mean here",
       paragraphs: [
-        "Hyperfeed Stream is a capacity probe, not a finished product, and this page would rather say so than oversell it. It exists to find out how far live media can be pushed through a Calimero app, and to report the answer honestly.",
+        "Mero Stream is a capacity probe, not a finished product, and this page would rather say so than oversell it. It exists to find out how far live media can be pushed through a Calimero app, and to report the answer honestly.",
       ],
       concepts: [
         { term: "Stream", def: "An organization you own and invite people into. Everyone in it reaches every room." },

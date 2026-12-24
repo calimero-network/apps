@@ -1,7 +1,7 @@
-# Hyperfeed Forms
+# Calimero Forms
 
-Forms with the questions you choose, the responses they collect, and a one-click
-hand-off of any response to [Hyperfeed CRM](../mero-crm). A **component app** on
+Forms with the questions you choose, the responses they collect, and the deals
+they become in [Calimero CRM](../mero-crm). A **component app** on
 Calimero 1.0: the contract runs on core's component SDK (`calimero-sdk`,
 `wasm32-wasip2`), the frontend talks to the cluster through mero-js
 `CalimeroClient` (`@calimero-apps/connect`), and local development runs on
@@ -25,9 +25,9 @@ What using it looks like:
   instead of storing junk.
 - **Read them**: a summary of every choice question, a searchable table
   (New, All, In CRM, Archived), one response in full, CSV export.
-- **Send to CRM**: link a form to a Hyperfeed CRM pipeline once, map which question
-  is the contact's name, email, phone and organization, then send a response
-  (or all new ones). Each becomes a contact (reused when the email matches), a
+- **Deals in Calimero CRM**: connect a form to a pipeline once and map which
+  question is the contact's name, email, phone and organization. Every new
+  response, or each one you send, becomes a contact (reused when the email matches), a
   deal in the stage you chose, and a note on the deal with every answer.
 - **A team**: admins add members of the organization to the team, or remove
   them. Being in the organization is not being on the team: a member who is
@@ -143,31 +143,38 @@ with `client.useVisitor({ link: token, seed })`.
 - **An expiry**, optional, chosen when the link is made: core and the
   contract both stop it then.
 
-## Sending to Hyperfeed CRM
+## Deals in Calimero CRM
 
-The hand-off runs in the browser of the teammate who clicks it
-(`app/src/useCrm.ts`), against the pipeline's own app instance, as that
-person, through the same `CalimeroClient`. So they have to reach the
-pipeline: be a member of its organization (join from Hyperfeed CRM's invite link).
-Keep it out of the forms workspace's organization if people who should not
-see deals are in it.
+A form's responses become deals in one Calimero CRM pipeline, by themselves as
+they arrive or when a teammate sends them. The two contracts do it, with no page
+open:
 
-The Connect tab lists the Hyperfeed CRM instances the account reaches (by the
-`com.calimero.mero-crm` package). A pipeline's instance id can also be pasted
-there; it is tried directly. Instances made from a dev bundle carry no
-package, so on `merod local` paste the id.
+1. **Connect**, once per form. **Connect** → **Choose a pipeline** opens Calimero
+   CRM's own page, because a page reaches only its own app. There the person picks
+   a pipeline of theirs in the same organization and the stage new deals start in.
+   That calls the pipeline's `connectForms`, which lets this workspace add deals in
+   that person's name. Back here, check which question fills what, and whether
+   new responses go by themselves (they do, unless switched off).
+2. **A response is sent** as a message from this app to the pipeline
+   (`dealFromForm`). A slow or refusing pipeline never costs the respondent their
+   answer.
+3. **The pipeline makes** a contact (or reuses the one with the same email), a
+   deal, and a note with every answer, and runs the stage's automations. It
+   answers with the deal (`crmAnswered`), so the response reads "In CRM" for the
+   whole team, or with why it made none, which the response shows.
 
-One send is: reuse the CRM contact with the same email or create one, create a
-deal in the chosen stage, add a note with every answer, then
-`recordCrmDeal` here so the response reads "In CRM" for the whole team. Two
-apps share no transaction, so it is not atomic: if the last steps fail the
-deal exists and the error says so, and sending again makes a second deal.
-`recordCrmDeal` refuses a response already sent; two teammates sending the
-same response at the same moment can still both create a deal in the CRM, but
-only the first is recorded here.
+The pipeline remembers which response made which deal: sending one again never
+makes a second. A stage deleted since is replaced by the pipeline's first. Either
+side stops it: **Disconnect** here, or in the pipeline's settings. Whoever can see
+the pipeline sees the answers.
 
-The hand-off speaks to Hyperfeed CRM's component contract (camelCase methods). A
-pipeline still on the v1 runtime cannot be reached from a 1.0 client.
+## Hyperfeed
+
+A teammate who connects Forms to their [Hyperfeed](../hyperfeed) feed gets each
+new response there with its answers, except one they entered themselves. It asks
+for them only where the form makes no deals by itself. Nobody off the team can
+connect, and someone taken off it hears nothing more. A row opens its response
+(`#/form/<form>/responses/<response>`).
 
 ## The contract
 
@@ -182,6 +189,7 @@ pipeline still on the v1 runtime cannot be reached from a 1.0 client.
 | `formKeys: UnorderedMap<apiKeyId, FormKey>` | Which API keys are form keys, the form each may answer, and a label |
 | `links`, `formLinks` | Each public link by its key (core's name for it), with its form, label and expiry; a form's links |
 | `captchaSeen`, `captchaExpiry` | Captcha passes already spent, until they expire |
+| `feeds: UnorderedMap<account, Link>` | Where each connected teammate's alerts go |
 | `admins: Set<account>`, `team: Set<account>` | The admins (the instance's owner) and the rest of the team |
 
 A form changes; its responses don't. Each stored answer carries its question's
@@ -196,12 +204,14 @@ Events carry ids only, never answers. Errors are `Invalid`, `NotFound`,
 | --- | --- | --- |
 | `createForm(title, description)` / `updateForm(formId, title, description, fields)` | team | Make a form, replace its questions |
 | `setFormOpen(formId, open)` / `deleteForm(formId)` | team | Close or reopen; delete one with no responses |
-| `setCrmLink(formId, link)` | team | Where its responses go in Hyperfeed CRM |
+| `setCrmLink(formId, link)` | team | Where its responses go in Calimero CRM |
 | `getForm(formId)` | anyone in the org, a form key | One form, so a website may read what it answers |
 | `listForms()` / `fieldKinds()` | team / anyone | Forms with response counts; the kinds of question |
 | `submitResponse(formId, answers, source)` | anyone in the org, a form key | Store a checked response; returns its id |
 | `listResponses(formId)` / `getResponse(id)` | team | Responses, newest first (at most 1,000) |
-| `setArchived(id, archived)` / `recordCrmDeal(id, crmContext, crmDeal)` | team | Archive; mark sent to the CRM |
+| `setArchived(id, archived)` / `sendToCrm(ids)` | team | Archive; send to the form's pipeline (at most 50) |
+| `crmAnswered(id, deal, error)` | the pipeline it was sent to | The deal a response became, or why there is none |
+| `connectFeed(…)` / `disconnectFeed()` / `myFeed()` | team, not a key | New responses to the caller's Hyperfeed feed; `feedClosed()` is the feed's own |
 | `listTeam()` / `addTeamMember(who)` / `removeTeamMember(who)` | team / admin | The team |
 | `workspaceName()` / `setWorkspaceName(name)` | anyone / team | The workspace's name |
 | `registerFormKey(account, formId, label)` / `forgetFormKey(account)` / `listFormKeys()` | admin | The form key register (`account` is the API key's id), with each key's response count |
@@ -230,28 +240,28 @@ Events carry ids only, never answers. Errors are `Invalid`, `NotFound`,
 | Captcha: `turnstile` (node asks Cloudflare) and team keys sealed to a TEE | `env::http_request`, `env::seal_outbound_secret` | **not supported**: the component SDK at 1.0.0-rc.7 has neither outbound HTTP nor sealed secrets (outbound HTTP lands in core after rc.7). `setCaptchaKey(…, "turnstile")` and `setCaptchaSecret` answer `Unsupported`; `captchaSettings` says no TEE is available; `captchaToken` is ignored |
 | Lists | every entry | at most 1,000 per read (`listResponses`, `listLinks`, `listFormKeys`, `listTeam`) |
 | Errors | strings | `Invalid` / `NotFound` / `Forbidden` / `Refused` / `Unsupported` with v1's message |
-| CRM hand-off | node or Cloud relay transports, the registry's application id | the same `CalimeroClient`, Hyperfeed CRM instances by package, camelCase CRM methods |
+| CRM hand-off | the sender's browser, through node or Cloud relay transports | messages between the two apps' contracts |
 | Sign-in | node login, Calimero Cloud account, desktop SSO | a passkey (sign in or sign up) |
 | Tests | `TestHost` + merobox two-node workflow + Playwright journey | `TestApp` harness (`tests/harness.rs`) + `scenarios/*.json` in the harness and on `merod local` |
 
 
-## Hyperfeed Forms's app team
+## Calimero Forms's app team
 
 An organization can hold several apps, each with its own **app team**
-(core#4890; see Calimero Home's README). Hyperfeed Forms reaches its organization only
+(core#4890; see Calimero Home's README). Calimero Forms reaches its organization only
 through `@calimero-apps/connect`'s org-app module
 (`scripts/check-org-app-module.py` fails CI otherwise):
 
-- A new organization made here gets Hyperfeed Forms's team at once, **open**
+- A new organization made here gets Calimero Forms's team at once, **open**
   (`standalone`: everyone in the org has the app). New workspaces use
   a `{ kind: "team" }` grant on it, invites name it (`appInvite`), and the
   people shown are its people (`appPeople`).
 - Once an admin keeps the org's apps apart in Calimero Home (`shared`), an
-  invite gives Hyperfeed Forms only (the dialog says so) and only its people are shown.
+  invite gives Calimero Forms only (the dialog says so) and only its people are shown.
   Forms has no organization-level Remove or Leave: its team (who builds forms
-  and reads responses) is the contract's, and only people in Hyperfeed Forms are
+  and reads responses) is the contract's, and only people in Calimero Forms are
   offered for it.
-- Adding Hyperfeed Forms to an organization whose apps have teams makes its team
+- Adding Calimero Forms to an organization whose apps have teams makes its team
   first: owners and admins only (anyone else is told so), open in an open org
   and closed in one that keeps its apps apart.
 - An organization from before app teams stays **legacy** (organization
@@ -286,7 +296,7 @@ logic/scenarios/            neutral steps: run by cargo test and on merod local
 app/src/generated/          MeroFormsClient: `meroctl app codegen` from logic/res/abi.json (`pnpm -F mero-forms codegen`)
 app/src/formsApi.ts         the screens' shapes (`to*` / `from*`) and formsTransport (refusals as v1's Error)
 app/src/client.test.ts      the generated client against the committed ABI
-app/src/crmApi.ts           the Hyperfeed CRM calls the hand-off makes
+app/src/feed.ts             connecting this app to a Hyperfeed feed
 app/src/FormsHome.tsx       templates and the form list
 app/src/FormView.tsx        one form: Responses, Edit, Preview, Connect
 app/src/FormBuilder.tsx     the question editor
@@ -298,7 +308,6 @@ app/src/PublicForm.tsx      the form opened from a public link (`/f#…`), as it
 app/src/lib/coreLinks.ts    core's public links (mero-js's generated routes) and the visitor seed
 app/api/captcha.ts          the captcha verifier (a Vercel function)
 app/src/CrmSettings.tsx     the CRM pipeline, stage and field mapping
-app/src/useCrm.ts           finding pipelines and sending a response
 app/src/lib/                pure, unit-tested: questions and answers, CRM mapping, links, orgs
 app/src/session.ts          target -> client -> passkey sign-in/up (SessionStore)
 app/src/WorkspacePicker.tsx workspaces (app instances) in your organizations

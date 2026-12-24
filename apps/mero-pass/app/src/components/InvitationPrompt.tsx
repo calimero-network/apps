@@ -99,7 +99,7 @@ export default function InvitationPrompt({
       passkey={passkey()}
       token={token}
       org={pending?.org ?? undefined}
-      appName="Hyperfeed Pass"
+      appName="Calimero Pass"
       labels={{ noun: 'team' }}
       onClose={dismiss}
       onError={(e) => {

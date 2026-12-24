@@ -51,7 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,7 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import network.calimero.sign.core.SignFormat
 
-/** Lime fill, ink text: the one primary action on a screen. */
+/** Blue fill, white text: the one primary action on a screen. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -78,10 +77,10 @@ fun PrimaryButton(
         shape = CircleShape,
         colors =
             ButtonDefaults.buttonColors(
-                containerColor = Palette.Lime,
-                contentColor = Palette.Ink,
-                disabledContainerColor = Palette.Lime.copy(alpha = 0.45f),
-                disabledContentColor = Palette.Ink.copy(alpha = 0.5f),
+                containerColor = Palette.Accent,
+                contentColor = Palette.OnAccent,
+                disabledContainerColor = Palette.Accent.copy(alpha = 0.45f),
+                disabledContentColor = Palette.OnAccent.copy(alpha = 0.5f),
             ),
         contentPadding =
             ButtonDefaults.ContentPadding.let {
@@ -94,7 +93,7 @@ fun PrimaryButton(
             },
     ) {
         if (busy) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Palette.Ink, strokeWidth = 2.dp)
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Palette.OnAccent, strokeWidth = 2.dp)
         } else {
             if (icon != null) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -138,16 +137,16 @@ fun Avatar(
     square: Boolean = false,
     icon: ImageVector? = null,
 ) {
-    val (background, ink) = Palette.Tones[SignFormat.tone(seed)]
+    val background = Brand.tones[SignFormat.tone(seed)]
     val shape: Shape = if (square) RoundedCornerShape(size * 0.28f) else CircleShape
     Box(
         modifier = Modifier.size(size).clip(shape).background(background),
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(size * 0.46f))
+            Icon(icon, contentDescription = null, tint = Palette.OnAccent, modifier = Modifier.size(size * 0.46f))
         } else {
-            Text(SignFormat.initials(label, seed), color = ink, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.38f).sp)
+            Text(SignFormat.initials(label, seed), color = Palette.OnAccent, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.38f).sp)
         }
     }
 }
@@ -184,7 +183,7 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(64.dp).clip(CircleShape).background(Palette.LimeSoft), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(64.dp).clip(CircleShape).background(Palette.AccentSoft), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(30.dp))
         }
         Text(title, fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, color = Palette.Ink)
@@ -224,7 +223,7 @@ fun NoticeBanner(
                 Modifier
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(Palette.DangerSoft)
                     .padding(start = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -272,7 +271,7 @@ fun CopyRow(
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Palette.Muted)
-            Text(value, fontSize = 13.sp, fontFamily = FontFamily.Monospace, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, fontSize = 13.sp, fontFamily = Brand.mono, color = Palette.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = {
             copy(context, label, value)
@@ -288,7 +287,7 @@ fun CopyRow(
     }
 }
 
-/** A lime pill that says something is done or yours. */
+/** A blue pill that says something is done or yours. */
 @Composable
 fun Badge(
     text: String,
@@ -302,7 +301,7 @@ fun Badge(
         modifier =
             Modifier
                 .clip(CircleShape)
-                .background(if (strong) Palette.Lime else Palette.Sunken)
+                .background(if (strong) Palette.AccentSoft else Palette.Sunken)
                 .padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }

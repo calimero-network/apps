@@ -3,7 +3,7 @@ import NewTeamDialog from "./NewTeamDialog";
 import { useToast } from "../../contexts/ToastContext";
 import { extractErrorMessage } from "../../utils/errorMessage";
 import { teamLabel } from "../../utils/teamName";
-import { initialsOf, tileGradient } from "../../utils/artwork";
+import { initialsOf, tileColour } from "../../utils/artwork";
 import { IconCheck, IconChevron, IconPlus } from "../HomeIcons";
 import { useShell } from "./shellContext";
 import styles from "./DesignShell.module.css";
@@ -63,7 +63,7 @@ export default function TeamSwitcher({ currentName }: { currentName: string }) {
         title={label}
       >
         {teamId && (
-          <span className={styles.teamTile} style={{ background: tileGradient(teamId) }} aria-hidden="true">
+          <span className={styles.teamTile} style={{ background: tileColour(teamId) }} aria-hidden="true">
             {initialsOf(currentName)}
           </span>
         )}
@@ -93,7 +93,7 @@ export default function TeamSwitcher({ currentName }: { currentName: string }) {
                       }}
                       data-testid={`team-option-${t.groupId}`}
                     >
-                      <span className={styles.teamTile} style={{ background: tileGradient(t.groupId) }} aria-hidden="true">
+                      <span className={styles.teamTile} style={{ background: tileColour(t.groupId) }} aria-hidden="true">
                         {initialsOf(name)}
                       </span>
                       <span className={styles.menuItemText}>{name}</span>

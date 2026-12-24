@@ -133,11 +133,11 @@ export const webAuthnPasskeys: PasskeyProvider = {
     const cred = (await navigator.credentials.create({
       publicKey: {
         challenge: randomBytes(32),
-        rp: { name: 'Hyperfeed Pass' },
+        rp: { name: 'Calimero Pass' },
         user: {
           id: randomBytes(16),
-          name: 'Hyperfeed Pass device key',
-          displayName: 'Hyperfeed Pass device key',
+          name: 'Calimero Pass device key',
+          displayName: 'Calimero Pass device key',
         },
         pubKeyCredParams: [
           { type: 'public-key', alg: -7 },

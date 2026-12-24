@@ -23,7 +23,7 @@ export const Panel = styled.section`
   background: ${t.color.glass}; border: 1px solid ${t.color.edge}; border-radius: ${t.radiusLg};
   -webkit-backdrop-filter: ${t.blur}; backdrop-filter: ${t.blur}; box-shadow: ${t.shadow};
   min-width: 0;
-  @media (max-width: 720px) { border-radius: 18px; }
+  @media (max-width: 720px) { border-radius: 14px; }
 `;
 
 /** "Nothing here (yet)": a quiet dashed card with a heading and a line. */

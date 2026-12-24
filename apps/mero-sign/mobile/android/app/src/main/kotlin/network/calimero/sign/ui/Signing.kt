@@ -271,8 +271,8 @@ private fun PlacementView(
                         .offset { IntOffset(((r.right) * scale - 13.dp.toPx()).roundToInt(), ((r.bottom) * scale - 13.dp.toPx()).roundToInt()) }
                         .size(26.dp)
                         .clip(CircleShape)
-                        .background(Palette.Lime)
-                        .border(1.5.dp, Palette.Ink, CircleShape)
+                        .background(Palette.Accent)
+                        .border(1.5.dp, Palette.OnAccent, CircleShape)
                         .pointerInput(scale, pw, ph) {
                             detectDragGestures { change, drag ->
                                 change.consume()
@@ -283,7 +283,7 @@ private fun PlacementView(
                             }
                         },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Outlined.OpenInFull, contentDescription = "Resize signature", tint = Palette.Ink, modifier = Modifier.size(13.dp)) }
+                ) { Icon(Icons.Outlined.OpenInFull, contentDescription = "Resize signature", tint = Palette.OnAccent, modifier = Modifier.size(13.dp)) }
             }
         }
         if (pages.count > 1) {
@@ -312,8 +312,8 @@ private fun PlacementView(
 @Composable
 private fun DoneCard(complete: Boolean) {
     Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.size(72.dp).clip(CircleShape).background(Palette.Lime), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Done, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(34.dp))
+        Box(Modifier.size(72.dp).clip(CircleShape).background(Palette.Accent), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Done, contentDescription = null, tint = Palette.OnAccent, modifier = Modifier.size(34.dp))
         }
         Text("Signed", fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, color = Palette.Ink)
         Text(
@@ -368,13 +368,13 @@ private fun ConsentDialog(model: DocumentModel) {
     FullSheet(ConsentText.TITLE, leading = "Cancel" to { model.cancelSigning() }) {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                IconCircle(Icons.Outlined.VerifiedUser, Palette.LimeSoft)
+                IconCircle(Icons.Outlined.VerifiedUser, Palette.AccentSoft)
                 Text(ConsentText.INTRO, fontSize = 16.sp, color = Palette.Ink)
                 Text(ConsentText.READ_LINK, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Palette.Ink, modifier = Modifier.clickable { reading = true })
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(Palette.Sunken)
                         .clickable { agreed = !agreed }
                         .padding(14.dp),
@@ -427,8 +427,8 @@ private fun ChooserDialog(model: DocumentModel) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Card(onClick = { drawing = true }) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(48.dp).clip(CircleShape).background(Palette.Lime), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Gesture, contentDescription = null, tint = Palette.Ink)
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(Palette.Accent), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Gesture, contentDescription = null, tint = Palette.OnAccent)
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
@@ -467,9 +467,9 @@ fun SignatureTile(
                 Modifier
                     .fillMaxWidth()
                     .height(74.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(androidx.compose.ui.graphics.Color.White)
-                    .border(0.5.dp, Palette.Hairline, RoundedCornerShape(10.dp)),
+                    .border(0.5.dp, Palette.Hairline, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (bitmap != null) {
@@ -590,7 +590,7 @@ private fun SigningBar(
                     if (chosenIsNew) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Save to my signatures", fontSize = 15.sp, color = Palette.Ink, modifier = Modifier.weight(1f))
-                            Switch(saveToLibrary, setSaveToLibrary, colors = SwitchDefaults.colors(checkedTrackColor = Palette.Ink, checkedThumbColor = Palette.Lime))
+                            Switch(saveToLibrary, setSaveToLibrary, colors = SwitchDefaults.colors(checkedTrackColor = Palette.Accent, checkedThumbColor = Palette.OnAccent))
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -647,7 +647,7 @@ private fun ViewerBody(
     }
     if (step == SigningStep.CHECKING || step == SigningStep.SUBMITTING) {
         Column(
-            Modifier.clip(RoundedCornerShape(16.dp)).background(Palette.Surface).padding(24.dp),
+            Modifier.clip(RoundedCornerShape(14.dp)).background(Palette.Surface).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             CircularProgressIndicator(color = Palette.Ink)

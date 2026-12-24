@@ -216,3 +216,38 @@ export {
   type HomeLinkViewer,
   type HomeLocation,
 } from "./home";
+export {
+  CONNECT_HASH,
+  FEED_PACKAGE,
+  askForFeed,
+  captureFeedConnect,
+  connectAll,
+  currentFeed,
+  disconnectAll,
+  dropFeedConnect,
+  FEED_CONNECT_KEY,
+  feedConnectPending,
+  offerFeed,
+  syncFeed,
+  type AskedFeed,
+  type Connected,
+  type FeedMethods,
+  type FeedOffer,
+  type FeedSource,
+  type MyFeedLink,
+} from "./feedLink";
+export { appOrigins, devOrigins, findPage, type Asked, type DevOrigins } from "./pageLink";
+export {
+  CONNECT_FORMS_HASH,
+  CRM_PACKAGE,
+  FORMS_CONNECT_KEY,
+  FORMS_PACKAGE,
+  askForForms,
+  captureFormsConnect,
+  dropFormsConnect,
+  formsConnectPending,
+  offerForms,
+  type FormsOffer,
+  type PipelineChoice,
+} from "./formsLink";
+export { captureOpenAt, openAtPending, openQuery, takeOpenAt, type OpenAt } from "./openAt";

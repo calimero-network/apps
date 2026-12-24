@@ -1,6 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { ToastProvider } from "@calimero-network/mero-design";
+import { dropFormsConnect, formsConnectPending } from "@calimero-apps/connect";
+import { ConnectSignIn, FeedConnectSignIn, SignInPanel, useFeedConnectPending } from "@calimero-apps/passkey";
+import "@calimero-apps/passkey/passkey.css";
 import { nodeBasename } from "@calimero-apps/node-served";
 
 import LandingPage from "./pages/landing/LandingPage";
@@ -18,7 +21,7 @@ import SignInModal from "./components/SignInModal";
 import { AppThemeProvider } from "./theme";
 import { APP_ROUTE } from "./config";
 import { SessionProvider, useSessionApi } from "./sessionContext";
-import type { SessionDeps } from "./session";
+import { ONBOARDING, type SessionDeps } from "./session";
 
 /** Every path the shared landing page serves. See src/pages/landing. */
 const LANDING_PATHS = ["/", "/docs", "/preview"];
@@ -48,6 +51,29 @@ function Landing() {
   const { api } = useSessionApi();
   const navigate = useNavigate();
   const [signingIn, setSigningIn] = useState(false);
+  const [connectingFeed, notNow] = useFeedConnectPending();
+  const [connectingForms, setConnectingForms] = useState(formsConnectPending);
+  if (connectingFeed && api.session.status !== "signed-in") {
+    return (
+      <FeedConnectSignIn appName="CRM" onNotNow={notNow}>
+        <SignInPanel {...ONBOARDING} api={api} />
+      </FeedConnectSignIn>
+    );
+  }
+  if (connectingForms && api.session.status !== "signed-in") {
+    return (
+      <ConnectSignIn
+        title="Turn form responses into deals"
+        text="Sign in to Calimero CRM first. Then you choose the pipeline they go to."
+        onNotNow={() => {
+          dropFormsConnect();
+          setConnectingForms(false);
+        }}
+      >
+        <SignInPanel {...ONBOARDING} api={api} />
+      </ConnectSignIn>
+    );
+  }
   return (
     <>
       <LandingPage

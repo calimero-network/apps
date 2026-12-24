@@ -46,7 +46,7 @@ const Overlay = styled.div`
   align-items: center;
   justify-content: center;
   z-index: 99999;
-  backdrop-filter: blur(12px);
+  backdrop-filter: none;
 `;
 
 const spin = keyframes`
@@ -61,7 +61,7 @@ const fadeIn = keyframes`
 const Box = styled.div`
   background: var(--glass-surface-solid);
   border: 1px solid color-mix(in srgb, var(--glass-ink) 8%, transparent);
-  border-radius: 16px;
+  border-radius: 14px;
   padding: 2rem;
   width: 90%;
   max-width: 420px;
@@ -108,12 +108,12 @@ const Select = styled.select`
   -webkit-appearance: none;
   padding: 0.7rem 2.5rem 0.7rem 0.9rem;
   background-color: color-mix(in srgb, var(--glass-accent) 4%, transparent);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a5ff11' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%232b6be4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 0.75rem center;
   background-size: 16px;
   border: 1px solid color-mix(in srgb, var(--glass-accent) 22%, transparent);
-  border-radius: 10px;
+  border-radius: 8px;
   color: var(--glass-ink);
   font-size: 0.85rem;
   cursor: pointer;
@@ -158,7 +158,7 @@ const Err = styled.div`
   color: var(--glass-bad-ink);
   background: rgba(255, 107, 107, 0.08);
   border: 1px solid rgba(255, 107, 107, 0.18);
-  border-radius: 12px;
+  border-radius: 8px;
   padding: 0.65rem 0.85rem;
   font-size: 0.8rem;
   margin-bottom: 1rem;
@@ -448,7 +448,7 @@ export default function NamespaceEntryPopup({ isAuthenticated, isConfigSet, onLo
 
   const connectExisting = (
     <ConnectExistingOrg
-      appName="Hyperfeed Chat"
+      appName="Calimero Chat"
       load={loadOtherOrgs}
       onConnect={handleConnect}
       className="chat-connect-existing"
@@ -568,8 +568,8 @@ export default function NamespaceEntryPopup({ isAuthenticated, isConfigSet, onLo
         {step === "no-workspace" && (
           <>
             <Header>
-              <Title>Welcome to Hyperfeed Chat</Title>
-              <Sub>You have no Hyperfeed Chat workspace yet. Create one to get started.</Sub>
+              <Title>Welcome to Calimero Chat</Title>
+              <Sub>You have no Calimero Chat workspace yet. Create one to get started.</Sub>
             </Header>
             {error && <Err>{error}</Err>}
             <Button

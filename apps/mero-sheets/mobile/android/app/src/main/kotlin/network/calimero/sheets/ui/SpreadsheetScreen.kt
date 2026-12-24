@@ -74,7 +74,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -239,7 +238,7 @@ fun SpreadsheetScreen(
     }
 }
 
-/** The workbook's tabs, as chips; the open one in lime. */
+/** The workbook's tabs, as chips; the open one tinted. */
 @Composable
 private fun SheetTabs(
     model: SpreadsheetModel,
@@ -262,7 +261,7 @@ private fun SheetTabs(
                 Modifier
                     .height(32.dp)
                     .clip(CircleShape)
-                    .background(if (on) Palette.lime else Palette.surface)
+                    .background(if (on) Palette.accentSoft else Palette.surface)
                     .border(1.dp, if (on) Color.Transparent else Palette.line, CircleShape)
                     .clickable {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -307,9 +306,9 @@ private fun CellBar(
                     pos.label,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = Brand.mono,
                     color = Palette.ink,
-                    modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(Palette.lime.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(Palette.accentSoft).padding(horizontal = 8.dp, vertical = 4.dp),
                 )
                 Spacer(Modifier.width(10.dp))
                 Column {
@@ -317,13 +316,13 @@ private fun CellBar(
                     Text(
                         text.ifEmpty { "Empty" },
                         fontSize = 15.sp,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = Brand.mono,
                         color = if (text.isEmpty()) Palette.text3 else Palette.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (cell?.isFormula == true) {
-                        Text(cell.raw, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Palette.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(cell.raw, fontSize = 12.sp, fontFamily = Brand.mono, color = Palette.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -345,12 +344,12 @@ private fun CellBar(
             }
             if (model.editBlock(pos) == null) {
                 Box(
-                    Modifier.size(36.dp).clip(CircleShape).background(Palette.lime).clickable {
+                    Modifier.size(36.dp).clip(CircleShape).background(Palette.accent).clickable {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         edit()
                     },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Outlined.Edit, contentDescription = "Edit value", tint = Palette.ink, modifier = Modifier.size(18.dp)) }
+                ) { Icon(Icons.Outlined.Edit, contentDescription = "Edit value", tint = Palette.onAccent, modifier = Modifier.size(18.dp)) }
             }
         }
         Spacer(Modifier.navigationBarsPadding())
@@ -410,17 +409,17 @@ private fun ValueCard(
                 Text(
                     cell.text.ifEmpty { "Empty" },
                     fontSize = 22.sp,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = Brand.mono,
                     fontWeight = if (cell.look.bold) FontWeight.Bold else FontWeight.Medium,
                     color = if (cell.text.isEmpty()) Palette.text3 else Palette.ink,
                 )
             }
         }
         if (cell.isFormula) {
-            Labeled("Formula") { SelectionContainer { Text(cell.raw, fontSize = 15.sp, fontFamily = FontFamily.Monospace, color = Palette.ink) } }
+            Labeled("Formula") { SelectionContainer { Text(cell.raw, fontSize = 15.sp, fontFamily = Brand.mono, color = Palette.ink) } }
             Text("Computed by the workbook on your team’s nodes. Formulas are written in the web app.", fontSize = 13.sp, color = Palette.text3)
         } else if (cell.raw.isNotEmpty() && cell.raw != cell.text) {
-            Labeled("Entered as") { SelectionContainer { Text(cell.raw, fontSize = 15.sp, fontFamily = FontFamily.Monospace, color = Palette.text2) } }
+            Labeled("Entered as") { SelectionContainer { Text(cell.raw, fontSize = 15.sp, fontFamily = Brand.mono, color = Palette.text2) } }
         }
         HorizontalDivider(color = Palette.line)
         Row(verticalAlignment = Alignment.Top) {

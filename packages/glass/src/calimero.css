@@ -1,0 +1,171 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   The Calimero brand book, as values for the glass tokens.
+
+   The Calimero productivity apps (Chat, Issues, CRM, Calendar, Docs, Sheets,
+   Design, Forms, Sign, Pass) import this INSTEAD of glass.css. It loads
+   glass.css and gives its tokens the brand book's values, so an app that maps
+   its own names onto `--glass-*` follows the book without renaming anything.
+   Every other app keeps importing glass.css and does not change.
+
+   What the book asks for: paper, ink and one blue; flat surfaces with a 1px
+   line and no shadow, except on what floats; 8px controls, 14px cards, pills
+   for tags only; no gradients, tints, blur or colour fields. Inter Tight for
+   everything read, JetBrains Mono for code.
+
+   Its headline face, Power Grotesk, is a commercial font whose licence is not
+   confirmed for these apps, and this repository is public, so headlines are
+   set in Inter Tight. Do not add the font file here.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+@import './glass.css';
+@import '@fontsource-variable/inter-tight';
+@import '@fontsource-variable/jetbrains-mono';
+
+:root {
+  --glass-tint: #2b6be4;
+
+  --glass-ground: #f6f6f2; /* paper */
+  --glass-surface: #ffffff; /* card */
+  --glass-surface-solid: #ffffff;
+  --glass-sunken: #ecece6; /* surface */
+  --glass-ink: #131215;
+  --glass-ink-2: #3d3d38; /* body */
+  --glass-muted: #6a6a64;
+  --glass-line: #d8d8d0;
+  --glass-line-strong: #d8d8d0;
+  /* The hairline is the ring in --glass-shadow, so an element that also draws
+     the glass edge does not get two. */
+  --glass-edge: transparent;
+  --glass-on-ink: #ffffff;
+
+  --glass-primary: #2b6be4;
+  --glass-primary-hover: #2760cd;
+  --glass-on-primary: #ffffff;
+
+  --glass-accent: #2462d4;
+  --glass-accent-solid: #2b6be4;
+  --glass-accent-tint: #e1eafb;
+  --glass-grad: linear-gradient(#2b6be4, #2b6be4);
+
+  --glass-wait-bg: #f6eeda;
+  --glass-wait-ink: #7c5100;
+  --glass-good-bg: #e0efe6;
+  --glass-good-ink: #1c6a43;
+  --glass-busy-bg: #e1eafb;
+  --glass-busy-ink: #2462d4;
+  --glass-bad-bg: #f9e4e0;
+  --glass-bad-ink: #a1301c;
+
+  --glass-shadow: 0 0 0 1px var(--glass-line);
+  --glass-shadow-float: 0 18px 40px rgba(20, 40, 90, 0.1), 0 0 0 1px var(--glass-line);
+  --glass-blur: none;
+  --glass-radius-sm: 8px;
+  --glass-radius: 14px;
+  --glass-radius-lg: 14px;
+  --glass-radius-control: 8px;
+  --glass-font: 'Inter Tight Variable', 'Inter Tight', system-ui, Arial, sans-serif;
+  --glass-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+
+  --glass-fields: none;
+}
+
+:root[data-theme='dark'],
+:root.dark,
+[data-glass-theme='dark'] {
+  --glass-ground: #131215;
+  --glass-surface: #242328;
+  --glass-surface-solid: #242328;
+  --glass-sunken: #1c1b1f;
+  --glass-ink: #fcfcfc;
+  --glass-ink-2: #b2b2b2;
+  /* The book's #8e8e8e, a step lighter: on a card it is 4.6:1, but on the hover
+     and selected washes over one it drops under AA. */
+  --glass-muted: #9a9a9a;
+  --glass-line: #3a393e;
+  --glass-line-strong: #3a393e;
+  --glass-edge: transparent;
+  --glass-on-ink: #131215;
+
+  --glass-primary: #2b6be4;
+  --glass-primary-hover: #3d7bf0;
+  --glass-on-primary: #ffffff;
+
+  --glass-accent: #4d9bff;
+  --glass-accent-solid: #2b6be4;
+  --glass-accent-tint: #17223a;
+
+  --glass-wait-bg: #33290f;
+  --glass-wait-ink: #e3ac45;
+  --glass-good-bg: #14301f;
+  --glass-good-ink: #62c792;
+  --glass-busy-bg: #17223a;
+  --glass-busy-ink: #4d9bff;
+  --glass-bad-bg: #3a1a14;
+  --glass-bad-ink: #ff8a73;
+
+  --glass-shadow: 0 0 0 1px var(--glass-line);
+  --glass-shadow-float: 0 0 0 1px var(--glass-line);
+  --glass-fields: none;
+}
+
+/* ── The shared classes, flat ──────────────────────────────────────────── */
+.glass-surface,
+.glass-float,
+.glass-header {
+  border-radius: var(--glass-radius);
+  box-shadow: var(--glass-shadow);
+}
+
+.glass-float {
+  box-shadow: var(--glass-shadow-float);
+}
+
+/* A bar with a hairline under it, not a floating pane. */
+.glass-header {
+  top: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--glass-ground);
+  box-shadow: 0 1px 0 var(--glass-line);
+}
+
+.glass-btn--primary {
+  box-shadow: none;
+}
+
+.glass-btn--primary:hover {
+  background: var(--glass-primary-hover);
+}
+
+.glass-btn:focus-visible {
+  outline: 2px solid var(--glass-accent);
+  outline-offset: 2px;
+}
+
+.glass-pill {
+  font-weight: 600;
+}
+
+/* What an assistant prepared: the blue wash, no gradient. */
+.glass-suggested {
+  background: var(--glass-accent-tint);
+  border: 1px solid color-mix(in srgb, var(--glass-accent) 30%, transparent);
+}
+
+.glass-grad-text {
+  background: none;
+  color: var(--glass-accent);
+}
+
+body > .mero-invite-overlay .mero-invite-dialog {
+  border-radius: var(--glass-radius);
+}
+
+body > .mero-invite-overlay .mero-invite-primary {
+  box-shadow: none;
+}
+
+html:root {
+  --mero-radius: var(--glass-radius);
+}

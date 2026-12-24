@@ -7,16 +7,19 @@ public enum Tracker {
     public static let packageName = "com.calimero.mero-issue-tracker"
     /// The board's columns, in order (the contract's statuses).
     public static let statuses = ["Open", "In progress", "Blocked", "Done"]
+    /// What an issue is (the contract's kinds). A bug also says who it affects and how to reproduce it.
+    public static let kinds = ["Task", bug, "Request"]
+    public static let bug = "Bug"
     /// Priorities, low to urgent (the contract's values).
     public static let priorities = ["low", "medium", "high", "urgent"]
     /// What a new issue starts at, as on the web.
-    public static let defaultPriority = "high"
+    public static let defaultPriority = "medium"
     /// How often to re-read while the node's event stream is not available.
     public static let pollInterval: TimeInterval = 5
 }
 
 /// Pure presentation helpers, the twins of `app/src/utils/display.ts`, `search.ts`
-/// and `fixPrompt.ts`.
+/// and `issuePrompt.ts`.
 public enum TrackerFormat {
     /// `issue-<ms>-<nonce>` → the first 6 of the nonce; anything else cut to 8.
     public static func shortIssueId(_ id: String) -> String {
@@ -61,19 +64,19 @@ public enum TrackerFormat {
         return "\(key.prefix(4))…\(key.suffix(4))"
     }
 
-    /// Index into the eight label swatches, stable per label (the web's `labelColor`).
+    /// Index into the six label swatches, stable per label (the web's `labelColor`).
     public static func labelSwatch(_ label: String) -> Int {
         swatch(seed: "label:\(label)")
     }
 
-    /// Index into the eight avatar swatches, stable per seed (the web's `avatarColor`).
+    /// Index into the six avatar swatches, stable per seed (the web's `avatarColor`).
     public static func swatch(seed: String) -> Int {
         var h: Int32 = 0
         for unit in seed.utf16 { h = h &* 31 &+ Int32(unit) }
-        return Int(h.magnitude % 8)
+        return Int(h.magnitude % 6)
     }
 
-    /// Case-insensitive match over id, title, the four sections and labels.
+    /// Case-insensitive match over id, title, text and labels.
     public static func matches(_ issue: IssueView, query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return true }
@@ -86,7 +89,7 @@ public enum TrackerFormat {
         text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    /// A repository's display name from its URL: `https://github.com/acme/core.git` → `core`.
+    /// A project's display name from its link: `https://github.com/acme/core.git` → `core`.
     public static func repoName(fromURL url: String) -> String? {
         var s = url.trimmingCharacters(in: .whitespacesAndNewlines)
         while s.hasSuffix("/") { s.removeLast() }
@@ -96,36 +99,61 @@ public enum TrackerFormat {
         return name.contains(":") ? nil : name
     }
 
-    /// The "Copy fix prompt" text (keep in step with `app/src/utils/fixPrompt.ts`).
-    public static func fixPrompt(_ issue: IssueView, repoURL: String?) -> String {
-        let repo = repoURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let repoLine = repo.isEmpty ? "" : "\nRepository: \(repo)"
-        return """
-            You are fixing a tracked issue. Work systematically; do not skip validation.
-
-            Issue \(issue.id): \(issue.title)\(repoLine)
-
-            ## Summary
-            \(issue.summary)
-
-            ## Impact
-            \(issue.impact)
-
-            ## Repro
-            \(issue.repro)
-
-            ## Resolution criteria
-            \(issue.resolutionCriteria)
-
-            ## Instructions
-            1. Reproduce first: follow the repro steps/logs above and confirm the bug exists before changing any code. If you cannot reproduce, stop and report why.
-            2. Find the root cause, not the symptom. Check every caller of anything you change.
-            3. Fix with the smallest correct change.
-            4. Validate per this repo's AGENTS.md: choose unit tests vs merobox e2e workflow according to the bug type, add the regression test, and prove the fix against every resolution criterion above.
-            5. Open a PR describing what changed and the test plan (no agent attribution anywhere).
-            6. Babysit the PR: address meroreviewer comments, resolve threads without replying to them, iterate until LGTM and CI is green.
-            """
+    /// The "Copy as prompt" text (keep in step with `app/src/utils/issuePrompt.ts`).
+    public static func prompt(_ issue: IssueView, link: String?) -> String {
+        func t(_ s: String?) -> String { s?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+        func section(_ title: String, _ text: String) -> String { t(text).isEmpty ? "" : "## \(title)\n\(t(text))" }
+        let facts = [
+            "Type: \(issue.kind)",
+            "Priority: \(issue.priority)",
+            issue.due.map { "Due: \($0)" } ?? "",
+            issue.labels.isEmpty ? "" : "Labels: \(issue.labels.joined(separator: ", "))",
+            t(link).isEmpty ? "" : "Project: \(t(link))",
+        ]
+        let ask: String
+        switch issue.kind {
+        case Tracker.bug: ask = "Find the cause of this bug and fix it. Reproduce it first; if you cannot, say so and stop."
+        case "Request": ask = "Work out how to meet this request. If something important is unclear, ask before you start."
+        default: ask = "Help me complete this task. Say what you would do first, then do it."
+        }
+        let check = t(issue.resolutionCriteria).isEmpty ? "" : " Check the result against every point under \"Done when\"."
+        return [
+            "# \(issue.title)",
+            facts.filter { !$0.isEmpty }.joined(separator: "\n"),
+            section("Description", issue.summary),
+            section("Who it affects", issue.impact),
+            section("Steps to reproduce", issue.repro),
+            section("Done when", issue.resolutionCriteria),
+            "## What to do\n\(ask)\(check)",
+        ]
+        .filter { !$0.isEmpty }
+        .joined(separator: "\n\n")
     }
+
+    /// A day as the contract stores it (`YYYY-MM-DD`), in this device's time zone.
+    public static func day(_ date: Date) -> String { dayFormatter.string(from: date) }
+
+    /// The start of a stored day, or nil when it is not one.
+    public static func date(day: String) -> Date? { dayFormatter.date(from: day) }
+
+    /// `Mar 1`, or the text itself when it is not a day.
+    public static func dayLabel(_ day: String) -> String {
+        date(day: day)?.formatted(.dateTime.month(.abbreviated).day()) ?? day
+    }
+
+    /// Past its day and not done. The day itself still counts as on time.
+    public static func isOverdue(_ issue: IssueView, now: Date = Date()) -> Bool {
+        guard let due = issue.due, issue.status != "Done" else { return false }
+        return due < day(now)
+    }
+
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
 
     /// Plain words for a failure.
     public static func errorText(_ error: Error) -> String {

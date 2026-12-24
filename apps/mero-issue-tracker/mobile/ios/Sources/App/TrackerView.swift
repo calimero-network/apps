@@ -32,7 +32,7 @@ struct TrackerView: View {
         // Reviewing opens the node's consent page in the system browser.
         _approvals = StateObject(
             wrappedValue: ApprovalsModel(
-                packageName: Tracker.packageName, appName: "Hyperfeed Issue Tracker",
+                packageName: Tracker.packageName, appName: "Calimero Issues",
                 fetch: { [weak session] org in
                     guard let session else { throw CancellationError() }
                     return try await session.pendingApprovals(org: org)
@@ -117,7 +117,7 @@ struct TrackerView: View {
             if let issues { FilterSheet(issues: issues) }
         case .newWorkspace:
             NameSheet(
-                title: "New workspace", message: "Name your team workspace. You will add repositories to it next.",
+                title: "New workspace", message: "Name your team workspace. You will add projects to it next.",
                 field: "Workspace name", placeholder: "e.g. Platform team", action: "Create workspace"
             ) { name in
                 let notice = try await workspace.createWorkspace(name: name)
@@ -128,11 +128,11 @@ struct TrackerView: View {
             AddRepoSheet(workspace: workspace) { tab = .issues }
         case .repoURL:
             NameSheet(
-                title: "Repository URL", message: "The GitHub repository this repo tracks. Everyone in the workspace sees it.",
-                field: "GitHub URL", placeholder: "https://github.com/owner/repo", action: "Save",
+                title: "Project link", message: "Where this project lives, such as a site, a document or a repository. Everyone in the workspace sees it.",
+                field: "Link", placeholder: "https://", action: "Save",
                 initial: workspace.activeRepo?.url ?? "", allowsEmpty: true, keyboard: .URL
             ) { url in
-                try await workspace.setRepoURL(url)
+                try await workspace.setProjectLink(url)
             }
         case .invite:
             InviteSheet(workspace: workspace)
@@ -166,7 +166,7 @@ struct RepoToolbar: ViewModifier {
                                     }
                                 }
                             }
-                            Button { sheet = .addRepo } label: { Label("Add a repository", systemImage: "plus") }
+                            Button { sheet = .addRepo } label: { Label("Add a project", systemImage: "plus") }
                         }
                     } label: {
                         VStack(spacing: 0) {
@@ -177,11 +177,11 @@ struct RepoToolbar: ViewModifier {
                                 }
                             }
                             if let ns = workspace.activeWorkspace {
-                                Text(WorkspaceModel.displayName(ns)).font(.system(size: 11)).foregroundStyle(Theme.text3)
+                                Text(WorkspaceModel.displayName(ns)).font(.brand(11)).foregroundStyle(Theme.text3)
                             }
                         }
                     }
-                    .accessibilityLabel("Switch repository")
+                    .accessibilityLabel("Switch project")
                     .accessibilityIdentifier("repo.switcher")
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -192,9 +192,9 @@ struct RepoToolbar: ViewModifier {
                         } label: {
                             Image(systemName: "plus")
                                 .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(Theme.ink)
+                                .foregroundStyle(Theme.onAccent)
                                 .frame(width: 32, height: 32)
-                                .background(Theme.lime, in: Circle())
+                                .background(Theme.accent, in: Circle())
                         }
                         .accessibilityLabel("New issue")
                         .accessibilityIdentifier("issues.new")
@@ -226,14 +226,14 @@ struct RepoGate<Content: View>: View {
                     action: ("New workspace", { sheet = .newWorkspace }))
             } else if workspace.isSyncing {
                 EmptyState(icon: "arrow.triangle.2.circlepath", title: "Syncing this workspace…",
-                           message: "Repositories and issues appear as soon as your teammates’ devices send them.")
+                           message: "Projects and issues appear as soon as your teammates’ devices send them.")
             } else if workspace.reposPhase == .loading && workspace.repos.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if workspace.activeRepo == nil {
                 EmptyState(
-                    icon: "chevron.left.forwardslash.chevron.right", title: "No repository yet",
-                    message: "Add a repository to this workspace to start tracking its issues.",
-                    action: ("Add a repository", { sheet = .addRepo }))
+                    icon: "folder", title: "No project yet",
+                    message: "Add a project to this workspace to start tracking its issues.",
+                    action: ("Add a project", { sheet = .addRepo }))
             } else if let issues {
                 content(issues)
             } else {

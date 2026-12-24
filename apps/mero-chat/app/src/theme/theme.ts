@@ -16,8 +16,8 @@ const THEME_EVENT = "mero-chat:theme-change";
 // The browser chrome colour (PWA title bar, mobile address bar) follows the
 // glass ground of each theme.
 const THEME_COLOR: Record<Theme, string> = {
-  light: "#f6f7fb",
-  dark: "#0b0e18",
+  light: "#f6f6f2",
+  dark: "#131215",
 };
 
 export function readStoredTheme(): Theme {

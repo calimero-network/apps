@@ -66,23 +66,25 @@ final class IssuesModelTests: XCTestCase {
         XCTAssertEqual(m.notice, "Your cluster took too long to answer. Try again.")
     }
 
-    func testCreateSendsTheFourSections() async throws {
+    func testCreateNeedsOnlyATitle() async throws {
         let fake = FakeTracker()
         let m = model(fake)
         var draft = IssueDraft()
-        draft.title = "Crash"
         XCTAssertFalse(draft.isValid)
-        draft.summary = " s "
-        draft.impact = "i"
-        draft.repro = "r"
-        draft.resolution = "c"
-        draft.priority = "medium"
-        draft.labels = "ci, sync"
+        draft.title = " Renew the lease "
+        draft.assignee = "Ana"
+        draft.due = "2027-03-01"
+        draft.labels = "office, legal"
+        draft.repro = "typed while it was a bug"
         let id = try await m.create(draft)
         let made = try XCTUnwrap(fake.issue(id, in: ctx))
-        XCTAssertEqual(made.summary, "s")
+        XCTAssertEqual(made.title, "Renew the lease")
+        XCTAssertEqual(made.kind, "Task")
         XCTAssertEqual(made.priority, "medium")
-        XCTAssertEqual(made.labels, ["ci", "sync"])
+        XCTAssertEqual(made.assignee, "Ana")
+        XCTAssertEqual(made.due, "2027-03-01")
+        XCTAssertEqual(made.repro, "")
+        XCTAssertEqual(made.labels, ["legal", "office"])
         XCTAssertEqual(m.issues.map(\.id), [id])
     }
 

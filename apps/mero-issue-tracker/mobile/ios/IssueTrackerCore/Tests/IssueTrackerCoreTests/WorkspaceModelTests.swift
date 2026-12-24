@@ -19,7 +19,7 @@ final class WorkspaceModelTests: XCTestCase {
         ]
         fake.backend.rootInstances = [b: ["ctx-1"]]
         _ = try? await fake.backend.contract.execute(
-            instanceId: "ctx-1", method: "setRepoUrl", argsJSON: Data(#"{"url":"https://github.com/acme/core"}"#.utf8))
+            instanceId: "ctx-1", method: "setLink", argsJSON: Data(#"{"url":"https://github.com/acme/core"}"#.utf8))
         let store = MemoryTrackerStore()
         store.activeWorkspace = b
         let m = model(fake, store: store)
@@ -66,7 +66,7 @@ final class WorkspaceModelTests: XCTestCase {
             try await m.addRepo(name: " ", url: "")
             XCTFail("expected a failure")
         } catch {
-            XCTAssertEqual(error as? TrackerError, .message("Repo name is required"))
+            XCTAssertEqual(error as? TrackerError, .message("Give the project a name."))
         }
     }
 

@@ -49,6 +49,13 @@ export interface MemberView {
   devices: number;
 }
 
+/** The app type `MyFeed`. */
+export interface MyFeed {
+  feed: string;
+  code: string;
+  until: string;
+}
+
 /** The app type `RevisionView`. */
 export interface RevisionView {
   field: string;
@@ -93,6 +100,14 @@ export interface AddSecretArgs {
   name: string;
   tags: string;
   fields: { [key: string]: string };
+}
+
+/** The arguments of `connectFeed`. */
+export interface ConnectFeedArgs {
+  feed: string;
+  code: string;
+  name: string;
+  team?: string | null;
 }
 
 /** The arguments of `getSecret`. */
@@ -292,6 +307,12 @@ export interface MeroPassApi {
   addKeyWraps(args: AddKeyWrapsArgs, options?: CallOptions): Promise<number>;
   /** call `addSecret`. */
   addSecret(args: AddSecretArgs, options?: CallOptions): Promise<string>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<null>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<null>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<null>;
   /** view `getAuditLogs`. */
   getAuditLogs(options?: ViewOptions): Promise<AuditView[]>;
   /** view `getSecret`. */
@@ -304,6 +325,8 @@ export interface MeroPassApi {
   listMembers(options?: ViewOptions): Promise<MemberView[]>;
   /** view `listSecrets`. */
   listSecrets(options?: ViewOptions): Promise<SecretView[]>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** call `purgeSecret`. */
   purgeSecret(args: PurgeSecretArgs, options?: CallOptions): Promise<null>;
   /** call `registerDevice`. */
@@ -347,6 +370,12 @@ export interface MeroPassRawApi {
   addKeyWraps(args: AddKeyWrapsArgs, options?: CallOptions): Promise<CallAnswer<number>>;
   /** call `addSecret`. */
   addSecret(args: AddSecretArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getAuditLogs`. */
   getAuditLogs(options?: ViewOptions): Promise<ViewAnswer<AuditView[]>>;
   /** view `getSecret`. */
@@ -359,6 +388,8 @@ export interface MeroPassRawApi {
   listMembers(options?: ViewOptions): Promise<ViewAnswer<MemberView[]>>;
   /** view `listSecrets`. */
   listSecrets(options?: ViewOptions): Promise<ViewAnswer<SecretView[]>>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** call `purgeSecret`. */
   purgeSecret(args: PurgeSecretArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `registerDevice`. */
@@ -412,12 +443,16 @@ export class MeroPassClient<T extends AppCallTransport = AppTransport> implement
     this.raw = {
       addKeyWraps: (args, options = {}) => this.#call<number>('addKeyWraps', args, options),
       addSecret: (args, options = {}) => this.#call<string>('addSecret', args, options),
+      connectFeed: (args, options = {}) => this.#call<null>('connectFeed', args, options),
+      disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
+      feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getAuditLogs: (options = {}) => this.#view<AuditView[]>('getAuditLogs', {}, options),
       getSecret: (args, options = {}) => this.#view<SecretView | null>('getSecret', args, options),
       keyWrapsFor: (args, options = {}) => this.#view<KeyWrapView[]>('keyWrapsFor', args, options),
       listDevices: (options = {}) => this.#view<DeviceView[]>('listDevices', {}, options),
       listMembers: (options = {}) => this.#view<MemberView[]>('listMembers', {}, options),
       listSecrets: (options = {}) => this.#view<SecretView[]>('listSecrets', {}, options),
+      myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       purgeSecret: (args, options = {}) => this.#call<null>('purgeSecret', args, options),
       registerDevice: (args, options = {}) => this.#call<null>('registerDevice', args, options),
       removeMember: (args, options = {}) => this.#call<null>('removeMember', args, options),
@@ -474,6 +509,21 @@ export class MeroPassClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#call<string>('addSecret', args, options)).result;
   }
 
+  /** call `connectFeed`. */
+  async connectFeed(args: ConnectFeedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('connectFeed', args, options)).result;
+  }
+
+  /** call `disconnectFeed`. */
+  async disconnectFeed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('disconnectFeed', {}, options)).result;
+  }
+
+  /** call `feedClosed`. */
+  async feedClosed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('feedClosed', {}, options)).result;
+  }
+
   /** view `getAuditLogs`. */
   async getAuditLogs(options: ViewOptions = {}): Promise<AuditView[]> {
     return (await this.#view<AuditView[]>('getAuditLogs', {}, options)).result;
@@ -502,6 +552,11 @@ export class MeroPassClient<T extends AppCallTransport = AppTransport> implement
   /** view `listSecrets`. */
   async listSecrets(options: ViewOptions = {}): Promise<SecretView[]> {
     return (await this.#view<SecretView[]>('listSecrets', {}, options)).result;
+  }
+
+  /** view `myFeed`. */
+  async myFeed(options: ViewOptions = {}): Promise<MyFeed | null> {
+    return (await this.#view<MyFeed | null>('myFeed', {}, options)).result;
   }
 
   /** call `purgeSecret`. */

@@ -9,10 +9,8 @@
   overflow-y: auto;
   border-radius: var(--glass-radius-lg);
   background: var(--glass-surface);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-edge);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), var(--glass-shadow);
+  box-shadow: none;
 
   // A phone: the rail is gone and only its button stays. `display: contents`
   // drops the rail's own box — and with it the backdrop-filter that would
@@ -30,12 +28,12 @@
   justify-content: center;
   gap: 8px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--accent-fill);
   color: var(--accent-text);
-  font: 650 14.5px/1 var(--font);
+  font: 600 14.5px/1 var(--font);
   cursor: pointer;
-  box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+  box-shadow: none;
   transition: background 0.15s, transform 0.08s;
 
   &:hover {
@@ -65,7 +63,7 @@
     z-index: 40;
     padding: 0 20px 0 16px;
     height: 52px;
-    box-shadow: 0 16px 32px -12px rgba(14, 18, 34, 0.55);
+    box-shadow: none;
   }
 }
 
@@ -104,7 +102,7 @@
     align-items: center;
     justify-content: center;
     border: 0;
-    border-radius: 999px;
+    border-radius: 8px;
     background: transparent;
     color: var(--glass-ink-2);
     cursor: pointer;
@@ -124,7 +122,7 @@
 
   &__weekday {
     font-size: 11px;
-    font-weight: 650;
+    font-weight: 600;
     line-height: 26px;
     color: var(--mc-text-dim);
   }
@@ -246,7 +244,7 @@
     transition: box-shadow 0.15s, transform 0.1s;
 
     &:hover {
-      box-shadow: 0 0 0 1px var(--glass-line-strong), 0 8px 20px -14px rgba(20, 26, 60, 0.45);
+      box-shadow: 0 0 0 1px var(--glass-line-strong);
     }
   }
 
@@ -269,7 +267,7 @@
     align-items: center;
     gap: 5px;
     font-size: 13.5px;
-    font-weight: 650;
+    font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -307,7 +305,7 @@
   }
 }
 
-// An initial on a soft per-person tint, readable in both themes.
+// An ink initial on the person's tile (`tileOf`), the same in both themes.
 .avatar {
   width: 28px;
   height: 28px;
@@ -316,15 +314,9 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: hsl(var(--hue) 80% 90%);
-  color: hsl(var(--hue) 55% 28%);
+  color: #131215;
   font-size: 12px;
-  font-weight: 750;
-
-  :global([data-theme="dark"]) & {
-    background: hsl(var(--hue) 40% 26%);
-    color: hsl(var(--hue) 80% 86%);
-  }
+  font-weight: 700;
 }
 
 .you {

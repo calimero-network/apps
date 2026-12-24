@@ -61,6 +61,13 @@ export interface MessageView {
   parentMessageId: string | null;
 }
 
+/** The app type `MyFeed`. */
+export interface MyFeed {
+  feed: string;
+  code: string;
+  until: string;
+}
+
 /** The app type `Role`. */
 export type Role =
   | 'User'
@@ -113,6 +120,13 @@ export interface InitArgs {
   contextType?: ContextType | null;
   description?: string | null;
   creatorUsername?: string | null;
+}
+
+/** The arguments of `connectFeed`. */
+export interface ConnectFeedArgs {
+  feed: string;
+  code: string;
+  team?: string | null;
 }
 
 /** The arguments of `deleteDraft`. */
@@ -447,16 +461,22 @@ export interface AppBytesTransport extends AppCallTransport {
 
 /** The app's methods: what `MeroChatClient` implements, for a test double to stand in for it. */
 export interface MeroChatApi {
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<null>;
   /** call `deleteDraft`. */
   deleteDraft(args: DeleteDraftArgs, options?: CallOptions): Promise<null>;
   /** call `deleteMessage`. */
   deleteMessage(args: DeleteMessageArgs, options?: CallOptions): Promise<string>;
   /** call `discardUpload`. */
   discardUpload(args: DiscardUploadArgs, options?: CallOptions): Promise<boolean>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<null>;
   /** view `downloadFile`; answers a stream, verified as it arrives. */
   downloadFile(args: DownloadFileArgs, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
   /** call `editMessage`. */
   editMessage(args: EditMessageArgs, options?: CallOptions): Promise<MessageView>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<null>;
   /** view `getChannelInfo`. */
   getChannelInfo(args: GetChannelInfoArgs, options?: ViewOptions): Promise<ContextInfo>;
   /** view `getDraft`. */
@@ -487,6 +507,8 @@ export interface MeroChatApi {
   markMessagesAsRead(args: MarkMessagesAsReadArgs, options?: ViewOptions): Promise<string>;
   /** view `messagePosition`. */
   messagePosition(args: MessagePositionArgs, options?: ViewOptions): Promise<string | null>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** call `revokeShares`. */
   revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<null>;
   /** call `saveDraft`. */
@@ -520,14 +542,20 @@ export interface MeroChatApi {
  * index or events.
  */
 export interface MeroChatRawApi {
+  /** call `connectFeed`. */
+  connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteDraft`. */
   deleteDraft(args: DeleteDraftArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteMessage`. */
   deleteMessage(args: DeleteMessageArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `discardUpload`. */
   discardUpload(args: DiscardUploadArgs, options?: CallOptions): Promise<CallAnswer<boolean>>;
+  /** call `disconnectFeed`. */
+  disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `editMessage`. */
   editMessage(args: EditMessageArgs, options?: CallOptions): Promise<CallAnswer<MessageView>>;
+  /** call `feedClosed`. */
+  feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getChannelInfo`. */
   getChannelInfo(args: GetChannelInfoArgs, options?: ViewOptions): Promise<ViewAnswer<ContextInfo>>;
   /** view `getDraft`. */
@@ -556,6 +584,8 @@ export interface MeroChatRawApi {
   markMessagesAsRead(args: MarkMessagesAsReadArgs, options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** view `messagePosition`. */
   messagePosition(args: MessagePositionArgs, options?: ViewOptions): Promise<ViewAnswer<string | null>>;
+  /** view `myFeed`. */
+  myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** call `revokeShares`. */
   revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `saveDraft`. */
@@ -599,10 +629,13 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
     this.#app = app;
     this.#after = options.after;
     this.raw = {
+      connectFeed: (args, options = {}) => this.#call<null>('connectFeed', args, options),
       deleteDraft: (args, options = {}) => this.#call<null>('deleteDraft', args, options),
       deleteMessage: (args, options = {}) => this.#call<string>('deleteMessage', args, options),
       discardUpload: (args, options = {}) => this.#call<boolean>('discardUpload', args, options),
+      disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
       editMessage: (args, options = {}) => this.#call<MessageView>('editMessage', args, options),
+      feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getChannelInfo: (args, options = {}) => this.#view<ContextInfo>('getChannelInfo', args, options),
       getDraft: (args, options = {}) => this.#view<string>('getDraft', args, options),
       getInfo: (options = {}) => this.#view<ContextInfo>('getInfo', {}, options),
@@ -617,6 +650,7 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
       markAsRead: (args, options = {}) => this.#call<string>('markAsRead', args, options),
       markMessagesAsRead: (args, options = {}) => this.#view<string>('markMessagesAsRead', args, options),
       messagePosition: (args, options = {}) => this.#view<string | null>('messagePosition', args, options),
+      myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       revokeShares: (args, options = {}) => this.#call<null>('revokeShares', args, options),
       saveDraft: (args, options = {}) => this.#call<null>('saveDraft', args, options),
       searchMessages: (args, options = {}) => this.#view<SearchPage>('searchMessages', args, options),
@@ -686,6 +720,11 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
     }
   }
 
+  /** call `connectFeed`. */
+  async connectFeed(args: ConnectFeedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('connectFeed', args, options)).result;
+  }
+
   /** call `deleteDraft`. */
   async deleteDraft(args: DeleteDraftArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('deleteDraft', args, options)).result;
@@ -701,6 +740,11 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#call<boolean>('discardUpload', args, options)).result;
   }
 
+  /** call `disconnectFeed`. */
+  async disconnectFeed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('disconnectFeed', {}, options)).result;
+  }
+
   /** view `downloadFile`; answers a stream, verified as it arrives. */
   downloadFile(this: MeroChatClient<AppBytesTransport>, args: DownloadFileArgs, options: StreamOptions = {}): AsyncGenerator<Uint8Array, StreamedView> {
     return this.#stream('downloadFile', args, options);
@@ -708,6 +752,11 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
   /** call `editMessage`. */
   async editMessage(args: EditMessageArgs, options: CallOptions = {}): Promise<MessageView> {
     return (await this.#call<MessageView>('editMessage', args, options)).result;
+  }
+
+  /** call `feedClosed`. */
+  async feedClosed(options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('feedClosed', {}, options)).result;
   }
 
   /** view `getChannelInfo`. */
@@ -782,6 +831,11 @@ export class MeroChatClient<T extends AppCallTransport = AppTransport> implement
   /** view `messagePosition`. */
   async messagePosition(args: MessagePositionArgs, options: ViewOptions = {}): Promise<string | null> {
     return (await this.#view<string | null>('messagePosition', args, options)).result;
+  }
+
+  /** view `myFeed`. */
+  async myFeed(options: ViewOptions = {}): Promise<MyFeed | null> {
+    return (await this.#view<MyFeed | null>('myFeed', {}, options)).result;
   }
 
   /** call `revokeShares`. */

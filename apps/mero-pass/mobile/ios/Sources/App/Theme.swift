@@ -2,34 +2,33 @@ import PassCore
 import SwiftUI
 import UIKit
 
-/// Calimero light: lime accent fills with ink text on them, near-black ink,
+/// The brand book: blue fills with white on them, near-black ink,
 /// white and very light grey surfaces, hairline borders. Android `Theme.kt`
 /// holds the same values.
 enum Palette {
-    static let lime = Color(hex: 0xA5FF11)
-    static let limeSoft = Color(hex: 0xEEFFD1)
-    static let ink = Color(hex: 0x0B0B0C)
-    static let inkSoft = Color(hex: 0x3C4049)
-    static let muted = Color(hex: 0x6B7080)
-    static let ground = Color(hex: 0xF5F6F8)
-    static let surface = Color.white
-    static let sunken = Color(hex: 0xF0F1F4)
-    static let hairline = Color(hex: 0xE3E5EA)
-    static let danger = Color(hex: 0xC2214E)
-    static let dangerSoft = Color(hex: 0xFFE7EC)
-    static let warn = Color(hex: 0x8A5A00)
-    static let warnSoft = Color(hex: 0xFFF4D6)
-    static let good = Color(hex: 0x1E7A3C)
+    static let accent = Brand.accent
+    static let onAccent = Brand.onAccent
+    static let accentText = Brand.accentText
+    static let accentSoft = Brand.accentSoft
+    static let ink = Brand.ink
+    static let inkSoft = Brand.body
+    static let muted = Brand.muted
+    static let ground = Brand.paper
+    static let surface = Brand.card
+    static let sunken = Brand.surface
+    static let hairline = Brand.line
+    static let danger = Brand.danger
+    static let dangerSoft = Brand.dangerSoft
+    static let warn = Brand.warning
+    static let warnSoft = Brand.warningSoft
+    static let good = Brand.success
 
-    /// A tile's background and ink from a stable hue (``ItemView/hue(_:)``).
-    static func tile(_ name: String) -> (Color, Color) {
-        let hue = Double(ItemView.hue(name)) / 360
-        return (Color(hue: hue, saturation: 0.32, brightness: 0.97), Color(hue: hue, saturation: 0.85, brightness: 0.38))
-    }
+    /// A tile's colour, the same one for the same name. White sits on all of them.
+    static func tile(_ name: String) -> Color { Brand.tone(name) }
 
     /// Strength meter colour for a 0–4 score.
     static func strength(_ score: Int) -> Color {
-        score <= 1 ? danger : score == 2 ? Color(hex: 0xC27C0E) : good
+        score <= 1 ? danger : score == 2 ? warn : good
     }
 }
 
@@ -43,7 +42,7 @@ extension Color {
 
 enum Typeface {
     /// The web app ships no display face of its own, so headings are the system face, semibold.
-    static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold) }
+    static func display(_ size: CGFloat) -> Font { .brand(size, .semibold) }
 }
 
 enum Haptics {
@@ -54,18 +53,18 @@ enum Haptics {
 
 // MARK: - Buttons
 
-/// Lime fill, ink text: the one primary action on a screen.
+/// Blue fill, white text: the one primary action on a screen.
 struct PrimaryButtonStyle: ButtonStyle {
     var compact = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: compact ? 15 : 17, weight: .semibold))
-            .foregroundStyle(Palette.ink)
+            .font(.brand(compact ? 15 : 17, .semibold))
+            .foregroundStyle(Palette.onAccent)
             .padding(.horizontal, compact ? 16 : 20)
             .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? 34 : 50)
-            .background(Capsule().fill(Palette.lime))
+            .background(RoundedRectangle(cornerRadius: Brand.controlRadius, style: .continuous).fill(Palette.accent))
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
     }
 }
@@ -77,12 +76,12 @@ struct SecondaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: compact ? 15 : 17, weight: .semibold))
+            .font(.brand(compact ? 15 : 17, .semibold))
             .foregroundStyle(destructive ? Palette.danger : Palette.ink)
             .padding(.horizontal, compact ? 16 : 20)
             .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? 34 : 50)
-            .background(Capsule().fill(Palette.surface))
-            .overlay(Capsule().stroke(Palette.hairline, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Brand.controlRadius, style: .continuous).fill(Palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: Brand.controlRadius, style: .continuous).stroke(Palette.hairline, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
@@ -98,14 +97,14 @@ struct Tile: View {
     var body: some View {
         let tone = Palette.tile(name)
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(tone.0)
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(tone)
             if let symbol {
                 Image(systemName: symbol).font(.system(size: size * 0.42, weight: .semibold))
             } else {
-                Text(ItemView.monogram(name)).font(.system(size: size * 0.42, weight: .bold))
+                Text(ItemView.monogram(name)).font(.brand(size * 0.42, .bold))
             }
         }
-        .foregroundStyle(tone.1)
+        .foregroundStyle(Palette.onAccent)
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
@@ -134,9 +133,9 @@ struct EmptyState: View {
                 .font(.system(size: 28, weight: .regular))
                 .foregroundStyle(Palette.ink)
                 .frame(width: 64, height: 64)
-                .background(Circle().fill(Palette.limeSoft))
+                .background(Circle().fill(Palette.accentSoft))
             Text(title).font(Typeface.display(20)).foregroundStyle(Palette.ink).multilineTextAlignment(.center)
-            Text(message).font(.system(size: 15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+            Text(message).font(.brand(15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
             if let action {
                 Button(action.title, action: action.run).buttonStyle(PrimaryButtonStyle(compact: true)).padding(.top, 4)
             }
@@ -158,7 +157,7 @@ struct ErrorState: View {
                 .frame(width: 60, height: 60)
                 .background(Circle().fill(Palette.dangerSoft))
             Text("Couldn't load this").font(Typeface.display(19)).foregroundStyle(Palette.ink)
-            Text(message).font(.system(size: 15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+            Text(message).font(.brand(15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
             Button("Try again", action: retry).buttonStyle(SecondaryButtonStyle(compact: true))
         }
         .padding(32)
@@ -180,8 +179,8 @@ struct Banner: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: symbol).foregroundStyle(accent).padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
-                if let title { Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink) }
-                Text(text).font(.system(size: 14)).foregroundStyle(Palette.inkSoft)
+                if let title { Text(title).font(.brand(14, .semibold)).foregroundStyle(Palette.ink) }
+                Text(text).font(.brand(14)).foregroundStyle(Palette.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -194,7 +193,7 @@ struct Banner: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(background))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(background))
     }
 
     private var accent: Color {
@@ -209,7 +208,7 @@ struct Banner: View {
         switch tone {
         case .danger: return Palette.dangerSoft
         case .warn: return Palette.warnSoft
-        case .info: return Palette.limeSoft
+        case .info: return Palette.accentSoft
         }
     }
 }
@@ -255,8 +254,8 @@ struct CopyRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
-                Text(value).font(.system(size: 13, design: .monospaced)).foregroundStyle(Palette.ink)
+                Text(label).font(.brand(12, .medium)).foregroundStyle(Palette.muted)
+                Text(value).font(.brandMono(13)).foregroundStyle(Palette.ink)
                     .lineLimit(1).truncationMode(.middle)
             }
             Spacer()
@@ -274,18 +273,18 @@ struct CopyRow: View {
     }
 }
 
-/// A small pill: lime when strong, grey otherwise.
+/// A small pill: blue when strong, grey otherwise.
 struct Badge: View {
     let text: String
     var strong = false
 
     var body: some View {
         Text(text)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.brand(12, .semibold))
             .foregroundStyle(Palette.ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(strong ? Palette.lime : Palette.sunken))
+            .background(Capsule().fill(strong ? Palette.accentSoft : Palette.sunken))
     }
 }
 
@@ -295,7 +294,7 @@ struct SectionLabel: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 12, weight: .semibold))
+            .font(.brand(12, .semibold))
             .tracking(0.8)
             .foregroundStyle(Palette.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -314,16 +313,16 @@ struct SheetBar: View {
     var body: some View {
         HStack {
             Button(action == nil ? "Done" : "Cancel", action: cancel)
-                .font(.system(size: 16))
+                .font(.brand(16))
                 .foregroundStyle(Palette.ink)
                 .disabled(busy)
             Spacer()
-            Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+            Text(title).font(.brand(16, .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
             Spacer()
             if let action {
                 Button(action: act) {
                     if busy {
-                        ProgressView().tint(Palette.ink).frame(minWidth: 44)
+                        ProgressView().tint(Palette.onAccent).frame(minWidth: 44)
                     } else {
                         Text(action)
                     }
@@ -353,7 +352,7 @@ struct InputField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.muted)
+            Text(label).font(.brand(13, .medium)).foregroundStyle(Palette.muted)
             HStack(alignment: multiline ? .top : .center, spacing: 8) {
                 Group {
                     if multiline && (!secure || revealed) {
@@ -364,7 +363,7 @@ struct InputField: View {
                         TextField(placeholder, text: $text)
                     }
                 }
-                .font(.system(size: 16, design: monospaced || secure ? .monospaced : .default))
+                .font(monospaced || secure ? .brandMono(16) : .brand(16))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 if secure {
@@ -377,7 +376,7 @@ struct InputField: View {
                 }
             }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.sunken))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.sunken))
         }
     }
 }
@@ -393,8 +392,8 @@ extension View {
 }
 
 extension CloudStyle {
-    /// The sign-in and approvals views in Hyperfeed Pass' colours.
+    /// The sign-in and approvals views in Calimero Pass' colours.
     static let app = CloudStyle(
-        ink: Palette.ink, muted: Palette.muted, accent: Palette.lime, onAccent: Palette.ink, danger: Palette.danger,
+        ink: Palette.ink, muted: Palette.muted, accent: Palette.accent, onAccent: Palette.onAccent, danger: Palette.danger,
         field: Palette.surface, hairline: Palette.hairline)
 }

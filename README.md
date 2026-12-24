@@ -1,6 +1,6 @@
 # Mero Apps
 
-**Thirty real apps on [Calimero](https://github.com/calimero-network/core), built so the host
+**Thirty-one real apps on [Calimero](https://github.com/calimero-network/core), built so the host
 can't read them.**
 
 Calimero is the confidential compute platform. It is your app's whole backend, and nobody operating
@@ -66,7 +66,7 @@ single atomic change with a single CI signal.
 
 ## Apps
 
-Thirty apps, each `apps/<name>/{logic,app}`, every one a component app (Calimero 1.0). **Package** is the registry id; the linked name is the
+Thirty-one apps, each `apps/<name>/{logic,app}`, every one a component app (Calimero 1.0). **Package** is the registry id; the linked name is the
 live deployment. Versions are owned by the registries, not by `Cargo.toml` — the release workflow
 increments them on publish, and the staging and production registries each number their own, so
 one app is routinely at a different version in each.
@@ -93,12 +93,13 @@ Start here. These exist to be read, not shipped.
 | [mero-calendar](apps/mero-calendar) | [↗](https://mero-calendar.vercel.app) | A component app (Calimero 1.0): shared team calendars whose events only their owner and invitees read, private events only their owner reads, and booking links for people with no account. | `com.calimero.mero-calendar` |
 | [mero-docs](apps/mero-docs) | [↗](https://mero-docs.vercel.app) | A component app (Calimero 1.0): a document workspace of folders (teams of an organization) and collaboratively edited rich-text documents (Fugue text), on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-drive-docs` |
 | [mero-crm](apps/mero-crm) | — | Sales CRM — drag-and-drop pipeline, deals, people, activities, stage automations, insights, and a local deal assistant (health score, next best step, email draft). A component app (Calimero 1.0): `calimero-sdk` tables, `merod local` in dev, mero-js `CalimeroClient` on Calimero Cloud. | `com.calimero.mero-crm` |
-| [mero-issue-tracker](apps/mero-issue-tracker) | [↗](https://mero-issue-tracker-app.vercel.app) | Issue board for a small engineering team, with a fix prompt for coding agents. A component app (Calimero 1.0): `calimero-sdk` tables, `merod local` in dev, mero-js `CalimeroClient` on Calimero Cloud. | `com.calimero.mero-issue-tracker` |
+| [mero-issue-tracker](apps/mero-issue-tracker) | [↗](https://mero-issue-tracker-app.vercel.app) | Issue tracker for any team: tasks, bugs and requests, with owners and due dates. A component app (Calimero 1.0): `calimero-sdk` tables, `merod local` in dev, mero-js `CalimeroClient` on Calimero Cloud. | `com.calimero.mero-issue-tracker` |
 | [mero-forum](apps/mero-forum) | [↗](https://mero-forum.vercel.app) | A component app (Calimero 1.0): threads, comments, votes and moderators in an app instance its organization's members share, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-forum` |
 | [mero-updates](apps/mero-updates) | — | Investor updates, two-way: categories, KPI deltas, asks answered in one click, investor Q&A and read receipts. A component app (Calimero 1.0): `calimero-sdk` tables, `merod local` in dev, mero-js `CalimeroClient` on Calimero Cloud. | `com.calimero.mero-updates` |
 | [mero-chat](apps/mero-chat) | — | A component app (Calimero 1.0): team chat with workspaces, public and private channels, threads, reactions and DMs, each channel an app instance its members reach, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.chat` |
 | [mero-standup](apps/mero-standup) | — | Async standups and a decision log for a small team: each member's own update per day (started from yesterday's), help on blockers, a weekly digest, and tagged write-once decisions superseded rather than edited. A component app (Calimero 1.0) on `calimero-sdk`: v1's storage-tier write rules as method checks, tables with indexes and counts; frontend on mero-js `CalimeroClient`. | `com.calimero.mero-standup` |
-| [mero-forms](apps/mero-forms) | — | A component app (Calimero 1.0): forms with typed questions the contract checks, responses with a summary and CSV, filled in by hand, through a public link or by a website's API key that can answer one form; any response goes on to [Mero CRM](apps/mero-crm) as a contact and a deal. | `com.calimero.mero-forms` |
+| [mero-forms](apps/mero-forms) | — | A component app (Calimero 1.0): forms with typed questions the contract checks, responses with a summary and CSV, filled in by hand, through a public link or by a website's API key that can answer one form; responses become contacts and deals in [Calimero CRM](apps/mero-crm) as they arrive. | `com.calimero.mero-forms` |
+| [mero-support](apps/mero-support) | — | A confidential help desk for a website, in the style of Intercom or Zendesk: a chat widget (anonymous visitors through a public link, files up to 10 MB in pieces, a help center that suggests articles while the customer writes) and an agent console served from the package (live inbox, internal notes, suggested answers from the knowledge base, presence between agents, business hours, identity verification, reports). A component app (Calimero 1.0) on `calimero-sdk`, with its own word index for search; frontend on mero-js `CalimeroClient`. | `com.calimero.mero-support` |
 | [mero-tag](apps/mero-tag) | — | Live location sharing for an organization, a native iOS app (SwiftUI + MapKit) on the Swift SDK: trackers, sharing, groups and geofences in a component app (Calimero 1.0); `app/` is only the sign-in, approval and consent page the cluster serves for it. | `com.calimero.mero-tag` |
 
 ### Secrets, documents & governance

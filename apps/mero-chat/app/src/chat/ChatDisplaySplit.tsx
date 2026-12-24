@@ -22,7 +22,6 @@ import { scrollbarStyles } from "../styles/scrollbar";
 import { log } from "../utils/logger";
 import { ChannelRoleContext } from "./ChannelRoleContext";
 import { useMyChannelRole } from "../hooks/useMyChannelRole";
-import RevokeAllLinks from "./RevokeAllLinks";
 import { isSelfSender } from "../utils/selfIdentity";
 import {
   getMessengerDisplayName,
@@ -96,7 +95,7 @@ const PermalinkBanner = styled.div`
   align-items: center;
   gap: 12px;
   padding: 6px 14px;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background-color: var(--glass-surface-solid);
   border: 1px solid var(--glass-line);
   color: var(--glass-ink);
@@ -441,9 +440,6 @@ const ChatDisplaySplit = memo(function ChatDisplaySplit({
                 Jump to present
               </PermalinkBannerButton>
             </PermalinkBanner>
-          )}
-          {myChannelRole === "Admin" && !isThread && (
-            <RevokeAllLinks contextId={resolvedContextId} role={myChannelRole} />
           )}
           {openThread && isThread && (
             <ThreadHeader

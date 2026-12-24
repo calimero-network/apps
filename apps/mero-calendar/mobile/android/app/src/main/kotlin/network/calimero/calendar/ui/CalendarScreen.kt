@@ -254,7 +254,7 @@ private fun ModePicker(
                 icon = {},
                 colors =
                     SegmentedButtonDefaults.colors(
-                        activeContainerColor = Tokens.lime,
+                        activeContainerColor = Tokens.accentSoft,
                         activeContentColor = Tokens.ink,
                         activeBorderColor = Tokens.line,
                         inactiveContainerColor = Tokens.surface,
@@ -308,7 +308,7 @@ private fun PeriodHeader(
             color = Tokens.ink,
             modifier =
                 Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(Tokens.surface)
                     .clickable(onClick = onToday)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -394,20 +394,20 @@ private fun MonthCell(
     Column(
         modifier
             .aspectRatio(0.9f)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         val bg =
             when {
-                isSelected -> Tokens.lime
-                isToday -> Tokens.ink
+                isSelected -> Tokens.accent
+                isToday -> Tokens.accentSoft
                 else -> Color.Transparent
             }
         val fg =
             when {
-                isToday && !isSelected -> Color.White
+                isSelected -> Tokens.onAccent
                 !inMonth -> Tokens.faint
                 else -> Tokens.ink
             }
@@ -491,7 +491,7 @@ private fun AgendaView(
                                     .background(Tokens.danger)
                                     .padding(end = 20.dp),
                                 contentAlignment = Alignment.CenterEnd,
-                            ) { Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = Color.White) }
+                            ) { Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = Brand.onInk) }
                         },
                     ) { EventRow(event, ownerName(event), onClick = { onEvent(event) }) }
                 } else {

@@ -875,7 +875,9 @@ fn a_comment_and_its_thread() {
     // Both replies posted "at once" survive, in time order.
     reply(&mut t, "owner", "c1", "r2", 60);
     reply(&mut t, "bob", "c1", "r1", 50);
-    reply(&mut t, "bob", "missing", "r3", 70);
+    let missing =
+        json!({ "commentId": "missing", "replyId": "r3", "content": "x", "createdAt": "70" });
+    assert_eq!(code(t.as_("bob").call("addReply", missing)), "Invalid");
     assert_eq!(
         view(&mut t, "cy", "getComments", json!({})),
         json!([{
@@ -1614,4 +1616,189 @@ fn board_keeps_a_bounded_number_of_live_links() {
     assert_eq!(code(share(&mut t, "owner", &f)), "Invalid");
     call(&mut t, "owner", "revokeShares", json!({}));
     shared(&mut t, "owner", &f);
+}
+
+// ── the person's Hyperfeed feed ──────────────────────────────────────────────
+
+/// What was sent since the last look, as `(feed, method, input or args)`.
+fn sent(t: &mut TestApp) -> Vec<(String, String, Value)> {
+    t.take_xcalls()
+        .into_iter()
+        .map(|x| {
+            let args = x.args.get("input").cloned().unwrap_or(x.args);
+            (x.app, x.method, args)
+        })
+        .collect()
+}
+
+/// The notes sent since the last look, as `(feed, title)`.
+fn notes(t: &mut TestApp) -> Vec<(String, String)> {
+    sent(t)
+        .into_iter()
+        .map(|(feed, _, note)| (feed, note["title"].as_str().expect("a title").to_owned()))
+        .collect()
+}
+
+fn told(who: &str, title: &str) -> (String, String) {
+    (format!("feed-{who}"), title.to_owned())
+}
+
+fn connect(t: &mut TestApp, who: &str, name: &str) {
+    let feed = format!("feed-{who}");
+    let args = json!({ "feed": feed, "code": "c", "name": name, "team": null });
+    call(t, who, "connectFeed", args);
+    let hello = sent(t);
+    assert_eq!(
+        (hello[0].0.as_str(), hello[0].1.as_str()),
+        (feed.as_str(), "connectApp")
+    );
+}
+
+/// The board of `app()`, with `bob` and `cy` as editors and a feed for each of the three.
+fn connected_board() -> TestApp {
+    let mut t = app();
+    for who in ["bob", "cy"] {
+        call(&mut t, "owner", "grantEditor", json!({ "member": who }));
+    }
+    for who in ["owner", "bob", "cy"] {
+        connect(&mut t, who, "Landing page");
+    }
+    t
+}
+
+#[test]
+fn a_comment_reaches_the_owner_and_a_reply_whoever_is_in_the_thread() {
+    let mut t = connected_board();
+    comment(&mut t, "bob", "c1");
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "only the owner's feed: {got:?}");
+    assert_eq!(got[0].0, "feed-owner");
+    let note = &got[0].2;
+    assert_eq!(note["title"], "Commented on Landing page");
+    assert_eq!(note["body"], "Bigger logo?");
+    assert_eq!(
+        (&note["event"], &note["item_type"], &note["needs_you"]),
+        (&json!("CommentAdded"), &json!("message"), &json!(true))
+    );
+    let fields: Value = serde_json::from_str(note["fields"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        fields,
+        json!({
+            "from_id": "bob", "text": "Bigger logo?", "where": "Landing page", "is_dm": false,
+            "comment_id": "c1",
+        })
+    );
+
+    comment(&mut t, "owner", "c2");
+    assert!(notes(&mut t).is_empty(), "nobody hears their own comment");
+
+    reply(&mut t, "cy", "c1", "r1", 50);
+    assert_eq!(notes(&mut t), [told("bob", "Replied to your comment")]);
+    reply(&mut t, "bob", "c1", "r2", 60);
+    reply(&mut t, "bob", "c1", "r3", 70);
+    let also = told("cy", "Replied to a comment you replied to");
+    assert_eq!(notes(&mut t), [also.clone(), also.clone()]);
+    // Once each, however often they wrote.
+    reply(&mut t, "owner", "c1", "r4", 80);
+    assert_eq!(
+        notes(&mut t),
+        [told("bob", "Replied to your comment"), also]
+    );
+
+    t.remove_member("cy");
+    reply(&mut t, "owner", "c1", "r5", 90);
+    assert_eq!(notes(&mut t), [told("bob", "Replied to your comment")]);
+}
+
+#[test]
+fn an_answer_from_the_feed_is_a_reply_on_the_comment() {
+    let mut t = connected_board();
+    comment(&mut t, "bob", "c1");
+    let note = sent(&mut t).remove(0).2;
+    let answer: Value = serde_json::from_str(note["reply_call"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        answer,
+        json!({ "method": "add_reply", "args": { "comment_id": "c1", "content": "=answer" } })
+    );
+
+    // As the feed fills it in, twice: two replies, in the order they came.
+    for text in ["Yes", "Tomorrow"] {
+        t.advance(1);
+        let args = json!({ "commentId": answer["args"]["comment_id"], "content": text });
+        t.deliver_for("feed-owner", "owner", "addReply", args)
+            .unwrap();
+    }
+    let thread = view(&mut t, "cy", "getComments", json!({}))[0]["replies"].clone();
+    let said: Vec<_> = thread
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["author"].as_str().unwrap(),
+                r["content"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(said, [("owner", "Yes"), ("owner", "Tomorrow")]);
+    assert_eq!(thread[0]["createdAt"], json!(common::T0 + 1));
+
+    // A comment that is gone says so, rather than losing the answer.
+    call(&mut t, "owner", "deleteComment", json!({ "id": "c1" }));
+    let late = json!({ "commentId": "c1", "content": "Too late" });
+    assert_eq!(
+        message(t.as_("owner").call("addReply", late)),
+        "this comment was deleted"
+    );
+}
+
+#[test]
+fn someone_who_may_no_longer_edit_is_told_and_offered_no_answer() {
+    let mut t = connected_board();
+    comment(&mut t, "bob", "c1");
+    call(&mut t, "owner", "revokeEditor", json!({ "member": "bob" }));
+    let _ = sent(&mut t);
+    reply(&mut t, "cy", "c1", "r1", 50);
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].2["reply_call"], "");
+}
+
+#[test]
+fn a_disconnected_or_closed_feed_is_sent_nothing_more() {
+    let mut t = connected_board();
+    t.deliver("feed-owner", "feedClosed", json!({})).unwrap();
+    assert_eq!(view(&mut t, "owner", "myFeed", json!({})), Value::Null);
+    comment(&mut t, "bob", "c1");
+    assert!(notes(&mut t).is_empty());
+
+    assert_eq!(view(&mut t, "bob", "myFeed", json!({}))["feed"], "feed-bob");
+    call(&mut t, "bob", "disconnectFeed", json!({}));
+    let bye = sent(&mut t);
+    assert_eq!(
+        (bye[0].0.as_str(), bye[0].1.as_str()),
+        ("feed-bob", "leaveFeed")
+    );
+    reply(&mut t, "cy", "c1", "r1", 50);
+    assert!(notes(&mut t).is_empty());
+}
+
+#[test]
+fn a_key_of_the_owners_cannot_redirect_the_owners_feed() {
+    let mut t = connected_board();
+    let elsewhere = json!({ "feed": "theirs", "code": "c", "name": "x", "team": null });
+    for (method, args) in [
+        ("connectFeed", elsewhere),
+        ("disconnectFeed", json!({})),
+        ("feedClosed", json!({})),
+    ] {
+        assert!(
+            t.api_key("k", "owner").call(method, args).is_err(),
+            "{method}"
+        );
+    }
+    assert_eq!(
+        view(&mut t, "owner", "myFeed", json!({}))["feed"],
+        "feed-owner"
+    );
 }

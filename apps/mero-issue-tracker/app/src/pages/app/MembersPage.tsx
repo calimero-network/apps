@@ -8,6 +8,7 @@ import {
 } from '@calimero-apps/members';
 import '@calimero-apps/members/members.css';
 import { ConsentNotStarted } from '@calimero-apps/connect';
+import { FeedSetting } from '@calimero-apps/passkey';
 import { PRODUCT_NAME } from '../../config';
 import { tokens as t } from '../../theme';
 import { truncateKey } from '../../utils/display';
@@ -55,7 +56,7 @@ import { useAppCtx } from './appContext';
  * in. So each row states its effective permissions, read back from the node.
  */
 export default function MembersPage(): React.ReactElement {
-  const { members, aliases, openInvite, ws } = useAppCtx();
+  const { members, aliases, openInvite, ws, feedApp } = useAppCtx();
   const roles = ws.roles;
   const selfAccount = ws.selfIdentity ?? '';
   const [showAliasModal, setShowAliasModal] = useState(false);
@@ -135,7 +136,7 @@ export default function MembersPage(): React.ReactElement {
 
   // The owner keeps the workspace (core refuses the owner's own removal);
   // anyone else may leave it. In an org that keeps its apps apart that is
-  // Hyperfeed Issue Tracker only, and the organization is offered once it was
+  // Calimero Issues only, and the organization is offered once it was
   // their last app.
   const canLeave = !!selfAccount && !!ws.activeNs && roles.orgRoles.get(selfAccount) !== 'owner';
   const leave = () => {
@@ -197,6 +198,7 @@ export default function MembersPage(): React.ReactElement {
           )}
         </div>
       </Head>
+      {feedApp && <FeedSetting appName="Issues" org={ws.activeNs || null} sources={feedApp.sources} methods={feedApp.methods} />}
 
       {defaultNeedsRepair && (
         <Notice data-testid="default-caps-notice">
@@ -204,7 +206,7 @@ export default function MembersPage(): React.ReactElement {
             <strong>New members join without permissions.</strong>
             <p>
               Anyone invited to this workspace will be able to open it but not add a
-              repository or invite anyone else. This happens when the permission
+              project or invite anyone else. This happens when the permission
               defaults could not be set when the workspace was created.
             </p>
           </div>
@@ -287,7 +289,7 @@ export default function MembersPage(): React.ReactElement {
                 {roles.canManageMembers && !isAdminRole(role) && (
                   <span className="toggles">
                     <CapToggle
-                      label="Add repos"
+                      label="Add projects"
                       bit={CAP.CAN_CREATE_CONTEXT}
                       effective={effective}
                       disabled={busyAccount === account}
@@ -398,13 +400,13 @@ const Head = styled.div`
   .sub { font-size: 13px; color: ${t.color.text2}; }
   .actions { margin-left: auto; display: flex; gap: 8px; }
   button {
-    font-family: inherit; border-radius: ${t.radiusPill}; font-size: 13px; font-weight: 600;
+    font-family: inherit; border-radius: ${t.radiusControl}; font-size: 13px; font-weight: 600;
     min-height: 38px; padding: 0 16px; border: 1px solid ${t.color.borderStrong}; cursor: pointer;
   }
   .secondary { background: ${t.color.raised}; color: ${t.color.text}; &:hover:not(:disabled) { background: ${t.color.hover}; } &:disabled { opacity: 0.5; cursor: default; } }
   .primary {
     background: ${t.color.accent}; color: ${t.color.onAccent}; border-color: transparent; font-weight: 650;
-    box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+    box-shadow: none;
     &:hover:not(:disabled) { background: ${t.color.accentHover}; }
     &:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
   }
@@ -420,7 +422,7 @@ const Notice = styled.div`
   .fix {
     margin-left: auto; flex: none; align-self: center; cursor: pointer;
     background: ${t.color.accent}; color: ${t.color.onAccent}; border: 1px solid transparent;
-    border-radius: ${t.radiusPill}; font-family: inherit; font-size: 13px; font-weight: 650; min-height: 36px; padding: 0 16px;
+    border-radius: ${t.radiusControl}; font-family: inherit; font-size: 13px; font-weight: 650; min-height: 36px; padding: 0 16px;
     &:disabled { opacity: 0.6; cursor: default; }
   }
 `;

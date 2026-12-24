@@ -7,8 +7,10 @@ import type { LensView } from "./hyperfeedTypes";
 import { clusterBackend, type FeedBackend } from "./backend";
 import type { BlobStore } from "./attachments";
 import { appKeyForPackage } from "./apps";
+import { allowReplies, connectedCalls, namesBeside, withNames } from "./connected";
 import { BUILT_IN, decodePayload, indexOf, toNotifications, type AppEvent, type RawEvent, type SourceContext } from "./collector";
 import { parseLens, type LensHost, type LensSpec } from "./lens/lens";
+import { sendsItself } from "./connected";
 import { clusterLensHosts } from "./lensHost";
 import { isHyperfeed, otherApps } from "./otherApps";
 import { signedIn } from "./newFeed";
@@ -119,7 +121,7 @@ export async function currentIndex(client: ClientRoutes<{ apps: "abi" | "view" }
  * contract keeps one copy per event key.
  */
 export function useNodeFeed(appId: string): NodeFeed {
-  const { session } = useSessionApi();
+  const { session, passkey } = useSessionApi();
   const live = signedIn(session);
   const client = live?.client ?? null;
   const account = live?.accountId ?? "";
@@ -142,8 +144,10 @@ export function useNodeFeed(appId: string): NodeFeed {
         return new Blob(chunks as BlobPart[]);
       },
     };
-    return clusterBackend(feed, otherApps(client), images);
-  }, [client, appId]);
+    const others = otherApps(client);
+    const call = connectedCalls(feed, others, (c) => allowReplies(client, appId, c, passkey));
+    return withNames(clusterBackend(feed, { ...others, call }, images), namesBeside(client, appId));
+  }, [client, appId, passkey]);
   const [nudge, setNudge] = useState(0);
 
   // The feed's own events: each one is a nudge to read the feed again. Live
@@ -222,6 +226,20 @@ export function useNodeFeed(appId: string): NodeFeed {
     [client, account],
   );
 
+  // A connected app sends its messages and assignments itself: recording them here too would double them.
+  const connected = useRef(new Set<string>());
+  useEffect(() => {
+    if (!client) return;
+    let on = true;
+    new HyperfeedClient(client, appId).connections().then(
+      (all) => on && (connected.current = new Set(all.map((c) => c.app_id))),
+      (e: unknown) => console.warn("[hyperfeed] could not read the connected apps", e),
+    );
+    return () => {
+      on = false;
+    };
+  }, [client, appId, nudge]);
+
   const recentEvents = useRef(new Map<string, (RawEvent & { contextId: string })[]>());
   const [watchError, setWatchError] = useState<string | null>(null);
 
@@ -263,6 +281,7 @@ export function useNodeFeed(appId: string): NodeFeed {
             // the cluster is worse than a missed notification. Never silently, though.
             void toNotifications(source, event, lens, hosts(source.contextId)).then((inputs) => {
               for (const input of inputs) {
+                if (sendsItself(source.appKey, input.event) && connected.current.has(source.contextId)) continue;
                 void backend
                   .recordNotification(input)
                   .catch((e: unknown) => console.warn("[hyperfeed] could not record a notification", input.key, e));

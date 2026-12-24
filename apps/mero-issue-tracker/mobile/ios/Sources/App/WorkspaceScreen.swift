@@ -1,7 +1,7 @@
 import IssueTrackerCore
 import SwiftUI
 
-/// Workspaces, the open workspace's repositories, invitations and the account.
+/// Workspaces, the open workspace's projects, invitations and the account.
 struct WorkspaceScreen: View {
     @ObservedObject var workspace: WorkspaceModel
     @ObservedObject var approvals: ApprovalsModel
@@ -15,7 +15,7 @@ struct WorkspaceScreen: View {
                 if !approvals.items.isEmpty || approvals.error != nil {
                     Section("Needs your approval") {
                         if let error = approvals.error {
-                            Text(error).font(.system(size: 14)).foregroundStyle(Theme.danger)
+                            Text(error).font(.brand(14)).foregroundStyle(Theme.danger)
                         }
                         ForEach(approvals.items) { item in
                             ApprovalRow(item: item, busy: approvals.approving == item.id, disabled: approvals.approving != nil) {
@@ -30,12 +30,12 @@ struct WorkspaceScreen: View {
                     Section {
                         HStack(spacing: 14) {
                             Text(String(WorkspaceModel.displayName(ns).prefix(1)).uppercased())
-                                .font(Theme.heading(20)).foregroundStyle(Theme.ink)
-                                .frame(width: 48, height: 48).background(Theme.lime, in: RoundedRectangle(cornerRadius: 14))
+                                .font(Theme.heading(20)).foregroundStyle(Theme.onAccent)
+                                .frame(width: 48, height: 48).background(Theme.accent, in: RoundedRectangle(cornerRadius: 14))
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(WorkspaceModel.displayName(ns)).font(Theme.heading(18)).foregroundStyle(Theme.ink)
                                 Text(ns.memberCount == 1 ? "1 member" : "\(ns.memberCount) members")
-                                    .font(.system(size: 13)).foregroundStyle(Theme.text3)
+                                    .font(.brand(13)).foregroundStyle(Theme.text3)
                             }
                         }
                         .padding(.vertical, 4)
@@ -43,9 +43,9 @@ struct WorkspaceScreen: View {
                             .accessibilityIdentifier("workspace.invite")
                     }
 
-                    Section("Repositories") {
+                    Section("Projects") {
                         if workspace.repos.isEmpty {
-                            Text(workspace.isSyncing ? "Syncing…" : "No repos yet").foregroundStyle(Theme.text3)
+                            Text(workspace.isSyncing ? "Syncing…" : "No projects yet").foregroundStyle(Theme.text3)
                         }
                         ForEach(workspace.repos) { repo in
                             Button { workspace.selectRepo(repo.id) } label: {
@@ -54,11 +54,11 @@ struct WorkspaceScreen: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(repo.name).foregroundStyle(Theme.ink)
                                             if !repo.url.isEmpty {
-                                                Text(repo.url).font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(1)
+                                                Text(repo.url).font(.brand(12)).foregroundStyle(Theme.text3).lineLimit(1)
                                             }
                                         }
                                     } icon: {
-                                        Image(systemName: "chevron.left.forwardslash.chevron.right")
+                                        Image(systemName: "folder")
                                     }
                                     Spacer()
                                     if repo.id == workspace.activeRepoId {
@@ -67,9 +67,9 @@ struct WorkspaceScreen: View {
                                 }
                             }
                         }
-                        Button { sheet = .addRepo } label: { Label("Add a repository", systemImage: "plus") }
+                        Button { sheet = .addRepo } label: { Label("Add a project", systemImage: "plus") }
                         if workspace.activeRepo != nil {
-                            Button { sheet = .repoURL } label: { Label("Repository URL", systemImage: "link") }
+                            Button { sheet = .repoURL } label: { Label("Project link", systemImage: "link") }
                         }
                     }
                 }
@@ -112,7 +112,7 @@ struct WorkspaceScreen: View {
                 await workspace.load()
                 if DemoMode.backend == nil { await approvals.load(orgs: orgIds) }
             }
-            .confirmationDialog("Sign out of Hyperfeed Issue Tracker?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            .confirmationDialog("Sign out of Calimero Issues?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                 Button("Sign out", role: .destructive, action: signOut)
             }
             .alert("Confirmation code", isPresented: showingCode, presenting: approvals.confirmationCode) { _ in
@@ -135,7 +135,7 @@ struct WorkspaceScreen: View {
     private var detailRows: [(String, String)] {
         var rows = [("Account", workspace.account), ("Cluster", workspace.hasRelay ? "Connected" : "Not connected")]
         if let id = workspace.activeWorkspaceId { rows.append(("Workspace (organization)", id)) }
-        if let id = workspace.activeRepoId { rows.append(("Repository (app instance)", id)) }
+        if let id = workspace.activeRepoId { rows.append(("Project (app instance)", id)) }
         return rows
     }
 }
@@ -153,17 +153,17 @@ private struct ApprovalRow: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 32, height: 32)
-                .background(Theme.lime.opacity(0.35), in: RoundedRectangle(cornerRadius: 9))
+                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
-                Text(item.detail).font(.system(size: 13)).foregroundStyle(Theme.text3)
+                Text(item.title).font(.brand(15, .semibold)).foregroundStyle(Theme.ink)
+                Text(item.detail).font(.brand(13)).foregroundStyle(Theme.text3)
             }
             Spacer(minLength: 0)
             Button {
                 Theme.haptic()
                 review()
             } label: {
-                if busy { ProgressView().tint(Theme.ink) } else { Text("Review") }
+                if busy { ProgressView().tint(Theme.onAccent) } else { Text("Review") }
             }
             .buttonStyle(PrimaryButtonStyle(fullWidth: false))
             .disabled(disabled)

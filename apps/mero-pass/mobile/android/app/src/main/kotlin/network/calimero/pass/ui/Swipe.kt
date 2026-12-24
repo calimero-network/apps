@@ -68,9 +68,9 @@ fun SwipeRow(
                     horizontalArrangement = if (leading) Arrangement.Start else Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(action.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(action.icon, contentDescription = null, tint = Brand.onInk, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(action.label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(action.label, color = Brand.onInk, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
             }
         },

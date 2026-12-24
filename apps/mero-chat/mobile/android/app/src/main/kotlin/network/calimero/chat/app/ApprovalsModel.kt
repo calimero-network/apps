@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import network.calimero.chat.data.describeChatError
 
 /**
- * What waits for the signed-in person's approval on a Calimero 1.0 cluster: a newer release of Mero
+ * What waits for the signed-in person's approval on a Calimero 1.0 cluster: a newer release of Calimero
  * Chat for one of their app instances, or a node release their org (or account) has to approve.
  * Approving opens the node's consent page in a Custom Tab; the app never approves by itself.
  * Before the page opens, [code] holds the request's confirmation code: the screen shows it, and the

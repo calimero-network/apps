@@ -71,7 +71,7 @@ const Overlay = styled.div`
 const Dialog = styled.div`
   ${dialogSurface}
   width: 100%; max-width: 340px; padding: 22px;
-  h3 { font-size: 17px; font-weight: 800; color: ${C.ink}; margin: 0 0 4px; }
+  h3 { font-size: 17px; font-weight: 700; color: ${C.ink}; margin: 0 0 4px; }
   .sub { font-size: 12.5px; color: ${C.muted}; margin: 0 0 12px; }
   > input { width: 100%; padding: 8px 10px; font-size: 13px; color: ${C.ink}; background: var(--glass-sunken); border: 1px solid var(--glass-line); border-radius: 8px; }
   .bulk { display: flex; gap: 12px; margin: 8px 0; }

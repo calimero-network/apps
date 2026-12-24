@@ -43,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -157,13 +156,13 @@ fun SecurityScreen(
                                 code,
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = Brand.mono,
                                 color = Palette.Ink,
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Palette.LimeSoft)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Palette.AccentSoft)
                                         .padding(14.dp),
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -216,7 +215,7 @@ fun SecurityScreen(
     }
     if (confirmSignOut) {
         ConfirmDialog(
-            "Sign out of Hyperfeed Pass?",
+            "Sign out of Calimero Pass?",
             "Forgetting this phone deletes its device key: next time it has to be approved again, or restored with your recovery key.",
             "Sign out and forget this phone",
             dismiss = { confirmSignOut = false },

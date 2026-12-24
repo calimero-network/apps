@@ -112,18 +112,22 @@ class IssuesModelTest {
             assertEquals("Your cluster took too long to answer. Try again.", m.state.value.notice)
         }
 
-    @Test fun `create sends the four sections`() =
+    @Test fun `create needs only a title`() =
         runTest {
             val fake = FakeTracker()
             val m = model(fake)
-            var draft = IssueDraft(title = "Crash")
-            assertFalse(draft.isValid)
-            draft = draft.copy(summary = " s ", impact = "i", repro = "r", resolution = "c", priority = "medium", labels = "ci, sync")
+            assertFalse(IssueDraft().isValid)
+            val draft =
+                IssueDraft(title = " Renew the lease ", assignee = "Ana", due = "2027-03-01", labels = "office, legal", repro = "typed while it was a bug")
             val id = m.create(draft)
             val made = fake.issue(id, ctx)!!
-            assertEquals("s", made.summary)
+            assertEquals("Renew the lease", made.title)
+            assertEquals("Task", made.kind)
             assertEquals("medium", made.priority)
-            assertEquals(listOf("ci", "sync"), made.labels)
+            assertEquals("Ana", made.assignee)
+            assertEquals("2027-03-01", made.due)
+            assertEquals("", made.repro)
+            assertEquals(listOf("legal", "office"), made.labels)
             assertEquals(
                 listOf(id),
                 m.state.value.issues

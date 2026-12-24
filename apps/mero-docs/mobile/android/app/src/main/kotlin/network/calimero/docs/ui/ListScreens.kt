@@ -107,7 +107,7 @@ fun WorkspacesScreen(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             LargeTopAppBar(
-                title = { Text("Hyperfeed Docs", fontWeight = FontWeight.SemiBold) },
+                title = { Text("Calimero Docs", fontWeight = FontWeight.SemiBold) },
                 actions = {
                     IconButton(onClick = { showAccount = true }) { Icon(Icons.Outlined.AccountCircle, contentDescription = "Account") }
                 },
@@ -137,7 +137,7 @@ fun WorkspacesScreen(
                             EmptyState(
                                 Icons.Outlined.Layers,
                                 "No workspaces yet",
-                                "Open an invitation link on this phone, or create a workspace in Hyperfeed Docs on the web. It shows up here.",
+                                "Open an invitation link on this phone, or create a workspace in Calimero Docs on the web. It shows up here.",
                             )
                         }
                     else -> {
@@ -174,8 +174,8 @@ private fun WorkspaceRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val color = DocsTheme.memberColor(workspace.id)
-        Box(Modifier.size(44.dp).background(color.copy(alpha = 0.14f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-            Text(DocsFormat.initials(workspace.name), style = DocsTheme.body(16, FontWeight.SemiBold, color))
+        Box(Modifier.size(44.dp).background(color, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+            Text(DocsFormat.initials(workspace.name), style = DocsTheme.body(16, FontWeight.SemiBold, DocsTheme.onAccent))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -230,7 +230,7 @@ private fun AccountSheet(
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Sign out of Hyperfeed Docs?") },
+            title = { Text("Sign out of Calimero Docs?") },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
@@ -324,7 +324,7 @@ fun WorkspaceScreen(
                             EmptyState(
                                 Icons.Outlined.Folder,
                                 "No folders yet",
-                                "Folders are created in Hyperfeed Docs on the web or desktop. Pull to refresh once one exists.",
+                                "Folders are created in Calimero Docs on the web or desktop. Pull to refresh once one exists.",
                             )
                         }
                     else -> {
@@ -342,7 +342,7 @@ fun WorkspaceScreen(
                         if (all.isEmpty()) {
                             item {
                                 Text(
-                                    "No documents yet. Documents are written in Hyperfeed Docs on the web or desktop.",
+                                    "No documents yet. Documents are written in Calimero Docs on the web or desktop.",
                                     style = DocsTheme.body(14, color = DocsTheme.muted),
                                     modifier = Modifier.padding(vertical = 8.dp),
                                 )
@@ -420,7 +420,7 @@ fun FolderScreen(
                         EmptyState(
                             Icons.Outlined.Description,
                             "No documents here",
-                            "Documents are written in Hyperfeed Docs on the web or desktop. Pull to refresh once one exists.",
+                            "Documents are written in Calimero Docs on the web or desktop. Pull to refresh once one exists.",
                         )
                     }
                 }
@@ -453,7 +453,7 @@ private fun SearchField(
             .padding(top = 4.dp, bottom = 8.dp)
             .fillMaxWidth()
             .height(44.dp)
-            .background(DocsTheme.sunken, RoundedCornerShape(12.dp))
+            .background(DocsTheme.sunken, RoundedCornerShape(8.dp))
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -522,7 +522,7 @@ private fun FolderRow(
             .card(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).background(DocsTheme.lime.copy(alpha = 0.35f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).background(DocsTheme.accentSoft, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
             Icon(
                 if (issue is FolderIssue.NoAccess) Icons.Outlined.Lock else Icons.Outlined.Folder,
                 contentDescription = null,
@@ -560,7 +560,7 @@ fun DocRowView(
             .card(14.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(Modifier.size(40.dp).background(DocsTheme.sunken, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).background(DocsTheme.sunken, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Description, contentDescription = null, tint = DocsTheme.ink2, modifier = Modifier.size(19.dp))
         }
         Spacer(Modifier.width(14.dp))
@@ -598,13 +598,13 @@ private fun SwipeToShare(
         modifier = Modifier.padding(vertical = 6.dp),
         backgroundContent = {
             Box(
-                Modifier.fillMaxSize().background(DocsTheme.ink, DocsTheme.cardShape).padding(horizontal = 20.dp),
+                Modifier.fillMaxSize().background(DocsTheme.accent, DocsTheme.cardShape).padding(horizontal = 20.dp),
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Share, contentDescription = null, tint = DocsTheme.lime, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Outlined.Share, contentDescription = null, tint = DocsTheme.onAccent, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Share", style = DocsTheme.body(15, FontWeight.SemiBold, DocsTheme.lime))
+                    Text("Share", style = DocsTheme.body(15, FontWeight.SemiBold, DocsTheme.onAccent))
                 }
             }
         },

@@ -471,24 +471,38 @@ export function fieldsOf(item: FeedItem): Record<string, unknown> {
   }
 }
 
+/**
+ * A typed row's time in ms: a number (seconds or milliseconds), its digits, or a
+ * date as an app writes one. 0 for words ("This sprint"), which no clock reads.
+ */
+export function timeOf(v: unknown): number {
+  if (typeof v === "string" && /^\d{4}-\d\d-\d\dT|GMT[+-]\d{4}/.test(v)) return Date.parse(v) || 0;
+  const n = typeof v === "string" && /^\d{10,}$/.test(v) ? Number(v) : v;
+  return typeof n === "number" && n > 0 ? (n < 1e12 ? n * 1000 : n) : 0;
+}
+
 /** The facts a typed card shows under its title, by type: label and value. */
 export function typedFacts(item: FeedItem): [string, string][] {
   const f = fieldsOf(item);
   const text = (k: string) => (typeof f[k] === "string" ? (f[k] as string) : typeof f[k] === "number" ? String(f[k]) : "");
+  const time = (k: string) => {
+    const at = timeOf(f[k]);
+    return at ? new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : text(k);
+  };
   const pick = (...pairs: [string, string][]) => pairs.filter(([, v]) => v);
   switch (item.item_type) {
     case "assignment":
-      return pick(["What", text("what")], ["Due", text("due")]);
+      return pick(["What", text("what")], ["Due", time("due")]);
     case "poll":
-      return pick(["Closes", text("closes_at")]);
+      return pick(["Closes", time("closes_at")]);
     case "invite":
-      return pick(["What", text("what")], ["When", text("when")], ["Where", text("where")]);
+      return pick(["What", text("what")], ["When", time("when")], ["Where", text("where")]);
     case "turn":
       return pick(["Game", text("game")], ["Last move", text("last_move")]);
     case "request":
       return pick(["Asks for", text("asks_for")]);
     case "change":
-      return pick(["What", text("what")]);
+      return pick(["What", text("what")], ["When", time("when")]);
     default:
       return [];
   }

@@ -1,4 +1,4 @@
-import "@calimero-apps/glass/glass.css";
+import "@calimero-apps/glass/calimero.css";
 // The passkey styles also carry the "new version available" card
 // (`watchUpgrades`), which shows on any page once signed in, not just /login.
 import "@calimero-apps/passkey/passkey.css";
@@ -17,6 +17,7 @@ import ErrorBoundary from "./components/ErrorBoundary.tsx";
 import { WebSocketProvider } from "./contexts/WebSocketContext.tsx";
 import { log } from "./utils/logger.ts";
 import { captureInvite } from "./utils/invitation.ts";
+import { captureFeedConnect } from "@calimero-apps/connect";
 import { bounceNativeConsent, captureNativeApproval, captureNativeSignIn } from "@calimero-apps/passkey/native";
 import { purgeLegacyIdentityDisplayNames } from "./utils/messengerName.ts";
 import { applyTheme, readStoredTheme } from "./theme/theme.ts";
@@ -40,6 +41,8 @@ const bounced = bounceNativeConsent(window.location, NATIVE_CONSENT_CALLBACK);
 // signed in yet, and the token has to survive the passkey sign-up. React
 // Router's <Navigate> would replace the URL before any component could read it.
 captureInvite();
+// Opened by Hyperfeed to connect a feed (`#connect-feed`), for the same reason.
+captureFeedConnect();
 
 // Opened by the iOS or Android app to sign in (`#native-sign-in&state=…&key=…`).
 captureNativeSignIn();

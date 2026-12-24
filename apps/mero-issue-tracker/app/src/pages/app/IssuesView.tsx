@@ -12,9 +12,10 @@ export default function IssuesView(): React.ReactElement {
   const { data, filters, aliases, searchQuery } = useAppCtx();
   const navigate = useNavigate();
 
-  // Priority and search have no server param - apply them client-side over
+  // Type, priority and search have no server param - apply them client-side over
   // the fetched set, search narrowing whatever the filters already selected.
   const issues = data.issues
+    .filter((i) => !filters.kind || i.kind === filters.kind)
     .filter((i) => !filters.priority || i.priority === filters.priority)
     .filter((i) => matchesQuery(i, searchQuery));
 

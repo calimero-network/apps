@@ -1,5 +1,5 @@
 /**
- * Hyperfeed Sign — the hero animation: a document being signed.
+ * Calimero Sign — the hero animation: a document being signed.
  *
  * HAND-OWNED: `pnpm landing:generate` wires this in but never rewrites it.
  *
@@ -220,7 +220,7 @@ export default function SignAnimation() {
           ['--t' as string]: '6s',
         }}
       >
-        ✓ Verified peer-to-peer
+        ✓ Signature verified
       </span>
     </div>
   );

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -67,7 +66,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -189,7 +187,7 @@ private fun SignedIn(
                             NavigationBarItemDefaults.colors(
                                 selectedIconColor = Palette.Ink,
                                 selectedTextColor = Palette.Ink,
-                                indicatorColor = Palette.Lime,
+                                indicatorColor = Palette.AccentSoft,
                                 unselectedIconColor = Palette.Muted,
                                 unselectedTextColor = Palette.Muted,
                             ),
@@ -201,7 +199,7 @@ private fun SignedIn(
     if (pasting) PasteInvitationSheet(dismiss = { pasting = false }) { vm.invitation.open(it) }
 }
 
-/** The front door: what Hyperfeed Sign is, and Calimero sign-in (a Cloud passkey, or a development node). */
+/** The front door: what Calimero Sign is, and Calimero sign-in (a Cloud passkey, or a development node). */
 @Composable
 private fun SignInScreen(
     vm: SignViewModel,
@@ -227,12 +225,9 @@ private fun SignInScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(32.dp))
-        Box(
-            Modifier.size(84.dp).clip(RoundedCornerShape(24.dp)).background(Palette.Lime),
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Outlined.Draw, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(38.dp)) }
+        BrandMark(84.dp)
         Spacer(Modifier.height(20.dp))
-        Text("Hyperfeed Sign", fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, color = Palette.Ink)
+        Text("Calimero Sign", fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 34.sp, color = Palette.Ink)
         Spacer(Modifier.height(10.dp))
         Text(
             "Review and sign agreements with the people who sign them. Documents live on your workspace's attested Calimero cluster.",
@@ -246,7 +241,7 @@ private fun SignInScreen(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Palette.LimeSoft)
+                    .background(Palette.AccentSoft)
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -317,7 +312,7 @@ private fun SignInField(
             placeholder = { Text(placeholder, color = Palette.Muted) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = keyboard, capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(8.dp),
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -347,7 +342,7 @@ private fun InvitationSheet(
             when (val s = stage) {
                 InvitationModel.Stage.Idle -> Unit
                 is InvitationModel.Stage.Confirm -> {
-                    IconCircle(Icons.Outlined.Drafts, Palette.LimeSoft)
+                    IconCircle(Icons.Outlined.Drafts, Palette.AccentSoft)
                     SheetTitle("Open “${s.title}”?")
                     SheetBody("You'll join its workspace and be registered as a signer of this agreement.")
                     PrimaryButton("Join and open", ::accept)
@@ -360,7 +355,7 @@ private fun InvitationSheet(
                     SheetBody("This can take up to a minute when no other signer is online.")
                 }
                 is InvitationModel.Stage.Joined -> {
-                    IconCircle(Icons.Filled.Check, Palette.Lime)
+                    IconCircle(Icons.Filled.Check, Palette.AccentSoft)
                     SheetTitle("You're in “${s.destination.agreement?.name ?: s.destination.workspaceName}”")
                     SheetBody(if (s.destination.agreement == null) "Its agreements appear in your inbox as they sync." else "Its documents are ready to review.")
                     PrimaryButton("Open", {
@@ -402,11 +397,11 @@ fun PasteInvitationSheet(
                 placeholder = { Text("https://links.calimero.network/…", color = Palette.Muted) },
                 textStyle =
                     androidx.compose.ui.text
-                        .TextStyle(fontFamily = FontFamily.Monospace, fontSize = 15.sp, color = Palette.Ink),
+                        .TextStyle(fontFamily = Brand.mono, fontSize = 15.sp, color = Palette.Ink),
                 minLines = 3,
                 maxLines = 6,
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(8.dp),
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Palette.Ink, unfocusedBorderColor = Palette.Hairline),
             )
             SecondaryButton("Paste from clipboard", { text = clipboard.getText()?.text.orEmpty() }, compact = true, icon = Icons.Outlined.ContentPaste)
@@ -467,7 +462,7 @@ fun AccountMenu(
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Sign out of Hyperfeed Sign?") },
+            title = { Text("Sign out of Calimero Sign?") },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false

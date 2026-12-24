@@ -30,12 +30,12 @@ function useDialog(ref: React.RefObject<HTMLDialogElement | null>, open: boolean
  * (create your account and join, join with a passkey, the two-prompt
  * sign-up) are the same wherever a visitor starts.
  */
-function SignInPanel({ titleId }: { titleId: string }) {
+export function SignInPanel({ titleId }: { titleId: string }) {
   const { api } = useSessionApi();
   return (
     <SharedSignInPanel
       api={api}
-      appName="Hyperfeed Forms"
+      appName="Calimero Forms"
       joining="the workspace"
       invited={invites.token() !== null}
       listing={LISTING}
@@ -74,7 +74,7 @@ export function SignInModal({ open, onClose }: { open: boolean; onClose: () => v
 
 const ACCEPT_LABELS = {
   title: "Join this workspace",
-  body: "You were invited to a workspace in Hyperfeed Forms. Join it to reach its forms.",
+  body: "You were invited to a workspace in Calimero Forms. Join it to reach its forms.",
   join: "Join the workspace",
 };
 
@@ -154,7 +154,7 @@ export function InvitationHost({ onJoined, children }: { onJoined: () => void; c
         passkey={signedIn.passkey()}
         token={invite.token}
         org={invite.org ?? undefined}
-        appName="Hyperfeed Forms"
+        appName="Calimero Forms"
         labels={ACCEPT_LABELS}
         onError={() => invites.drop()}
         onClose={() => {

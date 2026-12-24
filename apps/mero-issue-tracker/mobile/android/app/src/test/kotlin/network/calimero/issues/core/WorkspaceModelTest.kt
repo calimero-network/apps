@@ -25,7 +25,7 @@ class WorkspaceModelTest {
             val b = "2".repeat(64)
             fake.backend.organizations = listOf(Organization(a, "Alpha", "app"), Organization(b, "Beta", "app"))
             fake.backend.rootInstances = mapOf(b to listOf("ctx-1"))
-            fake.backend.contract.execute("ctx-1", "setRepoUrl", JsonObject(mapOf("url" to JsonPrimitive("https://github.com/acme/core"))))
+            fake.backend.contract.execute("ctx-1", "setLink", JsonObject(mapOf("url" to JsonPrimitive("https://github.com/acme/core"))))
             val store = MemoryTrackerStore().apply { activeWorkspace = b }
             val m = model(fake, store)
             m.load()
@@ -76,7 +76,7 @@ class WorkspaceModelTest {
                 model(FakeTracker()).addRepo(" ", "")
                 fail("expected a failure")
             } catch (e: TrackerException) {
-                assertEquals("Repo name is required", e.message)
+                assertEquals("Give the project a name.", e.message)
             }
         }
 

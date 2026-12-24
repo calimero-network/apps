@@ -60,7 +60,7 @@ fun MeroDocsApp(vm: DocsAppViewModel) {
             AlertDialog(
                 onDismissRequest = { vm.dismissInvitation() },
                 title = { Text("Join this workspace?") },
-                text = { Text("You were invited to a Hyperfeed Docs workspace. Its folders and documents appear here once you join.") },
+                text = { Text("You were invited to a Calimero Docs workspace. Its folders and documents appear here once you join.") },
                 confirmButton = {
                     TextButton(onClick = {
                         scope.launch {
@@ -207,7 +207,7 @@ fun Splash(
 ) {
     Box(Modifier.fillMaxSize().background(DocsTheme.ground), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            AppMark(52.dp)
+            BrandMark(52.dp)
             CircularProgressIndicator(color = DocsTheme.ink, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
             Text(text, style = DocsTheme.body(14, color = DocsTheme.muted))
             actions()

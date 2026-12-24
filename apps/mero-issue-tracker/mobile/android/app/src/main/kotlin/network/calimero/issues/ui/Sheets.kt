@@ -20,11 +20,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -33,6 +35,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,7 +50,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +66,9 @@ import network.calimero.issues.core.Tracker
 import network.calimero.issues.core.TrackerFormat
 import network.calimero.issues.core.TrackerInvitation
 import network.calimero.issues.core.WorkspaceModel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Sheet chrome: title bar with Cancel, a scrolling body, a pinned primary button. */
@@ -102,17 +107,92 @@ fun SheetScaffold(
 
 @Composable
 private fun SectionField(
-    n: Int,
     title: String,
     placeholder: String,
     value: String,
     onChange: (String) -> Unit,
-    mono: Boolean = false,
+    minLines: Int = 3,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Eyebrow(title, n)
-        Field(value, onChange, placeholder, singleLine = false, minLines = 3, mono = mono, textSize = if (mono) 14 else 15)
+        Eyebrow(title)
+        Field(value, onChange, placeholder, singleLine = false, minLines = minLines, textSize = 15)
     }
+}
+
+/** One choice out of a few, side by side. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Segments(
+    options: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { i, option ->
+            SegmentedButton(
+                selected = selected == option,
+                onClick = { onSelect(option) },
+                shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                colors = SegmentedButtonDefaults.colors(activeContainerColor = Palette.accentSoft, activeContentColor = Palette.ink),
+                icon = {},
+            ) { Text(option.replaceFirstChar { it.uppercase() }) }
+        }
+    }
+}
+
+/** A due date that can be left out. */
+@Composable
+private fun DueField(
+    due: String?,
+    onChange: (String?) -> Unit,
+) {
+    var picking by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Eyebrow("Due date")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { picking = true }) {
+                Text(due?.let(TrackerFormat::dayLabel) ?: "Choose a day", color = Palette.ink, fontWeight = FontWeight.SemiBold)
+            }
+            if (due != null) TextButton(onClick = { onChange(null) }) { Text("Clear", color = Palette.text2) }
+        }
+    }
+    if (picking) DueDialog(due, onDismiss = { picking = false }, onPick = onChange)
+}
+
+/** Pick a day, or none. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DueDialog(
+    due: String?,
+    onDismiss: () -> Unit,
+    onPick: (String?) -> Unit,
+) {
+    val start = due?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
+    // The picker counts days in UTC, whatever the device's time zone.
+    val picker = rememberDatePickerState(initialSelectedDateMillis = start.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                picker.selectedDateMillis?.let { ms ->
+                    onPick(
+                        Instant
+                            .ofEpochMilli(ms)
+                            .atZone(ZoneOffset.UTC)
+                            .toLocalDate()
+                            .toString(),
+                    )
+                }
+            }) { Text("Save", color = Palette.ink, fontWeight = FontWeight.SemiBold) }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                onDismiss()
+                onPick(null)
+            }) { Text("No due date", color = Palette.text2) }
+        },
+    ) { DatePicker(picker) }
 }
 
 @Composable
@@ -144,50 +224,49 @@ fun NewIssueSheet(
     }) {
         if (repoName != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Outlined.Code, contentDescription = null, tint = Palette.text2, modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.Folder, contentDescription = null, tint = Palette.text2, modifier = Modifier.size(16.dp))
                 Text(repoName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Palette.text2)
             }
         }
-        Field(draft.title, { draft = draft.copy(title = it) }, "Issue title", singleLine = false, textSize = 20, bold = true)
+        Segments(Tracker.kinds, draft.kind) { draft = draft.copy(kind = it) }
+        Field(draft.title, { draft = draft.copy(title = it) }, "Title", singleLine = false, textSize = 20, bold = true)
         SectionDraftFields(
-            SectionsDraft(draft.summary, draft.impact, draft.repro, draft.resolution),
+            draft.kind == Tracker.BUG,
+            SectionsDraft(draft.title, draft.summary, draft.impact, draft.repro, draft.resolution),
         ) { s -> draft = draft.copy(summary = s.summary, impact = s.impact, repro = s.repro, resolution = s.resolution) }
+        LabeledField("Assignee", draft.assignee, { draft = draft.copy(assignee = it) }, "Nobody yet")
+        DueField(draft.due) { draft = draft.copy(due = it) }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Eyebrow("Priority")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                Tracker.priorities.forEachIndexed { i, p ->
-                    SegmentedButton(
-                        selected = draft.priority == p,
-                        onClick = { draft = draft.copy(priority = p) },
-                        shape = SegmentedButtonDefaults.itemShape(i, Tracker.priorities.size),
-                        colors = SegmentedButtonDefaults.colors(activeContainerColor = Palette.lime, activeContentColor = Palette.ink),
-                        icon = {},
-                    ) { Text(p.replaceFirstChar { it.uppercase() }) }
-                }
-            }
+            Segments(Tracker.priorities, draft.priority) { draft = draft.copy(priority = it) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Eyebrow("Labels")
-            Field(draft.labels, { draft = draft.copy(labels = it) }, "sync, crdt…")
+            Field(draft.labels, { draft = draft.copy(labels = it) }, "design, urgent")
         }
-        Text("All four sections are required.", fontSize = 13.sp, color = Palette.text3)
+        Text("Only the title is needed. You can add the rest later.", fontSize = 13.sp, color = Palette.text3)
     }
 }
 
+/** What an issue can say. A bug also says how to reproduce it and who it affects. */
 @Composable
 private fun SectionDraftFields(
+    isBug: Boolean,
     draft: SectionsDraft,
     onChange: (SectionsDraft) -> Unit,
 ) {
-    SectionField(1, "Summary", "What is broken, in one paragraph", draft.summary, { onChange(draft.copy(summary = it)) })
-    SectionField(2, "Impact", "Who/what does it affect, why does severity matter", draft.impact, { onChange(draft.copy(impact = it)) })
-    SectionField(3, "Repro", "Numbered steps and/or paste logs", draft.repro, { onChange(draft.copy(repro = it)) }, mono = true)
-    SectionField(4, "Resolution criteria", "What does fixed mean? The agent will validate against this", draft.resolution, {
-        onChange(draft.copy(resolution = it))
-    })
+    val about = if (isBug) "What goes wrong, and what should happen instead" else "What it is about"
+    SectionField("Description", about, draft.summary, { onChange(draft.copy(summary = it)) })
+    if (isBug || draft.repro.isNotEmpty()) {
+        SectionField("Steps to reproduce", "What you did, step by step", draft.repro, { onChange(draft.copy(repro = it)) })
+    }
+    if (isBug || draft.impact.isNotEmpty()) {
+        SectionField("Who it affects", "Everyone signing in on a phone", draft.impact, { onChange(draft.copy(impact = it)) }, minLines = 1)
+    }
+    SectionField("Done when", "How you will know it is finished", draft.resolution, { onChange(draft.copy(resolution = it)) }, minLines = 1)
 }
 
-/** Edit the four sections (the contract keeps the title as filed). */
+/** Edit the title and what the issue says. */
 @Composable
 fun EditSectionsSheet(
     issue: IssueView,
@@ -206,7 +285,8 @@ fun EditSectionsSheet(
             if (failure == null) onDismiss() else error = failure
         }
     }) {
-        SectionDraftFields(draft) { draft = it }
+        LabeledField("Title", draft.title, { draft = draft.copy(title = it) }, "Title")
+        SectionDraftFields(issue.kind == Tracker.BUG, draft) { draft = it }
     }
 }
 
@@ -227,6 +307,7 @@ fun FilterSheet(
             }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(Palette.gutter), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 ChoiceRow("Status", listOf("" to "All statuses") + Tracker.statuses.map { it to it }, f.status) { issues.setFilters(f.copy(status = it)) }
+                ChoiceRow("Type", listOf("" to "All types") + Tracker.kinds.map { it to it }, f.kind) { issues.setFilters(f.copy(kind = it)) }
                 ChoiceRow("Priority", listOf("" to "All priorities") + Tracker.priorities.map { it to it.replaceFirstChar { c -> c.uppercase() } }, f.priority) {
                     issues.setFilters(f.copy(priority = it))
                 }
@@ -277,7 +358,7 @@ private fun Suggestions(
                 modifier =
                     Modifier
                         .clip(CircleShape)
-                        .background(if (value == selected) Palette.lime else Palette.sunken)
+                        .background(if (value == selected) Palette.accentSoft else Palette.sunken)
                         .clickable { onSelect(value) }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
             )
@@ -285,7 +366,7 @@ private fun Suggestions(
     }
 }
 
-/** One text field and a primary action: New workspace, Repository URL. */
+/** One text field and a primary action: New workspace, Project link. */
 @Composable
 fun NameSheet(
     title: String,
@@ -334,7 +415,7 @@ fun AddRepoSheet(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    SheetScaffold("Add a repository", "Add repository", name.isNotBlank(), busy, error, onDismiss, submit = {
+    SheetScaffold("Add a project", "Add project", name.isNotBlank(), busy, error, onDismiss, submit = {
         busy = true
         error = null
         scope.launch {
@@ -350,9 +431,9 @@ fun AddRepoSheet(
             busy = false
         }
     }) {
-        Text("Repos are tracked separately. Give it a name and its GitHub URL.", fontSize = 15.sp, color = Palette.text2)
-        LabeledField("Repo name", name, { name = it }, "e.g. core")
-        LabeledField("GitHub URL", url, { url = it }, "https://github.com/owner/repo", KeyboardType.Uri)
+        Text("Each project keeps its own issues and board.", fontSize = 15.sp, color = Palette.text2)
+        LabeledField("Name", name, { name = it }, "Website")
+        LabeledField("Link (optional)", url, { url = it }, "https://", KeyboardType.Uri)
     }
 }
 
@@ -376,13 +457,13 @@ fun InviteSheet(
                 Text("Invite to workspace", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink, modifier = Modifier.align(Alignment.Center))
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterEnd)) { Text("Done", color = Palette.ink) }
             }
-            Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Palette.lime.copy(alpha = 0.4f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(Palette.accentSoft), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.PersonAdd, contentDescription = null, tint = Palette.ink)
             }
             Text("Generate an invite link and share it with anyone you want to join this workspace.", fontSize = 15.sp, color = Palette.text2)
             val current = link
             if (current != null) {
-                Text(current, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Palette.text2, maxLines = 4, modifier = Modifier.card(12.dp))
+                Text(current, fontFamily = Brand.mono, fontSize = 12.sp, color = Palette.text2, maxLines = 4, modifier = Modifier.card(12.dp))
                 PrimaryButton("Share invite link", { onShare(current) }, icon = Icons.Outlined.Share)
                 SecondaryButton(if (copied) "Copied" else "Copy invite link", {
                     clipboard.setText(AnnotatedString(current))
@@ -431,8 +512,8 @@ fun JoinInvitationSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Box(Modifier.size(60.dp).clip(RoundedCornerShape(18.dp)).background(Palette.lime), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Group, contentDescription = null, tint = Palette.ink, modifier = Modifier.size(28.dp))
+            Box(Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)).background(Palette.accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Group, contentDescription = null, tint = Palette.onAccent, modifier = Modifier.size(28.dp))
             }
             if (invitation != null) {
                 Text(
@@ -443,7 +524,7 @@ fun JoinInvitationSheet(
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    "You were invited to a workspace on Hyperfeed Issue Tracker. Joining lets you see and triage its issues.",
+                    "You were invited to a workspace on Calimero Issues. Joining lets you see and triage its issues.",
                     fontSize = 15.sp,
                     color = Palette.text2,
                     textAlign = TextAlign.Center,

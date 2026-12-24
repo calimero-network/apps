@@ -97,7 +97,7 @@ export const Dialog = styled.div`
   max-height: calc(100vh - 40px); overflow-y: auto;
   padding: 30px 28px 24px;
   display: flex; flex-direction: column; gap: 10px;
-  h3 { font-size: 20px; font-weight: 800; letter-spacing: -0.5px; color: ${C.ink}; margin: 0; }
+  h3 { font-size: 20px; font-weight: 700; letter-spacing: -0.5px; color: ${C.ink}; margin: 0; }
 `;
 
 export const Close = styled.button`

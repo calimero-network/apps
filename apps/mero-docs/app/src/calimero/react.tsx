@@ -36,7 +36,7 @@ import {
 export type { GroupMember, Namespace } from './orgs';
 export type { SseEventData, SubscriptionEventData } from './live';
 
-interface Live {
+export interface Live {
   client: CalimeroClient;
   admin: OrgAdmin;
   events: EventHub;

@@ -58,7 +58,7 @@ const Box = styled.span<{ $dims: { box: number; font: number; radius: number }; 
   border-radius: ${({ $dims }) => $dims.radius}px;
   color: ${({ $key }) => ($key ? t.color.text2 : t.color.onSwatch)};
   background: ${({ $key }) => ($key ? t.color.raised2 : 'transparent')};
-  box-shadow: inset 0 0 0 1px rgba(14, 18, 34, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(19, 18, 21, 0.06);
   text-transform: ${({ $key }) => ($key ? 'none' : 'uppercase')};
   ${({ $key }) => ($key ? `font-family: ${t.font.mono}; font-size: 9.5px; letter-spacing: -0.02em;` : '')}
 `;

@@ -25,7 +25,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,10 +46,10 @@ fun ApprovalsCard(model: ApprovalsModel) {
     if (items.isEmpty() && message == null && code == null) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel("Needs your approval")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.Surface)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.Surface)) {
             items.forEachIndexed { index, item ->
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Palette.LimeSoft), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Palette.AccentSoft), contentAlignment = Alignment.Center) {
                         Icon(
                             if (item is ApprovalItem.Release) Icons.Outlined.VerifiedUser else Icons.Outlined.ArrowCircleUp,
                             contentDescription = null,
@@ -74,7 +73,7 @@ fun ApprovalsCard(model: ApprovalsModel) {
             code?.let {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Confirmation code", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Palette.Muted)
-                    Text(it, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, color = Palette.Ink)
+                    Text(it, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, fontFamily = Brand.mono, color = Palette.Ink)
                     Text("The approval page will show this code. Approve only if it shows the same code.", fontSize = 13.sp, color = Palette.Muted)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PrimaryButton("Open the page", { model.answerCode(true) }, Modifier.weight(1f), compact = true)

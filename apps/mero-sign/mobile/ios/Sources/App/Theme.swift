@@ -2,37 +2,30 @@ import SignCore
 import SwiftUI
 import UIKit
 
-/// Calimero light: lime accent fills with ink text on them, near-black ink,
+/// The brand book: blue fills with white on them, near-black ink,
 /// white and very light grey surfaces, hairline borders. Android `Theme.kt`
 /// holds the same values.
 enum Palette {
-    static let lime = Color(hex: 0xA5FF11)
-    static let limeSoft = Color(hex: 0xEEFFD1)
-    static let ink = Color(hex: 0x0B0B0C)
-    static let inkSoft = Color(hex: 0x3C4049)
-    static let muted = Color(hex: 0x6B7080)
-    static let ground = Color(hex: 0xF5F6F8)
-    static let surface = Color.white
-    static let sunken = Color(hex: 0xF0F1F4)
-    static let hairline = Color(hex: 0xE3E5EA)
-    static let danger = Color(hex: 0xC2214E)
-    static let dangerSoft = Color(hex: 0xFFE7EC)
+    static let accent = Brand.accent
+    static let onAccent = Brand.onAccent
+    static let accentText = Brand.accentText
+    static let accentSoft = Brand.accentSoft
+    static let ink = Brand.ink
+    static let inkSoft = Brand.body
+    static let muted = Brand.muted
+    static let ground = Brand.paper
+    static let surface = Brand.card
+    static let sunken = Brand.surface
+    static let hairline = Brand.line
+    static let danger = Brand.danger
+    static let dangerSoft = Brand.dangerSoft
     /// Waiting on somebody: the web's `--glass-wait-ink` on a soft amber.
-    static let wait = Color(hex: 0x6B4E00)
-    static let waitSoft = Color(hex: 0xFFF1C2)
+    static let wait = Brand.warning
+    static let waitSoft = Brand.warningSoft
     /// Done: the web's `--glass-good-ink` on a soft green.
-    static let good = Color(hex: 0x0B6B43)
-    static let goodSoft = Color(hex: 0xD9F5E6)
+    static let good = Brand.success
+    static let goodSoft = Brand.successSoft
 
-    /// Avatar tones, picked by ``SignFormat/tone(_:tones:)``: background, ink.
-    static let tones: [(Color, Color)] = [
-        (Color(hex: 0xE4F9C4), Color(hex: 0x2F5000)),
-        (Color(hex: 0xDDE7FF), Color(hex: 0x23408F)),
-        (Color(hex: 0xFFE4D1), Color(hex: 0x8A3B0B)),
-        (Color(hex: 0xF3DDFB), Color(hex: 0x6A1E86)),
-        (Color(hex: 0xD5F4EE), Color(hex: 0x0D5E50)),
-        (Color(hex: 0xFFF1C2), Color(hex: 0x6B4E00)),
-    ]
 }
 
 extension Color {
@@ -45,9 +38,9 @@ extension Color {
 
 enum Typeface {
     /// Headings: the system face, semibold. The web app ships no display face
-    /// of its own (it uses Figtree for everything), so there is none to bundle.
+    /// of its own, so there is none to bundle.
     static func display(_ size: CGFloat, bold: Bool = true) -> Font {
-        .system(size: size, weight: bold ? .semibold : .regular)
+        .brand(size, bold ? .semibold : .regular)
     }
 }
 
@@ -59,18 +52,18 @@ enum Haptics {
 
 // MARK: - Buttons
 
-/// Lime fill, ink text: the one primary action on a screen.
+/// Blue fill, white text: the one primary action on a screen.
 struct PrimaryButtonStyle: ButtonStyle {
     var compact = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: compact ? 15 : 17, weight: .semibold))
-            .foregroundStyle(Palette.ink)
+            .font(.brand(compact ? 15 : 17, .semibold))
+            .foregroundStyle(Palette.onAccent)
             .padding(.horizontal, compact ? 16 : 20)
             .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? 34 : 50)
-            .background(Capsule().fill(Palette.lime))
+            .background(RoundedRectangle(cornerRadius: Brand.controlRadius, style: .continuous).fill(Palette.accent))
             .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
     }
 }
@@ -81,12 +74,12 @@ struct SecondaryButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: compact ? 15 : 17, weight: .semibold))
+            .font(.brand(compact ? 15 : 17, .semibold))
             .foregroundStyle(Palette.ink)
             .padding(.horizontal, compact ? 16 : 20)
             .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? 34 : 50)
-            .background(Capsule().fill(Palette.surface))
-            .overlay(Capsule().stroke(Palette.hairline, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Brand.controlRadius, style: .continuous).fill(Palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: Brand.controlRadius, style: .continuous).stroke(Palette.hairline, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
@@ -102,21 +95,21 @@ struct Avatar: View {
     var symbol: String?
 
     var body: some View {
-        let tone = Palette.tones[SignFormat.tone(seed ?? label)]
+        let tone = Brand.tones[SignFormat.tone(seed ?? label)]
         ZStack {
             if square {
-                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(tone.0)
+                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous).fill(tone)
             } else {
-                Circle().fill(tone.0)
+                Circle().fill(tone)
             }
             if let symbol {
                 Image(systemName: symbol).font(.system(size: size * 0.42, weight: .semibold))
             } else {
                 Text(SignFormat.initials(label, id: seed ?? label))
-                    .font(.system(size: size * 0.38, weight: .bold))
+                    .font(.brand(size * 0.38, .bold))
             }
         }
-        .foregroundStyle(tone.1)
+        .foregroundStyle(Palette.onAccent)
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
@@ -145,11 +138,11 @@ struct EmptyState: View {
                 .font(.system(size: 30, weight: .regular))
                 .foregroundStyle(Palette.ink)
                 .frame(width: 64, height: 64)
-                .background(Circle().fill(Palette.limeSoft))
+                .background(Circle().fill(Palette.accentSoft))
             Text(title).font(Typeface.display(20))
                 .foregroundStyle(Palette.ink)
             Text(message)
-                .font(.system(size: 15))
+                .font(.brand(15))
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
             if let action {
@@ -175,7 +168,7 @@ struct ErrorState: View {
                 .frame(width: 60, height: 60)
                 .background(Circle().fill(Palette.dangerSoft))
             Text("Couldn't load this").font(Typeface.display(19)).foregroundStyle(Palette.ink)
-            Text(message).font(.system(size: 15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+            Text(message).font(.brand(15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
             Button("Try again", action: retry).buttonStyle(SecondaryButtonStyle(compact: true))
         }
         .padding(32)
@@ -191,7 +184,7 @@ struct NoticeBanner: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Palette.danger)
-            Text(text).font(.system(size: 14)).foregroundStyle(Palette.ink)
+            Text(text).font(.brand(14)).foregroundStyle(Palette.ink)
             Spacer(minLength: 0)
             Button(action: dismiss) {
                 Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.muted)
@@ -199,7 +192,7 @@ struct NoticeBanner: View {
             .accessibilityLabel("Dismiss")
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.dangerSoft))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.dangerSoft))
         .padding(.horizontal, 16)
         .padding(.top, 8)
     }
@@ -245,8 +238,8 @@ struct CopyRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
-                Text(value).font(.system(size: 13, design: .monospaced)).foregroundStyle(Palette.ink)
+                Text(label).font(.brand(12, .medium)).foregroundStyle(Palette.muted)
+                Text(value).font(.brandMono(13)).foregroundStyle(Palette.ink)
                     .lineLimit(1).truncationMode(.middle)
             }
             Spacer()
@@ -264,18 +257,18 @@ struct CopyRow: View {
     }
 }
 
-/// A lime pill that says something is done or yours.
+/// A blue pill that says something is done or yours.
 struct Badge: View {
     let text: String
     var strong = true
 
     var body: some View {
         Text(text)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.brand(12, .semibold))
             .foregroundStyle(Palette.ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(strong ? Palette.lime : Palette.sunken))
+            .background(Capsule().fill(strong ? Palette.accentSoft : Palette.sunken))
     }
 }
 
@@ -291,15 +284,15 @@ struct SheetBar: View {
     var body: some View {
         HStack {
             Button("Cancel", action: cancel)
-                .font(.system(size: 16))
+                .font(.brand(16))
                 .foregroundStyle(Palette.ink)
                 .disabled(busy)
             Spacer()
-            Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
+            Text(title).font(.brand(16, .semibold)).foregroundStyle(Palette.ink)
             Spacer()
             Button(action: act) {
                 if busy {
-                    ProgressView().tint(Palette.ink).frame(minWidth: 44)
+                    ProgressView().tint(Palette.onAccent).frame(minWidth: 44)
                 } else {
                     Text(action)
                 }

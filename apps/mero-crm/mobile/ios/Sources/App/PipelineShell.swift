@@ -88,7 +88,7 @@ struct LoadGate<Content: View>: View {
         } else if model.warmingUp {
             VStack(spacing: 14) {
                 ProgressView()
-                Text("Syncing this pipeline from your teammates…").font(.subheadline).foregroundStyle(Palette.ink2)
+                Text("Syncing this pipeline from your teammates…").font(.brand(.subheadline)).foregroundStyle(Palette.ink2)
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

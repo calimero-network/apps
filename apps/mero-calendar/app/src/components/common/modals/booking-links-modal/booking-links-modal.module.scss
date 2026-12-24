@@ -4,13 +4,13 @@
   overflow-y: auto;
   background: var(--glass-surface-solid);
   border: 1px solid var(--glass-edge);
-  border-radius: 24px;
+  border-radius: 14px;
   box-shadow: var(--glass-shadow-float);
   padding: 22px 24px;
   animation: mc-fade-in 0.15s ease-out;
 }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.title { font-size: 19px; font-weight: 750; letter-spacing: -0.02em; color: var(--text); }
+.title { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
 .subhead { font-size: 15px; font-weight: 700; color: var(--text); margin: 18px 0 8px; }
 .sub { font-size: 13.5px; color: var(--text-dim); margin: 6px 0 14px; line-height: 1.5; }
 .form { display: flex; flex-direction: column; gap: 10px; }
@@ -25,7 +25,7 @@
 .dayOn {
   height: 32px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: transparent;
   color: var(--text);
@@ -52,10 +52,10 @@
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1px solid var(--glass-edge);
 }
-.itemTitle { font-weight: 650; color: var(--text); font-size: 14px; }
+.itemTitle { font-weight: 600; color: var(--text); font-size: 14px; }
 .itemSub { color: var(--text-dim); font-size: 12.5px; margin-top: 2px; }
 .status {
   margin-left: 8px;

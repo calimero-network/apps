@@ -252,7 +252,7 @@ object DocumentReader {
 
 /** BlockNote's default colours, by name. (Swift `BlockNoteColors`.) */
 object BlockNoteColors {
-    val text: Map<String, Long> =
+    private val lightText: Map<String, Long> =
         mapOf(
             "gray" to 0x9B9A97,
             "brown" to 0x64473A,
@@ -264,7 +264,8 @@ object BlockNoteColors {
             "purple" to 0x6940A5,
             "pink" to 0xAD1A72,
         )
-    val background: Map<String, Long> =
+
+    private val lightBackground: Map<String, Long> =
         mapOf(
             "gray" to 0xEBECED,
             "brown" to 0xE9E5E3,
@@ -276,4 +277,34 @@ object BlockNoteColors {
             "purple" to 0xEAE4F2,
             "pink" to 0xF4DFEB,
         )
+
+    private val darkText: Map<String, Long> =
+        mapOf(
+            "gray" to 0xBEBDB8,
+            "brown" to 0x8E6552,
+            "red" to 0xEC4040,
+            "orange" to 0xE3790D,
+            "yellow" to 0xDFAB01,
+            "green" to 0x6B8B87,
+            "blue" to 0x0E87BC,
+            "purple" to 0x8552D7,
+            "pink" to 0xDA208F,
+        )
+
+    private val darkBackground: Map<String, Long> =
+        mapOf(
+            "gray" to 0x9B9A97,
+            "brown" to 0x64473A,
+            "red" to 0xBE3434,
+            "orange" to 0xB7600A,
+            "yellow" to 0xB58B00,
+            "green" to 0x4D6461,
+            "blue" to 0x0B6E99,
+            "purple" to 0x6940A5,
+            "pink" to 0xAD1A72,
+        )
+
+    fun text(dark: Boolean): Map<String, Long> = if (dark) darkText else lightText
+
+    fun background(dark: Boolean): Map<String, Long> = if (dark) darkBackground else lightBackground
 }

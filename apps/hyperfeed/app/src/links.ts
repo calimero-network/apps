@@ -1,4 +1,5 @@
 import type { FeedItem, LinkView } from "./hyperfeedTypes";
+import { openQuery } from "@calimero-apps/connect";
 import type { LensHost } from "./lens/lens";
 
 /**
@@ -18,6 +19,7 @@ export const FRONTENDS: Record<string, string> = {
   docs: "https://mero-docs.vercel.app",
   updates: "https://mero-updates.vercel.app",
   vote: "https://mero-vote.vercel.app",
+  forms: "https://mero-forms.vercel.app",
   pass: "https://mero-pass.vercel.app",
   forum: "https://mero-forum.vercel.app",
   stream: "https://mero-stream-neon.vercel.app",
@@ -26,37 +28,38 @@ export const FRONTENDS: Record<string, string> = {
   "kv-store": "https://mero-kv-store.vercel.app",
 };
 
-/** What opening a row needs beyond the row: where its context sits. */
-export interface LinkContext {
-  /** The group (namespace) the row's context belongs to: mero-design files documents under it. */
-  groupId?: string;
-}
-
 /** Whether a row has an app to open: a first-party app and the context it happened in. */
 export function canOpen(item: FeedItem): boolean {
   return Boolean(item.app && item.source_context && FRONTENDS[item.app]);
 }
 
+/** The apps with an address of their own for where a row happened, by app key; the others take `openQuery`. */
+const PLACES: Record<string, (context: string, fields: Record<string, unknown>) => string> = {
+  chat: (context) => `?context-id=${context}`,
+  design: (context, f) => `boards/${context}${query("comment", f.comment_id)}`,
+  sign: (context, f) => `agreements/${context}${query("document", f.document_id)}`,
+  pass: (context) => `vault/${context}`,
+};
+
+const query = (name: string, id: unknown) => (typeof id === "string" && id ? `?${name}=${encodeURIComponent(id)}` : "");
+
 /**
- * The address that shows a row where it happened: Chat at its channel, Design
- * at its document, any other app at its context. It carries no session: the
- * app signs in to your node itself, with a key of its own. Handing it
- * Hyperfeed's tokens would share one refresh token between two apps, and the
- * node lets a refresh token be used once, so the second refresh would log
- * both out; in a browser Hyperfeed's key is bound to Hyperfeed's application
- * besides, and refused in the app's contexts.
+ * The address that shows a row where it happened. `page` is the app's page on
+ * this cluster (`findPage`), the only one a Calimero Cloud passkey signs in
+ * on; the address the app declares is used where the cluster has none. It
+ * carries no session: the app signs in itself, with a key of its own.
  */
-export function appLink(item: FeedItem, ctx: LinkContext): string | null {
-  const base = FRONTENDS[item.app]?.replace(/\/+$/, "");
-  if (!base || !item.source_context) return null;
-  const context = encodeURIComponent(item.source_context);
-  const where =
-    item.app === "design"
-      ? ctx.groupId
-        ? `/teams/${encodeURIComponent(ctx.groupId)}/projects/${context}`
-        : "/"
-      : `/?context-id=${context}`;
-  return base + where;
+export function appLink(item: FeedItem, page?: string | null): string | null {
+  const base = page ?? appHome(item.app);
+  if (!base || !FRONTENDS[item.app] || !item.source_context) return null;
+  let fields: Record<string, unknown> = {};
+  try {
+    fields = (JSON.parse(item.fields || "{}") ?? {}) as Record<string, unknown>;
+  } catch {
+    // An app's own words: without them it opens on the instance.
+  }
+  return base + (PLACES[item.app]?.(encodeURIComponent(item.source_context), fields) ??
+      openQuery({ app: item.source_context, item: typeof fields.item === "string" ? fields.item : "" }));
 }
 
 /**
@@ -82,7 +85,7 @@ export function chainLink(link: Pick<LinkView, "app" | "context" | "item" | "lab
 
 /**
  * The subject (`<app>:<context>[:<id>]`) a link you paste names: an app's
- * address (`…/?context-id=…`, Design's `…/projects/<context>`), or a subject
+ * address (`…/?context-id=…`, `…/boards/<context>`), or a subject
  * as is. `""` for anything else.
  */
 export function subjectFromLink(text: string): string {
@@ -96,7 +99,7 @@ export function subjectFromLink(text: string): string {
   }
   // The first key per address is its own: `issue-tracker`, not its alias `issues`.
   const app = Object.keys(FRONTENDS).find((k) => new URL(FRONTENDS[k]!).origin === url.origin);
-  const context = url.searchParams.get("context-id") ?? /\/projects\/([^/?#]+)/.exec(url.pathname)?.[1] ?? "";
+  const context = url.searchParams.get("context-id") ?? url.searchParams.get("open") ?? /\/(?:projects|boards|agreements|vault)\/([^/?#]+)/.exec(url.pathname)?.[1] ?? "";
   if (!app || !context) return "";
   const item = url.searchParams.get("issue") ?? url.searchParams.get("doc") ?? "";
   return item ? `${app}:${decodeURIComponent(context)}:${item}` : `${app}:${decodeURIComponent(context)}`;

@@ -99,7 +99,7 @@ fun DocumentScreen(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(Palette.DangerSoft)
                                 .padding(12.dp),
                         ) {
@@ -170,7 +170,7 @@ private fun Summary(entry: DocumentEntry) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Box(
-                    Modifier.size(54.dp, 64.dp).clip(RoundedCornerShape(12.dp)).background(if (entry.isComplete) Palette.GoodSoft else Palette.Sunken),
+                    Modifier.size(54.dp, 64.dp).clip(RoundedCornerShape(8.dp)).background(if (entry.isComplete) Palette.GoodSoft else Palette.Sunken),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Outlined.Description, contentDescription = null, tint = if (entry.isComplete) Palette.Good else Palette.Ink, modifier = Modifier.size(28.dp)) }
                 Spacer(Modifier.width(14.dp))
@@ -221,7 +221,7 @@ private fun YourPart(
     Card {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(if (entry.canSign) Palette.Lime else Palette.Sunken), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(if (entry.canSign) Palette.AccentSoft else Palette.Sunken), contentAlignment = Alignment.Center) {
                     Icon(icon, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(20.dp))
                 }
                 Spacer(Modifier.width(12.dp))

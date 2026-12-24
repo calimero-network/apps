@@ -1,24 +1,27 @@
 import Foundation
 
-/// The list's filters: the web app's Status / Priority / Assignee / Label chips.
+/// The list's filters: the web app's Status / Type / Priority / Assignee / Label chips.
 public struct IssueFilters: Equatable, Sendable {
     public var status = ""
+    public var kind = ""
     public var priority = ""
     public var assignee = ""
     public var label = ""
 
-    public init(status: String = "", priority: String = "", assignee: String = "", label: String = "") {
+    public init(status: String = "", kind: String = "", priority: String = "", assignee: String = "", label: String = "") {
         self.status = status
+        self.kind = kind
         self.priority = priority
         self.assignee = assignee
         self.label = label
     }
 
-    public var activeCount: Int { [status, priority, assignee, label].filter { !$0.isEmpty }.count }
+    public var activeCount: Int { [status, kind, priority, assignee, label].filter { !$0.isEmpty }.count }
     public var isActive: Bool { activeCount > 0 }
 
     public func matches(_ issue: IssueView) -> Bool {
         if !status.isEmpty, issue.status != status { return false }
+        if !kind.isEmpty, issue.kind != kind { return false }
         if !priority.isEmpty, issue.priority != priority { return false }
         let who = assignee.trimmingCharacters(in: .whitespaces)
         if !who.isEmpty, (issue.assignee ?? "").caseInsensitiveCompare(who) != .orderedSame { return false }
@@ -28,22 +31,24 @@ public struct IssueFilters: Equatable, Sendable {
     }
 }
 
-/// What the New issue sheet collects. All four sections are required, as on the web.
+/// What the New issue sheet collects. Only the title is needed, as on the web.
 public struct IssueDraft: Equatable, Sendable {
+    public var kind = Tracker.kinds[0]
     public var title = ""
     public var summary = ""
     public var impact = ""
     public var repro = ""
     public var resolution = ""
     public var priority = Tracker.defaultPriority
+    public var assignee = ""
+    /// `YYYY-MM-DD`; nil for no due date.
+    public var due: String?
     public var labels = ""
 
     public init() {}
 
     public var isValid: Bool {
-        [title, summary, impact, repro, resolution].allSatisfy {
-            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
 
@@ -129,12 +134,15 @@ public final class IssuesModel: ObservableObject {
     /// File an issue; returns its id.
     @discardableResult
     public func create(_ draft: IssueDraft) async throws -> String {
-        guard draft.isValid else { throw TrackerError.message("All four sections are required.") }
+        guard draft.isValid else { throw TrackerError.message("Give the issue a title.") }
         func t(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        // Only a bug says who it affects and how to reproduce it.
+        let isBug = draft.kind == Tracker.bug
+        let assignee = t(draft.assignee)
         let id = try await client.createIssue(
-            title: t(draft.title), summary: t(draft.summary), impact: t(draft.impact), repro: t(draft.repro),
-            resolutionCriteria: t(draft.resolution), priority: draft.priority,
-            labels: TrackerFormat.parseLabels(draft.labels))
+            kind: draft.kind, title: t(draft.title), summary: t(draft.summary), impact: isBug ? t(draft.impact) : "",
+            repro: isBug ? t(draft.repro) : "", resolutionCriteria: t(draft.resolution), priority: draft.priority,
+            labels: TrackerFormat.parseLabels(draft.labels), assignee: assignee.isEmpty ? nil : assignee, due: draft.due)
         await load()
         return id
     }

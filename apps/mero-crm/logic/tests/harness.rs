@@ -1050,3 +1050,222 @@ fn list_deals_is_at_most_a_thousand() {
     assert_eq!(all[0]["created_at"], json!((common::T0 + 1000).to_string()));
     assert_eq!(all[999]["created_at"], json!((common::T0 + 1).to_string()));
 }
+
+// ── the person's Hyperfeed feed ──────────────────────────────────────────────
+
+/// What was sent since the last look, as `(method, input or args)`.
+fn sent(t: &mut TestApp) -> Vec<(String, Value)> {
+    t.take_xcalls()
+        .into_iter()
+        .map(|x| {
+            let args = x.args.get("input").cloned().unwrap_or(x.args);
+            (x.method, args)
+        })
+        .collect()
+}
+
+/// Where in the app a note's row opens: its `item`.
+fn item(note: &Value) -> String {
+    let fields: Value = serde_json::from_str(note["fields"].as_str().expect("fields")).unwrap();
+    fields["item"].as_str().expect("an item").to_owned()
+}
+
+fn titles(t: &mut TestApp) -> Vec<String> {
+    sent(t)
+        .into_iter()
+        .map(|(_, note)| note["title"].as_str().expect("a title").to_owned())
+        .collect()
+}
+
+#[test]
+fn what_is_given_to_someone_and_notes_on_their_deals_reach_their_feed() {
+    let mut t = app();
+    let link = json!({ "feed": "feed-bob", "code": "c", "name": "Sales", "team": null });
+    call_as(&mut t, "bob", "connectFeed", link);
+    assert_eq!(sent(&mut t)[0].0, "connectApp");
+    let mut given = deal_args("Acme rollout", 12900, "stage-lead");
+    given["owner"] = json!("bob");
+
+    // His from the start, or given to him later; the same again is no news.
+    let id = id_of(call(&mut t, "createDeal", given.clone()));
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].1["title"], "Your deal now: Acme rollout");
+    assert_eq!(got[0].1["body"], "$12,900 · Lead in\nAcme");
+    assert_eq!(item(&got[0].1), id);
+    given.as_object_mut().unwrap().remove("stageId");
+    given["dealId"] = json!(id);
+    call(&mut t, "updateDeal", given.clone());
+    assert!(titles(&mut t).is_empty());
+    given["owner"] = json!("owner");
+    call(&mut t, "updateDeal", given.clone());
+    given["owner"] = json!("bob");
+    call_as(&mut t, "bob", "updateDeal", given.clone());
+    assert!(titles(&mut t).is_empty(), "he took it himself");
+
+    let note = json!({ "dealId": id, "body": "They signed" });
+    call_as(&mut t, "bob", "addNote", note.clone());
+    assert!(titles(&mut t).is_empty());
+    call(&mut t, "addNote", note.clone());
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].1["body"], "They signed");
+    assert_eq!(item(&got[0].1), id);
+    let answer: Value = serde_json::from_str(got[0].1["reply_call"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        answer,
+        json!({ "method": "add_note", "args": { "deal_id": id, "body": "=answer" } })
+    );
+
+    // An activity opens its deal; one of no deal has nothing to open.
+    for (deal, opens) in [(json!(id), id.as_str()), (Value::Null, "")] {
+        call(
+            &mut t,
+            "addActivity",
+            json!({
+                "dealId": deal, "contactId": null, "kind": "call", "subject": "Call them",
+                "dueAt": "1", "owner": "bob", "note": "",
+            }),
+        );
+        let got = sent(&mut t);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].1["title"], "For you to do: Call them");
+        assert_eq!(item(&got[0].1), opens);
+    }
+
+    // Two rules, one note; none when he moves it himself.
+    for subject in ["Send proposal", "Book demo"] {
+        call(
+            &mut t,
+            "addAutomation",
+            json!({ "stageId": "stage-proposal", "kind": "task", "subject": subject, "dueInDays": 1 }),
+        );
+        t.advance(1);
+    }
+    let to = |stage: &str| json!({ "dealId": id, "stageId": stage });
+    call(&mut t, "moveDeal", to("stage-proposal"));
+    let got = sent(&mut t);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(
+        got[0].1["title"],
+        "Next on Acme rollout: Send proposal, Book demo"
+    );
+    assert_eq!(item(&got[0].1), id);
+    call(&mut t, "moveDeal", to("stage-lead"));
+    call_as(&mut t, "bob", "moveDeal", to("stage-proposal"));
+    assert!(titles(&mut t).is_empty());
+
+    t.remove_member("bob");
+    call(&mut t, "addNote", note);
+    assert!(
+        titles(&mut t).is_empty(),
+        "someone out of the organization hears nothing more"
+    );
+}
+
+// ── deals from a form ────────────────────────────────────────────────────────
+
+fn from_form(id: &str, stage: &str, name: &str, email: &str) -> Value {
+    json!({ "lead": {
+        "id": id, "stageId": stage, "title": format!("{name} · Acme"), "source": "Calimero Forms · Contact",
+        "name": name, "email": email, "phone": "", "organization": "Acme", "note": "Message: hello",
+    } })
+}
+
+/// What the pipeline told the forms app: the deal, or why there is none.
+fn answered(t: &mut TestApp) -> (String, String) {
+    let all = t.take_xcalls();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(
+        (all[0].app.as_str(), all[0].method.as_str()),
+        ("forms", "crmAnswered")
+    );
+    let field = |k: &str| all[0].args[k].as_str().expect(k).to_owned();
+    (field("deal"), field("error"))
+}
+
+#[test]
+fn a_connected_form_makes_one_deal_per_response() {
+    let mut t = app();
+    // Nobody connected it: no deal, and it hears why.
+    t.deliver(
+        "forms",
+        "dealFromForm",
+        from_form("r1", "stage-lead", "Ada", "ada@acme.com"),
+    )
+    .expect("answered, not refused");
+    let (deal, error) = answered(&mut t);
+    assert!(
+        deal.is_empty() && error.contains("not connected"),
+        "{error}"
+    );
+    assert!(list_deals(&mut t, json!(null), json!(null), json!(null)).is_empty());
+
+    call_as(
+        &mut t,
+        "bob",
+        "connectForms",
+        json!({ "app": "forms", "name": "Marketing" }),
+    );
+    let listed = view(&mut t, "connectedForms", json!({}));
+    assert_eq!(
+        (&listed[0]["app"], &listed[0]["connectedBy"]),
+        (&json!("forms"), &json!("bob"))
+    );
+    call(
+        &mut t,
+        "addAutomation",
+        json!({ "stageId": "stage-lead", "kind": "call", "subject": "Call back", "dueInDays": 1 }),
+    );
+    t.deliver(
+        "forms",
+        "dealFromForm",
+        from_form("r1", "stage-lead", "Ada", "ada@acme.com"),
+    )
+    .expect("taken");
+    let (deal, error) = answered(&mut t);
+    assert_eq!(error, "");
+    let got = get_deal(&mut t, &deal);
+    assert_eq!(got["deal"]["title"], "Ada · Acme");
+    assert_eq!(got["deal"]["source"], "Calimero Forms · Contact");
+    assert_eq!(got["contact"]["email"], "ada@acme.com");
+    assert_eq!(got["notes"][0]["body"], "Message: hello");
+    assert_eq!(got["activities"][0]["subject"], "Call back");
+
+    // The same response again is the same deal; the same person again, the same contact.
+    t.deliver(
+        "forms",
+        "dealFromForm",
+        from_form("r1", "stage-lead", "Ada", "ada@acme.com"),
+    )
+    .expect("taken");
+    assert_eq!(answered(&mut t).0, deal);
+    // The stage was deleted since: the first one takes it.
+    t.deliver(
+        "forms",
+        "dealFromForm",
+        from_form("r2", "gone", "Ada L", "ADA@acme.com"),
+    )
+    .expect("taken");
+    let (second, _) = answered(&mut t);
+    assert_eq!(get_deal(&mut t, &second)["deal"]["stage_id"], "stage-lead");
+    assert_eq!(list_len(&mut t, "listContacts", json!({})), 1);
+    assert_eq!(
+        list_deals(&mut t, json!(null), json!(null), json!(null)).len(),
+        2
+    );
+
+    call(&mut t, "disconnectForms", json!({ "app": "forms" }));
+    t.deliver(
+        "forms",
+        "dealFromForm",
+        from_form("r3", "stage-lead", "Bo", ""),
+    )
+    .expect("answered");
+    assert!(answered(&mut t).1.contains("not connected"));
+    // Nobody makes deals in a form's name.
+    assert!(t
+        .as_("bob")
+        .call("dealFromForm", from_form("r4", "stage-lead", "Bo", ""))
+        .is_err());
+}

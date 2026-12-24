@@ -8,11 +8,14 @@ struct MeroDocsApp: App {
     @StateObject private var session = AppConfig.makeSession()
     @StateObject private var router = Router()
 
+    init() {
+        Brand.styleBars()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView(session: session, router: router)
-                .tint(Theme.ink)
-                .preferredColorScheme(.light)
+                .brandRoot()
                 .onOpenURL { url in
                     if let target = DocsFormat.parseDocLink(url.absoluteString) {
                         router.open(target)
@@ -94,7 +97,7 @@ struct RootView: View {
             Button("Join") { Task { await join() } }
             Button("Not now", role: .cancel) { session.dismissPendingInvitation() }
         } message: {
-            Text("You were invited to a Hyperfeed Docs workspace. Its folders and documents appear here once you join.")
+            Text("You were invited to a Calimero Docs workspace. Its folders and documents appear here once you join.")
         }
         .alert(
             "Couldn't join", isPresented: Binding(get: { joinError != nil }, set: { if !$0 { joinError = nil } })
@@ -169,7 +172,7 @@ struct Splash<Actions: View>: View {
         ZStack {
             Theme.ground.ignoresSafeArea()
             VStack(spacing: 16) {
-                AppMark(size: 52)
+                BrandMark(size: 52)
                 ProgressView().tint(Theme.ink)
                 Text(text).font(Theme.body(14)).foregroundStyle(Theme.muted)
                 actions()

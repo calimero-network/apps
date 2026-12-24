@@ -1,4 +1,4 @@
-# Hyperfeed Docs
+# Calimero Docs
 
 A document workspace: folders hold rich-text documents that the members of a
 workspace edit together, live. A component app on Calimero 1.0: the contract is
@@ -42,6 +42,16 @@ anonymous). A `readOnly` row reaches the folder but the node refuses every write
 stated on each method: a document's creator or the folder's moderator (whoever
 created the folder's instance) deletes it; a comment is its author's, and the
 moderator removes any; only the registry's owner names managers.
+
+## Hyperfeed
+
+A person can connect their folders to their Hyperfeed feed, from Hyperfeed. A new
+comment then reaches the feeds of the document's creator and of everyone who
+commented on it before, and is answered there with another comment
+(`connect_feed` in `logic/src/lib.rs`, `app/src/calimero/feed.ts`). A folder a
+person only reads cannot be connected: the node takes no write from them. Opened
+from the feed (`?open=<folder's instance>&item=<document>`, `calimero/openAt.ts`),
+the page shows the document with its comments, whose address is `…/d/<document>#comments`.
 
 ## Run it
 

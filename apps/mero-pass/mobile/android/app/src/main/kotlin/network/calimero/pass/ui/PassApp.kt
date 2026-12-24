@@ -217,7 +217,7 @@ private fun MainTabs(
                 NavigationBarItemDefaults.colors(
                     selectedIconColor = Palette.Ink,
                     selectedTextColor = Palette.Ink,
-                    indicatorColor = Palette.Lime,
+                    indicatorColor = Palette.AccentSoft,
                     unselectedIconColor = Palette.Muted,
                     unselectedTextColor = Palette.Muted,
                 )

@@ -1,6 +1,6 @@
 {
   "home": {
-    "welcome": "Welcome to Hyperfeed Pass!",
+    "welcome": "Welcome to Calimero Pass!",
     "demoDescription": "A secure secret management application built on Calimero's P2P network. Store, share, and manage your secrets with real-time synchronization across the network.",
     "calimeroIntro": "Calimero is a privacy-focused blockchain network that enables developers to build scalable, private applications. Our platform provides the infrastructure for creating decentralized applications with enhanced privacy and performance.",
     "learnMore": "Learn more about Calimero:",
@@ -23,11 +23,11 @@
     }
   },
   "auth": {
-    "title": "Hyperfeed Pass",
+    "title": "Calimero Pass",
     "back": "Back",
     "goToContext": "Go to vault actions",
     "description": {
-      "title": "Welcome to Hyperfeed Pass",
+      "title": "Welcome to Calimero Pass",
       "subtitle": "A secure secret management application",
       "features": [
         "Store and manage secrets securely on the Calimero P2P network",

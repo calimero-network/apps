@@ -6,8 +6,8 @@
   --_muted: var(--passkey-muted, var(--glass-muted, light-dark(#6f7589, #9097ab)));
   --_line: var(--passkey-line, var(--glass-line-strong, light-dark(rgba(14, 18, 34, 0.14), rgba(255, 255, 255, 0.16))));
   --_surface: var(--passkey-secondary-bg, var(--glass-surface-solid, light-dark(#ffffff, #161b2b)));
-  --_primary-bg: var(--passkey-primary-bg, var(--glass-ink, light-dark(#0e1222, #eceef5)));
-  --_primary-ink: var(--passkey-primary-ink, var(--glass-on-ink, light-dark(#ffffff, #0e1222)));
+  --_primary-bg: var(--passkey-primary-bg, var(--glass-primary, var(--glass-ink, light-dark(#0e1222, #eceef5))));
+  --_primary-ink: var(--passkey-primary-ink, var(--glass-on-primary, var(--glass-on-ink, light-dark(#ffffff, #0e1222))));
   --_focus: var(--passkey-focus, var(--glass-accent-solid, light-dark(#3e63f5, #9aafff)));
   --_good-bg: var(--passkey-good-bg, var(--glass-good-bg, light-dark(#d6f7e6, #0e3324)));
   --_good-ink: var(--passkey-good-ink, var(--glass-good-ink, light-dark(#0b6b43, #7fe0b0)));

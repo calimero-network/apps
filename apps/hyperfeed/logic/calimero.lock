@@ -1,0 +1,65 @@
+# Written by `meroctl app uses update`; do not edit by hand.
+
+[[uses]]
+name = "calendar"
+package = "com.calimero.mero-calendar"
+version = "0.1.0"
+range = "*"
+mode = "attach"
+abi = "sha256:6091b906f30a3e5cec05ccf65bb402d8633d09af7166d9a0594472d1528b36b2"
+
+[[uses]]
+name = "chat"
+package = "com.calimero.chat"
+version = "3.1.1"
+range = "*"
+mode = "attach"
+abi = "sha256:d46c2009fe65508c6f64dc8f4ed2837f1a5d72417b5d9094b3fe81732a8db331"
+
+[[uses]]
+name = "crm"
+package = "com.calimero.mero-crm"
+version = "0.1.0"
+range = "*"
+mode = "attach"
+abi = "sha256:2b85c96070fe8d72adb3d4f63679bc379991e225b5fa75e5de0c6f94a7268fb1"
+
+[[uses]]
+name = "design"
+package = "com.calimero.mero-design"
+version = "0.1.0"
+range = "*"
+mode = "attach"
+abi = "sha256:ce33cb8dcf9470ee8b2350aafff5eb6b98dd0b962e4663d0afb43ea43080e084"
+
+[[uses]]
+name = "docs"
+package = "com.calimero.mero-drive-docs"
+version = "0.1.0"
+range = "*"
+mode = "attach"
+abi = "sha256:ab9b4b79c0a867c844a4d46de4568a0714e4648a0a1aaceb3245e4a5cc855a61"
+
+[[uses]]
+name = "inference"
+package = "com.calimero.private-inference"
+version = "0.1.12"
+range = ">=0.1.11, <0.2"
+mode = "create"
+abi = "sha256:03ae295ad329b59ce329a4482bceabc3c30b42ed0f6da5a85c0a3be27cdb17b4"
+
+[[uses]]
+name = "issues"
+package = "com.calimero.mero-issue-tracker"
+version = "0.1.0"
+range = "*"
+mode = "attach"
+abi = "sha256:aa902226ddd00d7d6871aa14c590abe59c4e8e1814b99f0a6d0ab38cb48004fe"
+
+[[uses]]
+name = "sheets"
+package = "com.calimero.mero-sheets"
+version = "0.1.0"
+range = "*"
+mode = "attach"
+abi = "sha256:9bcc70425ac01436bce94f1a3cf512186c865591ae65b71d05cd664b7ec09003"

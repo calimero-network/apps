@@ -1,11 +1,12 @@
 // The fleet's shared light-glass look. First, so this app's own stylesheet
 // (index.css maps its tokens onto these) overrides it, never the reverse.
-import '@calimero-apps/glass/glass.css';
+import '@calimero-apps/glass/calimero.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@calimero-network/mero-design/styles.css';
 import './index.css';
 import { ConsentPopupReturn } from '@calimero-network/mero-react';
+import { captureFeedConnect, captureOpenAt } from '@calimero-apps/connect';
 import App from './App';
 import { THEME } from './config';
 import { captureInvite } from './lib/workspaces';
@@ -23,6 +24,10 @@ applyTheme(getStoredTheme());
 // usually not signed in yet, and the token has to survive the passkey sign-up.
 // `InvitationPrompt` asks before joining.
 captureInvite();
+// Opened by Hyperfeed to connect a feed (`#connect-feed`), kept through a sign-in too.
+captureFeedConnect();
+// Opened by Hyperfeed at a cell (`?open=`), kept through a sign-in too.
+captureOpenAt();
 
 // Organization-wide changes from this frontend go through the node's consent
 // page: the shared handoff dialog first, and back to the app page after.

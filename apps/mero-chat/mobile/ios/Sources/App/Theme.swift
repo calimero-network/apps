@@ -1,32 +1,30 @@
 import SwiftUI
 import UIKit
 
-/// The web app's design tokens (`packages/glass/src/glass.css`, `app/src/index.css`),
-/// light and dark, so the phone draws Mero Chat exactly as the web does.
+/// The app's names for the brand book's colours (`Brand.swift`), light and dark.
 enum Theme {
-    /// `--glass-tint`: the app's yellow.
-    static let tint = Color(hex: 0xFFC93C)
-
-    static let ground = Color(light: 0xF6F7FB, dark: 0x0B0E18)
-    static let surface = Color(light: 0xFFFFFF, dark: 0x1C2134, lightAlpha: 0.66, darkAlpha: 0.62)
-    static let surfaceSolid = Color(light: 0xFFFFFF, dark: 0x161B2B)
-    static let sunken = Color(light: 0x0E1222, dark: 0xFFFFFF, lightAlpha: 0.045, darkAlpha: 0.06)
-    static let ink = Color(light: 0x0E1222, dark: 0xECEEF5)
-    static let ink2 = Color(light: 0x3C4256, dark: 0xC7CCD9)
-    static let muted = Color(light: 0x6F7589, dark: 0x9097AB)
-    static let line = Color(light: 0x0E1222, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.08)
-    static let lineStrong = Color(light: 0x0E1222, dark: 0xFFFFFF, lightAlpha: 0.14, darkAlpha: 0.14)
-    static let onInk = Color(light: 0xFFFFFF, dark: 0x0B0E18)
-    static let accent = Color(light: 0x3451D1, dark: 0x9AAFFF)
-    static let accentSolid = Color(light: 0x3E63F5, dark: 0x4A6CFF)
-    static let waitBg = Color(light: 0xFEF0B8, dark: 0x3A300F)
-    static let waitInk = Color(light: 0x6B4E00, dark: 0xF5DC8A)
-    static let badBg = Color(light: 0xFFE4EA, dark: 0x3D0F1E)
-    static let badInk = Color(light: 0xA2194B, dark: 0xF78BB0)
-    static let chatCard = Color(light: 0xFFFFFF, dark: 0x1C2236)
-    static let violet = Color(light: 0x7C3AED, dark: 0xB69CFF)
-    static let scrim = Color(light: 0x0E1222, dark: 0x03050C, lightAlpha: 0.32, darkAlpha: 0.6)
-    static let online = Color(hex: 0x22C55E)
+    static let ground = Brand.paper
+    static let surface = Brand.card
+    static let surfaceSolid = Brand.card
+    static let sunken = Brand.surface
+    static let ink = Brand.ink
+    static let ink2 = Brand.body
+    static let muted = Brand.muted
+    static let line = Brand.line
+    static let lineStrong = Brand.line
+    static let onInk = Brand.onInk
+    /// Links, and text on a blue tint. `accentSolid` is the fill of a main action.
+    static let accent = Brand.accentText
+    static let accentSoft = Brand.accentSoft
+    static let accentSolid = Brand.accent
+    static let onAccent = Brand.onAccent
+    static let waitBg = Brand.warningSoft
+    static let waitInk = Brand.warning
+    static let badBg = Brand.dangerSoft
+    static let badInk = Brand.danger
+    static let chatCard = Brand.card
+    static let scrim = Color.black.opacity(0.45)
+    static let online = Brand.success
 
     /// `color-mix(in srgb, ink X%, transparent)`.
     static func ink(_ percent: Double) -> Color { ink.opacity(percent / 100) }
@@ -35,9 +33,9 @@ enum Theme {
 
     // MARK: Type
 
-    /// Figtree, the web app's face, at a weight on its variable axis.
+    /// Inter Tight, the brand's face.
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .custom("Figtree", size: size).weight(weight)
+        .brand(size, weight)
     }
 
     /// The uppercase section labels ("CHANNELS", "YOUR NAME").
@@ -56,18 +54,6 @@ extension Color {
         self.init(
             .sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
             blue: Double(hex & 0xFF) / 255, opacity: alpha)
-    }
-
-    /// One color per appearance, following the app's chosen theme.
-    init(light: UInt32, dark: UInt32, lightAlpha: Double = 1, darkAlpha: Double = 1) {
-        self.init(
-            uiColor: UIColor { traits in
-                let isDark = traits.userInterfaceStyle == .dark
-                let hex = isDark ? dark : light
-                return UIColor(
-                    red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
-                    blue: CGFloat(hex & 0xFF) / 255, alpha: isDark ? darkAlpha : lightAlpha)
-            })
     }
 
     /// `#rrggbb` (the avatar palette).
@@ -91,40 +77,19 @@ enum ThemeChoice: String {
 
 // MARK: - Ground
 
-/// The page background: the ground and its four soft color fields.
+/// The page background.
 struct GroundBackground: View {
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let dark = scheme == .dark
-        ZStack {
-            Theme.ground
-            // `radial-gradient(W H at x y, color, transparent 60%)`, W and H the ellipse radii.
-            field(Theme.tint.opacity(dark ? 0.22 : 0.26), x: -0.05, y: -0.10, radius: 800)
-            field(Color(hex: 0xEC4899, alpha: dark ? 0.12 : 0.14), x: 1.05, y: 0, radius: 720)
-            field(Theme.tint.opacity(dark ? 0.16 : 0.20), x: 0.85, y: 1.05, radius: 830)
-            field(Color(hex: 0x8B5CF6, alpha: dark ? 0.10 : 0.12), x: -0.05, y: 1.0, radius: 700)
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-    }
-
-    private func field(_ color: Color, x: CGFloat, y: CGFloat, radius: CGFloat) -> some View {
-        RadialGradient(
-            colors: [color, color.opacity(0)], center: UnitPoint(x: x, y: y), startRadius: 0,
-            endRadius: radius * 0.6)
-    }
+    var body: some View { Theme.ground.ignoresSafeArea() }
 }
 
 // MARK: - Surfaces
 
 extension View {
-    /// `--chat-card` with `--chat-card-shadow`: bubbles, the composer, the selected row.
-    func chatCard(radius: CGFloat = 16) -> some View {
+    /// A flat card: bubbles, the composer, the selected row.
+    func chatCard(radius: CGFloat = 14) -> some View {
         background(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(Theme.chatCard)
-                .shadow(color: Color.black.opacity(0.05), radius: 1, y: 1)
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Theme.line, lineWidth: 1))
         )
     }
@@ -134,13 +99,16 @@ extension View {
         background(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(Theme.surfaceSolid)
-                .shadow(color: Color(hex: 0x141A3C, alpha: 0.30), radius: 20, y: 12)
+                .shadow(color: Color.black.opacity(0.16), radius: 20, y: 12)
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(Theme.line, lineWidth: 1))
         )
     }
 }
 
-/// The ink pill: the primary button everywhere in the web app.
+/// A control's 8pt corners.
+private let control = RoundedRectangle(cornerRadius: Brand.controlRadius, style: .continuous)
+
+/// The main action: white on solid blue.
 struct InkButtonStyle: ButtonStyle {
     var fullWidth = true
     @Environment(\.isEnabled) private var isEnabled
@@ -148,15 +116,15 @@ struct InkButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.font(14, .bold))
-            .foregroundStyle(isEnabled ? Theme.onInk : Theme.muted)
+            .foregroundStyle(isEnabled ? Theme.onAccent : Theme.muted)
             .padding(.horizontal, 18)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 40)
-            .background(Capsule().fill(isEnabled ? Theme.ink : Theme.lineStrong))
+            .background(control.fill(isEnabled ? Theme.accentSolid : Theme.sunken))
             .opacity(configuration.isPressed ? 0.85 : 1)
     }
 }
 
-/// The secondary pill: surface-solid with a line ring.
+/// The secondary button: a card fill with a line ring.
 struct SecondaryButtonStyle: ButtonStyle {
     var fullWidth = true
 
@@ -166,13 +134,13 @@ struct SecondaryButtonStyle: ButtonStyle {
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 18)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 40)
-            .background(Capsule().fill(Theme.surfaceSolid))
-            .overlay(Capsule().stroke(Theme.lineStrong, lineWidth: 1))
+            .background(control.fill(Theme.surfaceSolid))
+            .overlay(control.stroke(Theme.lineStrong, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.85 : 1)
     }
 }
 
-/// A destructive pill (sign out): the error ink on its tint, with a ring strong
+/// A destructive button (sign out): the error ink on its tint, with a ring strong
 /// enough to read as a button in both themes.
 struct DestructiveButtonStyle: ButtonStyle {
     var fullWidth = false
@@ -183,13 +151,13 @@ struct DestructiveButtonStyle: ButtonStyle {
             .foregroundStyle(Theme.badInk)
             .padding(.horizontal, 16)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 40)
-            .background(Capsule().fill(Theme.badBg))
-            .overlay(Capsule().stroke(Theme.badInk.opacity(0.35), lineWidth: 1))
+            .background(control.fill(Theme.badBg))
+            .overlay(control.stroke(Theme.badInk.opacity(0.35), lineWidth: 1))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 
-/// The web app's text field: 40 high, radius 12, a 1px border.
+/// The web app's text field: 40 high, 8pt corners, a 1px border.
 struct ChatFieldStyle: TextFieldStyle {
     func _body(configuration: TextField<Self._Label>) -> some View {
         configuration
@@ -197,8 +165,8 @@ struct ChatFieldStyle: TextFieldStyle {
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 12)
             .frame(minHeight: 40)
-            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.accent(4)))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.accent(22), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.surfaceSolid))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.lineStrong, lineWidth: 1))
     }
 }
 
@@ -231,26 +199,6 @@ struct AvatarView: View {
     }
 }
 
-/// The app mark: the yellow rounded square with a chat bubble.
-struct AppMark: View {
-    var size: CGFloat = 30
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-            .fill(Theme.tint)
-            .overlay(
-                Image(systemName: "ellipsis.bubble.fill")
-                    .font(.system(size: size * 0.42, weight: .bold))
-                    .foregroundStyle(Color(hex: 0x0E1222))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).stroke(Theme.line, lineWidth: 1)
-            )
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
-    }
-}
-
 /// A dismissable error or notice line, styled as the web app's banners.
 struct Banner: View {
     enum Kind { case error, notice }
@@ -278,7 +226,7 @@ struct Banner: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(
-            RoundedRectangle(cornerRadius: 12).fill(kind == .error ? Theme.badBg : Theme.accent(10))
+            RoundedRectangle(cornerRadius: 8).fill(kind == .error ? Theme.badBg : Theme.accent(10))
         )
         .accessibilityIdentifier(kind == .error ? "errorBanner" : "noticeBanner")
     }

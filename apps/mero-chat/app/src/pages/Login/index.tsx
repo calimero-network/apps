@@ -1,4 +1,5 @@
 import React, { useState, useSyncExternalStore } from "react";
+import { FeedConnectSignIn, useFeedConnectPending } from "@calimero-apps/passkey";
 import { pendingNativeSignIn } from "@calimero-apps/passkey/native";
 import { useCalimero } from "../../api/calimero";
 import { clearStoredSession, clearNamespaceReady } from "../../utils/session";
@@ -12,9 +13,11 @@ import {
   subscribeInvite,
 } from "../../utils/invitation";
 import { useNavigate } from "react-router-dom";
+import { FEED_CONNECT_KEY } from "@calimero-apps/connect";
 // The shared landing template (generated — scripts/landing), the same page
 // every other app in the fleet renders.
 import LandingPage from "../landing/LandingPage";
+import SignInPanel from "./SignInPanel";
 import SignInPopup from "./SignInPopup";
 import InvitationPage from "./InvitationPage";
 import NamespaceEntryPopup from "../../components/popups/NamespaceEntryPopup";
@@ -49,7 +52,10 @@ export function clearStorageForConnect(): void {
       }
     }
     localStorage.clear();
+    // This tab was opened to connect a Hyperfeed feed: it still is, once signed in.
+    const connecting = sessionStorage.getItem(FEED_CONNECT_KEY);
     sessionStorage.clear();
+    if (connecting !== null) sessionStorage.setItem(FEED_CONNECT_KEY, connecting);
     for (const [k, v] of Object.entries(keep)) localStorage.setItem(k, v);
   } catch { /* ignore — storage may be unavailable */ }
 }
@@ -103,6 +109,7 @@ export function UnauthenticatedLanding() {
   // Opened by the native app: straight to the passkey sign-in.
   const [loginOpen, setLoginOpen] = useState(() => pendingNativeSignIn() !== null);
   const [deferred, setDeferred] = useState(() => inviteDeferred());
+  const [connectingFeed, notNow] = useFeedConnectPending();
   // `/docs` and `/preview` render this signed in too: the prompt is theirs then.
   const { isAuthenticated } = useCalimero();
   if (!isAuthenticated && !deferred && pendingInvite() !== null) {
@@ -114,6 +121,13 @@ export function UnauthenticatedLanding() {
           setDeferred(true);
         }}
       />
+    );
+  }
+  if (!isAuthenticated && connectingFeed) {
+    return (
+      <FeedConnectSignIn appName="Chat" onNotNow={notNow}>
+        <SignInPanel invited={false} beforeCeremony={clearStorageForConnect} />
+      </FeedConnectSignIn>
     );
   }
   return (

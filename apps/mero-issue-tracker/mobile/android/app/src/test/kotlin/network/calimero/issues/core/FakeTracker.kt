@@ -13,7 +13,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 import network.calimero.issues.contract.CommentView
 import network.calimero.issues.contract.IssueDetail
 import network.calimero.issues.contract.IssueView
-import network.calimero.issues.contract.RepoInfo
+import network.calimero.issues.contract.Project
 
 /** The tracker contract in memory, behind `InMemoryAppBackend`'s recording contract. */
 class FakeTracker(
@@ -58,7 +58,9 @@ class FakeTracker(
     private fun handle(call: RecordedContractCall): JsonElement? {
         val args = call.args as? JsonObject ?: JsonObject(emptyMap())
 
-        fun s(key: String): String = (args[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        fun opt(key: String): String? = (args[key] as? JsonPrimitive)?.contentOrNull
+
+        fun s(key: String): String = opt(key).orEmpty()
 
         val ctx = call.instanceId
         if (call.path == RecordedContractCall.Path.EXECUTE) failWrites?.let { throw it }
@@ -73,22 +75,25 @@ class FakeTracker(
                 val issue = board[s("issueId")] ?: throw TrackerException("issue not found")
                 return json.encodeToJsonElement(IssueDetail(issue, comments[ctx].orEmpty().filter { it.issueId == issue.id }))
             }
-            "getRepoInfo" -> return json.encodeToJsonElement(RepoInfo(repoUrls[ctx].orEmpty()))
-            "setRepoUrl" -> repoUrls[ctx] = s("url")
+            "getProject" -> return json.encodeToJsonElement(Project(repoUrls[ctx].orEmpty()))
+            "setLink" -> repoUrls[ctx] = s("url")
             "createIssue" -> {
                 next += 1
                 val id = "issue-17000000000$next-abcdef$next"
                 val labels = (args["labels"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty().sorted()
                 board[id] =
                     IssueView(
-                        id, s("title"), s("summary"), s("impact"), s("repro"), s("resolutionCriteria"), "Open", s("priority"),
-                        null, labels, account, (1_700_000_000_000L + next).toULong(),
+                        id, s("kind"), s("title"), s("summary"), s("impact"), s("repro"), s("resolutionCriteria"), "Open", s("priority"),
+                        opt("assignee"), opt("due"), labels, account, (1_700_000_000_000L + next).toULong(),
                     )
                 return JsonPrimitive(id)
             }
             "setStatus" -> update { it.copy(status = s("status")) }
             "setPriority" -> update { it.copy(priority = s("priority")) }
-            "setAssignee" -> update { it.copy(assignee = (args["assignee"] as? JsonPrimitive)?.contentOrNull) }
+            "setAssignee" -> update { it.copy(assignee = opt("assignee")) }
+            "setTitle" -> update { it.copy(title = s("title")) }
+            "setKind" -> update { it.copy(kind = s("kind")) }
+            "setDue" -> update { it.copy(due = opt("due")) }
             "setSummary" -> update { it.copy(summary = s("summary")) }
             "setImpact" -> update { it.copy(impact = s("impact")) }
             "setRepro" -> update { it.copy(repro = s("repro")) }
@@ -125,6 +130,6 @@ class FakeTracker(
             labels: List<String> = emptyList(),
             createdBy: String = "ab".repeat(32),
             createdAt: Long = 1_700_000_000_000L,
-        ) = IssueView(id, title, "S", "I", "R", "C", status, priority, assignee, labels, createdBy, createdAt.toULong())
+        ) = IssueView(id, "Bug", title, "S", "I", "R", "C", status, priority, assignee, null, labels, createdBy, createdAt.toULong())
     }
 }

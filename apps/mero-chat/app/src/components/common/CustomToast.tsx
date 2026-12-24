@@ -2,12 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import styled, { css, keyframes } from 'styled-components';
 import { sanitizeHtml } from '../virtualized-chat/utils';
 
-// ── Design tokens (aligned with BaseModal: #111113 surface, 0.08 border,
-//    mero-green accent #a5ff11) ───────────────────────────────────────────
+// ── Design tokens ──────────────────────────────────────────────────────────
 
-const ACCENT_GREEN = 'var(--glass-accent)';
-const ACCENT_GREEN_TINT_BG = 'color-mix(in srgb, var(--glass-accent) 10%, transparent)';
-const ACCENT_GREEN_TINT_BORDER = 'color-mix(in srgb, var(--glass-accent) 22%, transparent)';
+const ACCENT = 'var(--glass-accent)';
+const ACCENT_TINT_BG = 'color-mix(in srgb, var(--glass-accent) 10%, transparent)';
+const ACCENT_TINT_BORDER = 'color-mix(in srgb, var(--glass-accent) 22%, transparent)';
 
 // ── Animation ──────────────────────────────────────────────────────────────
 
@@ -26,7 +25,7 @@ const ToastContainer = styled.div<{ $isVisible: boolean }>`
   border: 1px solid color-mix(in srgb, var(--glass-ink) 8%, transparent);
   border-radius: 14px;
   box-shadow: var(--chat-pop-shadow);
-  backdrop-filter: blur(10px);
+  backdrop-filter: none;
   overflow: hidden;
   transform: translateX(${(p) => (p.$isVisible ? '0' : '110%')});
   opacity: ${(p) => (p.$isVisible ? 1 : 0)};
@@ -52,14 +51,14 @@ const TitleGroup = styled.div`
 const TitleIcon = styled.div`
   width: 26px;
   height: 26px;
-  border-radius: 10px;
-  background: ${ACCENT_GREEN_TINT_BG};
-  border: 1px solid ${ACCENT_GREEN_TINT_BORDER};
+  border-radius: 8px;
+  background: ${ACCENT_TINT_BG};
+  border: 1px solid ${ACCENT_TINT_BORDER};
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: ${ACCENT_GREEN};
+  color: ${ACCENT};
   font-size: 12px;
   font-weight: 700;
 `;
@@ -85,7 +84,7 @@ const CloseButton = styled.button`
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  border-radius: 10px;
+  border-radius: 8px;
   transition: all 0.15s ease;
   flex-shrink: 0;
   padding: 0;
@@ -106,11 +105,11 @@ const Body = styled.div`
 
   p { margin: 0 0 0.25rem 0; padding: 0; }
   p:last-child { margin-bottom: 0; }
-  a { color: ${ACCENT_GREEN}; text-decoration: none; }
+  a { color: ${ACCENT}; text-decoration: none; }
   a:hover { text-decoration: underline; }
   .mention {
     background: color-mix(in srgb, var(--glass-accent) 12%, transparent);
-    color: ${ACCENT_GREEN};
+    color: ${ACCENT};
     padding: 2px 6px;
     border-radius: 8px;
     font-weight: 500;
@@ -136,11 +135,7 @@ const ProgressTrack = styled.div`
 
 const progressBarStyle = css<{ $duration: number; $running: boolean }>`
   height: 100%;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--glass-accent) 55%, transparent),
-    color-mix(in srgb, var(--glass-accent) 90%, transparent)
-  );
+  background: var(--glass-accent);
   transform-origin: left center;
   animation: ${shrink} ${(p) => p.$duration}ms linear forwards;
   animation-play-state: ${(p) => (p.$running ? 'running' : 'paused')};

@@ -264,7 +264,7 @@ const RemoveBtn = styled.button`
   &:hover { border-color: ${C.danger}; }
 `;
 const Confirm = styled.div`
-  margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px solid ${C.danger};
+  margin-top: 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid ${C.danger};
   p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.45; }
   div { display: flex; gap: 8px; justify-content: flex-end; }
   button { font-size: 12px; padding: 5px 10px; border-radius: 8px; cursor: pointer; background: none; border: 1px solid ${C.line}; color: ${C.ink}; }

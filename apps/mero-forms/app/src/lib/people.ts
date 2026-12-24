@@ -29,13 +29,15 @@ export function initials(
   return account.slice(0, 2).toUpperCase();
 }
 
+/** The brand book's blue tints and paper greys, light enough for ink letters. */
+const TILES = ["#c3d6f8", "#d8d8d0", "#a9c4f4", "#e1eafb", "#c9c9bf", "#8fb2f0"];
+
 /**
- * A hue for someone's avatar, from their ACCOUNT, not their name: renaming
- * yourself must not change your colour, and two people who pick the same name
- * still look different.
+ * The colour of someone's avatar, from their ACCOUNT, not their name: renaming
+ * yourself must not change your colour.
  */
-export function avatarHue(account: string): number {
+export function avatarColour(account: string): string {
   let h = 0;
   for (let i = 0; i < account.length; i++) h = (h * 31 + account.charCodeAt(i)) >>> 0;
-  return h % 360;
+  return TILES[h % TILES.length]!;
 }

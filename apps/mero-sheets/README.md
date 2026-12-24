@@ -38,29 +38,38 @@ org is refused before the contract runs (`404 NOT_FOUND`; `401 UNAUTHENTICATED`
 for an anonymous caller).
 
 
-## Hyperfeed Sheets's app team
+## Calimero Sheets's app team
 
 An organization can hold several apps, each with its own **app team**
-(core#4890; see Calimero Home's README). Hyperfeed Sheets reaches its organization only
+(core#4890; see Calimero Home's README). Calimero Sheets reaches its organization only
 through `@calimero-apps/connect`'s org-app module
 (`scripts/check-org-app-module.py` fails CI otherwise):
 
-- A new organization made here gets Hyperfeed Sheets's team at once, **open**
+- A new organization made here gets Calimero Sheets's team at once, **open**
   (`standalone`: everyone in the org has the app). New spreadsheets use
   a `{ kind: "team" }` grant on it, invites name it (`appInvite`), and the
   people shown are its people (`appPeople`).
 - Once an admin keeps the org's apps apart in Calimero Home (`shared`), an
-  invite gives Hyperfeed Sheets only (the dialog says so) and only its people are shown.
-  **Remove** takes someone out of Hyperfeed Sheets, never out of the organization;
-  **Leave workspace** (People panel, anyone but the owner) leaves Hyperfeed Sheets
+  invite gives Calimero Sheets only (the dialog says so) and only its people are shown.
+  **Remove** takes someone out of Calimero Sheets, never out of the organization;
+  **Leave workspace** (People panel, anyone but the owner) leaves Calimero Sheets
   only, and offers to leave the organization too when it was your last app
   there; in open and legacy orgs both are out of the org, as before.
-- Adding Hyperfeed Sheets to an organization whose apps have teams makes its team
+- Adding Calimero Sheets to an organization whose apps have teams makes its team
   first: owners and admins only (anyone else is told so), open in an open org
   and closed in one that keeps its apps apart.
 - An organization from before app teams stays **legacy** (organization
   access, org-wide invites). Under `pnpm dev:local` the app runs from a raw
   bundle, which has no package, so every organization is legacy there.
+
+## Hyperfeed
+
+A person can connect their spreadsheets to their Hyperfeed feed, from Hyperfeed.
+It is sent the comments that mention them, the replies in threads they wrote in,
+and the alert rules that name them (`connect_feed` in `logic/src/lib.rs`,
+`app/src/feed.ts`). A comment is answered there with a reply, except by a viewer,
+who may not comment. Opened from the feed (`?open=<spreadsheet>&item=<sheet>` or
+`<sheet>:<row>:<column>`, as ids), the page goes to that cell and its comments.
 
 ## Run it
 

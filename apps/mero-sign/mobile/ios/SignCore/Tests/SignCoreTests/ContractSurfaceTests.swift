@@ -9,14 +9,19 @@ import XCTest
 /// the ABI's parameters but an unset `option` (left out), and a u64 as a decimal string.
 final class ContractSurfaceTests: XCTestCase {
     /// The `option` parameters the calls below leave unset: the client leaves them out.
-    static let unsetOptions: [String: Set<String>] = ["uploadDocument": ["embeddings", "extractedText", "chunks"]]
+    static let unsetOptions: [String: Set<String>] = [
+        "connectFeed": ["team"], "uploadDocument": ["embeddings", "extractedText", "chunks"],
+    ]
 
     /// `methods` of the ABI, without `init`: name → parameter names.
     static let abi: [String: [String]] = [
         "addParticipant": ["userIdStr", "permission"],
+        "connectFeed": ["feed", "code", "name", "team"],
         "createSignature": ["name", "blobIdStr", "dataSize"],
         "deleteDocument": ["documentId"],
         "deleteSignature": ["signatureId"],
+        "disconnectFeed": [],
+        "feedClosed": [],
         "getContextDetails": ["contextIdStr"],
         "getContextId": [],
         "getDocumentSignatures": ["documentId"],
@@ -32,6 +37,7 @@ final class ContractSurfaceTests: XCTestCase {
         "listParticipants": [],
         "listSignatures": [],
         "markParticipantSigned": ["documentId"],
+        "myFeed": [],
         "registerSelfAsParticipant": [],
         "removeParticipant": ["userIdStr"],
         "resolvePrivateIdentity": ["sharedIdentityStr"],
@@ -47,7 +53,8 @@ final class ContractSurfaceTests: XCTestCase {
     static let viewNames: Set<String> = [
         "getContextDetails", "getContextId", "getDocumentSignatures", "getIdentityMapping", "getSharedIdentity",
         "getUserPermission", "hasConsented", "isDefaultPrivateContext", "listDocuments", "listJoinedContexts",
-        "listParticipants", "listSignatures", "resolvePrivateIdentity", "searchDocumentByEmbedding", "whoami",
+        "listParticipants", "listSignatures", "myFeed", "resolvePrivateIdentity", "searchDocumentByEmbedding",
+        "whoami",
     ]
 
     /// Records each request and answers with a canned result.
@@ -94,9 +101,12 @@ final class ContractSurfaceTests: XCTestCase {
         let r = Recorder()
         let c = SignClient(contract: r)
         try await c.addParticipant(userIdStr: IDs.bob, permission: .sign)
+        try await c.connectFeed(feed: "f", code: "k", name: "Lease")
         _ = try await c.createSignature(name: "S", blobIdStr: IDs.blob, dataSize: 3)
         try await c.deleteDocument(documentId: "d")
         try await c.deleteSignature(signatureId: 7)
+        try await c.disconnectFeed()
+        try await c.feedClosed()
         _ = try await c.getContextDetails(contextIdStr: "c")
         _ = try await c.getContextId()
         _ = try await c.getDocumentSignatures(documentId: "d")
@@ -112,6 +122,7 @@ final class ContractSurfaceTests: XCTestCase {
         _ = try await c.listParticipants()
         _ = try await c.listSignatures()
         try await c.markParticipantSigned(documentId: "d")
+        _ = try await c.myFeed()
         try await c.registerSelfAsParticipant()
         try await c.removeParticipant(userIdStr: IDs.bob)
         _ = try await c.resolvePrivateIdentity(sharedIdentityStr: IDs.me)

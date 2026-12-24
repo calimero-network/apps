@@ -21,8 +21,8 @@ const Button = styled.button`
   height: 40px;
   border-radius: 50%;
   /* The glass primary: ink fill with the on-ink arrows. */
-  background-color: var(--glass-ink);
-  color: var(--glass-on-ink);
+  background-color: var(--glass-primary);
+  color: var(--glass-on-primary);
   border: none;
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);

@@ -1,30 +1,33 @@
 import SwiftUI
 import UIKit
 
-/// Calimero light: lime fills with ink on them, near-black ink text, white and
+/// The brand book: blue fills with white on them, near-black ink text, white and
 /// very light grey surfaces, hairline borders, rounded cards.
 enum Theme {
-    static let lime = Color(hex: 0xA5FF11)
-    static let ink = Color(hex: 0x0B0B0C)
-    static let ground = Color(hex: 0xF6F7F8)
-    static let surface = Color.white
-    static let sunken = Color(hex: 0xF0F1F3)
-    static let line = Color(hex: 0x0B0B0C).opacity(0.08)
-    static let muted = Color(hex: 0x6B6F76)
-    static let faint = Color(hex: 0x9A9EA6)
-    static let danger = Color(hex: 0xE5484D)
-    static let now = Color(hex: 0xE5484D)
+    static let accentSoft = Brand.accentSoft
+    static let accent = Brand.accent
+    static let onAccent = Brand.onAccent
+    static let accentText = Brand.accentText
+    static let ink = Brand.ink
+    static let ground = Brand.paper
+    static let surface = Brand.card
+    static let sunken = Brand.surface
+    static let line = Brand.line
+    static let muted = Brand.muted
+    static let faint = Brand.muted
+    static let danger = Brand.danger
+    static let now = Brand.danger
 
     static let cardRadius: CGFloat = 14
-    static let fieldRadius: CGFloat = 12
+    static let fieldRadius: CGFloat = 8
 
-    static func heading(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold) }
-    static func body(_ size: CGFloat = 15, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
+    static func heading(_ size: CGFloat) -> Font { .brand(size, .semibold) }
+    static func body(_ size: CGFloat = 15, _ weight: Font.Weight = .regular) -> Font { .brand(size, weight) }
 
     /// "CALENDARS"-style section label.
     static func label(_ text: String) -> some View {
         Text(text.uppercased())
-            .font(.system(size: 11, weight: .semibold))
+            .font(.brand(11, .semibold))
             .tracking(0.8)
             .foregroundStyle(muted)
     }
@@ -53,7 +56,7 @@ extension Color {
 
 // MARK: - Buttons
 
-/// Lime fill, ink text: the primary action.
+/// Blue fill, white text: the primary action.
 struct PrimaryButtonStyle: ButtonStyle {
     var fullWidth = true
     @Environment(\.isEnabled) private var enabled
@@ -61,10 +64,10 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Theme.body(16, .semibold))
-            .foregroundStyle(Theme.ink)
+            .foregroundStyle(Theme.onAccent)
             .padding(.horizontal, 20)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 50)
-            .background(Theme.lime.opacity(enabled ? 1 : 0.45), in: RoundedRectangle(cornerRadius: Theme.fieldRadius))
+            .background(Theme.accent.opacity(enabled ? 1 : 0.45), in: RoundedRectangle(cornerRadius: Brand.controlRadius))
             .opacity(configuration.isPressed ? 0.8 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
     }
@@ -80,8 +83,8 @@ struct SecondaryButtonStyle: ButtonStyle {
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 20)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 50)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.fieldRadius))
-            .overlay(RoundedRectangle(cornerRadius: Theme.fieldRadius).stroke(Theme.line, lineWidth: 1))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Brand.controlRadius))
+            .overlay(RoundedRectangle(cornerRadius: Brand.controlRadius).stroke(Theme.line, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
@@ -94,8 +97,8 @@ struct PillButtonStyle: ButtonStyle {
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 12)
             .frame(height: 30)
-            .background(Theme.surface, in: Capsule())
-            .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Brand.controlRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Brand.controlRadius, style: .continuous).stroke(Theme.line, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
@@ -120,29 +123,15 @@ extension View {
     }
 }
 
-/// The app mark: a lime tile with the calendar symbol.
-struct AppMark: View {
-    var size: CGFloat = 64
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.28)
-            .fill(Theme.lime)
-            .frame(width: size, height: size)
-            .overlay(
-                Image(systemName: "calendar")
-                    .font(.system(size: size * 0.46, weight: .semibold))
-                    .foregroundStyle(Theme.ink))
-    }
-}
-
-/// A small lime tile with a symbol, leading a card row.
+/// A small tinted tile with a symbol, leading a card row.
 struct IconTile: View {
     let symbol: String
     var size: CGFloat = 40
     var body: some View {
-        RoundedRectangle(cornerRadius: 10)
-            .fill(Theme.lime)
+        RoundedRectangle(cornerRadius: 8)
+            .fill(Theme.accentSoft)
             .frame(width: size, height: size)
-            .overlay(Image(systemName: symbol).font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(Theme.ink))
+            .overlay(Image(systemName: symbol).font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(Theme.accentText))
     }
 }
 
@@ -185,7 +174,7 @@ struct Banner: View {
             }
         }
         .padding(12)
-        .background(isError ? Theme.danger.opacity(0.08) : Theme.lime.opacity(0.25), in: RoundedRectangle(cornerRadius: 12))
+        .background(isError ? Theme.danger.opacity(0.08) : Theme.accentSoft, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -200,7 +189,7 @@ struct DetailsDisclosure: View {
                 ForEach(rows, id: \.0) { row in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.0).font(Theme.body(12, .semibold)).foregroundStyle(Theme.muted)
-                        Text(row.1).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.ink)
+                        Text(row.1).font(.brandMono(12)).foregroundStyle(Theme.ink)
                             .textSelection(.enabled)
                     }
                 }
@@ -220,11 +209,11 @@ struct Avatar: View {
     var size: CGFloat = 36
     var body: some View {
         Circle()
-            .fill(Theme.lime.opacity(0.35))
+            .fill(Theme.accentSoft)
             .frame(width: size, height: size)
             .overlay(
                 Text(String(name.prefix(1)).uppercased())
-                    .font(.system(size: size * 0.42, weight: .semibold))
+                    .font(.brand(size * 0.42, .semibold))
                     .foregroundStyle(Theme.ink))
     }
 }

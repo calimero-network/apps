@@ -145,10 +145,10 @@
 
 .replyBtn {
   padding: 4px 8px;
-  background: var(--glass-ink);
-  color: var(--glass-on-ink);
+  background: var(--glass-primary);
+  color: var(--glass-on-primary);
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font-size: 12px;
   cursor: pointer;
 }
@@ -158,7 +158,7 @@
   width: 100%;
   padding: 5px;
   border: 1px solid #fad7d4;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: none;
   font-size: 11px;
   color: #c0392b;
@@ -193,7 +193,7 @@
   padding: 5px 10px;
   background: none;
   border: 1px solid var(--glass-line-strong);
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font-size: 11px;
   cursor: pointer;
   color: var(--glass-ink-2);
@@ -202,10 +202,10 @@
 
 .addSubmitBtn {
   padding: 5px 12px;
-  background: var(--glass-ink);
-  color: var(--glass-on-ink);
+  background: var(--glass-primary);
+  color: var(--glass-on-primary);
   border: none;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;

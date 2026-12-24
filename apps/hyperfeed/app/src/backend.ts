@@ -2,6 +2,7 @@ import type { BlobStore } from "./attachments";
 import type {
   ActionInput,
   ActionSetView,
+  AiView,
   Attachment,
   AutorunView,
   CheckpointView,
@@ -68,6 +69,12 @@ export interface FeedBackend {
   chain(chain: string): Promise<FeedItem[]>;
   /** Where the task in a chain stands, as your agent last wrote it; null when it wrote none, or the feed predates checkpoints. */
   checkpoint?(chain: string): Promise<CheckpointView | null>;
+  /** Hyperfeed's own thinking on Confidential Inference: whether it is on, and what it is working on. */
+  ai?(): Promise<AiView>;
+  /** Let it read what needs you, or stop it. */
+  setAi?(on: boolean): Promise<AiView>;
+  /** Read one chain again. */
+  askAi?(chain: string): Promise<AiView>;
   /** Each task your agent told as one card, newest first; [] when the feed predates situations. */
   situations?(): Promise<SituationView[]>;
   /** Proposals that go ahead at a set time unless you stop them, soonest first; [] when the feed predates them. */
@@ -199,6 +206,9 @@ export function clusterBackend(client: HyperfeedClient, apps: OtherApps, images:
     setActionMode: (appKey, action, mode) => client.setActionMode({ appKey, action, mode }).then(() => undefined),
     chain: (chain) => as(client.chain({ chain })),
     checkpoint: (chain) => client.checkpoint({ chain }).then((c) => c ?? null),
+    ai: () => client.ai(),
+    setAi: (on) => client.setAi({ on }),
+    askAi: (chain) => client.askAi({ chain }),
     situations: () => client.situations(),
     autoruns: () => client.autoruns(),
     stopAutorun: (id) => client.stopAutorun({ id }),

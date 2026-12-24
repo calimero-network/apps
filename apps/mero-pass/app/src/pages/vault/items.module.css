@@ -31,16 +31,12 @@
   flex: none;
   width: 48px;
   height: 48px;
-  border-radius: 16px;
-  background: linear-gradient(
-    135deg,
-    hsl(var(--hue, 175) 62% 50%),
-    hsl(calc(var(--hue, 175) + 40) 66% 40%)
-  );
+  border-radius: 14px;
+  background: var(--glass-primary);
   color: #fff;
   font-size: 20px;
-  font-weight: 800;
-  box-shadow: 0 12px 22px -12px hsl(var(--hue, 175) 60% 35%);
+  font-weight: 700;
+  box-shadow: none;
 }
 
 .barTitle {
@@ -51,7 +47,7 @@
 .barName {
   margin: 0;
   font-size: 1.75rem;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1.1;
   letter-spacing: -0.035em;
   overflow: hidden;
@@ -168,7 +164,7 @@
 .sideVault {
   margin: 0.25rem 0.75rem 0.25rem;
   font-size: 15px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--ink);
   overflow: hidden;
@@ -196,7 +192,7 @@
   min-height: 38px;
   padding: 0.375rem 0.75rem;
   border: 0;
-  border-radius: 12px;
+  border-radius: 8px;
   background: transparent;
   color: var(--ink-2);
   font: inherit;
@@ -216,7 +212,7 @@
 .sideActive {
   background: var(--surface-2);
   box-shadow:
-    0 1px 2px rgba(14, 18, 34, 0.06),
+    0 1px 2px rgba(19, 18, 21, 0.06),
     0 0 0 1px var(--border);
   color: var(--ink);
   font-weight: 650;
@@ -318,7 +314,7 @@
   border-radius: 14px;
   background: var(--surface-2);
   color: var(--ink-dim);
-  box-shadow: 0 6px 16px -14px rgba(14, 18, 34, 0.5);
+  box-shadow: none;
 }
 .search:focus-within {
   border-color: var(--accent-text);
@@ -364,7 +360,7 @@
   margin: 0 0.625rem 2px;
   padding: 0.625rem 0.75rem;
   border: 0;
-  border-radius: 16px;
+  border-radius: 14px;
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -382,7 +378,7 @@
 .rowActive:hover {
   background: var(--surface-2);
   box-shadow:
-    0 8px 20px -16px rgba(14, 18, 34, 0.55),
+    0 8px 20px -16px rgba(19, 18, 21, 0.55),
     0 0 0 1px var(--border);
 }
 .rowText {
@@ -425,13 +421,13 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  border-radius: 13px;
+  border-radius: 8px;
   background: var(--surface-2);
   box-shadow:
-    0 1px 2px rgba(14, 18, 34, 0.08),
+    0 1px 2px rgba(19, 18, 21, 0.08),
     0 0 0 1px var(--border);
   color: var(--ink);
-  font-weight: 800;
+  font-weight: 700;
   font-size: 16px;
 }
 .tileKind {
@@ -440,7 +436,7 @@
 .tileLarge {
   width: 64px;
   height: 64px;
-  border-radius: 20px;
+  border-radius: 14px;
   font-size: 26px;
 }
 
@@ -485,7 +481,7 @@
   justify-content: center;
   width: 64px;
   height: 64px;
-  border-radius: 20px;
+  border-radius: 14px;
   background: var(--sunken);
   color: var(--ink-dim);
 }
@@ -508,7 +504,7 @@
 .detailName {
   margin: 0;
   font-size: 1.75rem;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.15;
   word-break: break-word;
@@ -531,9 +527,9 @@
 
 .fields {
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 14px;
   background: var(--surface-2);
-  box-shadow: 0 12px 28px -24px rgba(14, 18, 34, 0.5);
+  box-shadow: none;
   overflow: hidden;
 }
 
@@ -591,7 +587,7 @@
   width: 36px;
   height: 36px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--glass-radius-control);
   background: var(--sunken);
   color: var(--ink-2);
   cursor: pointer;
@@ -659,7 +655,7 @@
 .sectionTitle {
   margin: 2rem 0 0.75rem;
   font-size: 15px;
-  font-weight: 750;
+  font-weight: 700;
   color: var(--ink);
 }
 
@@ -762,7 +758,7 @@
   .tileLarge {
     width: 52px;
     height: 52px;
-    border-radius: 16px;
+    border-radius: 14px;
     font-size: 22px;
   }
   .detailName {

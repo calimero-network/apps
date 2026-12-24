@@ -79,18 +79,20 @@ export async function listFeeds(client: ClientRoutes<{ apps: "list" }>, source: 
 }
 
 /**
- * Make a feed named `name` in `org`, the organization the node approved for it
- * (where cloud agents are invited). Answers its app id.
+ * Make a feed named `name` in `org`: one the node approved for it, where whoever is
+ * invited (your cloud agents) reaches it; or, with `onlyMine`, one your team
+ * already works in, where nobody else does. Answers its app id.
  */
 export async function createFeed(
   client: ClientRoutes<{ apps: "create" }>,
   source: AppSource,
   name: string,
   org: string,
+  { onlyMine = false }: { onlyMine?: boolean } = {},
 ): Promise<string> {
   const problem = nameProblem(name);
   if (problem) throw new Error(problem);
-  return (await client.apps.create({ name: name.trim(), ...appTarget(source), org })).appId;
+  return (await client.apps.create({ name: name.trim(), ...appTarget(source), org, ...(onlyMine ? { grants: [] } : {}) })).appId;
 }
 
 /**

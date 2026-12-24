@@ -14,7 +14,7 @@ export default function SignInPanel({ invited, titleId }: { invited: boolean; ti
   return (
     <SharedSignInPanel
       api={api}
-      appName="Hyperfeed Calendar"
+      appName="Calimero Calendar"
       joining="the team"
       invited={invited}
       listing={LISTING}

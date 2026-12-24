@@ -152,7 +152,7 @@ private fun Field(
         singleLine = true,
         textStyle = DesignTheme.body(16),
         keyboardOptions = KeyboardOptions(keyboardType = keyboard, autoCorrectEnabled = false),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(8.dp),
         colors =
             OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = DesignTheme.surface,
@@ -194,7 +194,7 @@ data class ApprovalItem(
                 pending.upgrades.filter { it.actionable && it.`package` == DesignFormat.PACKAGE_NAME }.map { u ->
                     ApprovalItem(
                         "upgrade:${u.app}:${u.to}",
-                        "Hyperfeed Design ${u.to} is available",
+                        "Calimero Design ${u.to} is available",
                         "${u.name ?: "An app instance"} runs ${u.from}. Review the update to keep it current.",
                         upgrade = true,
                     ) { upgradeConsent(u.app, u.to, it) }
@@ -215,7 +215,7 @@ data class ApprovalItem(
 }
 
 /**
- * What waits for the person's approval (an update of Hyperfeed Design, a node release): "Review" shows
+ * What waits for the person's approval (an update of Calimero Design, a node release): "Review" shows
  * the confirmation code, then opens the node's consent page in a Custom Tab. Nothing shows when
  * there is nothing to approve.
  */
@@ -260,8 +260,8 @@ fun ApprovalsCard(
                 Box(
                     Modifier
                         .size(36.dp)
-                        .background(DesignTheme.lime.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                        .border(DesignTheme.hairline, DesignTheme.line, RoundedCornerShape(10.dp)),
+                        .background(DesignTheme.accentSoft, RoundedCornerShape(8.dp))
+                        .border(DesignTheme.hairline, DesignTheme.line, RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

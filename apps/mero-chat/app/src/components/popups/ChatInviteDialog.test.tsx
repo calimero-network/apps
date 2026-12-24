@@ -51,7 +51,7 @@ describe("ChatInviteDialog", () => {
     expect(props).toMatchObject({
       org: "org-1",
       teams: ["team-chat"],
-      appName: "Hyperfeed Chat",
+      appName: "Calimero Chat",
       client: { id: "client" },
       passkey: { id: "pk" },
       onClose,
@@ -69,7 +69,7 @@ describe("ChatInviteDialog", () => {
     h.dialog.mockClear();
     h.getOrgRecord.mockResolvedValue({ team: "team-chat", appOnly: true });
     render(<ChatInviteDialog groupId="org-2" open onClose={vi.fn()} />);
-    await waitFor(() => expect(h.dialog.mock.calls.at(-1)![0].labels.note).toMatch(/^Invites to Hyperfeed Chat only/));
+    await waitFor(() => expect(h.dialog.mock.calls.at(-1)![0].labels.note).toMatch(/^Invites to Calimero Chat only/));
     props = h.dialog.mock.calls.at(-1)![0];
     expect(props.labels.subtitle).not.toMatch(/only/);
   });

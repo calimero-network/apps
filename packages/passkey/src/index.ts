@@ -120,3 +120,14 @@ export {
   type ConsentHandoffOptions,
   type ConsentHandoffProps,
 } from "./ConsentHandoff";
+export {
+  ConnectSignIn,
+  FeedConnect,
+  FeedConnectSignIn,
+  FeedSetting,
+  useFeedConnectPending,
+  useFeedSync,
+  type FeedConnectApp,
+  type FeedConnectProps,
+  type FeedSettingProps,
+} from "./FeedConnect";

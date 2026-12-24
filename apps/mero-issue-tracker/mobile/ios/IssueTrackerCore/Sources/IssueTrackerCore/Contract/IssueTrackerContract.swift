@@ -17,12 +17,12 @@ import MeroKit
 extension IssueTrackerClient {
     /// The contract's calls (writes), by their ABI names.
     public static let calls = [
-        "setRepoUrl", "createIssue", "setStatus", "setSummary", "setImpact", "setRepro", "setResolutionCriteria",
+        "setLink", "createIssue", "setStatus", "setTitle", "setKind", "setDue", "setSummary", "setImpact", "setRepro", "setResolutionCriteria",
         "setPriority", "setAssignee", "addLabel", "removeLabel", "addComment", "editComment", "deleteComment",
-        "deleteIssue",
+        "deleteIssue", "connectFeed", "disconnectFeed", "feedClosed",
     ]
     /// The contract's views (reads), by their ABI names.
-    public static let views = ["getRepoInfo", "listIssues", "getIssue", "getStatusCounts"]
+    public static let views = ["getProject", "listIssues", "getIssue", "getStatusCounts", "myFeed"]
 }
 
 // MARK: - Answers
@@ -38,7 +38,7 @@ public typealias IssueView = IssueTrackerClient.IssueView
 public typealias CommentView = IssueTrackerClient.Comment
 /// `getIssue`'s answer: the issue and its comments, oldest first (at most 1,000).
 public typealias IssueDetail = IssueTrackerClient.IssueDetail
-/// `getRepoInfo`'s answer.
-public typealias RepoInfo = IssueTrackerClient.RepoInfo
+/// `getProject`'s answer.
+public typealias Project = IssueTrackerClient.Project
 /// One column's count in `getStatusCounts`.
 public typealias StatusCount = IssueTrackerClient.StatusCount

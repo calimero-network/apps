@@ -7,7 +7,8 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "lint": "eslint .",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "record:landing": "playwright test -c record.config.ts"
   },
   "devDependencies": {
     "@calimero-network/mero-js": "catalog:component",

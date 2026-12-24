@@ -33,7 +33,7 @@ function row(over: Partial<FeedItem>): FeedItem {
     ask: { kind: "", prompt: "", options: [], draft: "" }, history: [], method: "", category: "", why: "", intent_hash: "", executor: "",
     undoable: false, breach: "", reviewed_at: 0, from: "", event: "", seen: true, reply_to: "", item_type: "", fields: "", reply_call: "",
     doing: "", doing_at: 0, attachments: [], steps: [], draft: "", stop_at: 0, headline: "", mode: "", superseded_by: "", answers: "",
-    answers_superseded: false, held_by: "", held_since: 0, subject: "",
+    answers_superseded: false, settled_by_you: false, held_by: "", held_since: 0, subject: "",
     ...over,
   };
 }
@@ -66,6 +66,10 @@ describe("brief: ranking", () => {
     expect(pressLine(row({ fields: JSON.stringify({ due: NOW + 20 * 60_000 }) }), NOW)).toEqual({ text: expect.stringMatching(/^Due .* · in 20 min$/), hot: true });
     expect(pressLine(row({ fields: JSON.stringify({ due: NOW - 2 * HOUR }) }), NOW)?.text).toBe("Overdue · 2 h ago");
     expect(pressLine(row({ fields: JSON.stringify({ due: "This sprint" }) }), NOW)?.text).toBe("Due: This sprint");
+    // A meeting is not due, and one that began is not overdue.
+    const meeting = (at: number) => row({ fields: JSON.stringify({ when: new Date(at).toISOString() }) });
+    expect(pressLine(meeting(NOW + 20 * 60_000), NOW)).toEqual({ text: expect.stringMatching(/^[^D].* · in 20 min$/), hot: true });
+    expect(pressLine(meeting(NOW - 2 * HOUR), NOW)).toEqual({ text: expect.stringMatching(/ · 2 h ago$/), hot: false });
     expect(pressLine(row({ status_at: NOW - 2 * HOUR }), NOW)?.text).toBe("Waiting 2 h");
     expect(pressLine(row({ status_at: NOW - 5 * 60_000 }), NOW)).toBeNull();
   });
@@ -96,6 +100,19 @@ describe("brief: done for you and filtered out", () => {
       ["#general", 2],
       ["Pricing v4", 1],
     ]);
+  });
+
+  it("keeps what you answered or settled out of what was filtered out", () => {
+    const answered = row({ status: "delivered", settled_by_you: true });
+    const read = row({ settled_by_you: true });
+    const before = row({ settled_by_you: true, chain_at: SINCE - HOUR, at: SINCE - HOUR });
+    const noise = row({});
+    const b = briefOf([answered, read, before, noise], NOW, SINCE);
+    expect(b.yours.map((i) => i.id)).toEqual([answered.id, read.id]);
+    expect(b.filtered.flatMap((g) => g.items.map((i) => i.id))).toEqual([noise.id]);
+    expect(statusLine(b)).toBe("All quiet · 3 handled");
+    expect(summaryLine(b, false, NOW)).toBe("Today you handled 2 things and 1 notification did not need you. Nothing needs you.");
+    expect(summaryLine(briefOf([answered], NOW, SINCE), false, NOW)).toBe("Today you handled 1 thing. Nothing needs you.");
   });
 
   it("asks for a rule your agent keeps when you tune a source", () => {
@@ -178,7 +195,7 @@ describe("brief: always allow", () => {
 describe("brief: situations and defaults", () => {
   const sit = (chain: string, over: Partial<SituationView> = {}): SituationView => ({
     chain, headline: "Launch date", summary: "Thursday.", recommend: "", reason: "Ronit needs your yes by 16:00",
-    score: 95, due_at: 0, sources: 3, apps: 2, author: "mero-bot", updated_at: NOW, ...over,
+    score: 95, due_at: 0, sources: 3, apps: 2, author: "mero-bot", draft: "", draft_for: "", updated_at: NOW, ...over,
   });
 
   it("ranks by your agent's score and due time when it wrote a situation", () => {

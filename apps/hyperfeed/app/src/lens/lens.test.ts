@@ -128,12 +128,12 @@ describe("the Chat lens", () => {
     // The reply call keeps your answer and the time for later.
     expect(JSON.parse(out.reading.reply_call)).toMatchObject({
       method: "send_message",
-      args: { message: "=answer", timestamp: "=now_s()", mentions: [], parent_message: null },
+      args: { message: "=answer", timestamp: "=str(now_s())", mentions: [], parent_message: null },
     });
     const filled = fillReplyCall(out.reading.reply_call, "On it", 1_700_000_000_000);
     expect(filled).toEqual({
       method: "send_message",
-      args: { message: "On it", mentions: [], mentions_usernames: [], parent_message: null, timestamp: 1_700_000_000, files: null, images: null },
+      args: { message: "On it", mentions: [], mentions_usernames: [], parent_message: null, timestamp: "1700000000", files: null, images: null },
     });
   });
 

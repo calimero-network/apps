@@ -40,7 +40,7 @@ export interface Field {
 }
 
 export interface CrmLink {
-  /** The Hyperfeed CRM app instance (v1: context) the deals go to. */
+  /** The Calimero CRM app instance (v1: context) the deals go to. */
   context_id: string;
   stage_id: string;
   name_field: string;
@@ -48,6 +48,11 @@ export interface CrmLink {
   phone_field: string;
   organization_field: string;
   title_field: string;
+  /** Every new response goes by itself. */
+  automatic: boolean;
+  /** Names when the form was connected, to show. */
+  pipeline_name: string;
+  stage_name: string;
 }
 
 export interface AnswerInput {
@@ -139,7 +144,12 @@ export interface ResponseView {
   crm_context: string;
   crm_deal: string;
   crm_sent_at: number;
+  /** Who sent it, or empty when it went by itself. */
   crm_sent_by: string;
+  /** Sent and not answered yet, since when; 0 otherwise. */
+  crm_asked_at: number;
+  /** Why the pipeline made no deal, or empty. */
+  crm_error: string;
 }
 
 export interface FormKeyView {
@@ -198,6 +208,9 @@ export const toCrmLink = (l: Raw | undefined): CrmLink => ({
   phone_field: str(l?.phoneField),
   organization_field: str(l?.organizationField),
   title_field: str(l?.titleField),
+  automatic: l?.automatic === true,
+  pipeline_name: str(l?.pipelineName),
+  stage_name: str(l?.stageName),
 });
 
 const fromCrmLink = (l: CrmLink): WireCrmLink => ({
@@ -208,6 +221,9 @@ const fromCrmLink = (l: CrmLink): WireCrmLink => ({
   phoneField: l.phone_field,
   organizationField: l.organization_field,
   titleField: l.title_field,
+  automatic: l.automatic,
+  pipelineName: l.pipeline_name,
+  stageName: l.stage_name,
 });
 
 const toAnswer = (a: Raw): Answer => ({
@@ -282,6 +298,8 @@ export const toResponseView = (r: Raw): ResponseView => ({
   crm_deal: str(r.crmDeal),
   crm_sent_at: int(r.crmSentAt),
   crm_sent_by: str(r.crmSentBy),
+  crm_asked_at: int(r.crmAskedAt),
+  crm_error: str(r.crmError),
 });
 
 const toKeyView = (k: Raw): FormKeyView => ({
@@ -320,7 +338,7 @@ export function asError(e: unknown): unknown {
 export const toForm = (v: unknown): FormView => toFormView(v as Raw);
 /** `listForms`'s answer. */
 export const toForms = (v: unknown): FormSummary[] => list(v, toSummary);
-/** `getResponse`'s answer, and `setArchived`'s and `recordCrmDeal`'s. */
+/** `getResponse`'s answer, and `setArchived`'s. */
 export const toResponse = (v: unknown): ResponseView => toResponseView(v as Raw);
 /** `listResponses`'s answer. */
 export const toResponses = (v: unknown): ResponseView[] => list(v, toResponseView);

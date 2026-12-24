@@ -124,6 +124,8 @@ export interface UseSpreadsheetReturn {
   loading: boolean;
   /** True once the first refresh for the current context has completed. */
   loaded: boolean;
+  /** True once `loaded` and the engine places cells: until then `refOf` guesses. */
+  placed: boolean;
   /** True while ≥1 state-changing mutation is in flight (serialization queue non-empty). */
   mutating: boolean;
   error: Error | null;
@@ -307,9 +309,12 @@ export function useSpreadsheet({
     setLayoutTick((t) => t + 1);
   }, []);
   const [engineTick, setEngineTick] = useState(0); // bump to re-derive after init
+  const [engineSettled, setEngineSettled] = useState(false);
 
   useEffect(() => {
-    void initEngine().then(() => setEngineTick((t) => t + 1));
+    void initEngine()
+      .then(() => setEngineTick((t) => t + 1))
+      .finally(() => setEngineSettled(true));
   }, []);
 
   // Memoized typed client — null until signed in with a workbook open.
@@ -1428,6 +1433,7 @@ export function useSpreadsheet({
     selfId,
     loading,
     loaded,
+    placed: loaded && engineSettled,
     mutating: pendingMutations > 0,
     error,
     ready: client !== null,

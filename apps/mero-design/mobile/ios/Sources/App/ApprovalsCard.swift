@@ -1,7 +1,7 @@
 import DesignCore
 import SwiftUI
 
-/// What waits for the person's approval (an update of Hyperfeed Calendar, a node
+/// What waits for the person's approval (an update of Calimero Calendar, a node
 /// release): "Review" opens the node's consent page in the system browser.
 /// Nothing shows when there is nothing to approve.
 struct ApprovalsCard: View {
@@ -20,7 +20,7 @@ struct ApprovalsCard: View {
                             .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(Theme.ink)
                             .frame(width: 36, height: 36)
-                            .background(Theme.lime.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.title).font(Theme.body(15, .semibold)).foregroundStyle(Theme.ink)
                             Text(item.detail).font(Theme.body(13)).foregroundStyle(Theme.muted)

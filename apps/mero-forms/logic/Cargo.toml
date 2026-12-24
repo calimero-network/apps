@@ -1,6 +1,6 @@
 [package]
 name = "mero-forms"
-description = "Forms a team designs, the responses they collect, and a hand-off to Hyperfeed CRM, on the component SDK"
+description = "Forms a team designs, the responses they collect, and the deals they become in Calimero CRM, on the component SDK"
 # NOT the release version: the release workflow takes the next appVersion from
 # the registry and passes it to `meroctl app pack --app-version`. Cargo
 # requires the field; bundling locally without --app-version uses it.
@@ -22,6 +22,9 @@ crate-type = ["cdylib"]
 [dependencies]
 calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# What a teammate is sent into their Hyperfeed feed, and how.
+calimero-feed-link = { path = "../../../packages/feed-link" }
 # Form and response ids are random bytes from the host, rendered as hex.
 hex = "0.4"
 # A captcha pass is an ed25519 signature the contract checks itself: the
@@ -33,7 +36,6 @@ ed25519-dalek = { version = "2", default-features = false }
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47", features = ["testing"] }
 calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
-serde_json = "1"
 # Signs captcha passes in the tests, as the verifier does.
 ed25519-dalek = { version = "2", default-features = false }
 hex = "0.4"
@@ -42,13 +44,13 @@ hex = "0.4"
 # `cargo mero bundle` reads for a v1 app.
 [package.metadata.calimero]
 package = "com.calimero.mero-forms"
-name = "Hyperfeed Forms"
-description = "Build forms with the fields you need, collect responses from your website, a public link or by hand, and send any response to Hyperfeed CRM. A website answers with a key that can answer one form and nothing else."
+name = "Calimero Forms"
+description = "Build forms with the fields you need, collect responses from your website, a public link or by hand, and turn responses into deals in Calimero CRM as they arrive. A website answers with a key that can answer one form and nothing else."
 author = "Calimero"
 # The slug IS the package id: a deep link resolves by `Application.package`.
 slug = "com.calimero.mero-forms"
 # A real icon, not a placeholder (check-app-icons.py).
-# Regenerate with `node app/scripts/gen-icons.mjs`.
+# Regenerate with `node scripts/brand-icons.mjs`.
 icon = "../app/public/icon-512.png"
 category = "productivity"
 tags = ["forms", "surveys", "leads", "crm", "productivity"]

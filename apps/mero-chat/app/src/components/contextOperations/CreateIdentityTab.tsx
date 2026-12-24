@@ -30,7 +30,7 @@ const Label = styled.label`
 
 const IdentityDisplay = styled.div`
   border: 1px solid color-mix(in srgb, var(--glass-ink) 10%, transparent);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 0.5rem;
   margin-top: 0.5rem;
 `;
@@ -79,7 +79,7 @@ const Message = styled.div<{ type?: "success" | "error" }>`
   font-size: 0.8rem;
   text-align: center;
   color: ${({ type }) =>
-    type === "success" ? "#27ae60" : type === "error" ? "#e74c3c" : "var(--glass-ink-2)"};
+    type === "success" ? "var(--glass-good-ink)" : type === "error" ? "var(--glass-bad-ink)" : "var(--glass-ink-2)"};
 `;
 
 export default function CreateIdentityTab() {

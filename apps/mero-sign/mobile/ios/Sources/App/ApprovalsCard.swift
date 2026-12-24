@@ -42,11 +42,11 @@ struct ApprovalsCard: View {
                         }
                         if let code = model.confirmationCode {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("Confirmation code").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.muted)
-                                Text(code).font(.system(size: 26, weight: .semibold, design: .monospaced))
+                                Text("Confirmation code").font(.brand(13, .semibold)).foregroundStyle(Palette.muted)
+                                Text(code).font(.brandMono(26, .semibold))
                                     .foregroundStyle(Palette.ink)
                                 Text("The approval page will show this code. Approve only if it shows the same code.")
-                                    .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                                    .font(.brand(13)).foregroundStyle(Palette.muted)
                                 HStack(spacing: 10) {
                                     Button("Open the page") { model.answerCode(true) }
                                         .buttonStyle(PrimaryButtonStyle())
@@ -59,7 +59,7 @@ struct ApprovalsCard: View {
                         }
                         if let message = model.message {
                             Text(message)
-                                .font(.system(size: 13))
+                                .font(.brand(13))
                                 .foregroundStyle(Palette.muted)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(14)
@@ -76,10 +76,10 @@ struct ApprovalsCard: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Palette.ink)
                 .frame(width: 40, height: 40)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.limeSoft))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.accentSoft))
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
-                Text(item.detail).font(.system(size: 13)).foregroundStyle(Palette.muted)
+                Text(item.title).font(.brand(15, .semibold)).foregroundStyle(Palette.ink)
+                Text(item.detail).font(.brand(13)).foregroundStyle(Palette.muted)
             }
             Spacer(minLength: 8)
             if model.busy == item.id {

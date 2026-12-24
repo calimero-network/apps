@@ -91,6 +91,7 @@ export function fakeClient() {
       members: { [ME]: 'owner', 'acct-bob': 'member' },
     })),
     listApps: vi.fn(async () => [AGREEMENT, LIBRARY]),
+    getApp: vi.fn(async (appId: string) => ({ appId, org: 'org-1', grants: [{ kind: 'org' }] })),
     createApp: vi.fn(async () => `new-${++next}`),
     call: vi.fn(async () => ({ index: 1, result: null, events: [] })),
     view: vi.fn(async (_app: string, method: string) => ({
@@ -110,7 +111,7 @@ export function fakeClient() {
     })),
     listAppTeams: vi.fn(async (_org: string) => ({
       mode: 'standalone',
-      appTeams: [{ package: 'com.calimero.mero-sign', teamId: 'team-sign', name: 'Hyperfeed Sign', join: 'everyone', memberCount: 2, defaultCapabilities: 0, member: true }],
+      appTeams: [{ package: 'com.calimero.mero-sign', teamId: 'team-sign', name: 'Calimero Sign', join: 'everyone', memberCount: 2, defaultCapabilities: 0, member: true }],
     })),
     redeemInvite: vi.fn(async () => ({ org: 'org-1' })),
     createOrg: vi.fn(async () => 'org-new'),

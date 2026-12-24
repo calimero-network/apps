@@ -135,9 +135,9 @@ struct SpreadsheetsScreen: View {
                             } label: {
                                 Image(systemName: "plus")
                                     .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(Theme.ink)
+                                    .foregroundStyle(Theme.onAccent)
                                     .frame(width: 32, height: 32)
-                                    .background(Theme.lime, in: Circle())
+                                    .background(Theme.accent, in: Circle())
                             }
                             .accessibilityLabel("New spreadsheet")
                         }
@@ -172,7 +172,7 @@ struct SpreadsheetsScreen: View {
                     Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.text3)
                 }
                 if let ns = workspace.activeWorkspace {
-                    Text(WorkspaceModel.displayName(ns)).font(.system(size: 11)).foregroundStyle(Theme.text3)
+                    Text(WorkspaceModel.displayName(ns)).font(.brand(11)).foregroundStyle(Theme.text3)
                 }
             }
         }
@@ -216,12 +216,12 @@ struct SpreadsheetsScreen: View {
                                     .font(.system(size: 17, weight: .medium))
                                     .foregroundStyle(Theme.ink)
                                     .frame(width: 40, height: 40)
-                                    .background(Theme.lime.opacity(0.35), in: RoundedRectangle(cornerRadius: 11))
+                                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: 8))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.name).font(.system(size: 16, weight: .semibold))
+                                    Text(item.name).font(.brand(16, .semibold))
                                         .foregroundStyle(item.unnamed ? Theme.text2 : Theme.ink).lineLimit(1)
                                     Text(item.unnamed ? "Name not synced yet" : "Spreadsheet")
-                                        .font(.system(size: 13)).foregroundStyle(Theme.text3)
+                                        .font(.brand(13)).foregroundStyle(Theme.text3)
                                 }
                             }
                             .padding(.vertical, 4)

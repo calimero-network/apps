@@ -9,11 +9,14 @@ struct MeroCalendarApp: App {
         packageName: CalendarConstants.packageName, callback: AppConfig.callback, config: AppConfig.providerConfig,
         keychainService: AppConfig.keychainService)
 
+    init() {
+        Brand.styleBars()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView(session: session, client: session.client)
-                .preferredColorScheme(.light)
-                .tint(Theme.ink)
+                .brandRoot()
                 // Invitation links, and the consent page sending the person back.
                 .onOpenURL { url in Task { await session.handle(url) } }
         }
@@ -72,7 +75,7 @@ struct StatusScreen<Actions: View>: View {
         ZStack {
             Theme.ground.ignoresSafeArea()
             VStack(spacing: 16) {
-                AppMark(size: 56)
+                BrandMark(size: 56)
                 ProgressView().tint(Theme.ink)
                 Text(text).font(Theme.body(14)).foregroundStyle(Theme.muted)
                 actions()
@@ -107,7 +110,7 @@ struct SignedInView: View {
                 didJoin: { [weak session] in await session?.didJoinOrganization() }))
         _approvals = StateObject(
             wrappedValue: ApprovalsModel(
-                packageName: CalendarConstants.packageName, appName: "Hyperfeed Calendar",
+                packageName: CalendarConstants.packageName, appName: "Calimero Calendar",
                 fetch: { [weak session] org in
                     guard let session else { throw CancellationError() }
                     return try await session.pendingApprovals(org: org)
@@ -143,7 +146,7 @@ struct SignedInView: View {
                 Button("Join") { Task { await joinPending() } }
                 Button("Not now", role: .cancel) { session.dismissPendingInvitation() }
             },
-            message: { Text("You were invited to a team on Hyperfeed Calendar.") }
+            message: { Text("You were invited to a team on Calimero Calendar.") }
         )
         .alert(
             "Couldn't join", isPresented: Binding(get: { joinError != nil }, set: { if !$0 { joinError = nil } }),

@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import LandingPage from "./pages/landing/LandingPage";
 import { FormView as FormPage } from "./FormView";
 import { FormsHome } from "./FormsHome";
+import { OpenPlace } from "./OpenPlace";
 import { PublicForm } from "./PublicForm";
 import { PUBLIC_PATH } from "./lib/publicLink";
 import { CaptchaCard } from "./CaptchaCard";
 import { TeamCard } from "./TeamCard";
-import { InvitationHost, SignInModal } from "./SignIn";
+import { InvitationHost, SignInModal, SignInPanel } from "./SignIn";
 import { WorkspacePicker } from "./WorkspacePicker";
 import { Avatar, Icon, useTheme, type Theme } from "./ui";
 import { PersonName, TeamNamespace, useSpaceNames } from "./names";
@@ -14,10 +15,11 @@ import { BASE, appPath, useRoute, type Route } from "./route";
 import { useActiveWorkspace } from "./useActiveWorkspace";
 import { useWorkspace, useRead, type Workspace } from "./useWorkspace";
 import type { SessionDeps } from "./session";
-import { SessionProvider, useMaybeSignedIn, useSessionApi } from "./sessionContext";
-import { ManageInHomeLink, NodeShield } from "@calimero-apps/passkey";
+import { SessionProvider, useMaybeSignedIn, useSessionApi, useSignedIn } from "./sessionContext";
+import { FeedConnect, FeedConnectSignIn, FeedSetting, ManageInHomeLink, NodeShield, useFeedConnectPending, useFeedSync } from "@calimero-apps/passkey";
 import { InstallAppIconButton } from "@calimero-apps/install";
 import { done } from "./formsApi";
+import { useFeedApp } from "./feed";
 
 export function App({ deps }: { deps?: SessionDeps } = {}) {
   return (
@@ -66,6 +68,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
   const signedIn = useMaybeSignedIn();
   const path = usePathname();
   const [signingIn, setSigningIn] = useState(false);
+  const [connectingFeed, notNow] = useFeedConnectPending();
   // A form opened from its public link: whoever opened it, signed in or not,
   // sees only the form, answered as the link's anonymous visitor.
   if (path.replace(/\/+$/, "") === PUBLIC_PATH) return <PublicForm />;
@@ -76,6 +79,14 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
           <p className="empty">Connecting…</p>
         </div>
       </Shell>
+    );
+  }
+
+  if (connectingFeed && !signedIn) {
+    return (
+      <FeedConnectSignIn appName="Forms" onNotNow={notNow}>
+        <SignInPanel titleId="feed-signin-title" />
+      </FeedConnectSignIn>
     );
   }
 
@@ -99,7 +110,9 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
   }
 
   return (
-    <SignedInApp key={signedIn.accountId} theme={theme} setTheme={setTheme} onLogout={() => void signedIn.signOut()} />
+    <OpenPlace key={signedIn.accountId}>
+      <SignedInApp theme={theme} setTheme={setTheme} onLogout={() => void signedIn.signOut()} />
+    </OpenPlace>
   );
 }
 
@@ -116,12 +129,19 @@ function SignedInApp({
   const { active, open, leaving } = useActiveWorkspace();
   // Said on the picker once the open workspace no longer admits this account.
   const [lostNotice, setLostNotice] = useState(false);
+  const { target } = useSignedIn();
+  const feedApp = useFeedApp();
+  useFeedSync(feedApp, active?.org ?? null);
+  const feedConnect = (
+    <FeedConnect {...feedApp} target={target} appName="Forms" noun={["workspace", "workspaces"]} env={import.meta.env} />
+  );
   // Moving to the frontend of the release the open workspace runs.
   if (leaving) return null;
 
   if (!active) {
     return (
       <Shell right={<Menu theme={theme} setTheme={setTheme} onLogout={onLogout} />}>
+        {feedConnect}
         {lostNotice && (
           <div className="card" role="status">
             <p className="empty">You no longer have access to that workspace.</p>
@@ -146,6 +166,7 @@ function SignedInApp({
   return (
     // Keyed, so a workspace opened in place starts from nothing of the last one's.
     <TeamNamespace key={active.appId} org={active.org}>
+      {feedConnect}
       <WorkspaceView
         appId={active.appId}
         org={active.org}
@@ -180,7 +201,7 @@ function Shell({
       <header className="topbar">
         <div className="brand">
           <img src="./favicon.svg" alt="" width={26} height={26} />
-          <span className="brand-name">Forms</span>
+          <span className="brand-name"><span className="brand-company">Calimero </span>Forms</span>
           {left}
         </div>
         <div className="topbar-right">
@@ -214,6 +235,7 @@ function WorkspaceView({
   onLogout: () => void;
 }) {
   const workspace = useWorkspace(appId, onLost);
+  const feedApp = useFeedApp();
   const [route, go] = useRoute();
   const me = useRead(workspace.client, 0, (c) => c.myAccount(), []);
   const onTeam = useRead(workspace.client, workspace.version, (c) => c.amITeam(), []);
@@ -287,9 +309,12 @@ function WorkspaceView({
           formId={route.id}
           tab={route.tab}
           onTab={(tab) => go({ page: "form", id: route.id, tab })}
+          response={route.response ?? null}
+          onResponse={(id) => go({ page: "form", id: route.id, tab: "responses", ...(id && { response: id }) })}
           onBack={() => go({ page: "forms" })}
           workspace={workspace}
           appId={appId}
+          org={org}
           isAdmin={isAdmin.data === true}
         />
       )}
@@ -303,6 +328,7 @@ function WorkspaceView({
             me={me.data}
           />
           <CaptchaCard workspace={workspace} isAdmin={isAdmin.data === true} />
+          <FeedSetting appName="Forms" org={org} sources={feedApp.sources} methods={feedApp.methods} className="card feed-setting" />
         </>
       )}
     </>,

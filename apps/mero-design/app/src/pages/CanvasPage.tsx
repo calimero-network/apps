@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { v4 as uuid } from "uuid";
 import { getBlob, getNodeIdentity, uploadBlob, design, i64, readElements, wireElement } from "../api/rpc";
 import { useSse } from "../hooks/useSse";
@@ -75,6 +75,15 @@ export default function CanvasPage() {
 
   // Collaboration state
   const [comments, setComments] = useState<CanvasComment[]>([]);
+  // A link to one comment (`?comment=`): its thread is open, and once read it is brought into view.
+  const [linkedComment] = useState(useSearchParams()[0].get("comment"));
+  const broughtIntoView = useRef(false);
+  useEffect(() => {
+    const comment = comments.find((c) => c.id === linkedComment);
+    if (!comment || broughtIntoView.current || !canvasRef.current) return;
+    broughtIntoView.current = true;
+    canvasRef.current.centerOn(comment.x, comment.y);
+  }, [comments, linkedComment]);
   // Live pointers: the node's presence channel, never the board's state.
   const { cursors, move: moveCursor, leave: leaveCursor } = usePresenceCursors(projectId ?? null);
   const [members, setMembers] = useState<Member[]>([]);
@@ -663,6 +672,7 @@ export default function CanvasPage() {
             members={members}
             teamName={teamNames.nameOf}
             contextId={projectId ?? ""}
+            initialOpenId={linkedComment}
             comments={comments}
             myIdentity={myAccount}
             addingComment={addingComment}

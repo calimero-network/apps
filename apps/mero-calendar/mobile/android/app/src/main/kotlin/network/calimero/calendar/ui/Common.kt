@@ -40,14 +40,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Dark ink on lime: every primary action. */
+/** White on blue: every primary action. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -64,15 +63,15 @@ fun PrimaryButton(
         shape = RoundedCornerShape(Tokens.fieldRadius),
         colors =
             ButtonDefaults.buttonColors(
-                containerColor = Tokens.lime,
-                contentColor = Tokens.ink,
-                disabledContainerColor = Tokens.lime.copy(alpha = 0.45f),
-                disabledContentColor = Tokens.ink.copy(alpha = 0.5f),
+                containerColor = Tokens.accent,
+                contentColor = Tokens.onAccent,
+                disabledContainerColor = Tokens.accent.copy(alpha = 0.45f),
+                disabledContentColor = Tokens.onAccent.copy(alpha = 0.5f),
             ),
         contentPadding = PaddingValues(horizontal = 20.dp),
     ) {
         if (busy) {
-            CircularProgressIndicator(Modifier.size(16.dp), color = Tokens.ink, strokeWidth = 2.dp)
+            CircularProgressIndicator(Modifier.size(16.dp), color = Tokens.onAccent, strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
         } else if (icon != null) {
             Icon(icon, contentDescription = null, Modifier.size(18.dp))
@@ -124,7 +123,7 @@ fun Card(
     ) { content() }
 }
 
-/** The app mark: a calendar on a lime tile. */
+/** The app mark: a calendar on a tinted tile. */
 @Composable
 fun IconTile(
     icon: ImageVector = Icons.Filled.CalendarMonth,
@@ -134,10 +133,10 @@ fun IconTile(
         Modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.28f))
-            .background(Tokens.lime),
+            .background(Tokens.accent),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = Tokens.ink, modifier = Modifier.size(size * 0.5f))
+        Icon(icon, contentDescription = null, tint = Tokens.onAccent, modifier = Modifier.size(size * 0.5f))
     }
 }
 
@@ -281,14 +280,14 @@ fun DetailsDisclosure(rows: List<Pair<String, String>>) {
             ) {
                 rows.forEach { (label, value) ->
                     Text(label.uppercase(), style = Tokens.label)
-                    Text(value, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Tokens.ink)
+                    Text(value, fontFamily = Brand.mono, fontSize = 12.sp, color = Tokens.ink)
                 }
             }
         }
     }
 }
 
-/** A member's avatar: their initial on a lime tint. */
+/** A member's avatar: their initial on a blue tint. */
 @Composable
 fun Avatar(
     name: String,
@@ -298,7 +297,7 @@ fun Avatar(
         Modifier
             .size(size)
             .clip(CircleShape)
-            .background(Tokens.lime.copy(alpha = 0.35f)),
+            .background(Tokens.accentSoft),
         contentAlignment = Alignment.Center,
     ) {
         Text(

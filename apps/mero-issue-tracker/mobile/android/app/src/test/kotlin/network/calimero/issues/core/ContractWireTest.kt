@@ -20,9 +20,11 @@ class ContractWireTest {
     /** The ABI's `option` parameters, by method. */
     private val options =
         mapOf(
-            "createIssue" to setOf("labels"),
+            "connectFeed" to setOf("team"),
+            "createIssue" to setOf("labels", "assignee", "due"),
             "listIssues" to setOf("status", "assignee", "label"),
             "setAssignee" to setOf("assignee"),
+            "setDue" to setOf("due"),
         )
 
     /** `kind` and `params` of every method in the contract's ABI, minus `init`. */
@@ -30,23 +32,33 @@ class ContractWireTest {
         mapOf(
             "addComment" to ("call" to listOf("issueId", "body")),
             "addLabel" to ("call" to listOf("issueId", "label")),
-            "createIssue" to ("call" to listOf("title", "summary", "impact", "repro", "resolutionCriteria", "priority", "labels")),
+            "connectFeed" to ("call" to listOf("feed", "code", "name", "team")),
+            "createIssue" to (
+                "call" to
+                    listOf("kind", "title", "summary", "impact", "repro", "resolutionCriteria", "priority", "labels", "assignee", "due")
+            ),
             "deleteComment" to ("call" to listOf("commentId")),
             "deleteIssue" to ("call" to listOf("issueId")),
+            "disconnectFeed" to ("call" to emptyList()),
             "editComment" to ("call" to listOf("commentId", "newBody")),
+            "feedClosed" to ("call" to emptyList()),
             "getIssue" to ("view" to listOf("issueId")),
-            "getRepoInfo" to ("view" to emptyList()),
+            "getProject" to ("view" to emptyList()),
             "getStatusCounts" to ("view" to emptyList()),
             "listIssues" to ("view" to listOf("status", "assignee", "label")),
+            "myFeed" to ("view" to emptyList()),
             "removeLabel" to ("call" to listOf("issueId", "label")),
             "setAssignee" to ("call" to listOf("issueId", "assignee")),
+            "setDue" to ("call" to listOf("issueId", "due")),
             "setImpact" to ("call" to listOf("issueId", "impact")),
+            "setKind" to ("call" to listOf("issueId", "kind")),
+            "setLink" to ("call" to listOf("url")),
             "setPriority" to ("call" to listOf("issueId", "priority")),
-            "setRepoUrl" to ("call" to listOf("url")),
             "setRepro" to ("call" to listOf("issueId", "repro")),
             "setResolutionCriteria" to ("call" to listOf("issueId", "resolutionCriteria")),
             "setStatus" to ("call" to listOf("issueId", "status")),
             "setSummary" to ("call" to listOf("issueId", "summary")),
+            "setTitle" to ("call" to listOf("issueId", "title")),
         )
 
     private class Recorder : InstanceContractCalling {
@@ -81,13 +93,16 @@ class ContractWireTest {
         runTest {
             val wire = Recorder()
             val c = IssueTrackerClient(wire)
-            runCatching { c.getRepoInfo() }
+            runCatching { c.getProject() }
             runCatching { c.listIssues() }
             runCatching { c.getIssue("i") }
             runCatching { c.getStatusCounts() }
-            c.setRepoUrl("u")
-            runCatching { c.createIssue("t", "s", "i", "r", "c", "low") }
+            c.setLink("u")
+            runCatching { c.createIssue("Task", "t", "s", "i", "r", "c", "low") }
             c.setStatus("i", "Done")
+            c.setTitle("i", "t")
+            c.setKind("i", "Bug")
+            c.setDue("i", null)
             c.setSummary("i", "s")
             c.setImpact("i", "s")
             c.setRepro("i", "s")
@@ -100,6 +115,10 @@ class ContractWireTest {
             c.editComment("c", "b")
             c.deleteComment("c")
             c.deleteIssue("i")
+            c.connectFeed("f", "c", "n")
+            c.disconnectFeed()
+            c.feedClosed()
+            c.myFeed()
 
             assertEquals(abi.keys, wire.sent.map { it.first }.toSet())
             for ((method, view, args) in wire.sent) {
@@ -115,7 +134,7 @@ class ContractWireTest {
 
     @Test fun `answers read decimal strings`() {
         val issue =
-            """{"id":"issue-1","title":"T","summary":"S","impact":"I","repro":"R","resolutionCriteria":"C","status":"Open",""" +
+            """{"id":"issue-1","kind":"Task","due":null,"title":"T","summary":"S","impact":"I","repro":"R","resolutionCriteria":"C","status":"Open",""" +
                 """"priority":"low","assignee":null,"labels":["ci"],"createdBy":"acc","createdAt":"1767225600000"}"""
         val detail =
             IssueTrackerContract.json.decodeFromString(

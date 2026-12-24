@@ -248,8 +248,9 @@ private fun MessageRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Surface(
-            color = if (item.mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+            color = if (item.mine) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
             shape = MaterialTheme.shapes.medium,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 if (m.isDeleted) {

@@ -6,9 +6,8 @@ import type { Role } from "../api/clientApi";
 const Row = styled.div`
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 8px;
-  padding: 2px 12px;
+  padding: 6px 0 0;
   font-size: 11px;
 `;
 

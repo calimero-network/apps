@@ -134,7 +134,7 @@ const Form = styled.div`
   code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; color: ${C.greenDeep}; }
   .row { display: flex; gap: 8px; margin-bottom: 8px; }
   select, input { flex: 1; min-width: 0; padding: 7px 9px; font-size: 13px; color: ${C.ink}; background: var(--glass-sunken); border: 1px solid var(--glass-line); border-radius: 8px; }
-  button { padding: 7px 16px; font-size: 13px; font-weight: 600; border-radius: 999px; cursor: pointer; color: var(--glass-on-ink); background: var(--glass-ink); border: none; }
+  button { padding: 7px 16px; font-size: 13px; font-weight: 600; border-radius: var(--glass-radius-control); cursor: pointer; color: var(--glass-on-primary); background: var(--glass-primary); border: none; }
   button:disabled { opacity: 0.5; cursor: default; }
 `;
 const Note = styled.p`margin: 0; padding: 8px 18px; font-size: 12.5px; color: ${C.muted}; border-bottom: 1px solid ${C.line};`;

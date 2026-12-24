@@ -1,20 +1,6 @@
 import DesignCore
 import SwiftUI
 
-/// The app mark: the web app's icon (a lime curve between two handles).
-struct AppMark: View {
-    var size: CGFloat = 56
-
-    var body: some View {
-        Image("Logo")
-            .resizable()
-            .interpolation(.high)
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
-            .accessibilityHidden(true)
-    }
-}
-
 /// A round initials avatar in the member's colour.
 struct Avatar: View {
     let id: String
@@ -27,7 +13,7 @@ struct Avatar: View {
             .frame(width: size, height: size)
             .overlay(
                 Text(DesignFormat.initials(name))
-                    .font(.system(size: size * 0.38, weight: .semibold))
+                    .font(.brand(size * 0.38, .semibold))
                     .foregroundStyle(.white))
             .accessibilityLabel(name)
     }
@@ -93,7 +79,7 @@ struct DetailsDisclosure: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(label).font(Theme.body(12, .medium)).foregroundStyle(Theme.muted)
                         Text(value)
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(.brandMono(12))
                             .foregroundStyle(Theme.ink2)
                             .textSelection(.enabled)
                     }

@@ -83,20 +83,20 @@ struct PeopleView: View {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, company in
                     NavigationLink(value: Route.company(company.id)) {
                         HStack(spacing: 12) {
-                            RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.limeSoft)
+                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.accentSoft)
                                 .frame(width: 36, height: 36)
                                 .overlay(Image(systemName: "building.2").font(.footnote).foregroundStyle(Palette.ink))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(company.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                Text(company.name).font(.brand(.subheadline, .semibold)).foregroundStyle(Palette.ink)
                                 Text(
                                     "\(company.people.count) \(company.people.count == 1 ? "person" : "people") · \(company.openDeals.count) open"
                                 )
-                                .font(.footnote).foregroundStyle(Palette.ink2)
+                                .font(.brand(.footnote)).foregroundStyle(Palette.ink2)
                             }
                             Spacer()
                             if company.openValue > 0 {
                                 Text(Money.format(company.openValue, currency: model.currency, compact: true))
-                                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                    .font(.brand(.subheadline, .semibold)).foregroundStyle(Palette.ink)
                             }
                         }
                         .padding(.vertical, 2)
@@ -117,16 +117,16 @@ struct ContactRow: View {
         HStack(spacing: 12) {
             Avatar(seed: contact.name, size: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(contact.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                Text(contact.name).font(.brand(.subheadline, .semibold)).foregroundStyle(Palette.ink)
                 let sub = [contact.jobTitle, contact.organization].filter { !$0.isEmpty }.joined(separator: " · ")
-                if !sub.isEmpty { Text(sub).font(.footnote).foregroundStyle(Palette.ink2).lineLimit(1) }
+                if !sub.isEmpty { Text(sub).font(.brand(.footnote)).foregroundStyle(Palette.ink2).lineLimit(1) }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                if contact.openDeals > 0 { Text("\(contact.openDeals) open").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink) }
+                if contact.openDeals > 0 { Text("\(contact.openDeals) open").font(.brand(.footnote, .semibold)).foregroundStyle(Palette.ink) }
                 if contact.wonValue > 0 {
                     Text("\(Money.format(contact.wonValue, currency: model.currency, compact: true)) won")
-                        .font(.caption).foregroundStyle(Palette.good)
+                        .font(.brand(.caption)).foregroundStyle(Palette.good)
                 }
             }
         }
@@ -206,9 +206,9 @@ struct ContactDetailView: View {
             HStack(spacing: 14) {
                 Avatar(seed: c.name, size: 56)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(c.name).font(.title2.weight(.bold)).foregroundStyle(Palette.ink)
+                    Text(c.name).font(.brand(.title2, .bold)).foregroundStyle(Palette.ink)
                     let sub = [c.jobTitle, c.organization].filter { !$0.isEmpty }.joined(separator: " at ")
-                    if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(Palette.ink2) }
+                    if !sub.isEmpty { Text(sub).font(.brand(.subheadline)).foregroundStyle(Palette.ink2) }
                 }
             }
             HStack(spacing: 10) {
@@ -236,7 +236,7 @@ struct ContactDetailView: View {
             Card {
                 CardTitle(title: "Deals", trailing: "\(deals.count)")
                 if deals.isEmpty {
-                    Text("No deals with \(c.name) yet.").font(.subheadline).foregroundStyle(Palette.ink2)
+                    Text("No deals with \(c.name) yet.").font(.brand(.subheadline)).foregroundStyle(Palette.ink2)
                 }
                 ForEach(deals) { d in
                     NavigationLink(value: Route.deal(d.id)) { DealRow(deal: d) }.buttonStyle(.plain)
@@ -271,10 +271,10 @@ struct CompanyDetailView: View {
             if let company {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 14) {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.limeSoft)
+                        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.accentSoft)
                             .frame(width: 56, height: 56)
                             .overlay(Image(systemName: "building.2").font(.title3).foregroundStyle(Palette.ink))
-                        Text(company.name).font(.title2.weight(.bold)).foregroundStyle(Palette.ink)
+                        Text(company.name).font(.brand(.title2, .bold)).foregroundStyle(Palette.ink)
                     }
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -293,7 +293,7 @@ struct CompanyDetailView: View {
                     Card {
                         CardTitle(title: "People", trailing: "\(company.people.count)")
                         if company.people.isEmpty {
-                            Text("Nobody at \(company.name) yet.").font(.subheadline).foregroundStyle(Palette.ink2)
+                            Text("Nobody at \(company.name) yet.").font(.brand(.subheadline)).foregroundStyle(Palette.ink2)
                         }
                         ForEach(company.people) { c in
                             NavigationLink(value: Route.contact(c.id)) { ContactRow(contact: c) }.buttonStyle(.plain)
@@ -303,7 +303,7 @@ struct CompanyDetailView: View {
                     Card {
                         CardTitle(title: "Deals", trailing: "\(company.deals.count)")
                         if company.deals.isEmpty {
-                            Text("No deals with \(company.name) yet.").font(.subheadline).foregroundStyle(Palette.ink2)
+                            Text("No deals with \(company.name) yet.").font(.brand(.subheadline)).foregroundStyle(Palette.ink2)
                         }
                         ForEach(company.deals) { d in
                             NavigationLink(value: Route.deal(d.id)) { DealRow(deal: d) }.buttonStyle(.plain)

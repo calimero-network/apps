@@ -11,42 +11,47 @@ import { useToast } from "@calimero-network/mero-design";
 import { CreateWorkspaceDialog, InviteDialog } from "@calimero-network/mero-react";
 import { appOnlyInviteNote } from "@calimero-apps/connect";
 import { lastUsedName } from "@calimero-apps/names";
-import { reviewRelease, useNodeShieldApp } from "@calimero-apps/passkey";
+import { FeedConnect, reviewRelease, useFeedSync, useNodeShieldApp } from "@calimero-apps/passkey";
+import "@calimero-apps/passkey/passkey.css";
 import { tokens as t } from "../../theme";
 import { useWorkspace } from "../../hooks/useWorkspace";
 import { useIssues } from "../../hooks/useItems";
 import { useSignedIn } from "../../sessionContext";
+import { useFeedApp } from "../../feed";
 import { APP_PACKAGE, PRODUCT_NAME } from "../../config";
 import { inviteLinkBase } from "../../workspaces";
 import { finishOrgConsent } from "../../orgConsent";
 import { makeAliases } from "../../hooks/useAliases";
+import { assigneeValues } from "../../utils/assignee";
 import { describeError } from "../../utils/errors";
 import Shell from "../../components/Shell";
 import NewIssueModal from "../../components/NewIssueModal";
-import AddRepoDialog from "../../components/AddRepoDialog";
+import AddProjectDialog from "../../components/AddProjectDialog";
 import NsEmptyState from "../../components/NsEmptyState";
 import AliasGate from "../../components/AliasGate";
-import { IconPlus, IconRepo } from "../../components/icons";
+import { IconPlus, IconProject } from "../../components/icons";
 import type { AppCtx, Filters } from "./appContext";
+import type { NewIssue } from "../../tracker";
 
 const EMPTY_FILTERS: Filters = {
   status: "",
+  kind: "",
   priority: "",
   assignee: "",
   label: "",
 };
 
 /**
- * Tracker root: owns workspace resolution (namespace + repo), the issue data
- * hook scoped to the active repo, filter state, and every modal. Onboarding is
+ * Tracker root: owns workspace resolution (namespace + project), the issue data
+ * hook scoped to the active project, filter state, and every modal. Onboarding is
  * explicit: no active namespace -> full-pane empty state (with a picker if
- * namespaces exist); a namespace with no repo -> add-repo prompt; a member
+ * namespaces exist); a namespace with no project -> add-project prompt; a member
  * with no name in the workspace (one made before names were asked on creating
  * or joining it) -> blocking alias gate, once per workspace.
  */
 const CREATE_LABELS = {
   title: "New workspace",
-  subtitle: "Name your team workspace. You will add repositories to it next.",
+  subtitle: "Name your team workspace. You will add projects to it next.",
   nameLabel: "Workspace name",
   namePlaceholder: "e.g. Platform team",
   selfLabel: "Your name in this workspace",
@@ -56,9 +61,11 @@ const CREATE_LABELS = {
 const INVITE_LABELS = { title: "Invite to workspace" };
 
 export default function AppPage(): React.ReactElement | null {
-  const { client, after, source, sourcePending, passkey } = useSignedIn();
+  const { client, target, after, source, sourcePending, passkey } = useSignedIn();
   const ws = useWorkspace();
-  useNodeShieldApp(ws.activeRepo, source);
+  const feedApp = useFeedApp();
+  useFeedSync(feedApp, ws.activeNs || null);
+  useNodeShieldApp(ws.activeProject, source);
   const toast = useToast();
   const [searchParams] = useSearchParams();
 
@@ -96,23 +103,22 @@ export default function AppPage(): React.ReactElement | null {
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const effectiveAssignee = myIssues
-    ? selfMember
-      ? aliases.resolve(selfMember)
-      : ""
-    : filters.assignee;
+  const effectiveAssignees = useMemo(
+    () => assigneeValues(myIssues ? selfMember : filters.assignee, ws.memberNames),
+    [myIssues, selfMember, filters.assignee, ws.memberNames],
+  );
   const hookFilters = useMemo(
     () => ({
       status: filters.status,
-      assignee: effectiveAssignee,
+      assignees: effectiveAssignees,
       label: filters.label,
     }),
-    [filters.status, effectiveAssignee, filters.label],
+    [filters.status, effectiveAssignees, filters.label],
   );
 
   const data = useIssues({
     client,
-    appId: ws.activeRepo,
+    appId: ws.activeProject,
     filters: hookFilters,
     after,
   });
@@ -150,7 +156,7 @@ export default function AppPage(): React.ReactElement | null {
   const [showNew, setShowNew] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [showCreateNs, setShowCreateNs] = useState(false);
-  const [showAddRepo, setShowAddRepo] = useState(false);
+  const [showAddProject, setShowAddProject] = useState(false);
 
   const openNewIssue = useCallback(() => setShowNew(true), []);
   const openInvite = useCallback(() => setShowInvite(true), []);
@@ -159,7 +165,7 @@ export default function AppPage(): React.ReactElement | null {
   // modal. Ignore while typing or when any other modal/gate is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const anyModal = showNew || showInvite || showCreateNs || showAddRepo;
+      const anyModal = showNew || showInvite || showCreateNs || showAddProject;
       if (e.key === "Escape" && showNew) {
         setShowNew(false);
         return;
@@ -177,28 +183,12 @@ export default function AppPage(): React.ReactElement | null {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [showNew, showInvite, showCreateNs, showAddRepo]);
+  }, [showNew, showInvite, showCreateNs, showAddProject]);
 
   const createIssue = useCallback(
-    async (
-      title: string,
-      summary: string,
-      impact: string,
-      repro: string,
-      resolutionCriteria: string,
-      priority: string,
-      labels: string[],
-    ) => {
+    async (issue: NewIssue) => {
       try {
-        await data.createIssue(
-          title,
-          summary,
-          impact,
-          repro,
-          resolutionCriteria,
-          priority,
-          labels,
-        );
+        await data.createIssue(issue);
       } catch (err) {
         toast.show({ variant: "error", description: describeError(err) });
         throw err;
@@ -209,17 +199,18 @@ export default function AppPage(): React.ReactElement | null {
 
   const totalIssues = Object.values(data.counts).reduce((a, b) => a + b, 0);
   const membersCount = Math.max(ws.members.length, 1);
-  const activeRepoName =
-    ws.repos.find((r) => r.contextId === ws.activeRepo)?.name ?? null;
+  const activeProjectName =
+    ws.projects.find((r) => r.contextId === ws.activeProject)?.name ?? null;
 
   const ctx: AppCtx = {
+    feedApp,
     data,
     currentUser,
     members: ws.members,
     aliases,
     filters,
     myIssues,
-    repoUrl: ws.repoUrl,
+    link: ws.link,
     searchQuery,
     setSearchQuery,
     setFilter,
@@ -239,17 +230,24 @@ export default function AppPage(): React.ReactElement | null {
     activeNs: ws.activeNs,
     onSelectNamespace: ws.selectNamespace,
     onNewNamespace: () => setShowCreateNs(true),
-    repos: ws.repos,
-    activeRepo: ws.activeRepo,
-    onSelectRepo: ws.selectRepo,
-    onAddRepo: () => setShowAddRepo(true),
-    canAddRepo: ws.roles.canAddRepo,
+    projects: ws.projects,
+    activeProject: ws.activeProject,
+    onSelectProject: ws.selectProject,
+    onAddProject: () => setShowAddProject(true),
+    canAddProject: ws.roles.canAddProject,
   };
 
   // Shared modals rendered regardless of which pane is up, so the empty-state
   // and the workspace both drive the same dialogs.
   const dialogs = (
     <>
+      <FeedConnect
+        {...feedApp}
+        target={target}
+        appName="Issues"
+        noun={["project", "projects"]}
+        env={import.meta.env}
+      />
       <CreateWorkspaceDialog
         client={client}
         passkey={passkey()}
@@ -283,17 +281,17 @@ export default function AppPage(): React.ReactElement | null {
         />
       )}
 
-      {showAddRepo && (
-        <AddRepoDialog
-          onAdd={ws.addRepo}
+      {showAddProject && (
+        <AddProjectDialog
+          onAdd={ws.addProject}
           releasePending={ws.sourcePending}
-          onClose={() => setShowAddRepo(false)}
+          onClose={() => setShowAddProject(false)}
         />
       )}
     </>
   );
 
-  // Moving to the frontend of the release the open repo runs.
+  // Moving to the frontend of the release the open project runs.
   if (ws.leaving) return null;
 
   // The workspace list has not answered yet: hold off rather than flash the
@@ -302,7 +300,7 @@ export default function AppPage(): React.ReactElement | null {
 
   // No active namespace (none yet, or a stale/invalid prior choice): never
   // silently enter one, and never fall through to the Shell either - that
-  // flashed the repo UI over an empty workspace. Onboarding also offers a
+  // flashed the project UI over an empty workspace. Onboarding also offers a
   // picker when namespaces exist.
   if (!ws.activeNs) {
     return (
@@ -335,52 +333,53 @@ export default function AppPage(): React.ReactElement | null {
   return (
     <Shell
       sidebar={sidebar}
-      repoName={activeRepoName}
-      repoUrl={ws.repoUrl}
+      projectName={activeProjectName}
+      link={ws.link}
       onNewIssue={openNewIssue}
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchInputRef={searchInputRef}
     >
-      {ws.activeRepo ? (
+      {ws.activeProject ? (
         <Ready data-testid="workspace-ready">
           <Outlet context={ctx} />
         </Ready>
       ) : (
-        <RepoGate>
+        <ProjectGate>
           <div className="panel">
             <span className="mark">
-              <IconRepo />
+              <IconProject />
             </span>
-            <h2>No repository yet</h2>
+            <h2>No project yet</h2>
             <p>
-              Add a repository to this workspace to start tracking its issues.
+              Add a project to this workspace to start tracking its issues.
             </p>
-            {ws.roles.canAddRepo ? (
+            {ws.roles.canAddProject ? (
               <button
                 className="primary"
-                data-testid="repo-add-cta"
-                onClick={() => setShowAddRepo(true)}
+                data-testid="project-add-cta"
+                onClick={() => setShowAddProject(true)}
               >
-                <IconPlus size={13} /> Add a repository
+                <IconPlus size={13} /> Add a project
               </button>
             ) : (
               // Honest dead end rather than a button that 403s: the person
               // cannot fix this themselves, so say who can.
-              <p className="gated" data-testid="repo-add-denied">
+              <p className="gated" data-testid="project-add-denied">
                 Ask a workspace admin to add one, or to give you permission to
-                add repositories.
+                add projects.
               </p>
             )}
           </div>
-        </RepoGate>
+        </ProjectGate>
       )}
 
       {aliasGate}
       {dialogs}
       {showNew && (
         <NewIssueModal
-          repoName={activeRepoName}
+          projectName={activeProjectName}
+          people={ws.memberNames}
           onCreate={createIssue}
           onClose={() => setShowNew(false)}
         />
@@ -399,7 +398,7 @@ export default function AppPage(): React.ReactElement | null {
 const Ready = styled.div`
   display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0;
 `;
-const RepoGate = styled.div`
+const ProjectGate = styled.div`
   flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px;
   .panel {
     max-width: 420px; text-align: center; padding: 36px 32px;
@@ -407,7 +406,7 @@ const RepoGate = styled.div`
     -webkit-backdrop-filter: ${t.blur}; backdrop-filter: ${t.blur}; box-shadow: ${t.shadow};
     .mark {
       display: inline-grid; place-items: center; width: 48px; height: 48px; margin-bottom: 16px;
-      border-radius: 16px; background: ${t.color.panel}; color: ${t.color.accentText}; box-shadow: ${t.shadowCard};
+      border-radius: 14px; background: ${t.color.panel}; color: ${t.color.accentText}; box-shadow: ${t.shadowCard};
     }
     h2 { font-size: 21px; font-weight: 700; letter-spacing: -0.03em; margin: 0 0 8px; }
     p { font-size: 13.5px; color: ${t.color.text2}; margin: 0 0 22px; line-height: 1.55; }
@@ -415,8 +414,8 @@ const RepoGate = styled.div`
     .primary {
       display: inline-flex; align-items: center; gap: 6px;
       background: ${t.color.accent}; color: ${t.color.onAccent}; border: 1px solid transparent;
-      border-radius: ${t.radiusPill}; font-family: inherit; font-size: 13.5px; font-weight: 600; min-height: 40px; padding: 0 20px; cursor: pointer;
-      box-shadow: 0 10px 24px -12px rgba(14, 18, 34, 0.6);
+      border-radius: ${t.radiusControl}; font-family: inherit; font-size: 13.5px; font-weight: 600; min-height: 40px; padding: 0 20px; cursor: pointer;
+      box-shadow: none;
       &:hover { background: ${t.color.accentHover}; }
     }
   }

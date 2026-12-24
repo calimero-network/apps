@@ -382,6 +382,9 @@ fn seen_notifications_stop_needing_you() {
     assert_eq!(call(&mut t, "markAllSeen", json!({})), json!(0));
     let seen = item(&mut t, &json!("k2"));
     assert_eq!(seen["seen"], true);
+    // Only what had needed you is yours; the rest was never waiting on you.
+    assert_eq!(seen["settled_by_you"], false);
+    assert_eq!(item(&mut t, &json!("k1"))["settled_by_you"], true);
 }
 
 #[test]

@@ -77,9 +77,9 @@ fun SignInScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(56.dp))
-            IconTile(size = 64.dp)
+            BrandMark(64.dp)
             Spacer(Modifier.height(20.dp))
-            Text("Hyperfeed Calendar", style = Tokens.title)
+            Text("Calimero Calendar", style = Tokens.title)
             Spacer(Modifier.height(8.dp))
             Text(
                 "Shared team calendars and truly private events.",
@@ -168,7 +168,7 @@ private fun Feature(
         Box(
             Modifier
                 .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(Tokens.sunken),
             contentAlignment = Alignment.Center,
         ) { Icon(icon, contentDescription = null, tint = Tokens.ink, modifier = Modifier.size(20.dp)) }
@@ -194,7 +194,7 @@ fun StatusScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        IconTile(size = 48.dp)
+        BrandMark(48.dp)
         Loading(text)
         action?.invoke()
     }

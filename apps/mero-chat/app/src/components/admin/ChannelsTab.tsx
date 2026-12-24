@@ -16,7 +16,7 @@ const List = styled.div`
 `;
 
 const ContextRow = styled.div<{ $expanded: boolean }>`
-  border-radius: 10px;
+  border-radius: 8px;
   transition: background 0.12s ease;
   background: ${({ $expanded }) =>
     $expanded ? "color-mix(in srgb, var(--glass-ink) 3%, transparent)" : "transparent"};

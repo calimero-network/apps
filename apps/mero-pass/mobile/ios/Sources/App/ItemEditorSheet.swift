@@ -36,7 +36,7 @@ struct ItemEditorSheet: View {
                     if let error { Banner(tone: .danger, symbol: "exclamationmark.circle.fill", title: nil, text: error) }
                     InputField(label: "Name", text: $name, placeholder: "GitHub, Stripe, the office wifi…")
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Kind").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.muted)
+                        Text("Kind").font(.brand(13, .medium)).foregroundStyle(Palette.muted)
                         Menu {
                             ForEach(SecretKind.allCases) { k in
                                 Button {
@@ -53,7 +53,7 @@ struct ItemEditorSheet: View {
                             }
                             .font(.system(size: 16))
                             .padding(12)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.sunken))
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.sunken))
                         }
                         .disabled(editing != nil)
                     }
@@ -69,7 +69,7 @@ struct ItemEditorSheet: View {
                     Text(
                         "Encrypted on this phone before it is saved. Every member of this vault who holds its key can read it, and Editors can change it."
                     )
-                    .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                    .font(.brand(13)).foregroundStyle(Palette.muted)
                 }
                 .padding(20)
             }
@@ -87,19 +87,19 @@ struct ItemEditorSheet: View {
         let value = values[field.key] ?? ""
         return VStack(alignment: .leading, spacing: 10) {
             if value.isEmpty {
-                Text("No \(field.label.lowercased()) yet").font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
+                Text("No \(field.label.lowercased()) yet").font(.brand(12, .medium)).foregroundStyle(Palette.muted)
             } else {
                 StrengthMeter(score: PasswordTools.strength(value))
             }
             HStack(spacing: 12) {
-                Text("Length").font(.system(size: 13)).foregroundStyle(Palette.muted)
+                Text("Length").font(.brand(13)).foregroundStyle(Palette.muted)
                 Slider(
                     value: $length,
                     in: Double(PasswordTools.generatorMin)...Double(PasswordTools.generatorMax), step: 1
                 )
                 .tint(Palette.ink)
                 .accessibilityLabel("Generated length")
-                Text("\(Int(length))").font(.system(size: 13, weight: .semibold, design: .monospaced)).frame(width: 26)
+                Text("\(Int(length))").font(.brandMono(13, .semibold)).frame(width: 26)
                 Button {
                     values[field.key] = PasswordTools.generate(length: Int(length))
                     Haptics.tap()
@@ -110,7 +110,7 @@ struct ItemEditorSheet: View {
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.hairline, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Palette.hairline, lineWidth: 1))
     }
 
     private func save() {
@@ -166,14 +166,14 @@ struct ShareSecretSheet: View {
                     Text(
                         "The link carries the item itself, encrypted, after the # (the part a browser never sends to any server). It needs no account and no invitation. It cannot be revoked once sent: if it reaches the wrong person, change the password."
                     )
-                    .font(.system(size: 14)).foregroundStyle(Palette.muted)
+                    .font(.brand(14)).foregroundStyle(Palette.muted)
                     if let error { Banner(tone: .danger, symbol: "exclamationmark.circle.fill", title: nil, text: error) }
                     if let link {
                         VStack(alignment: .leading, spacing: 12) {
                             SectionLabel(text: "Link")
-                            Text(link).font(.system(size: 12, design: .monospaced)).lineLimit(3).truncationMode(.middle)
+                            Text(link).font(.brandMono(12)).lineLimit(3).truncationMode(.middle)
                                 .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.sunken))
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.sunken))
                             SwiftUI.ShareLink(item: link) {
                                 Label("Share link", systemImage: "square.and.arrow.up")
                             }
@@ -188,7 +188,7 @@ struct ShareSecretSheet: View {
                             .buttonStyle(SecondaryButtonStyle())
                             if usePassphrase {
                                 Text("Tell them the passphrase another way: by phone, or in person.")
-                                    .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                                    .font(.brand(13)).foregroundStyle(Palette.muted)
                             }
                         }
                     } else {
@@ -198,7 +198,7 @@ struct ShareSecretSheet: View {
                                 get: { include.contains(key) },
                                 set: { if $0 { include.insert(key) } else { include.remove(key) } })
                             ) {
-                                Text(key.replacingOccurrences(of: "_", with: " ").capitalized).font(.system(size: 15))
+                                Text(key.replacingOccurrences(of: "_", with: " ").capitalized).font(.brand(15))
                             }
                             .tint(Palette.ink)
                         }
@@ -211,8 +211,8 @@ struct ShareSecretSheet: View {
                         .pickerStyle(.segmented)
                         Toggle(isOn: $usePassphrase) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Require a passphrase").font(.system(size: 15, weight: .medium))
-                                Text("Recommended: then the link alone is useless.").font(.system(size: 13)).foregroundStyle(Palette.muted)
+                                Text("Require a passphrase").font(.brand(15, .medium))
+                                Text("Recommended: then the link alone is useless.").font(.brand(13)).foregroundStyle(Palette.muted)
                             }
                         }
                         .tint(Palette.ink)

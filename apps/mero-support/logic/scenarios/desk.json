@@ -1,0 +1,15 @@
+[
+ { "as": "bob", "op": "call", "method": "setMyName", "args": { "name": "Bob" }, "expect": { "ok": null } },
+ { "as": "bob", "op": "call", "method": "createTicket", "save": "t1",
+   "args": { "subject": "Invoice shows the wrong VAT number", "body": "Called in: the last two invoices show the old number.", "name": "Tom Becker", "email": "tom@example.com" } },
+ { "as": "gus", "op": "call", "method": "createTicket", "args": { "subject": "x", "body": "y", "name": "", "email": "" }, "expect": { "error": "AgentsOnly" } },
+ { "as": "cy", "op": "call", "method": "reply", "args": { "id": "$t1", "body": "Checking with billing", "note": true, "status": null, "attachments": [] } },
+ { "as": "bob", "op": "call", "method": "setTags", "args": { "id": "$t1", "tags": ["Billing", "vat"] }, "expect": { "ok": ["billing", "vat"] } },
+ { "as": "bob", "op": "call", "method": "saveArticle", "save": "a1",
+   "args": { "id": null, "title": "Change the VAT number on your invoices", "body": "Go to Billing, then Company details, and enter the new VAT number.", "category": "Billing", "published": true } },
+ { "as": "cy", "op": "view", "method": "kbSearch", "args": { "text": "vat num" }, "save": "hits" },
+ { "as": "bob", "op": "call", "method": "update", "args": { "id": "$t1", "status": "solved", "priority": null, "assignee": null } },
+ { "as": "ada", "op": "call", "method": "setHours", "args": { "hours": { "enabled": true, "utcOffsetMinutes": 60, "windows": [{ "day": 0, "open": 540, "close": 1020 }] } }, "expect": { "ok": null } },
+ { "as": "bob", "op": "call", "method": "setHours", "args": { "hours": { "enabled": false, "utcOffsetMinutes": 0, "windows": [] } }, "expect": { "error": "Forbidden" } },
+ { "as": "cy", "op": "view", "method": "tagged", "args": { "tag": "vat" } }
+]

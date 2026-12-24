@@ -23,8 +23,8 @@ const THEME_EVENT = 'mero-crm:theme-change';
 
 /** Browser chrome colour (PWA title bar, mobile address bar): the glass ground. */
 export const THEME_COLOR: Record<Theme, string> = {
-  light: '#f6f7fb',
-  dark: '#0b0e18',
+  light: '#f6f6f2',
+  dark: '#131215',
 };
 
 export function readStoredTheme(): Theme {
@@ -86,14 +86,14 @@ export function useTheme(): { theme: Theme; setTheme: (theme: Theme) => void; to
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
- * CRM design tokens: the fleet's light glass (@calimero-apps/glass).
+ * CRM design tokens: the Calimero brand book (@calimero-apps/glass/calimero.css).
  *
  * Every colour is a `var(--crm-*)` reference. index.css maps those onto the
  * shared `--glass-*` values, light by default, and onto smoked glass when
  * `<html data-theme="dark">` is set (see `applyTheme` above), so the app views
  * now follow the same light/dark switch as everything else.
  *
- * `accent` is the primary-control fill (the glass ink) with `onAccent` text on
+ * `accent` is the primary-control fill (the one blue) with `onAccent` text on
  * it; `accentText` is accent-coloured TEXT and marks (links, checks, bars).
  * ════════════════════════════════════════════════════════════════════════ */
 export const tokens = {
@@ -120,7 +120,7 @@ export const tokens = {
     accentBorder: 'var(--crm-accent-border)',
     onAccent: 'var(--crm-on-accent)',
     /** Dark text on the bright avatar swatches, in both themes. */
-    onSwatch: '#0e1222',
+    onSwatch: '#131215',
     scrim: 'var(--crm-scrim)',
     urgent: 'var(--crm-urgent)',
     high: 'var(--crm-high)',
@@ -143,14 +143,16 @@ export const tokens = {
   /** Soft focus halo for inputs. */
   focus: 'var(--crm-focus)',
   blur: 'var(--glass-blur)',
-  radius: '12px',
-  radiusSm: '10px',
-  radiusModal: '22px',
-  radiusLg: '20px',
+  radius: '8px',
+  radiusSm: '8px',
+  radiusModal: '14px',
+  radiusLg: '14px',
+  /** Buttons, inputs, tabs. `radiusPill` is for tags, counts and avatars only. */
+  radiusControl: 'var(--glass-radius-control)',
   radiusPill: '999px',
   font: {
     sans: 'var(--glass-font)',
-    mono: 'ui-monospace, "SF Mono", "Menlo", "Cascadia Code", monospace',
+    mono: 'var(--glass-mono)',
   },
 } as const;
 

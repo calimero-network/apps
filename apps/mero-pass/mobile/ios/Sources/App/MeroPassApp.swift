@@ -61,14 +61,17 @@ struct MeroPassApp: App {
         keychainService: "network.calimero.pass")
     @StateObject private var services = AppServices()
 
+    init() {
+        Brand.styleBars()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(session)
                 .environmentObject(services)
                 .environmentObject(services.keeper)
-                .preferredColorScheme(.light)
-                .tint(Palette.ink)
+                .brandRoot()
                 .task { await session.restore() }
                 .onOpenURL { url in Task { await session.handle(url) } }
         }
@@ -105,8 +108,8 @@ struct RootView: View {
             }
             if let toast = services.toast {
                 Text(toast)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.white)
+                    .font(.brand(14, .medium))
+                    .foregroundStyle(Brand.onInk)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                     .background(Capsule().fill(Palette.ink))
@@ -176,9 +179,9 @@ struct PrivacyCover: View {
             Palette.ground.ignoresSafeArea()
             Image(systemName: "lock.fill")
                 .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(Palette.ink)
+                .foregroundStyle(Palette.onAccent)
                 .frame(width: 72, height: 72)
-                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Palette.lime))
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.accent))
         }
     }
 }

@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import network.calimero.issues.generated.IssueTrackerClient
 import kotlin.coroutines.cancellation.CancellationException
 
-/** One repository: a context in the workspace's root group running the tracker. */
+/** One project: an app instance in the workspace running the tracker. */
 data class Repo(
     val id: String,
     val name: String,
@@ -123,7 +123,7 @@ class WorkspaceModel(
                                 async {
                                     id to
                                         try {
-                                            client(id).getRepoInfo().repoUrl
+                                            client(id).getProject().link
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (_: Exception) {
@@ -136,7 +136,7 @@ class WorkspaceModel(
                 ids
                     .map { id ->
                         val url = urls[id].orEmpty()
-                        Repo(id, store.repoName(id) ?: TrackerFormat.repoNameFromUrl(url) ?: "Repo ${id.take(6)}", url)
+                        Repo(id, store.repoName(id) ?: TrackerFormat.repoNameFromUrl(url) ?: "Project ${id.take(6)}", url)
                     }.sortedBy { it.name.lowercase() }
             } catch (e: CancellationException) {
                 throw e
@@ -204,7 +204,7 @@ class WorkspaceModel(
         return if (founded.haEnabled) null else (founded.haError ?: "the cloud is not hosting it")
     }
 
-    /** Add a repo to the active workspace: a context, then its GitHub URL in shared state. */
+    /** Add a repo to the active workspace: a context, then its link. */
     @Suppress("ThrowsCount")
     suspend fun addRepo(
         name: String,
@@ -212,13 +212,13 @@ class WorkspaceModel(
     ) {
         val trimmedName = name.trim()
         val trimmedUrl = url.trim()
-        if (trimmedName.isEmpty()) throw TrackerException("Repo name is required")
+        if (trimmedName.isEmpty()) throw TrackerException("Give the project a name.")
         val ns = _state.value.activeWorkspace ?: throw TrackerException("Open a workspace first.")
         val appId = ns.applicationId.ifEmpty { applicationId.orEmpty() }
         if (appId.isEmpty()) throw TrackerException("The app's id is not known yet. Try again in a moment.")
         val contextId = backend.createInstance(ns.id, appId, trimmedName, JsonObject(emptyMap()))
         store.setRepoName(contextId, trimmedName)
-        if (trimmedUrl.isNotEmpty()) client(contextId).setRepoUrl(trimmedUrl)
+        if (trimmedUrl.isNotEmpty()) client(contextId).setLink(trimmedUrl)
         store.setActiveRepo(ns.id, contextId)
         update { copy(activeRepoId = contextId) }
         loadRepos()
@@ -228,11 +228,11 @@ class WorkspaceModel(
         }
     }
 
-    /** Change the active repo's GitHub URL (shared with every member). */
-    suspend fun setRepoUrl(url: String) {
+    /** Change the active repo's link (shared with every member). */
+    suspend fun setProjectLink(url: String) {
         val repo = _state.value.activeRepo ?: return
         val trimmed = url.trim()
-        client(repo.id).setRepoUrl(trimmed)
+        client(repo.id).setLink(trimmed)
         update { copy(repos = repos.map { if (it.id == repo.id) it.copy(url = trimmed) else it }) }
     }
 

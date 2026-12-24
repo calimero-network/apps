@@ -1,12 +1,13 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
-  type CSSProperties,
 } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { askAnOwnerCopy, canCreateIn } from '@calimero-apps/connect';
+import { FeedSetting } from '@calimero-apps/passkey';
 import {
   ArrowRight,
   Copy,
@@ -19,7 +20,6 @@ import {
 } from 'lucide-react';
 
 import { AppShell } from '../../components/shell/AppShell';
-import { hueOf } from '../../lib/monogram';
 import {
   useActiveWorkspace,
   setActiveWorkspace,
@@ -32,6 +32,7 @@ import {
   listWorkspaces,
   type AgreementRow,
 } from '../../lib/agreements';
+import { feedApp } from '../../lib/feed';
 import { errorMessage, setContextId } from '../../lib/node';
 import { useCalimero } from '../../lib/useCalimero';
 import styles from './AgreementsPage.module.css';
@@ -61,6 +62,7 @@ export default function AgreementsPage() {
   // carries no id and falls back to the active workspace.
   const workspaceId = params.workspaceId ?? stored;
   const { app } = useCalimero(workspaceId);
+  const feed = useMemo(() => app && feedApp(app), [app]);
 
   const [rows, setRows] = useState<AgreementRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -390,7 +392,6 @@ export default function AgreementsPage() {
                     >
                       <span
                         className={styles.cardIcon}
-                        style={{ '--hue': hueOf(name) } as CSSProperties}
                         aria-hidden="true"
                       >
                         <FileSignature size={20} />
@@ -513,6 +514,14 @@ export default function AgreementsPage() {
             </div>
           </section>
         </div>
+        {feed && (
+          <FeedSetting
+            appName="Sign"
+            org={workspaceId}
+            sources={feed.sources}
+            methods={feed.methods}
+          />
+        )}
       </main>
     </AppShell>
   );
