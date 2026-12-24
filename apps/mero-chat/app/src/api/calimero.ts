@@ -367,13 +367,13 @@ export function signUp(name = ""): Promise<void> {
     set({ signUpStage: current.stage, confirmFailure: current.confirmFailure }),
   );
   flow = current;
-  const nodeSignUp = (nodePage = new AbortController());
+  const nodeSignUp = (nodePage = signsUpHereOnNode() ? new AbortController() : null);
   return ceremony(
     "sign-up",
     async (c, t) => {
       const made = await signUpHere(c, t, current.passkey, {
         package: APP_PACKAGE,
-        signal: nodeSignUp.signal,
+        ...(nodeSignUp ? { signal: nodeSignUp.signal } : {}),
         name,
         invite: pendingInvite(),
         policy: state.policy,
