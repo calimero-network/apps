@@ -31,6 +31,12 @@ describe("an app opened at its passkey prompt", () => {
     expect(shown()).not.toHaveBeenCalled();
   });
 
+  it("gives a page its own fragment back", () => {
+    open(withSignIn("/#/form/7?a=1"));
+    expect(window.location.href).toMatch(/\/#\/form\/7\?a=1$/);
+    expect(signInAsked()).toBe(true);
+  });
+
   it("waits for a click on any other page, and where an invite is to be read first", () => {
     open("/board#connect-feed");
     expect(shown()).not.toHaveBeenCalled();

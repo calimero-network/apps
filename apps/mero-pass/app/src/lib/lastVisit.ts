@@ -2,7 +2,7 @@
 //
 // Signing in, or reloading the desktop window (which opens at `/`), used to
 // land on the teams list every time, then a team, then a vault: three screens
-// to get back to the vault you closed. The landing redirect now resumes there.
+// to get back to the vault you closed. The front-door redirect now resumes there.
 //
 // What is remembered is scoped to the NODE: one browser can sign in to several
 // nodes, and a team id from one means nothing on another. It is only a hint:
@@ -11,7 +11,7 @@
 // of opening a screen that can only fail. Same rules as mero-design's
 // `utils/lastVisit`.
 //
-// ⚠️ Resuming happens only from the landing redirect, which marks its
+// ⚠️ Resuming happens only from the front-door redirect, which marks its
 // navigation `state.resume`. `/teams` reached any other way — the rail, the
 // brand, a "Vaults" back link — is the list, so you can always get back to it.
 

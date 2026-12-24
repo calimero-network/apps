@@ -9,15 +9,37 @@ each app, and talk to it about any of it.
 > (`calimero-sdk`, a `calimero:app` WebAssembly component on the node's wasmtime runtime), is
 > developed against `merod local`, and the frontend reaches it through mero-js's `CalimeroClient`:
 > the local nodes in development, Calimero Cloud in production. No agent ships with it: the agent
-> kit (an MCP server) is built separately against the [API](#api-for-agents) below. `/demo` shows
-> the whole loop with no cluster. See [What changed in the port](#what-changed-in-the-port).
+> kit (an MCP server) is built separately against the [API](#api-for-agents) below. The site's `/demo`
+> shows the whole loop with no cluster. See [What changed in the port](#what-changed-in-the-port).
 
 | | |
 | --- | --- |
 | Package | `com.calimero.hyperfeed` |
 | Contract | [`logic/src/lib.rs`](logic/src/lib.rs) and its modules; [`logic/res/abi.json`](logic/res/abi.json) is its ABI, committed and checked in CI |
 | Tests | [`logic/tests/harness.rs`](logic/tests/harness.rs): every method on core's real wasmtime engine (`TestApp`), v1's `TestHost` tests one for one (`tests/harness/`); [`logic/scenarios/`](logic/scenarios): `feed.json` (v1's merobox workflow) and `access.json` (who may write what), run by `cargo test` and as real accounts on `merod local` in CI |
-| Frontend | [`app/`](app): Vite, React and mero-js `CalimeroClient` through [`@calimero-apps/connect`](../../packages/connect). `/` (feed), `/chat` and `/settings` run against your cluster; `/demo` runs the same pages in memory. Settings has a section per path: `/settings/controls`, `/settings/rules` (the language your agents answer in, English by default, your general rules, which every agent keeps, and rules for one agent only), `/settings/agents`, `/settings/lenses`, `/settings/alerts` (`/controls` lands on the first). Controls lists the core apps (Chat, Calendar, Sheets, Issues, Docs, CRM, Sign, Pass): those you reach are set app by app. The apps grid in the top bar, beside the bell, is a launcher for every app Hyperfeed supports: each opens in a new tab and signs in on its own. The bell in the top bar counts what needs you, whatever the feed shows, with the lenses and rules your agent proposed in Settings, and lists it one line each: a click opens it in place on the feed, with its buttons, a question or approval from a chat included. **The feed is where you act; Chat is the history.** What you ask your agent, from the top of the feed or on a row (with images, picked, pasted or dropped, as in Chat), opens in place: your agent's steps as it works, with Stop, then its answer as markdown, with cards for the PRs and runs it links to and Merge on them. A task post opens its chain in place too, and Team does the same under its ask box: what you ask, a card you Discuss, your agent's chains and the bell's row. A long answer shows its first lines on the row, the rest behind More. Every conversation offers Open chat, or Continue in chat once it runs long, for its whole thread |
+| Frontend | [`app/`](app): Vite, React and mero-js `CalimeroClient` through [`@calimero-apps/connect`](../../packages/connect). `/` (feed), `/chat` and `/settings` run against your cluster; signed out, it is the one sign-in for Hyperfeed and its apps ([Signing in](#signing-in)). Settings has a section per path: `/settings/controls`, `/settings/rules` (the language your agents answer in, English by default, your general rules, which every agent keeps, and rules for one agent only), `/settings/agents`, `/settings/lenses`, `/settings/alerts` (`/controls` lands on the first). Controls lists the core apps (Chat, Calendar, Sheets, Issues, Docs, CRM, Sign, Pass): those you reach are set app by app. The apps grid in the top bar, beside the bell, is a launcher for every app Hyperfeed supports: each opens in a new tab and signs in on its own. The bell in the top bar counts what needs you, whatever the feed shows, with the lenses and rules your agent proposed in Settings, and lists it one line each: a click opens it in place on the feed, with its buttons, a question or approval from a chat included. **The feed is where you act; Chat is the history.** What you ask your agent, from the top of the feed or on a row (with images, picked, pasted or dropped, as in Chat), opens in place: your agent's steps as it works, with Stop, then its answer as markdown, with cards for the PRs and runs it links to and Merge on them. A task post opens its chain in place too, and Team does the same under its ask box: what you ask, a card you Discuss, your agent's chains and the bell's row. A long answer shows its first lines on the row, the rest behind More. Every conversation offers Open chat, or Continue in chat once it runs long, for its whole thread |
+
+| Site | [`landing/`](landing): the landing page, the docs and `/demo` (the app's own screens in memory), a Vercel project of its own. It signs nobody in: "Open your feed" links to the app |
+
+## Signing in
+
+Chat, CRM, Calendar, Docs, Sheets, Issues, Design, Sign, Forms and Pass have no landing page and no
+login page of their own. Signed out, each sends its tab to the Hyperfeed app on the same cluster
+(`HyperfeedDoor` in [`packages/passkey`](../../packages/passkey)), which must be deployed there.
+
+1. The app works out Hyperfeed's address from its own, and adds `#open=<package>&at=<path>`.
+2. Hyperfeed takes that off the address, keeps it in the tab for ten minutes ([`openApp.ts`](app/src/openApp.ts))
+   and shows its sign-in.
+3. Signed in, it goes back to that app and page with `#sign-in`, and the app asks for the passkey.
+
+It opens only the apps it connects to, and only on the address the cluster serves them from. Signing
+out of an app goes to Hyperfeed and stays there. An invitation is still accepted in the app it is
+for, and an app with no Hyperfeed beside it (a bare local node) shows a small sign-in of its own.
+
+| Build setting | |
+| --- | --- |
+| `VITE_HYPERFEED_APP_URL` | Site: where "Open your feed" goes. Default: where Calimero Cloud serves `com.calimero.hyperfeed` |
+| `VITE_HYPERFEED_SITE_URL` | App: the site, linked from the sign-in. No link when unset |
 
 ## Why it needs a contract of its own
 
@@ -662,8 +684,8 @@ pnpm -F hyperfeed lint typecheck test build
 
 `pnpm dev:local hyperfeed` needs `merod` at the root `Cargo.toml`'s `component-core-tag` (see
 [docs/COMPONENT-APPS.md](../../docs/COMPONENT-APPS.md)). Sign up in the browser with a passkey,
-then "Create my feed" makes the feed: an app instance in a new organization, on a closed team that holds only you. `/demo` needs
-nothing. The production frontend is the one packed into the bundle (`frontend-dir`), which the
+then "Create my feed" makes the feed: an app instance in a new organization, on a closed team that holds only you. `pnpm -F hyperfeed-landing dev`
+runs the site and `/demo`, which need nothing. The production frontend is the one packed into the bundle (`frontend-dir`), which the
 cluster serves from the package's own origin; its build needs `VITE_CALIMERO_CLUSTER` and
 `VITE_CALIMERO_MIN_RELEASE` (`app/.env.example`).
 
@@ -701,7 +723,7 @@ client (`src/generated/` again, now core's `meroctl app codegen` from `res/abi.j
 `src/client.test.ts` checks it against the ABI), mero-react's provider and
 login popup (now a passkey sign-in), Calimero Desktop's session hand-off, the node-admin calls
 (namespaces, contexts, registry installs), and the Playwright suites (`e2e/` drove merod 0.x;
-`tests/` drove the landing and `/demo`, both still covered by vitest).
+`tests/` drove the landing and `/demo`, now `landing/`'s vitest).
 
 ## Using the feed
 

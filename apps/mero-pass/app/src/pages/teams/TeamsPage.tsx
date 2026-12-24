@@ -133,7 +133,7 @@ export default function TeamsPage() {
     void load();
   }, [load, location.key]);
 
-  // Arriving from the landing redirect (`state.resume`: a sign-in, a cold
+  // Arriving from the front-door redirect (`state.resume`: a sign-in, a cold
   // open, a reload of the desktop window), go on to the team open last if this
   // node still lists it; the team screen carries the mark on to its vault.
   // Otherwise the mark is DROPPED, by replacing this entry without it: left in

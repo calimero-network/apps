@@ -1,7 +1,7 @@
 import React, { useState, useSyncExternalStore } from "react";
-import { FeedConnectSignIn, useFeedConnectPending, signInAsked } from "@calimero-apps/passkey";
+import { FeedConnectSignIn, useFeedConnectPending, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
 import { pendingNativeSignIn } from "@calimero-apps/passkey/native";
-import { useCalimero } from "../../api/calimero";
+import { APP_PACKAGE, useCalimero } from "../../api/calimero";
 import { clearStoredSession, clearNamespaceReady } from "../../utils/session";
 import {
   INVITATION_ORG_STORAGE_KEY,
@@ -14,9 +14,6 @@ import {
 } from "../../utils/invitation";
 import { useNavigate } from "react-router-dom";
 import { FEED_CONNECT_KEY } from "@calimero-apps/connect";
-// The shared landing template (generated — scripts/landing), the same page
-// every other app in the fleet renders.
-import LandingPage from "../landing/LandingPage";
 import SignInPanel from "./SignInPanel";
 import SignInPopup from "./SignInPopup";
 import InvitationPage from "./InvitationPage";
@@ -77,18 +74,13 @@ export default function Login({ isAuthenticated, isConfigSet }: LoginProps) {
     navigate("/login");
   };
 
-  // Not signed in yet — the landing page. Its "Connect" opens the passkey
-  // sign-in, through `onConnect`, so the stale-storage purge (whitelist
-  // preserved) runs before it.
   if (!isAuthenticated && !isConfigSet) {
-    return <UnauthenticatedLanding />;
+    return <SignedOut />;
   }
 
-  // Connected — the workspace picker (its own fixed overlay) over the landing,
-  // unless an invitation is being offered.
+  // Connected: the workspace picker (its own fixed overlay), unless an invitation is being offered.
   return (
     <>
-      <LandingPage isAuthenticated />
       {!inviting && (
         <NamespaceEntryPopup
           isAuthenticated={isAuthenticated}
@@ -103,15 +95,14 @@ export default function Login({ isAuthenticated, isConfigSet }: LoginProps) {
 /**
  * Signed out. With an invitation waiting, the invitation IS the page: no hero
  * behind it, no popup, no extra click. "Not now" comes back here to the
- * ordinary landing page, keeping the token for a later sign-in.
+ * front door, keeping the token for a later sign-in.
  */
-export function UnauthenticatedLanding() {
+export function SignedOut() {
   // Opened by the native app, or from Hyperfeed: straight to the passkey sign-in.
   const [loginOpen, setLoginOpen] = useState(() => pendingNativeSignIn() !== null || signInAsked());
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   const [connectingFeed, notNow] = useFeedConnectPending();
-  // `/docs` and `/preview` render this signed in too: the prompt is theirs then.
-  const { isAuthenticated } = useCalimero();
+  const { isAuthenticated, status, target } = useCalimero();
   if (!isAuthenticated && !deferred && pendingInvite() !== null) {
     return (
       <InvitationPage
@@ -132,8 +123,15 @@ export function UnauthenticatedLanding() {
   }
   return (
     <>
-      <LandingPage
-        onConnect={() => {
+      <HyperfeedDoor
+        name="Chat"
+        package={APP_PACKAGE}
+        status={status}
+        target={target}
+        signingIn={loginOpen}
+        at="/"
+        env={import.meta.env}
+        onSignIn={() => {
           clearStorageForConnect();
           setLoginOpen(true);
         }}

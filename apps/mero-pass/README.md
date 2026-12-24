@@ -237,17 +237,6 @@ its keys and decrypted items; clears a copied secret from the clipboard at
 once; forgets the team and vault it had open last; then ends the Calimero
 session and forgets the stored copy. The theme, the auto-lock delay and the sealed device key stay.
 
-The landing page (`app/src/pages/landing/`) is hand-owned rather than generated
-from `scripts/landing/`, restyled to the same glass. It follows the Calimero
-home page and the Cloud marketing site:
-
-- a hero with a product shot;
-- numbered chapters;
-- a tinted Cloud band;
-- a comparison and an FAQ.
-
-It follows the app's light/dark choice.
-
 A vault is laid out the way 1Password and LastPass lay one out
 (`app/src/pages/vault/`):
 
@@ -279,7 +268,7 @@ app/                React + Vite frontend
   src/lib/vaults.ts    teams (orgs), vaults (app instances), invites, members
   src/lib/          deviceKey, recoveryKey, totp, health, portability, shareLink
                     (crypto and vaultSession live in packages/mero-pass, shared with mero-bot)
-  src/pages/        landing, teams, team, vault, security, share
+  src/pages/        teams, team, vault, security, share
 mobile/             native iOS and Android apps (their Calimero 1.0 port is #699; see mobile/README.md)
 ```
 

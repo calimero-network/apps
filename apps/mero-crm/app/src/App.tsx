@@ -1,12 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ToastProvider } from "@calimero-network/mero-design";
 import { dropFormsConnect, formsConnectPending } from "@calimero-apps/connect";
-import { ConnectSignIn, FeedConnectSignIn, SignInPanel, useFeedConnectPending, signInAsked } from "@calimero-apps/passkey";
+import { ConnectSignIn, FeedConnectSignIn, SignInPanel, useFeedConnectPending, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
 import "@calimero-apps/passkey/passkey.css";
 import { nodeBasename } from "@calimero-apps/node-served";
 
-import LandingPage from "./pages/landing/LandingPage";
 import AppPage from "./pages/app/AppPage";
 import PipelinePage from "./pages/app/PipelinePage";
 import DealsPage from "./pages/app/DealsPage";
@@ -19,37 +18,39 @@ import MembersPage from "./pages/app/MembersPage";
 import InvitationHost from "./components/InvitationHost";
 import SignInModal from "./components/SignInModal";
 import { AppThemeProvider } from "./theme";
-import { APP_ROUTE } from "./config";
+import { APP_PACKAGE, APP_ROUTE } from "./config";
 import { SessionProvider, useSessionApi } from "./sessionContext";
 import { ONBOARDING, type SessionDeps } from "./session";
 
-/** Every path the shared landing page serves. See src/pages/landing. */
-const LANDING_PATHS = ["/", "/docs", "/preview"];
+/** Where someone signed out was going when the guard sent them to the front door. */
+type FromState = { from?: string } | null;
 
 /**
  * Route guards. The session resolves asynchronously (`connecting` while the
  * client attests a node and a stored session is restored), so both guards
  * wait for it before redirecting; otherwise a refresh on a protected route
- * bounces a signed-in person to the landing page.
+ * bounces a signed-in person to the front door.
  */
 function RequireAuth({ children }: { children: ReactNode }) {
   const { api } = useSessionApi();
+  const { pathname, search } = useLocation();
   if (api.session.status === "connecting") return null;
-  if (api.session.status !== "signed-in") return <Navigate to="/" replace />;
+  if (api.session.status !== "signed-in") return <Navigate to="/" replace state={{ from: pathname + search } satisfies FromState} />;
   return <>{children}</>;
 }
 
 function RedirectIfAuthed({ children }: { children: ReactNode }) {
   const { api } = useSessionApi();
+  const from = (useLocation().state as FromState)?.from;
   if (api.session.status === "connecting") return null;
-  if (api.session.status === "signed-in") return <Navigate to={APP_ROUTE} replace />;
+  if (api.session.status === "signed-in") return <Navigate to={from ?? APP_ROUTE} replace />;
   return <>{children}</>;
 }
 
-/** The landing page with the passkey sign-in as its connect action. */
-function Landing() {
+/** Signed out: Hyperfeed's front door, or the passkey sign-in where they came to sign in here. */
+function FrontDoor() {
   const { api } = useSessionApi();
-  const navigate = useNavigate();
+  const from = (useLocation().state as FromState)?.from;
   const [signingIn, setSigningIn] = useState(signInAsked);
   const [connectingFeed, notNow] = useFeedConnectPending();
   const [connectingForms, setConnectingForms] = useState(formsConnectPending);
@@ -76,10 +77,15 @@ function Landing() {
   }
   return (
     <>
-      <LandingPage
-        onConnect={() => setSigningIn(true)}
-        isAuthenticated={api.session.status === "signed-in"}
-        onOpenApp={() => navigate(APP_ROUTE)}
+      <HyperfeedDoor
+        name="CRM"
+        package={APP_PACKAGE}
+        status={api.session.status}
+        target={api.session.status === "signed-out" ? api.session.target : null}
+        signingIn={signingIn}
+        onSignIn={() => setSigningIn(true)}
+        at={from}
+        env={import.meta.env}
       />
       {signingIn && <SignInModal onClose={() => setSigningIn(false)} />}
     </>
@@ -98,23 +104,7 @@ export default function App({ deps }: { deps?: SessionDeps } = {}) {
                 goes to the route the link opened. */}
             <InvitationHost>
               <Routes>
-                {LANDING_PATHS.map((landingPath) => (
-                  <Route
-                    key={landingPath}
-                    path={landingPath}
-                    // Only `/` bounces a signed-in visitor into the app: `/docs`
-                    // and `/preview` are reference pages.
-                    element={
-                      landingPath === "/" ? (
-                        <RedirectIfAuthed>
-                          <Landing />
-                        </RedirectIfAuthed>
-                      ) : (
-                        <Landing />
-                      )
-                    }
-                  />
-                ))}
+                <Route path="/" element={<RedirectIfAuthed><FrontDoor /></RedirectIfAuthed>} />
                 <Route path="/login" element={<Navigate to="/" replace />} />
                 <Route
                   path={APP_ROUTE}

@@ -33,9 +33,6 @@ export default function NotFound() {
             <Link className={styles.btn} to="/agreements">
               Your agreements
             </Link>
-            <Link className={styles.btnGhost} to="/landing">
-              What is Calimero Sign?
-            </Link>
           </div>
         </section>
       </main>

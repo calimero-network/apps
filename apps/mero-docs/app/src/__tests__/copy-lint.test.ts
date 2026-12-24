@@ -11,11 +11,11 @@ const tsxFiles = import.meta.glob('../**/*.tsx', {
 
 // Most .ts strings are internal keys or diagnostics, so only the copy tables that reach the screen are scanned.
 const tsFiles = import.meta.glob(
-  '../{pages/landing/landing.config,lib/roles,lib/folderLoadError,lib/copyLink,lib/docLabel,lib/viewName,lib/relativeTime,hooks/useTags,hooks/useSavedViews,components/home/filterSummary,components/editor/blocknote/mentions,components/editor/blocknote/slashMenu}.ts',
+  '../{lib/roles,lib/folderLoadError,lib/copyLink,lib/docLabel,lib/viewName,lib/relativeTime,hooks/useTags,hooks/useSavedViews,components/home/filterSummary,components/editor/blocknote/mentions,components/editor/blocknote/slashMenu}.ts',
   { query: '?raw', import: 'default', eager: true },
 ) as Record<string, string>;
 
-const TS_COPY_FILE_COUNT = 12; // entries in the tsFiles glob; a rename must not drop one silently
+const TS_COPY_FILE_COUNT = 11; // entries in the tsFiles glob; a rename must not drop one silently
 const TEMPLATE_PART_KINDS: ts.SyntaxKind[] = [
   // template literal chunks around ${} holes
   ts.SyntaxKind.TemplateHead,
@@ -75,13 +75,10 @@ function findViolations(
 }
 
 describe('copy lint: no em dash or literal ellipsis in user-visible strings', () => {
-  // LandingPage.tsx is a verbatim copy of the shared landing template, so its
-  // copy is fixed repo-wide, not here.
   const scannedTsx = Object.entries(tsxFiles).filter(
     ([path]) =>
       !path.includes('/__tests__/') &&
-      !path.includes('/generated/') &&
-      !path.endsWith('/landing/LandingPage.tsx'),
+      !path.includes('/generated/'),
   );
   const scannedTs = Object.entries(tsFiles);
 

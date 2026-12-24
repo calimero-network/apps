@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import LandingPage from "./pages/landing/LandingPage";
 import { FormView as FormPage } from "./FormView";
 import { FormsHome } from "./FormsHome";
 import { OpenPlace } from "./OpenPlace";
@@ -11,12 +10,12 @@ import { InvitationHost, SignInModal, SignInPanel } from "./SignIn";
 import { WorkspacePicker } from "./WorkspacePicker";
 import { Avatar, Icon, useTheme, type Theme } from "./ui";
 import { PersonName, TeamNamespace, useSpaceNames } from "./names";
-import { BASE, appPath, useRoute, type Route } from "./route";
+import { appPath, useRoute, type Route } from "./route";
 import { useActiveWorkspace } from "./useActiveWorkspace";
 import { useWorkspace, useRead, type Workspace } from "./useWorkspace";
-import type { SessionDeps } from "./session";
+import { APP_PACKAGE, type SessionDeps } from "./session";
 import { SessionProvider, useMaybeSignedIn, useSessionApi, useSignedIn } from "./sessionContext";
-import { FeedConnect, FeedConnectSignIn, FeedSetting, ManageInHomeLink, NodeShield, useFeedConnectPending, useFeedSync, signInAsked } from "@calimero-apps/passkey";
+import { FeedConnect, FeedConnectSignIn, FeedSetting, ManageInHomeLink, NodeShield, useFeedConnectPending, useFeedSync, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
 import { InstallAppIconButton } from "@calimero-apps/install";
 import { done } from "./formsApi";
 import { useFeedApp } from "./feed";
@@ -44,13 +43,9 @@ function Root() {
   );
 }
 
-/** The paths the shared landing page serves besides `/`. See src/pages/landing. */
-const LANDING_PATHS = ["/docs", "/preview"];
-const isLandingPath = (path: string) => LANDING_PATHS.includes(path.replace(/\/+$/, ""));
-
 /**
  * Re-render on back and forward, so leaving `/docs` for the app (or the other
- * way) swaps the page. The landing page pushes its own paths.
+ * way) swaps the page.
  */
 function usePathname() {
   const [path, setPath] = useState(() => appPath(window.location.pathname));
@@ -90,19 +85,18 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
     );
   }
 
-  // The shared landing page: the front door when signed out, and its `/docs`
-  // and `/preview` pages for anyone. It manages those three paths itself; the
-  // app's own routes live in the hash, so the two never meet.
-  if (!signedIn || isLandingPath(path)) {
+  if (!signedIn) {
     return (
       <>
-        <LandingPage
-          isAuthenticated={!!signedIn}
-          onConnect={() => setSigningIn(true)}
-          onOpenApp={() => {
-            window.history.pushState(null, "", BASE);
-            window.dispatchEvent(new PopStateEvent("popstate"));
-          }}
+        <HyperfeedDoor
+          name="Forms"
+          package={APP_PACKAGE}
+          status={api.session.status}
+          target={api.session.status === "signed-out" ? api.session.target : null}
+          signingIn={signingIn}
+          onSignIn={() => setSigningIn(true)}
+          at={`${path}${window.location.search}${window.location.hash}`}
+          env={import.meta.env}
         />
         <SignInModal open={signingIn} onClose={() => setSigningIn(false)} />
       </>

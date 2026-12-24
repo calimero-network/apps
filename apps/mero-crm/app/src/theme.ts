@@ -10,9 +10,7 @@ import { ThemeProvider } from 'styled-components';
  *
  * index.html carries an inline copy of `readStoredTheme` + `applyTheme` so the
  * saved theme is on <html> before the first paint and a reload never flashes
- * light; keep the key and the colours in step with it. The landing page's own
- * toggle writes the same key (scripts/landing/apps.config.mjs), so a choice
- * made there carries through sign-in.
+ * light; keep the key and the colours in step with it.
  * ════════════════════════════════════════════════════════════════════════ */
 
 export type Theme = 'light' | 'dark';

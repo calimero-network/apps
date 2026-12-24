@@ -14,7 +14,6 @@ import AgreementPage from './pages/app/AgreementPage';
 import SignaturesPage from './pages/app/SignaturesPage';
 import ConnectGate from './components/ConnectGate';
 import NotFound from './components/NotFound';
-import LandingPage from './pages/landing/LandingPage';
 import InvitationHandlerPopup from './components/InvitationHandlerPopup';
 import InvitationPage from './components/InvitationPage';
 import { useActiveWorkspace } from './lib/activeWorkspace';
@@ -40,33 +39,20 @@ const nodeBasename = (): string => BASE;
  *
  * `App.tsx` maps the route table in `src/routes.ts` onto this, so the table is
  * the one description of what the app can show. Nothing here navigates: an
- * unauthenticated visitor on an app route is shown `ConnectGate` in place of the
- * page, at the URL they asked for, rather than being sent somewhere else. See
- * the long note in `src/routes.ts` for why that matters.
+ * unauthenticated visitor is shown `ConnectGate` in place of the page, which has
+ * Hyperfeed sign them in and bring them back to the URL they asked for.
  */
 function Screenful({
   screen,
   authed,
   publicScreen,
-  onConnect,
 }: {
   screen: Screen;
   authed: boolean;
   publicScreen: boolean;
-  onConnect: () => void;
 }) {
   if (!authed && !publicScreen) {
-    return (
-      <ConnectGate
-        what={
-          screen === 'signatures'
-            ? 'Your signature library'
-            : screen === 'workspaces'
-              ? 'Your workspaces'
-              : 'This agreement'
-        }
-      />
-    );
+    return <ConnectGate />;
   }
 
   switch (screen) {
@@ -80,32 +66,14 @@ function Screenful({
       return <SignaturesPage />;
     case 'notFound':
       return <NotFound />;
-    case 'landing':
+    case 'home':
     default:
-      // Signed in, `/` is the app rather than the pitch — a render decision, not
-      // a redirect (the picker it renders settles the URL once it has listed;
-      // see below). `/landing` keeps showing the landing page either way,
-      // which is what makes it a front door you can link to rather than a
-      // fallback you fall into.
-      return authed && window.location.pathname.replace(/\/$/, '') === nodeBasename().replace(/\/$/, '') ? (
-        // Signed in at `/`, the app's home is the workspace picker: an
-        // agreement cannot exist outside a workspace since rc.41 bound every
-        // context to a group, so the agreements list is not a place to start.
-        // `resume`: once it has listed, the picker replaces `/` with the
-        // workspace open last (when the node still lists it) or with
-        // `/workspaces`. That is the page acting on what it listed, not this
-        // renderer navigating; `/workspaces` itself shows the list as-is.
-        <WorkspacesPage resume />
-      ) : (
-        // ⚠️ `onConnect` is load-bearing. The landing template leaves this hook
-        // for apps whose sign-in is not the shared popup, and Calimero Sign is one
-        // — it is on `@calimero-network/calimero-client` rather than mero-react,
-        // so `landing:generate` writes it no `loginPopup`. It used to open the
-        // sidebar; the sidebar is gone, so it opens a modal instead. Without
-        // this the CTA does nothing, which is what deleting the sidebar did
-        // until the landing suite caught it.
-        <LandingPage onConnect={onConnect} />
-      );
+      // Signed in at `/`, the app's home is the workspace picker: an agreement
+      // cannot exist outside a workspace. `resume`: once it has listed, the
+      // picker replaces `/` with the workspace open last (when the node still
+      // lists it) or with `/workspaces`. That is the page acting on what it
+      // listed, not this renderer navigating.
+      return <WorkspacesPage resume />;
   }
 }
 
@@ -125,7 +93,7 @@ function FeedLink({ session }: { session: SignedIn }) {
 }
 
 function AppContent() {
-  const { isAuthenticated, login } = useCalimero();
+  const { isAuthenticated } = useCalimero();
   const { api } = useSessionApi();
   const signedIn = useMaybeSignedIn();
   const [notNow, setNotNow] = useState(false);
@@ -136,7 +104,7 @@ function AppContent() {
   if (api.session.status === 'connecting') return null;
 
   // A signed-out visitor who opened an invitation link sees the invitation as
-  // a page, in place of whatever the link's route shows: no landing hero
+  // a page, in place of whatever the link's route shows: no front door
   // behind it and no extra click to find the sign-in. Nothing navigates, so
   // the address (under the `/<version>/` basename) is still the deep link once
   // they are signed in. "Not now" falls through to the routes and keeps the
@@ -165,7 +133,6 @@ function AppContent() {
                 screen={r.screen}
                 authed={isAuthenticated}
                 publicScreen={r.publicScreen}
-                onConnect={login}
               />
             }
           />

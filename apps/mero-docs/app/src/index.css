@@ -19,7 +19,7 @@
      because Tailwind reads every token as hsl(var(--token) / alpha). --primary is
      the blue, a fill only, under --primary-foreground; accent text, icons and
      rings use --primary-ink.
-     The landing hero (.cal-lp-a) follows the landing page's theme, not the app's. */
+     The front door (.cal-lp-a) follows the front door's theme, not the app's. */
   :root,
   [data-cal-lp-theme='light'] .cal-lp-a {
     /* Native controls (scrollbars, checkboxes, date pickers) follow the theme instead of staying light. */

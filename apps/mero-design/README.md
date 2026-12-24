@@ -115,10 +115,6 @@ pnpm merod-local e2e mero-design                                  # the scenario
 pnpm -F mero-design lint && pnpm -F mero-design typecheck && pnpm -F mero-design test && pnpm -F mero-design build
 ```
 
-The landing page's clips (`app/public/landing/*.webm` and their posters) are
-committed. They were recorded by a Playwright harness against v1's mocked node,
-which the port removed; record new ones by hand if the editor changes.
-
 ## Screens and presenting
 
 A **screen** is one slide: a rectangle whose layer name sits in the top-level

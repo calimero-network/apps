@@ -133,8 +133,6 @@ Removed: the merobox workflows (`logic/workflows/`), v1's `TestHost` tests and
 mero-react / mero-platform, the access-grant client, the desktop SSO hand-off,
 the v1 invitation codec and prompt, the device-local private store, the
 application-id resolver and the namespace/context admin helpers.
-`app/e2e/marketing-landing.spec.ts` stays: `scripts/landing` generates it for
-every app.
 
 ## Production
 
@@ -165,13 +163,12 @@ meroctl app pack apps/mero-calendar/logic --key <production key> --app-version <
 
 ## Theme and Log out
 
-- **Light by default.** The sun/moon toggle in every signed-in top bar (and on
-  the landing page) switches to dark; the choice is kept in `localStorage`
+- **Light by default.** The sun/moon toggle in every signed-in top bar switches to dark; the choice is kept in `localStorage`
   under `mc-theme` (`app/src/providers/ThemeProvider`), and an inline script in
   `app/index.html` applies it before the first paint.
 - **Log out** ends each top bar
   (`app/src/components/common/logout-button/LogoutButton.tsx`): it signs out on
-  the cluster, forgets the stored session and returns to the landing page.
+  the cluster, forgets the stored session and goes to Hyperfeed.
 
 ## License
 

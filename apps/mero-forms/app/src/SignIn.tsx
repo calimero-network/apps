@@ -86,7 +86,7 @@ const ACCEPT_LABELS = {
  * route, is left alone, so a deep link opens where it pointed afterwards):
  *
  *  - signed out: "You're invited", with the same passkey sign-in and sign-up
- *    as the landing page's popup. "Not now" shows the landing page and keeps
+ *    as the front door's popup. "Not now" shows the front door and keeps
  *    the token, so signing in later still asks.
  *  - signed in: the shared join dialog (`AcceptInviteDialog`, through the node's
  *    consent page) straight away. It asks rather than joins: joining puts you

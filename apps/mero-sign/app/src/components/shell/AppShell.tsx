@@ -249,7 +249,7 @@ export function AppShell({
               back ? styles.topBrandCompact : ''
             }`}
           >
-            <Link to={bare ? '/landing' : '/workspaces'} className={styles.brandInline}>
+            <Link to={bare ? '/' : '/workspaces'} className={styles.brandInline}>
               <BrandMark size={28} />
               <span className={styles.brandName}>Calimero Sign</span>
             </Link>

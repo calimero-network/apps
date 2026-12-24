@@ -63,7 +63,7 @@ The rules live in `app/src/utils/crm.ts` as pure functions with unit tests.
 **Light / dark and Log out.** Light is the default; the sun/moon button in the
 top bar (`app/src/components/ThemeToggle.tsx`) and **Settings → Your account**
 switch to dark. The choice is kept in `localStorage` under `mero-crm:theme`
-(`app/src/theme.ts`), which the landing page's toggle also writes, and an inline
+(`app/src/theme.ts`), and an inline
 script in `app/index.html` applies it before the first paint. **Log out** sits
 in the sidebar's identity block and in Settings (and in the corner of the
 no-workspace screen): `app/src/auth/signOut.ts` forgets the open workspace,
@@ -194,7 +194,7 @@ component ABI's conventions. What a client sees differently:
 | who may call | any member of the namespace | any owner, admin, member or guest of the workspace's org; anonymous `401`, others `404`; an API key acts as its account | the org is the access boundary |
 | the bundle | `services/crm.wasm`, a context created with `serviceName: crm` | one `app.wasm`; instances created from the package | a component bundle is one app |
 
-The frontend changed with it, and keeps its screens: the landing page, the
+The frontend changed with it, and keeps its screens: the
 pipeline board with drag and drop, deals, the deal page with the assistant,
 activities, contacts, insights, settings, the members table with roles and
 permissions, aliases, the light/dark theme. Behind them:
@@ -215,7 +215,7 @@ permissions, aliases, the light/dark theme. Behind them:
   `src/crm.ts` (v1's shapes and the conversion of each answer to them: the ABI
   names its records without their shapes, so the generated types are
   `unknown`), a passkey sign-in dialog
-  as the landing page's connect action, the invitation prompt after sign-in;
+  where someone signs in here, the invitation prompt after sign-in;
   teammates' changes arrive on the app's event stream (`client.events`), and
   org-level changes (a new pipeline, a new member) are re-read on window focus.
 - **URLs**: the app still lives at `/crm` (`/crm/deals/:id`, `/crm/members`,

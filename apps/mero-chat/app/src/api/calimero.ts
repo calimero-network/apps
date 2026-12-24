@@ -46,6 +46,7 @@ import {
   signInHere,
   signUpFlowHere,
   resumeSignUpHere,
+  noteSignedOut,
   signsUpOnNode,
   signUpHere,
   type CeremonyFailure,
@@ -413,6 +414,7 @@ export function cancelSignUp(): void {
 }
 
 export async function signOut(): Promise<void> {
+  noteSignedOut();
   try {
     await client?.signOut();
   } catch {
@@ -513,6 +515,8 @@ export interface CalimeroState {
   logout: () => void;
   /** The session as `@calimero-apps/passkey` sees it (`ManageInHomeLink`); null unless signed in. */
   session: Session | null;
+  /** The cluster, once connected. */
+  target: Target | null;
 }
 
 const meroHandle = { events: connectEvents };
@@ -543,5 +547,6 @@ export function useCalimero(): CalimeroState {
       s.status === "signed-in" && client && target && s.accountId
         ? { status: "signed-in", client, target, accountId: s.accountId }
         : null,
+    target,
   };
 }

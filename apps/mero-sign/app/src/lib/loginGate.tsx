@@ -4,7 +4,7 @@
  * the Cloud cluster in production) and the account is a passkey, so the only
  * choices are signing in with one or creating an account with a new one.
  *
- * Opened by `useCalimero().login()` from the landing CTA, the signed-out app
+ * Opened by `useCalimero().login()` from the front door, the signed-out app
  * routes and the header.
  */
 import { useEffect } from 'react';

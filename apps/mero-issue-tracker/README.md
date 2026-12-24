@@ -134,7 +134,7 @@ are `setLink` / `getProject`. What a client sees differently from v1:
 | an omitted `Option` argument | `null` | `null` (still optional); unknown keys and wrong types are `BadArgs` | the generated dispatcher |
 | the bundle | `services/issue-tracker.wasm`, a context created with `serviceName` | one `app.wasm`; instances created from the package | a component bundle is one app |
 
-The frontend changed with it, and keeps its screens: the landing page, the
+The frontend changed with it, and keeps its screens: the
 list, the board, the routed issue detail, filters, search, My Issues, the
 members table with roles and permissions, aliases, the prompt, the
 light/dark theme. Behind them:
@@ -153,8 +153,8 @@ light/dark theme. Behind them:
   mero-issue-tracker codegen` after a contract change, and CI fails when it is
   stale), `src/tracker.ts` (its answers mapped onto the shapes the screens
   render: the ABI names its records without their shapes, so the generated
-  types are `unknown`), a passkey sign-in dialog as the landing page's
-  connect action, and the invitation prompt after sign-in;
+  types are `unknown`), a passkey sign-in dialog where someone
+  signs in here, and the invitation prompt after sign-in;
 - **URLs**: the app still lives at `/issue-tracker` (`/issue-tracker/board`,
   `/issue-tracker/issues/:id`, `/issue-tracker/members`, `/issue-tracker/trust`, `/issue-tracker/updates`); an invitation is
   `/?invite=<token>`.

@@ -17,7 +17,7 @@ function hold(legacy: string) {
   migrateLegacyInvite();
 }
 
-// The landing page is generated and tested on its own; here it is the door.
+// The front door is generated and tested on its own; here it is the door.
 // The shared dialog is mero-react's to test: here only what the app hands it and does after.
 vi.mock('@calimero-network/mero-react', async (importOriginal) => {
   const { createElement } = await import('react');
@@ -94,13 +94,6 @@ vi.mock('@calimero-network/mero-react', async (importOriginal) => {
   };
 });
 
-vi.mock('./pages/landing/LandingPage', () => ({
-  default: ({ onConnect }: { onConnect?: () => void }) => (
-    <button type="button" onClick={onConnect}>
-      Connect
-    </button>
-  ),
-}));
 
 // The recalc engine is a wasm module; the screens fall back to the node's
 // computed values and plain cell order when it is not there.
@@ -228,10 +221,10 @@ function remember() {
 }
 
 describe('App', () => {
-  it('signs in with a passkey from the landing page and lists the workspace’s spreadsheets', async () => {
+  it('signs in with a passkey from the front door and lists the workspace’s spreadsheets', async () => {
     const client = fakeClient();
     render(<App deps={deps(client)} />);
-    fireEvent.click(await screen.findByText('Connect'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
     fireEvent.click(await screen.findByTestId('signin-passkey'));
     await screen.findByText('Q3 Budget');
     expect(client.signIn).toHaveBeenCalled();
@@ -395,14 +388,14 @@ describe('App', () => {
     expect(client.setMemberMetadata).not.toHaveBeenCalled();
   });
 
-  it('signed out with a pending invite, shows the invitation page instead of the landing page', async () => {
+  it('signed out with a pending invite, shows the invitation page instead of the front door', async () => {
     hold(JSON.stringify({ token: 'tok-1', sheet: null }));
     render(<App deps={deps(fakeClient())} />);
     const page = await screen.findByTestId('invitation-page');
     expect(page.textContent).toContain("You're invited");
     expect(page.textContent).toContain("You've been invited to join the workspace");
     expect(screen.getByTestId('signin-passkey')).toBeTruthy();
-    expect(screen.queryByText('Connect')).toBeNull();
+    expect(screen.queryByTestId('hyperfeed-door')).toBeNull();
   });
 
   it('signing in on the invitation page goes straight to the join prompt, then into the workspace', async () => {
@@ -432,11 +425,11 @@ describe('App', () => {
     expect(invites.token()).toBeNull();
   });
 
-  it('"Not now" on the invitation page shows the landing page and keeps the token', async () => {
+  it('"Not now" on the invitation page shows the front door and keeps the token', async () => {
     hold(JSON.stringify({ token: 'tok-1', sheet: null }));
     render(<App deps={deps(fakeClient())} />);
     fireEvent.click(await screen.findByTestId('invitation-not-now'));
-    await screen.findByText('Connect');
+    await screen.findByTestId('hyperfeed-door');
     expect(screen.queryByTestId('invitation-page')).toBeNull();
     expect(invites.token()).not.toBeNull();
   });
@@ -560,7 +553,7 @@ describe('Hyperfeed', () => {
     });
     render(<App deps={deps(client)} />);
     expect(await screen.findByRole('heading', { name: 'Connect Sheets to Hyperfeed' })).toBeTruthy();
-    expect(screen.queryByText('Connect')).toBeNull();
+    expect(screen.queryByTestId('hyperfeed-door')).toBeNull();
     fireEvent.click(await screen.findByTestId('signin-passkey'));
     fireEvent.click(await screen.findByTestId('feed-connect-confirm'));
     await screen.findByText(/1 spreadsheet connected/);
@@ -626,7 +619,7 @@ describe('a place Hyperfeed opens', () => {
 
   it('does so after signing in too', async () => {
     render(<App deps={deps(openedAt('sheet-2', 'sheet-b:2:1'))} />);
-    fireEvent.click(await screen.findByText('Connect'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
     fireEvent.click(await screen.findByTestId('signin-passkey'));
     expect(await screen.findByText('Is this right?', {}, BOOT)).toBeTruthy();
   }, 20_000);

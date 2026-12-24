@@ -28,6 +28,7 @@ import { watchUpgrades } from "./upgrade";
 import { bindNodeShield } from "./NodeShield";
 import { passkeyAppName, passkeyCluster, passkeyName } from "./passkeyName";
 import { signsUpOnNode } from "./accountPage";
+import { noteSignedOut } from "./HyperfeedDoor";
 import {
   describeCeremonyFailure,
   knownAccountHere,
@@ -535,6 +536,7 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
     if (session.status !== "signed-in") return;
     const { client, target } = session;
     store?.clear();
+    noteSignedOut();
     // The next person on this browser is not asked to join.
     invites?.signedOut();
     setFailure(null);

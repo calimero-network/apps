@@ -197,11 +197,11 @@ afterEach(cleanup);
 // testing-library's 1 s default.
 const SLOW = { timeout: 10_000 };
 
-/** Clicks the landing's current sign-in CTA until the passkey popup is open: a CTA found before the session settles is detached. */
+/** Clicks the front door's sign-in until the passkey popup is open: one found before the session settles is detached. */
 async function openSignIn() {
   await waitFor(() => {
     if (!screen.queryByTestId('signin-passkey')) {
-      fireEvent.click(screen.getAllByRole('button', { name: /sign in|connect|get started|open/i })[0]!);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0]!);
     }
     expect(screen.getByTestId('signin-passkey')).toBeTruthy();
   }, SLOW);
@@ -254,7 +254,7 @@ describe('App', () => {
     expect(screen.getByTestId('updates-settings')).toBeTruthy();
   });
 
-  it('signs in with a passkey from the landing page', async () => {
+  it('signs in with a passkey from the front door', async () => {
     const client = fakeClient();
     render(<App deps={deps(client)} />);
     await openSignIn();
@@ -293,24 +293,16 @@ describe('App', () => {
     expect(client.redeemInvite).not.toHaveBeenCalled();
   });
 
-  it('labels the landing page action "Sign in" and offers no desktop app on a web-only app', async () => {
-    render(<App deps={deps(fakeClient())} />);
-    expect((await screen.findAllByRole('button', { name: 'Sign in' }, SLOW)).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: /connect to node/i })).toBeNull();
-    expect(screen.queryByText(/get the desktop app/i)).toBeNull();
-    expect(document.querySelector('a[href="https://calimero.network/download"]')).toBeNull();
-  });
-
-  it('shows an invitation page, not the landing page, to a signed-out visitor with an invite', async () => {
+  it('shows an invitation page, not the front door, to a signed-out visitor with an invite', async () => {
     holdInvite('tok-xyz');
     render(<App deps={deps(fakeClient())} />);
 
     expect(await screen.findByTestId('invitation-page', {}, SLOW)).toBeTruthy();
     expect(screen.getByText(/You've been invited to join the workspace in Calimero CRM/)).toBeTruthy();
     expect(screen.getByTestId('signin-passkey')).toBeTruthy();
-    // A page, not a popup over the landing hero.
+    // A page, not a popup over the front door.
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.querySelector('.cal-lp-root')).toBeNull();
+    expect(screen.queryByTestId('hyperfeed-door')).toBeNull();
   });
 
   it('an invited newcomer creates the account and joins in one click, and lands in the workspace', async () => {
@@ -331,12 +323,12 @@ describe('App', () => {
     expect(readActiveNs()).toBe('org-1');
   });
 
-  it('"Not now" shows the landing page and keeps the invitation', async () => {
+  it('"Not now" shows the front door and keeps the invitation', async () => {
     holdInvite('tok-xyz');
     render(<App deps={deps(fakeClient())} />);
 
     fireEvent.click(await screen.findByTestId('invitation-later', {}, SLOW));
-    await waitFor(() => expect(document.querySelector('.cal-lp-root')).not.toBeNull(), SLOW);
+    await waitFor(() => expect(screen.queryByTestId('hyperfeed-door')).not.toBeNull(), SLOW);
     expect(invites.token()).toBe('tok-xyz');
   });
 
@@ -406,7 +398,7 @@ describe('App', () => {
     await waitFor(() => expect(screen.queryByTestId('accept-dialog')).toBeNull(), SLOW);
   });
 
-  it('lands on the deep-linked route after joining, even from the landing page the sign-in redirect left', async () => {
+  it('lands on the deep-linked route after joining, even from the front door the sign-in redirect left', async () => {
     // The front door's own redirect (signed in at `/` -> /crm) must not win
     // against the move to the invite's route.
     const client = fakeClient();
@@ -417,7 +409,7 @@ describe('App', () => {
     // "Not now": the guard on /crm/members sends a signed-out visitor to `/`.
     fireEvent.click(await screen.findByTestId('invitation-later', {}, SLOW));
     await waitFor(() => expect(window.location.pathname).toBe('/'), SLOW);
-    // Sign in from the landing page: the join prompt follows with no extra click.
+    // Sign in from the front door: the join prompt follows with no extra click.
     await openSignIn();
     fireEvent.click(await screen.findByTestId('signin-passkey', {}, SLOW));
     fireEvent.click(await screen.findByTestId('invitation-join', {}, SLOW));
@@ -441,13 +433,13 @@ describe('App', () => {
     expect(window.location.search).toBe('');
   });
 
-  it('an invited newcomer who signs up from the landing page lands on the page the link named (B10)', async () => {
+  it('an invited newcomer who signs up from the front door lands on the page the link named (B10)', async () => {
     const client = fakeClient();
     window.history.replaceState(null, '', '/crm/members?invite=tok-xyz&org=org-1');
     invites.capture(window.location);
     render(<App deps={deps(client)} />);
 
-    // "Not now", then create the account from the landing page: the sign-up joins.
+    // "Not now", then create the account from the front door: the sign-up joins.
     fireEvent.click(await screen.findByTestId('invitation-later', {}, SLOW));
     await waitFor(() => expect(window.location.pathname).toBe('/'), SLOW);
     await openSignIn();

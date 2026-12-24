@@ -120,13 +120,6 @@ vi.mock("@calimero-network/mero-design", () => ({
     <input {...props} />
   ),
 }));
-vi.mock("../landing/LandingPage", () => ({
-  default: ({ onConnect }: { onConnect?: () => void }) => (
-    <button type="button" onClick={onConnect}>
-      Landing sign in
-    </button>
-  ),
-}));
 
 import InvitationPrompt from "../../components/popups/InvitationPrompt";
 import { useCalimero } from "../../api/calimero";

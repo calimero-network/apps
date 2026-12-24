@@ -248,8 +248,7 @@ layer under them.
   between workspaces have no 1.0 counterpart here.
 - The Playwright suites (mocked, live node, journey, media recorder) are removed:
   the end-to-end run is `pnpm merod-local e2e mero-chat`, and the screens keep
-  their unit tests with a mocked client. The landing page's spec stays
-  (`scripts/landing` generates it).
+  their unit tests with a mocked client.
 
 ## Mobile
 

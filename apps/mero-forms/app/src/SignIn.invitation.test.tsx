@@ -2,7 +2,7 @@
  * An invite link: the invitation page for a signed-out visitor, the shared join
  * dialog right after signing in, and the end that spends nothing (already a
  * member). Runs `InvitationHost` around a stand-in for the app on the real
- * passkey session and a mocked CalimeroClient; the landing page is generated
+ * passkey session and a mocked CalimeroClient; the front door is generated
  * and tested on its own.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -91,7 +91,7 @@ function renderHost(client: ReturnType<typeof fakeClient>, onJoined = vi.fn()) {
   render(
     <SessionProvider deps={deps}>
       <InvitationHost onJoined={onJoined}>
-        <p>the landing page</p>
+        <p>the front door</p>
       </InvitationHost>
     </SessionProvider>,
   );
@@ -129,14 +129,14 @@ describe("an invite link", () => {
     expect(localStorage.getItem("mero-forms:pending-invite")).toBeNull();
   });
 
-  it("shows an invitation page, not the landing page, to a signed-out visitor", async () => {
+  it("shows an invitation page, not the front door, to a signed-out visitor", async () => {
     hold("tok-1");
     renderHost(fakeClient());
 
     expect(await screen.findByTestId("invitation-page")).toBeTruthy();
     expect(screen.getByText(/You've been invited to join the workspace in Calimero Forms/)).toBeTruthy();
     expect(screen.getByTestId("signin-passkey")).toBeTruthy();
-    expect(screen.queryByText("the landing page")).toBeNull();
+    expect(screen.queryByText("the front door")).toBeNull();
   });
 
   it("lets an invited visitor create an account on an invite-only cluster, with the link's token", async () => {
@@ -165,21 +165,21 @@ describe("an invite link", () => {
     fireEvent.click(create);
     fireEvent.click(await screen.findByTestId("signup-create"));
     await waitFor(() => expect(client.signUp).toHaveBeenCalledWith(expect.anything(), "", { invite: "tok-1" }));
-    expect(await screen.findByText("the landing page")).toBeTruthy();
+    expect(await screen.findByText("the front door")).toBeTruthy();
     expect(client.signIn).not.toHaveBeenCalled();
     expect(client.redeemInvite).not.toHaveBeenCalled();
-    // The landing page shows once the invite is dropped, a render before the session is signed in.
+    // The front door shows once the invite is dropped, a render before the session is signed in.
     await waitFor(() => expect(onJoined).toHaveBeenCalled());
     expect(invites.token()).toBeNull();
     expect(getActive()).toEqual({ appId: "app-1", org: "org-2" });
   });
 
-  it('"Not now" shows the landing page and keeps the invitation', async () => {
+  it('"Not now" shows the front door and keeps the invitation', async () => {
     hold("tok-1");
     renderHost(fakeClient());
 
     fireEvent.click(await screen.findByTestId("invitation-later"));
-    expect(await screen.findByText("the landing page")).toBeTruthy();
+    expect(await screen.findByText("the front door")).toBeTruthy();
     expect(invites.token()).toBe("tok-1");
   });
 
@@ -195,7 +195,7 @@ describe("an invite link", () => {
     fireEvent.click(screen.getByTestId("accept-done"));
     await waitFor(() => expect(onJoined).toHaveBeenCalled());
     expect(client.redeemInvite).not.toHaveBeenCalled();
-    expect(await screen.findByText("the landing page")).toBeTruthy();
+    expect(await screen.findByText("the front door")).toBeTruthy();
     expect(invites.token()).toBeNull();
     expect(getActive()).toEqual({ appId: "app-1", org: "org-2" });
   });

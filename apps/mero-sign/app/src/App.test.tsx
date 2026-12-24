@@ -63,14 +63,6 @@ vi.mock('@calimero-network/mero-react', async (importOriginal) => {
   };
 });
 
-// The landing page is generated and tested on its own; here it is the door.
-vi.mock('./pages/landing/LandingPage', () => ({
-  default: ({ onConnect }: { onConnect?: () => void }) => (
-    <button type="button" onClick={onConnect}>
-      Connect
-    </button>
-  ),
-}));
 // pdf.js and the embedding model are not what these tests are about.
 vi.mock('./components/PDFViewer', () => ({ default: () => null }));
 
@@ -93,10 +85,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('App', () => {
-  it('signs in with a passkey from the landing page and lands on the workspaces', async () => {
+  it('signs in with a passkey from the front door and lands on the workspaces', async () => {
     const client = fakeClient();
     render(<App deps={deps(client)} />);
-    fireEvent.click(await screen.findByText('Connect'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
     fireEvent.click(await screen.findByTestId('signin-passkey'));
     await screen.findByText('Acme Legal');
     expect(client.signIn).toHaveBeenCalled();
@@ -223,14 +215,14 @@ describe('App', () => {
     });
   });
 
-  it('signed out with a pending invite, shows the invitation page instead of the landing page', async () => {
+  it('signed out with a pending invite, shows the invitation page instead of the front door', async () => {
     hold(JSON.stringify({ token: 'tok-1', agreement: null }));
     render(<App deps={deps(fakeClient())} />);
     const page = await screen.findByTestId('invitation-page');
     expect(page.textContent).toContain("You're invited");
     expect(page.textContent).toContain("You've been invited to join the workspace");
     expect(screen.getByTestId('signin-passkey')).toBeTruthy();
-    expect(screen.queryByText('Connect')).toBeNull();
+    expect(screen.queryByTestId('hyperfeed-door')).toBeNull();
   });
 
   it('signing in on the invitation page goes straight to the join prompt, then into the workspace', async () => {
@@ -280,11 +272,11 @@ describe('App', () => {
     expect(pendingInvite()).toBeNull();
   });
 
-  it('"Not now" on the invitation page shows the landing page and keeps the token', async () => {
+  it('"Not now" on the invitation page shows the front door and keeps the token', async () => {
     hold(JSON.stringify({ token: 'tok-1', agreement: null }));
     render(<App deps={deps(fakeClient())} />);
     fireEvent.click(await screen.findByTestId('invitation-not-now'));
-    await screen.findByText('Connect');
+    await screen.findByTestId('hyperfeed-door');
     expect(pendingInvite()).not.toBeNull();
   });
 
@@ -423,7 +415,7 @@ describe('Hyperfeed', () => {
     client.listApps.mockResolvedValue([AGREEMENT, NEWER, LIBRARY]);
     render(<App deps={deps(client)} />);
     expect(await screen.findByRole('heading', { name: 'Connect Sign to Hyperfeed' })).toBeTruthy();
-    expect(screen.queryByText('Connect')).toBeNull();
+    expect(screen.queryByTestId('hyperfeed-door')).toBeNull();
     fireEvent.click(await screen.findByTestId('signin-passkey'));
     fireEvent.click(await screen.findByTestId('feed-connect-confirm'));
     await screen.findByText(/2 agreements connected/);

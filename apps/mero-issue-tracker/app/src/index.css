@@ -9,7 +9,7 @@
    names (`tokens` in src/theme.ts) onto its `--glass-*` values, tinted with
    this app's icon colour. Light is the default; `<html data-theme="dark">`
    (the person's choice, see theme.ts) switches glass.css to smoked glass and
-   the dark block below follows it. The landing page does NOT use these. */
+   the dark block below follows it. */
 :root {
   --glass-tint: #2b6be4;
 

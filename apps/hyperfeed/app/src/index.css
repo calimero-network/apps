@@ -4951,3 +4951,36 @@ select {
 .option.suggested {
   border-color: var(--good-ink);
 }
+
+/* Signed out: the one sign-in for Hyperfeed and its apps */
+.login {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: 24px 16px;
+}
+.login-card {
+  box-sizing: border-box;
+  width: min(420px, 100%);
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface-solid);
+  box-shadow: var(--shadow);
+}
+.login-card h1 {
+  margin: 24px 0 6px;
+  font-size: 22px;
+  line-height: 1.25;
+}
+.login-text {
+  margin: 0 0 20px;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+.login-about {
+  display: inline-block;
+  margin-top: 18px;
+  color: inherit;
+}

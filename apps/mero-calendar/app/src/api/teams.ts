@@ -341,7 +341,7 @@ export function setMyTeamName(
 
 // ── invitations ──────────────────────────────────────────────────────────────
 
-/** The landing page's own paths: a link to one of them names no destination. */
+/** The front door's own paths: a link to one of them names no destination. */
 const FRONT_DOOR = new Set(["/", "/docs", "/preview", "/login"]);
 
 /** `pathname` relative to the router basename, or null for the front door. */
@@ -463,7 +463,7 @@ export function takeJoinedAtSignUp(): string | null {
 }
 
 /**
- * "Not now" on the invitation page: the ordinary landing page for the rest of
+ * "Not now" on the invitation page: the front door for the rest of
  * this tab, with the token KEPT, so signing in later still joins.
  */
 export function deferInvite(storage: Pick<Storage, "setItem"> = sessionStorage): void {
