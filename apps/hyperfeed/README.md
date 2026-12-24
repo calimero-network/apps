@@ -38,7 +38,7 @@ for, and an app with no Hyperfeed beside it (a bare local node) shows a small si
 
 | Build setting | |
 | --- | --- |
-| `VITE_HYPERFEED_APP_URL` | Site: where "Open your feed" goes. Default: where Calimero Cloud serves `com.calimero.hyperfeed` |
+| `VITE_HYPERFEED_APP_URL` | Site: where "Open your feed" goes. Default: `https://app.hyperfeed.me/` |
 | `VITE_HYPERFEED_SITE_URL` | App: the site, linked from the sign-in. Default: `https://hyperfeed.me/` |
 
 ## Why it needs a contract of its own

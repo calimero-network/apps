@@ -31,6 +31,7 @@ describe("servedRelease", () => {
   it("is the version segment of a page a node serves", () => {
     expect(servedRelease(`${HOST}/1.2.0/deals/7?x=1`)).toBe("1.2.0");
     expect(servedRelease(`${HOST}/1.2.0-rc.1/`)).toBe("1.2.0-rc.1");
+    expect(servedRelease("https://crm.hyperfeed.me/1.2.0/crm/deals")).toBe("1.2.0");
     expect(servedRelease(`http://${"b".repeat(52)}.localhost:2428/0.0.1/`)).toBe("0.0.1");
   });
 
