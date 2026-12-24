@@ -5,7 +5,7 @@
  * |---|---|
  * | a workspace: a namespace of the app | an **organization** (`createOrg`) |
  * | an agreement: a subgroup + its context, `init(false, name)` | an **app instance** in the org (`createApp(name, source, { org })`), then `setup(false, name)` |
- * | the private signature library: a context `init(true, "default")` in a hidden personal namespace | an app instance the account owns, in no org, then `setup(true, "default")` |
+ * | the private signature library: a context `init(true, "default")` in a hidden personal namespace | an app instance in one of the account's orgs that only the account reaches, then `setup(true, "default")` |
  * | joining an agreement by inheritance, waiting for it to replicate | nothing: every member of the org reaches its instances; `registerSelfAsParticipant` adds you to the agreement's roster |
  * | a member key per context | the account: one id everywhere |
  *
@@ -24,6 +24,7 @@ import {
   finishAppOrg,
   isAppOnly,
   listAppInfos,
+  myOrgs,
   orgInstanceOptions,
   orgsWithApp,
   sourcePackage,
@@ -73,6 +74,15 @@ export async function listInstances(
   return listAppInfos(client, filter);
 }
 
+/** The agreements among them in organization `org`: every instance there but a signature library. */
+export async function agreementInstances(
+  client: ClientRoutes<{ apps: 'list' }>,
+  source: AppSource,
+  org: string,
+): Promise<AppInfo[]> {
+  return (await listInstances(client, source)).filter((a) => a.org === org && a.name !== LIBRARY_NAME);
+}
+
 // ── workspaces ───────────────────────────────────────────────────────────────
 
 export interface WorkspaceRow {
@@ -105,7 +115,7 @@ export async function listWorkspaces(
         namespaceId: o.orgId,
         name: o.name,
         role: o.role,
-        agreementCount: apps.filter((a) => a.org === o.orgId).length,
+        agreementCount: apps.filter((a) => a.org === o.orgId && a.name !== LIBRARY_NAME).length,
         memberCount: members ? members.roles.size : 0,
       };
     }),
@@ -197,16 +207,18 @@ export async function publishWorkspaceName(
 
 /**
  * The account's private library: the instance named {@link LIBRARY_NAME} it
- * owns outside any org, created and set up on first use.
+ * owns, created and set up on first use. Every instance is in an organization,
+ * so a new one goes into the first that holds an agreement, else the account's
+ * first, with no `grants`: nobody else there reaches it.
  */
 export async function ensurePrivateLibrary(
-  client: ClientRoutes<{ apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
+  client: ClientRoutes<{ auth: 'me'; apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
   source: AppSource,
   accountId: string,
   after: () => void = () => {},
 ): Promise<string> {
   const found = (await listInstances(client, source)).find(
-    (a) => a.name === LIBRARY_NAME && a.owner === accountId && !a.org,
+    (a) => a.name === LIBRARY_NAME && a.owner === accountId,
   );
   if (found) {
     // Set up once; an instance whose setup never ran is set up now.
@@ -216,7 +228,10 @@ export async function ensurePrivateLibrary(
     }
     return found.appId;
   }
-  const appId = (await client.apps.create({ name: LIBRARY_NAME, ...appTarget(source) })).appId;
+  const org = ((await orgsWithApp(client, source))[0] ?? (await myOrgs(client))[0])?.orgId;
+  const appId = (
+    await client.apps.create({ name: LIBRARY_NAME, ...appTarget(source), ...(org ? { org } : {}), grants: [] })
+  ).appId;
   await new MeroSignClient(client, appId, { after }).setup({
     isPrivate: true,
     contextName: 'default',
@@ -247,7 +262,7 @@ export async function listAgreements(
   org: string,
   accountId: string,
 ): Promise<AgreementRow[]> {
-  const apps = (await listInstances(client, source)).filter((a) => a.org === org);
+  const apps = await agreementInstances(client, source, org);
   const rows = await Promise.all(
     apps.map(async (a) => {
       const roster = await new MeroSignClient(client, a.appId)
@@ -279,7 +294,7 @@ export const CONNECTED_AGREEMENT_NAME = 'Untitled agreement';
  */
 export async function createAgreement(
   client: Pick<CalimeroClient, 'session' | 'events'> &
-    ClientRoutes<{ apps: 'create' | 'list' | 'call' | 'view'; orgs: 'get' | 'appTeamsScope' }>,
+    ClientRoutes<{ auth: 'me'; apps: 'create' | 'list' | 'call' | 'view'; orgs: 'get' | 'appTeamsScope' }>,
   opts: {
     source: AppSource;
     org: string;
@@ -312,7 +327,7 @@ export async function createAgreement(
 
 /** Records a joined agreement in the private library; best-effort. */
 export async function recordInLibrary(
-  client: ClientRoutes<{ apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
+  client: ClientRoutes<{ auth: 'me'; apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
   source: AppSource,
   accountId: string,
   appId: string,
@@ -340,7 +355,7 @@ export async function recordInLibrary(
  * removed, is refused by the contract and gets its sentence.
  */
 export async function enterAgreement(
-  client: ClientRoutes<{ apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
+  client: ClientRoutes<{ auth: 'me'; apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
   opts: { source: AppSource; appId: string; accountId: string; name: string },
   after: () => void = () => {},
 ): Promise<string> {

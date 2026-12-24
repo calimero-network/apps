@@ -1,6 +1,6 @@
 /**
- * The account's private signature library: one app instance it owns outside
- * any workspace, set up as `setup(true, "default")` (v1's "default private
+ * The account's private signature library: one app instance only it
+ * reaches, set up as `setup(true, "default")` (v1's "default private
  * context"). Found by name among the instances the account reaches, created on
  * first use, and remembered per account for the rest of the page's life.
  */
