@@ -14,7 +14,7 @@ data class SignInstance(
     val name: String,
     /** The account that created it. */
     val owner: String,
-    /** The organization it is in; null for an instance the account owns outright. */
+    /** The organization it is in. */
     val org: String?,
 )
 
@@ -45,8 +45,11 @@ interface SignAdmin {
     /** Calimero Sign's instances the account reaches. */
     suspend fun instances(): List<SignInstance>
 
-    /** Create an instance named [name] in [org] (or the account's own, in none). Returns its app id. */
-    suspend fun createInstance(
+    /**
+     * Create an instance named [name] in [org] that only the account reaches. Without [org] the node
+     * uses the account's only organization, or makes one. Returns its app id.
+     */
+    suspend fun createPrivateInstance(
         name: String,
         org: String?,
     ): String
@@ -108,14 +111,20 @@ class ClientSignAdmin(
         return listed.map { SignInstance(it.appId, it.name, it.owner, it.org) }
     }
 
-    override suspend fun createInstance(
+    override suspend fun createPrivateInstance(
         name: String,
         org: String?,
     ): String =
         signedIn()
             .apps
-            .create(name = name, bundle = applicationId.takeIf { isBundle }, `package` = applicationId.takeUnless { isBundle }, org = org)
-            .appId
+            .create(
+                name = name,
+                bundle = applicationId.takeIf { isBundle },
+                `package` = applicationId.takeUnless { isBundle },
+                org = org,
+                // No grant: nobody else in the organization reaches it.
+                grants = emptyList(),
+            ).appId
 
     override suspend fun memberName(
         namespaceId: String,

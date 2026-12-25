@@ -51,8 +51,8 @@ class MemoryPrivateContextCache : PrivateContextCache {
  * The account's PRIVATE library: its signature library and the registry of the agreements it
  * joined, with the identity it joined each one with (`identity_mappings`). Exactly the web's
  * `ensurePrivateLibrary`: an app instance named [SignConstants.LIBRARY_NAME] that the account owns
- * outside any organization, `setup(isPrivate = true, contextName = "default")` once, confirmed by
- * `isDefaultPrivateContext`. A phone and a browser on the same account share one library.
+ * in one of its organizations and only the account reaches, `setup(isPrivate = true, contextName =
+ * "default")` once, confirmed by `isDefaultPrivateContext`. A phone and a browser on the same account share one library.
  * (Swift `PrivateStore`.)
  */
 class PrivateStore(
@@ -66,11 +66,11 @@ class PrivateStore(
 
     private fun client(contextId: String): SignClient = signClient(backend.contract, contextId)
 
-    /** The account's library instances: named the library, owned by the account, in no organization. */
+    /** The account's library instances: named the library, owned by the account, in whichever organization. */
     private suspend fun candidates(): List<String> =
         admin
             .instances()
-            .filter { it.name == SignConstants.LIBRARY_NAME && it.org == null && SignIds.same(it.owner, backend.account) }
+            .filter { it.name == SignConstants.LIBRARY_NAME && SignIds.same(it.owner, backend.account) }
             .map { it.appId }
 
     /** The library, without creating it. Null when there is none yet. */
@@ -93,10 +93,20 @@ class PrivateStore(
 
     private suspend fun create(): String {
         // An instance whose setup never ran (created, then interrupted) is set up now.
-        val appId = candidates().firstOrNull() ?: admin.createInstance(SignConstants.LIBRARY_NAME, null)
+        val appId = candidates().firstOrNull() ?: admin.createPrivateInstance(SignConstants.LIBRARY_NAME, libraryOrg())
         client(appId).setup(true, SignConstants.PRIVATE_CONTEXT_NAME)
         remember(appId)
         return appId
+    }
+
+    /**
+     * Where a new library goes: every instance is in an organization, and the node asks which one of
+     * an account in several. The first that holds an agreement, else the account's first; null in none.
+     */
+    private suspend fun libraryOrg(): String? {
+        val inUse = admin.instances().mapNotNull { it.org }.toSet()
+        val orgs = backend.listOrganizations().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
+        return (orgs.firstOrNull { it.id in inUse } ?: orgs.firstOrNull())?.id
     }
 
     private suspend fun isPrivate(contextId: String): Boolean = attempt { client(contextId).isDefaultPrivateContext() }.getOrDefault(false)

@@ -96,7 +96,7 @@ final class FakeSignAdmin: SignAdmin, @unchecked Sendable {
         return instanceList
     }
 
-    func createInstance(name: String, org: String?) async throws -> String {
+    func createPrivateInstance(name: String, org: String?) async throws -> String {
         lock.lock()
         defer { lock.unlock() }
         created.append((name, org))

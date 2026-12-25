@@ -65,10 +65,10 @@ public struct AgreementDirectory: Sendable {
             .sorted { Self.name(of: $0).localizedCaseInsensitiveCompare(Self.name(of: $1)) == .orderedAscending }
     }
 
-    /// The agreements in a workspace: Calimero Sign's app instances in that organization, by name.
+    /// The agreements in a workspace: Calimero Sign's app instances in that organization but a signature library, by name.
     public func agreements(in workspace: Organization) async throws -> [AgreementRef] {
         try await admin.instances()
-            .filter { $0.org == workspace.id }
+            .filter { $0.org == workspace.id && $0.name != SignConstants.libraryName }
             .map {
                 AgreementRef(
                     namespaceId: workspace.id, workspaceName: Self.name(of: workspace), agreementId: $0.appId,
@@ -82,7 +82,7 @@ public struct AgreementDirectory: Sendable {
         let workspaces = try await workspaces()
         let instances = try await admin.instances()
         return workspaces.flatMap { workspace in
-            instances.filter { $0.org == workspace.id }.map {
+            instances.filter { $0.org == workspace.id && $0.name != SignConstants.libraryName }.map {
                 AgreementRef(
                     namespaceId: workspace.id, workspaceName: Self.name(of: workspace), agreementId: $0.appId,
                     name: Self.agreementName($0.name, id: $0.appId), contextId: $0.appId)

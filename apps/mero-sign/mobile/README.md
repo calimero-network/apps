@@ -22,7 +22,7 @@ does (`app/src/lib/agreements.ts`, web port #726):
 | --- | --- |
 | workspace | organization |
 | agreement | app instance in the organization, `setup(isPrivate: false, contextName)` |
-| signature library | an app instance named `mero-sign:library` the account owns in no organization, `setup(isPrivate: true, contextName: "default")` |
+| signature library | an app instance named `mero-sign:library` the account owns in one of its organizations and only it reaches (`grants: []`), `setup(isPrivate: true, contextName: "default")` |
 | invitation | org invite token |
 
 So a phone and a browser on the same account see the same agreements and share one library.

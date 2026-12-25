@@ -22,9 +22,8 @@ final class PrivateStoreTests: XCTestCase {
 
         let id = try await store.ensure()
 
-        // An instance named "mero-sign:library" in no organization, set up private + "default".
+        // An instance named "mero-sign:library", set up private + "default".
         XCTAssertEqual(admin.created.map(\.name), ["mero-sign:library"])
-        XCTAssertNil(admin.created.first?.org ?? nil)
         let setup = try XCTUnwrap(backend.recording.calls("setup").first)
         XCTAssertEqual(setup.contextId, id)
         XCTAssertEqual(setup.args, .object(["isPrivate": .bool(true), "contextName": .string("default")]))
@@ -34,13 +33,31 @@ final class PrivateStoreTests: XCTestCase {
         XCTAssertEqual(admin.created.count, 1)
     }
 
-    func testFindsTheAccountsOwnLibraryOnly() async throws {
+    func testANewLibraryGoesIntoTheFirstOrganizationWithAnAgreement() async throws {
+        let backend = seededBackend()
+        backend.organizations.insert(
+            Organization(id: IDs.personal, name: "Aardvark", applicationId: backend.applicationId), at: 0)
+        let admin = seededAdmin()
+        _ = try await PrivateStore(backend: backend, admin: admin).ensure()
+        XCTAssertEqual(admin.created.map(\.name), ["mero-sign:library"])
+        XCTAssertEqual(admin.created.map(\.org), [IDs.workspace])
+    }
+
+    func testANewLibraryNamesAnOrganizationTooWithNoAgreementYet() async throws {
+        let backend = seededBackend()
+        backend.organizations.append(
+            Organization(id: IDs.personal, name: "aardvark", applicationId: backend.applicationId))
+        let admin = FakeSignAdmin()
+        _ = try await PrivateStore(backend: backend, admin: admin).ensure()
+        XCTAssertEqual(admin.created.map(\.org), [IDs.personal])
+    }
+
+    func testFindsTheAccountsOwnLibraryInItsOrganizationNeverSomeoneElses() async throws {
         let backend = InMemoryAppBackend(account: IDs.me)
         let admin = FakeSignAdmin()
         admin.instanceList = [
-            SignInstance(appId: IDs.agreementContext, name: "mero-sign:library", owner: IDs.me, org: IDs.workspace),
-            SignInstance(appId: IDs.personal, name: "mero-sign:library", owner: IDs.alice, org: nil),
-            SignInstance(appId: IDs.privateContext, name: "mero-sign:library", owner: IDs.me, org: nil),
+            SignInstance(appId: IDs.personal, name: "mero-sign:library", owner: IDs.alice, org: IDs.workspace),
+            SignInstance(appId: IDs.privateContext, name: "mero-sign:library", owner: IDs.me, org: IDs.workspace),
         ]
         let script = Script()
         script.on("isDefaultPrivateContext", json: "true")
@@ -55,7 +72,9 @@ final class PrivateStoreTests: XCTestCase {
     func testAnInstanceWhoseSetupNeverRanIsSetUp() async throws {
         let backend = InMemoryAppBackend(account: IDs.me)
         let admin = FakeSignAdmin()
-        admin.instanceList = [SignInstance(appId: IDs.privateContext, name: "mero-sign:library", owner: IDs.me, org: nil)]
+        admin.instanceList = [
+            SignInstance(appId: IDs.privateContext, name: "mero-sign:library", owner: IDs.me, org: IDs.workspace)
+        ]
         let script = Script()
         script.on("isDefaultPrivateContext", json: "false")
         script.install(on: backend.recording)
@@ -143,14 +162,17 @@ final class SettleTests: XCTestCase {
         XCTAssertTrue(joined)
     }
 
-    func testAgreementsAreTheWorkspacesInstances() async throws {
+    func testAgreementsAreTheWorkspacesInstancesNeverASignatureLibrary() async throws {
         let backend = seededBackend()
         let admin = seededAdmin()
-        admin.instanceList.append(SignInstance(appId: IDs.privateContext, name: "mero-sign:library", owner: IDs.me, org: nil))
+        admin.instanceList.append(
+            SignInstance(appId: IDs.privateContext, name: "mero-sign:library", owner: IDs.me, org: IDs.workspace))
         let directory = AgreementDirectory(
             backend: backend, admin: admin, store: PrivateStore(backend: backend, admin: admin), timing: .immediate)
         let all = try await directory.allAgreements()
         XCTAssertEqual(all, [agreementRef])
+        let inWorkspace = try await directory.agreements(in: backend.organizations[0])
+        XCTAssertEqual(inWorkspace, [agreementRef])
     }
 
     func testEnteringNeedsTheAgreementToBeReachable() async throws {
