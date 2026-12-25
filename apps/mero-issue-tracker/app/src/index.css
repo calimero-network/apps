@@ -11,7 +11,7 @@
    (the person's choice, see theme.ts) switches glass.css to smoked glass and
    the dark block below follows it. */
 :root {
-  --glass-tint: #2b6be4;
+  --glass-tint: #3e63f5;
 
   --it-bg: var(--glass-ground);
   --it-panel: var(--glass-surface-solid);

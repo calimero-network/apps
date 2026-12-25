@@ -503,7 +503,7 @@ describe('the release the workspace runs (useInstanceRelease)', () => {
 function hyperfeedOpened() {
   const origin = 'http://feed.test';
   vi.stubEnv('VITE_CALIMERO_APP_ORIGINS', JSON.stringify({ 'com.calimero.hyperfeed': origin }));
-  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', name: 'My feed' };
+  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', account: ME };
   const opener = {
     postMessage: vi.fn(
       ({ type }: { type: string }) =>
@@ -520,9 +520,11 @@ describe('Hyperfeed', () => {
     vi.unstubAllEnvs();
     Object.defineProperty(window, 'opener', { configurable: true, value: null });
     sessionStorage.clear();
+    localStorage.clear();
   });
 
-  it('signs in and connects the folders you can write in, on one page, and not the registry', async () => {
+  it('connects the folders you can write in by itself when Hyperfeed opened the tab, and not the registry', async () => {
+    remember();
     hyperfeedOpened();
     const client = Object.assign(
       fakeClient(),
@@ -540,15 +542,13 @@ describe('Hyperfeed', () => {
       },
     } as never);
     render(<App deps={deps(client)} />);
-    expect(await screen.findByRole('heading', { name: 'Connect Docs to Hyperfeed' }, BOOT)).toBeTruthy();
-    expect(screen.queryByTestId('hyperfeed-door')).toBeNull();
-    fireEvent.click(await screen.findByTestId('signin-passkey', {}, BOOT));
-    expect((await screen.findByTestId('feed-connect', {}, BOOT)).textContent).toContain('Docs');
-    fireEvent.click(await screen.findByTestId('feed-connect-confirm', {}, BOOT));
-    await screen.findByText(/1 folder connected/, {}, BOOT);
-    expect(client.call.mock.calls.filter(([, method]) => method === 'connectFeed')).toEqual([
+    await waitFor(
+      () =>
+        expect(client.call.mock.calls.filter(([, method]) => method === 'connectFeed')).toEqual([
       ['docs-eng', 'connectFeed', { feed: 'feed-1', code: 'code', name: 'Engineering', team: 'eng' }],
-    ]);
+    ]),
+      BOOT,
+    );
   });
 
   it('disconnects every folder from the workspace settings', async () => {
@@ -560,7 +560,7 @@ describe('Hyperfeed', () => {
     );
     window.history.replaceState(null, '', '/app/org-1/settings');
     render(<App deps={deps(client)} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }, BOOT));
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }, BOOT));
     await waitFor(() => expect(screen.queryByTestId('feed-setting')).toBeNull(), BOOT);
     expect(client.call.mock.calls.filter(([, method]) => method === 'disconnectFeed').map(([app]) => app)).toEqual(['docs-eng']);
   });

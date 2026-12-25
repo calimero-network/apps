@@ -20,7 +20,7 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom';
-import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync, signInAsked, HyperfeedDoor } from '@calimero-apps/passkey';
+import { FeedConnect, useFeedSync, signInAsked, HyperfeedDoor } from '@calimero-apps/passkey';
 import '@calimero-apps/passkey/passkey.css';
 import { useFeedApp } from '@/calimero/feed';
 import { useOpenAt } from '@/calimero/openAt';
@@ -74,7 +74,6 @@ function RedirectIfAuthed({ children }: { children: ReactNode }) {
 function FrontDoor({ signingIn, onSignIn }: { signingIn: boolean; onSignIn: () => void }) {
   const { isAuthenticated, isLoading, session } = useMero();
   const [deferred, setDeferred] = useState(() => inviteDeferred());
-  const [connectingFeed, notNow] = useFeedConnectPending();
   const invite = !isAuthenticated && !isLoading && !deferred ? pendingInvite() : null;
   if (invite) {
     return (
@@ -85,13 +84,6 @@ function FrontDoor({ signingIn, onSignIn }: { signingIn: boolean; onSignIn: () =
           setDeferred(true);
         }}
       />
-    );
-  }
-  if (connectingFeed && !isAuthenticated) {
-    return (
-      <FeedConnectSignIn appName="Docs" onNotNow={notNow}>
-        <SignInPanel invite={null} />
-      </FeedConnectSignIn>
     );
   }
   return (
@@ -119,8 +111,6 @@ function FeedLink() {
     <FeedConnect
       {...feedApp}
       target={session.target}
-      appName="Docs"
-      noun={['folder', 'folders']}
       env={import.meta.env}
     />
   );

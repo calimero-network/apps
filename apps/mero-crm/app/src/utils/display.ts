@@ -2,8 +2,8 @@
 // avatar/label colours from a seed string, key truncation, and compact relative
 // time. All pure so they are trivially unit-testable.
 
-// Avatar and label swatches: the brand book's blue tints and paper greys, light enough for dark letters.
-const SWATCHES = ['#c3d6f8', '#d8d8d0', '#a9c4f4', '#e1eafb', '#c9c9bf', '#8fb2f0'];
+// Avatar and label swatches: Hyperfeed's tints, light enough for dark letters.
+const SWATCHES = ['#cdd8ff', '#dfe2ec', '#ddd4ff', '#e3e9ff', '#f9d3e8', '#b3c2ff'];
 
 function hashString(seed: string): number {
   let h = 0;

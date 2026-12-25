@@ -21,8 +21,8 @@ const THEME_EVENT = 'mero-crm:theme-change';
 
 /** Browser chrome colour (PWA title bar, mobile address bar): the glass ground. */
 export const THEME_COLOR: Record<Theme, string> = {
-  light: '#f6f6f2',
-  dark: '#131215',
+  light: '#f6f7fb',
+  dark: '#0b0e18',
 };
 
 export function readStoredTheme(): Theme {
@@ -84,7 +84,7 @@ export function useTheme(): { theme: Theme; setTheme: (theme: Theme) => void; to
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
- * CRM design tokens: the Calimero brand book (@calimero-apps/glass/calimero.css).
+ * CRM design tokens: Hyperfeed's look (@calimero-apps/glass/hyperfeed.css).
  *
  * Every colour is a `var(--crm-*)` reference. index.css maps those onto the
  * shared `--glass-*` values, light by default, and onto smoked glass when
@@ -118,7 +118,7 @@ export const tokens = {
     accentBorder: 'var(--crm-accent-border)',
     onAccent: 'var(--crm-on-accent)',
     /** Dark text on the bright avatar swatches, in both themes. */
-    onSwatch: '#131215',
+    onSwatch: '#0e1222',
     scrim: 'var(--crm-scrim)',
     urgent: 'var(--crm-urgent)',
     high: 'var(--crm-high)',

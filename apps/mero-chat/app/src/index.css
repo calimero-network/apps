@@ -4,7 +4,7 @@
 :root {
   /* Light glass (@calimero-apps/glass): this app's tint lights the fields
      behind every frosted surface. */
-  --glass-tint: #2b6be4;
+  --glass-tint: #3e63f5;
 
   --color-neutral-200: var(--glass-ink-2);
   --color-neutral-300: var(--glass-ink-2);

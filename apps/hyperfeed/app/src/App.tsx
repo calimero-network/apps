@@ -70,14 +70,14 @@ export function DemoRoutes() {
 type Page = "feed" | "chat" | "settings";
 
 /** Signed in, goes on to the app that sent this tab here; it is named while that happens. One the cluster has not got is forgotten. */
-function useAskedApp(session: ReturnType<typeof useSessionApi>["session"]) {
+function useAskedApp(session: ReturnType<typeof useSessionApi>["session"], feed: string | null) {
   const [opening, setOpening] = useState(askedApp);
   const signedIn = session.status === "signed-in" ? session : null;
   const { client, target } = signedIn ?? {};
   useEffect(() => {
     if (!client || !target || !opening) return;
     let on = true;
-    void appPage(client, target, opening)
+    void appPage(client, target, opening, feed)
       .catch(() => null)
       .then((url) => {
         if (!on) return;
@@ -88,14 +88,14 @@ function useAskedApp(session: ReturnType<typeof useSessionApi>["session"]) {
     return () => {
       on = false;
     };
-  }, [client, target, opening]);
+  }, [client, target, opening, feed]);
   return opening;
 }
 
 function NodeApp({ page }: { page: Page }) {
   const { session: current, signOut } = useSessionApi();
   const feedId = useOpenFeed(current);
-  const opening = useAskedApp(current);
+  const opening = useAskedApp(current, feedId);
 
   if (current.status === "connecting") {
     return (
@@ -179,6 +179,7 @@ function NodeFeedApp({
     <AppLauncher
       installed={node.installed && [...node.installed, ...(connected?.added ?? []).map((p) => appKeyForPackage(p, ""))]}
       href={home}
+      open={connected?.openApp}
       onInstall={connected?.add ? () => navigate("/settings/apps") : undefined}
       addable={(app) => Boolean(connected?.pageOf(app))}
     />

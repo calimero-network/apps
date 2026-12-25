@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { appLabel } from "./appHost";
 import { askForForms, offerForms } from "./formsLink";
 import { appOrigins } from "./pageLink";
-import { FEED_PACKAGE, askForFeed, offerFeed, syncFeed, type FeedMethods, type MyFeedLink } from "./feedLink";
+import { FEED_PACKAGE, askForFeed, keepFeed, offerFeed, syncFeed, type FeedMethods, type MyFeedLink } from "./feedLink";
 
 const FEED_ORIGIN = "https://feed.test";
 const APP_ORIGIN = "https://chat.test";
-const offer = { feed: "f1", code: "c1", org: "o1", name: "Mine" };
+const offer = { feed: "f1", code: "c1", org: "o1", account: "me" };
 
 /** Two windows that deliver messages as a browser does: only to the origin named. */
 function pair(feedOrigin = FEED_ORIGIN) {
@@ -94,8 +94,13 @@ describe("syncFeed", () => {
   const client = {
     apps: { get: async ({ app }: { app: string }) => ({ appId: app, grants: app === "secret" ? [{ kind: "team", team: "t1" }] : [{ kind: "org" }] }) },
   } as never;
-  const run = async (links: Record<string, MyFeedLink | null | Error>) => {
-    const connectFeed = vi.fn<FeedMethods["connectFeed"]>(async () => undefined);
+  const link = { feed: "f1", code: "c1" };
+  type Links = Record<string, MyFeedLink | null | Error>;
+  /** Syncs `links`, which it changes as the app's contract would, and answers what was connected. */
+  const run = async (links: Links, account = "me") => {
+    const connectFeed = vi.fn<FeedMethods["connectFeed"]>(async (app, { feed, code }) => {
+      links[app] = { feed, code, until: days(30) };
+    });
     const methods: FeedMethods = {
       myFeed: async (app) => {
         const l = links[app];
@@ -105,20 +110,44 @@ describe("syncFeed", () => {
       connectFeed,
       disconnectFeed: async () => undefined,
     };
-    await syncFeed(client, methods, Object.keys(links).map((appId) => ({ appId, name: `#${appId}` })), now);
-    return connectFeed.mock.calls;
+    await syncFeed(client, methods, Object.keys(links).map((appId) => ({ appId, name: `#${appId}` })), { org: "o1", account, now });
+    return connectFeed.mock.calls.map(([app, { feed, code, team }]) => [app, feed, code, team]);
   };
+  beforeEach(() => localStorage.clear());
 
   it("connects what is new and renews what lapses soon, each with the team that gives access", async () => {
-    const link = { feed: "f1", code: "c1" };
     const calls = await run({ old: { ...link, until: days(29) }, ending: { ...link, until: days(3) }, secret: null, down: new Error("offline") });
     expect(calls).toEqual([
-      ["ending", { ...link, name: "#ending", team: null }],
-      ["secret", { ...link, name: "#secret", team: "t1" }],
+      ["ending", "f1", "c1", null],
+      ["secret", "f1", "c1", "t1"],
     ]);
   });
 
-  it("does nothing for someone who connected no feed", async () => {
-    expect(await run({ a: null, b: null })).toEqual([]);
+  it("connects each once when the page asks twice at once", async () => {
+    keepFeed(offer);
+    const links: Links = { a: null };
+    expect((await Promise.all([run(links), run(links)])).flat()).toHaveLength(1);
+  });
+
+  it("connects by itself to the feed Hyperfeed named, and not for someone else", async () => {
+    expect(await run({ a: null })).toEqual([]);
+    keepFeed(offer);
+    expect(await run({ a: null }, "another")).toEqual([]);
+    // Nothing yet, then a first channel, whatever it sent to before.
+    expect(await run({})).toEqual([]);
+    expect(await run({ a: { feed: "gone", code: "x", until: days(29) }, b: null })).toEqual([
+      ["a", "f1", "c1", null],
+      ["b", "f1", "c1", null],
+    ]);
+  });
+
+  it("does not bring back a feed that was turned off or replaced on another device", async () => {
+    keepFeed(offer);
+    const links: Links = { a: null };
+    await run(links);
+    links.a = { feed: "f2", code: "c2", until: days(29) };
+    expect(await run({ ...links, b: null })).toEqual([["b", "f2", "c2", null]]);
+    expect(await run({ a: null })).toEqual([]);
+    expect(localStorage.length).toBe(0);
   });
 });

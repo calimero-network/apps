@@ -23,7 +23,7 @@ import {
   type AccountPageReturn,
   type CalimeroClient,
 } from "@calimero-network/mero-js";
-import { pageOffer, servedPackage, sessionStore, type KeyValueStorage, type Target } from "@calimero-apps/connect";
+import { keepFeed, pageOffer, readFeedOffer, servedPackage, sessionStore, type KeyValueStorage, type Target } from "@calimero-apps/connect";
 
 import { pendingNativeSignIn } from "./native";
 import { SignUpCancelled } from "./signUpFlow";
@@ -84,6 +84,17 @@ function returned(href: string): ReturnType<typeof accountPageReturn> {
   }
 }
 
+/** What {@link openAsked} adds to the fragment the session comes back in. */
+export const FEED_PARAM = "feed";
+
+function feedIn(href: string): ReturnType<typeof readFeedOffer> {
+  try {
+    return readFeedOffer(JSON.parse(new URLSearchParams(new URL(href).hash.slice(1)).get(FEED_PARAM) ?? "null"));
+  } catch {
+    return null;
+  }
+}
+
 function readAsk(storage: KeyValueStorage | null): Redirected | null {
   try {
     return JSON.parse(storage?.getItem(ACCOUNT_PAGE_ASK_KEY) ?? "null") as Redirected | null;
@@ -114,6 +125,10 @@ export function captureAccountPageReturn(win: Window | undefined = globalThis.wi
   const ask = readAsk(storage);
   if (ask?.requestId === back.requestId) {
     landed = { href, ask };
+    // Hyperfeed's, beside the session it opened this app with: only the answer to
+    // a request this very tab made is believed, never a link someone sent.
+    const feed = feedIn(href);
+    if (feed) keepFeed(feed);
     storage?.removeItem(ACCOUNT_PAGE_ASK_KEY);
     win.history.replaceState(win.history.state, "", withoutAccountPageReturn(href) + ask.hash);
     return;

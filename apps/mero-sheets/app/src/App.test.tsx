@@ -527,7 +527,7 @@ describe('App', () => {
 function hyperfeedOpened() {
   const origin = 'http://feed.test';
   vi.stubEnv('VITE_CALIMERO_APP_ORIGINS', JSON.stringify({ 'com.calimero.hyperfeed': origin }));
-  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', name: 'My feed' };
+  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', account: ME };
   const opener = {
     postMessage: vi.fn(
       ({ type }: { type: string }) =>
@@ -544,22 +544,23 @@ describe('Hyperfeed', () => {
     vi.unstubAllEnvs();
     Object.defineProperty(window, 'opener', { configurable: true, value: null });
     sessionStorage.clear();
+    localStorage.clear();
   });
 
-  it('signs in and connects the spreadsheets of the feed’s organization on one page', async () => {
+  it('connects the spreadsheets of the feed’s organization by itself when Hyperfeed opened the tab', async () => {
+    remember();
     hyperfeedOpened();
     const client = fakeClient([{ orgId: 'org-1', name: 'Team', role: 'owner' }], {
       sheets: [BUDGET, { ...BUDGET, appId: 'sheet-2', org: 'org-2', name: 'Elsewhere' }],
     });
     render(<App deps={deps(client)} />);
-    expect(await screen.findByRole('heading', { name: 'Connect Sheets to Hyperfeed' })).toBeTruthy();
-    expect(screen.queryByTestId('hyperfeed-door')).toBeNull();
-    fireEvent.click(await screen.findByTestId('signin-passkey'));
-    fireEvent.click(await screen.findByTestId('feed-connect-confirm'));
-    await screen.findByText(/1 spreadsheet connected/);
-    expect(client.call.mock.calls.filter(([, method]) => method === 'connectFeed')).toEqual([
+    await waitFor(
+      () =>
+        expect(client.call.mock.calls.filter(([, method]) => method === 'connectFeed')).toEqual([
       ['sheet-1', 'connectFeed', { feed: 'feed-1', code: 'code', name: 'Q3 Budget', team: null }],
-    ]);
+    ]),
+      { timeout: 5_000 },
+    );
   });
 
   it('connects a new spreadsheet to the feed the others use, and disconnects them all', async () => {
@@ -575,7 +576,7 @@ describe('Hyperfeed', () => {
     const calls = (name: string) => client.call.mock.calls.filter(([, method]) => method === name).map(([app]) => app);
     render(<App deps={deps(client)} />);
     await waitFor(() => expect(calls('connectFeed')).toEqual(['sheet-2']));
-    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
     await waitFor(() => expect(screen.queryByTestId('feed-setting')).toBeNull());
     expect(calls('disconnectFeed').sort()).toEqual(['sheet-1', 'sheet-2']);
   });

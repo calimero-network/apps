@@ -1779,6 +1779,7 @@ fn a_disconnected_or_closed_feed_is_sent_nothing_more() {
         (bye[0].0.as_str(), bye[0].1.as_str()),
         ("feed-bob", "leaveFeed")
     );
+    assert_eq!(bye[0].2, json!({ "off": true }));
     reply(&mut t, "cy", "c1", "r1", 50);
     assert!(notes(&mut t).is_empty());
 }

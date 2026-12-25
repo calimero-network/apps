@@ -8,9 +8,10 @@
  * ({@link openAsked}) and sends the tab back with a session only that app can
  * read. Whatever a node or an account cannot do ends in the app's own prompt.
  */
+import type { FeedOffer } from "@calimero-apps/connect";
 import { CalimeroError, fromB64url, type CalimeroClient, type PasskeyProvider } from "@calimero-network/mero-js";
 
-import { keepAccountPageAsk, type AccountPageClient } from "./accountPage";
+import { FEED_PARAM, keepAccountPageAsk, type AccountPageClient } from "./accountPage";
 
 /** A node that knows no `opens` yet, or a cluster not all of whose nodes do: sign in without. */
 function cannotOpen(error: unknown): boolean {
@@ -92,9 +93,10 @@ export async function askToBeOpened(client: AccountPageClient, pkg: string, retu
 /**
  * From Hyperfeed, signed in: open the app that made `request`. Answers where
  * to go, on `origin` alone, or `null` when this session may not open it (it
- * was opened without that approval, or it was turned off).
+ * was opened without that approval, or it was turned off). `feed` goes with it,
+ * for the app to connect to.
  */
-export async function openAsked(client: CalimeroClient, request: string, origin: string): Promise<string | null> {
+export async function openAsked(client: CalimeroClient, request: string, origin: string, feed: FeedOffer | null = null): Promise<string | null> {
   const holder = client.transport.holder;
   if (!client.session || !holder) return null;
   try {
@@ -103,7 +105,9 @@ export async function openAsked(client: CalimeroClient, request: string, origin:
     const { redirect } = await client.transport.json<{ redirect: string }>("POST", `account/requests/${encodeURIComponent(request)}/open`, {
       body: { refreshToken, holderProof: await holder.prove(refreshToken) },
     });
-    return new URL(redirect).origin === origin ? redirect : null;
+    const to = new URL(redirect);
+    if (to.origin !== origin) return null;
+    return feed ? `${redirect}${to.hash ? "&" : "#"}${FEED_PARAM}=${encodeURIComponent(JSON.stringify(feed))}` : redirect;
   } catch {
     return null;
   }

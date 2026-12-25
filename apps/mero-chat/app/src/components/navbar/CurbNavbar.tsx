@@ -196,7 +196,7 @@ export const CurbLogo = ({ isMobile }: { isMobile: boolean }) => {
   return (
     <LogoContainer $isMobile={isMobile} role="banner">
       <AppMark src={ChatAppIcon} alt="Hyperfeed Chat logo" />
-      <AppName><span>Calimero </span>Chat</AppName>
+      <AppName><span>Hyperfeed </span>Chat</AppName>
     </LogoContainer>
   );
 };

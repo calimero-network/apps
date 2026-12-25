@@ -19,7 +19,7 @@
    is the spreadsheet grid's own surface and the grid must stay crisp and
    solid; `--c-paper2` (grid headers, hovers) is opaque too. */
 :root {
-  --glass-tint: #2b6be4;
+  --glass-tint: #3e63f5;
 
   --c-green: var(--glass-primary);
   --c-green-hover: var(--glass-primary-hover);

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ToastProvider } from "@calimero-network/mero-design";
 import { dropFormsConnect, formsConnectPending } from "@calimero-apps/connect";
-import { ConnectSignIn, FeedConnectSignIn, SignInPanel, useFeedConnectPending, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
+import { ConnectSignIn, SignInPanel, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
 import "@calimero-apps/passkey/passkey.css";
 import { nodeBasename } from "@calimero-apps/node-served";
 
@@ -52,15 +52,7 @@ function FrontDoor() {
   const { api } = useSessionApi();
   const from = (useLocation().state as FromState)?.from;
   const [signingIn, setSigningIn] = useState(signInAsked);
-  const [connectingFeed, notNow] = useFeedConnectPending();
   const [connectingForms, setConnectingForms] = useState(formsConnectPending);
-  if (connectingFeed && api.session.status !== "signed-in") {
-    return (
-      <FeedConnectSignIn appName="CRM" onNotNow={notNow}>
-        <SignInPanel {...ONBOARDING} api={api} />
-      </FeedConnectSignIn>
-    );
-  }
   if (connectingForms && api.session.status !== "signed-in") {
     return (
       <ConnectSignIn

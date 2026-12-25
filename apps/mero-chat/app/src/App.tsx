@@ -78,8 +78,6 @@ function App() {
         <FeedConnect
           client={signedIn.client}
           target={signedIn.target}
-          appName="Chat"
-          noun={["channel", "channels"]}
           sources={feedSources}
           methods={feedMethods}
           env={import.meta.env}

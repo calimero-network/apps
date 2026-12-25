@@ -1236,7 +1236,7 @@ impl Crm {
     /// Stops sending the caller's alerts to their feed.
     pub fn disconnect_feed(&mut self) -> app::Result<()> {
         if let Some(link) = self.feeds.remove(&account()?)? {
-            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            env::xcall(&link.feed, feed_link::LEAVE, &feed_link::turned_off())?;
         }
         Ok(())
     }

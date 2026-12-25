@@ -87,6 +87,24 @@ describe("an app opened signed out", () => {
     expect(await resumeSignUpHere(as(client), TARGET)).toEqual({ accountId: "acct-1", joined: null });
   });
 
+  it("is told the person's feed by Hyperfeed, and by nothing but the answer to its own request", async () => {
+    const feed = { feed: "f1", code: "c1", org: "o1", account: "acct-1" };
+    const client = fake();
+    client.transport.json.mockResolvedValue({ redirect: `${location.origin}/1.0.0/deals#state=1.a&box=b` });
+    const back = await openAsked(as(client), "1.a", location.origin, feed);
+    const arrive = () => {
+      history.replaceState(null, "", back!);
+      captureAccountPageReturn();
+    };
+    arrive();
+    expect(localStorage.getItem("calimero:feed:o1")).toBeNull();
+    await askToBeOpened(as(client), "com.calimero.mero-crm", new URL("/1.0.0/deals", location.origin));
+    arrive();
+    expect(JSON.parse(localStorage.getItem("calimero:feed:o1")!)).toEqual(feed);
+    expect(location.hash).toBe("");
+    localStorage.clear();
+  });
+
   it("goes on without a request where the node has none", async () => {
     const client = fake();
     client.openAccountPage.mockRejectedValue(new CalimeroError(404, "NOT_FOUND", "no"));

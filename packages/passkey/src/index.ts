@@ -128,11 +128,9 @@ export {
 export {
   ConnectSignIn,
   FeedConnect,
-  FeedConnectSignIn,
   FeedSetting,
-  useFeedConnectPending,
   useFeedSync,
-  type FeedConnectApp,
+  type FeedApp,
   type FeedConnectProps,
   type FeedSettingProps,
 } from "./FeedConnect";

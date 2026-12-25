@@ -11,6 +11,8 @@ const apps = (over: Partial<ConnectedApps>): ConnectedApps => ({
   connections: [],
   pages: { "com.calimero.chat": "https://chat.test/" },
   pageOf: () => null,
+  off: [],
+  openApp: vi.fn(() => true),
   connect: vi.fn(),
   connecting: null,
   disconnect: vi.fn(async () => {}),
@@ -23,25 +25,35 @@ const apps = (over: Partial<ConnectedApps>): ConnectedApps => ({
 });
 
 describe("Settings → Connected apps", () => {
-  it("connects an app this cluster has, and says when it has not", () => {
+  it("opens an app, which connects itself, and says when this cluster has not got it", () => {
     const a = apps({});
     render(<ConnectedAppsSection apps={a} />);
-    fireEvent.click(within(screen.getByTestId("connected-chat")).getByRole("button", { name: "Connect" }));
-    expect(a.connect).toHaveBeenCalledWith("chat", "com.calimero.chat");
+    fireEvent.click(within(screen.getByTestId("connected-chat")).getByRole("button", { name: "Open" }));
+    expect(a.openApp).toHaveBeenCalledWith("chat");
     expect(screen.getByRole("link", { name: "Chat" }).getAttribute("href")).toBe("https://chat.test/");
     const issues = within(screen.getByTestId("connected-issue-tracker"));
     expect(issues.getByText("Not on this cluster")).toBeTruthy();
-    expect((issues.getByRole("button", { name: "Connect" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((issues.getByRole("button", { name: "Open" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("disconnects only once you confirm", () => {
+  it("connects an app you turned off only when you turn it on", () => {
+    const a = apps({ off: ["chat"] });
+    render(<ConnectedAppsSection apps={a} />);
+    const chat = within(screen.getByTestId("connected-chat"));
+    expect(chat.getByText("Turned off. Nothing in Chat reaches this feed.")).toBeTruthy();
+    fireEvent.click(chat.getByRole("button", { name: "Turn on" }));
+    expect(a.connect).toHaveBeenCalledWith("chat");
+    expect(a.openApp).not.toHaveBeenCalled();
+  });
+
+  it("turns an app off only once you confirm", () => {
     const a = apps({ connections: [channel("#launch"), channel("#general")] });
     render(<ConnectedAppsSection apps={a} />);
     const chat = within(screen.getByTestId("connected-chat"));
     expect(chat.getByText("2 channels: #general, #launch")).toBeTruthy();
-    fireEvent.click(chat.getByRole("button", { name: "Disconnect" }));
+    fireEvent.click(chat.getByRole("button", { name: "Turn off" }));
     expect(a.disconnect).not.toHaveBeenCalled();
-    fireEvent.click(chat.getByRole("button", { name: "Disconnect Chat" }));
+    fireEvent.click(chat.getByRole("button", { name: "Turn off Chat" }));
     expect(a.disconnect).toHaveBeenCalledWith("chat");
   });
 });

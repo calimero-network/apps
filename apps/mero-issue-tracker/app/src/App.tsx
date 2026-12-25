@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { ToastProvider } from "@calimero-network/mero-design";
-import { FeedConnectSignIn, SignInPanel, useFeedConnectPending, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
+import { signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
 import "@calimero-apps/passkey/passkey.css";
 import { nodeBasename } from "@calimero-apps/node-served";
 
@@ -17,7 +17,7 @@ import SignInModal from "./components/SignInModal";
 import { AppThemeProvider } from "./theme";
 import { APP_PACKAGE, APP_ROUTE } from "./config";
 import { SessionProvider, useSessionApi } from "./sessionContext";
-import { ONBOARDING, type SessionDeps } from "./session";
+import { type SessionDeps } from "./session";
 
 /** Where someone signed out was going when the guard sent them to the front door. */
 type FromState = { from?: string } | null;
@@ -49,14 +49,6 @@ function FrontDoor() {
   const { api } = useSessionApi();
   const from = (useLocation().state as FromState)?.from;
   const [signingIn, setSigningIn] = useState(signInAsked);
-  const [connectingFeed, notNow] = useFeedConnectPending();
-  if (connectingFeed && api.session.status !== "signed-in") {
-    return (
-      <FeedConnectSignIn appName="Issues" onNotNow={notNow}>
-        <SignInPanel {...ONBOARDING} api={api} />
-      </FeedConnectSignIn>
-    );
-  }
   return (
     <>
       <HyperfeedDoor

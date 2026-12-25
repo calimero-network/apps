@@ -374,7 +374,7 @@ describe('App', () => {
 function hyperfeedOpened() {
   const origin = 'http://feed.test';
   vi.stubEnv('VITE_CALIMERO_APP_ORIGINS', JSON.stringify({ 'com.calimero.hyperfeed': origin }));
-  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', name: 'My feed' };
+  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', account: ME };
   const opener = {
     postMessage: vi.fn(
       ({ type }: { type: string }) =>
@@ -407,22 +407,19 @@ describe('Hyperfeed', () => {
     vi.unstubAllEnvs();
     Object.defineProperty(window, 'opener', { configurable: true, value: null });
     sessionStorage.clear();
+    localStorage.clear();
   });
 
-  it("signs in and connects the workspace's agreements on one page, not the private library", async () => {
+  it("connects the workspace's agreements by itself when Hyperfeed opened the tab, not the private library", async () => {
+    remember();
     hyperfeedOpened();
     const client = fakeClient();
     client.listApps.mockResolvedValue([AGREEMENT, NEWER, LIBRARY]);
     render(<App deps={deps(client)} />);
-    expect(await screen.findByRole('heading', { name: 'Connect Sign to Hyperfeed' })).toBeTruthy();
-    expect(screen.queryByTestId('hyperfeed-door')).toBeNull();
-    fireEvent.click(await screen.findByTestId('signin-passkey'));
-    fireEvent.click(await screen.findByTestId('feed-connect-confirm'));
-    await screen.findByText(/2 agreements connected/);
-    expect(calls(client, 'connectFeed')).toEqual([
+    await waitFor(() => expect(calls(client, 'connectFeed')).toEqual([
       ['agr-1', { feed: 'feed-1', code: 'code', name: 'Series A', team: null }],
       ['agr-2', { feed: 'feed-1', code: 'code', name: 'Series B', team: null }],
-    ]);
+    ]));
   });
 
   it('connects an agreement you got since, and disconnects them all from the workspace', async () => {
@@ -432,7 +429,7 @@ describe('Hyperfeed', () => {
     window.history.replaceState(null, '', '/workspaces/org-1');
     render(<App deps={deps(client)} />);
     await waitFor(() => expect(calls(client, 'connectFeed').map(([app]) => app)).toEqual(['agr-2']));
-    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
     await waitFor(() => expect(screen.queryByTestId('feed-setting')).toBeNull());
     expect(calls(client, 'disconnectFeed').map(([app]) => app).sort()).toEqual(['agr-1', 'agr-2']);
   });

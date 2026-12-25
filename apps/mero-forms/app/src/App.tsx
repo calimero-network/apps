@@ -15,7 +15,7 @@ import { useActiveWorkspace } from "./useActiveWorkspace";
 import { useWorkspace, useRead, type Workspace } from "./useWorkspace";
 import { APP_PACKAGE, type SessionDeps } from "./session";
 import { SessionProvider, useMaybeSignedIn, useSessionApi, useSignedIn } from "./sessionContext";
-import { FeedConnect, FeedConnectSignIn, FeedSetting, ManageInHomeLink, NodeShield, useFeedConnectPending, useFeedSync, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
+import { FeedConnect, FeedSetting, ManageInHomeLink, NodeShield, useFeedSync, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
 import { InstallAppIconButton } from "@calimero-apps/install";
 import { done } from "./formsApi";
 import { useFeedApp } from "./feed";
@@ -63,7 +63,6 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
   const signedIn = useMaybeSignedIn();
   const path = usePathname();
   const [signingIn, setSigningIn] = useState(signInAsked);
-  const [connectingFeed, notNow] = useFeedConnectPending();
   // A form opened from its public link: whoever opened it, signed in or not,
   // sees only the form, answered as the link's anonymous visitor.
   if (path.replace(/\/+$/, "") === PUBLIC_PATH) return <PublicForm />;
@@ -77,13 +76,6 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
     );
   }
 
-  if (connectingFeed && !signedIn) {
-    return (
-      <FeedConnectSignIn appName="Forms" onNotNow={notNow}>
-        <SignInPanel titleId="feed-signin-title" />
-      </FeedConnectSignIn>
-    );
-  }
 
   if (!signedIn) {
     return (
@@ -128,7 +120,7 @@ function SignedInApp({
   const feedApp = useFeedApp();
   useFeedSync(feedApp, active?.org ?? null);
   const feedConnect = (
-    <FeedConnect {...feedApp} target={target} appName="Forms" noun={["workspace", "workspaces"]} env={import.meta.env} />
+    <FeedConnect {...feedApp} target={target} env={import.meta.env} />
   );
   // Moving to the frontend of the release the open workspace runs.
   if (leaving) return null;
@@ -196,7 +188,7 @@ function Shell({
       <header className="topbar">
         <div className="brand">
           <img src="./favicon.svg" alt="" width={26} height={26} />
-          <span className="brand-name"><span className="brand-company">Calimero </span>Forms</span>
+          <span className="brand-name"><span className="brand-company">Hyperfeed </span>Forms</span>
           {left}
         </div>
         <div className="topbar-right">

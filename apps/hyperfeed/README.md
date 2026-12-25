@@ -208,31 +208,34 @@ time or a cancellation, bookings through your links), Docs (comments on document
 commented on), Sheets (mentions, replies in your comment threads, alerts that name you), Design (comments
 and replies on your boards), Sign (documents to sign, and yours once everyone has), Forms (new
 responses, for the team) and Pass (devices asking to open a vault, your role; never anything about a
-secret) can be connected, in **Settings → Connected apps**.
+secret) connect by themselves; **Settings → Connected apps** lists them.
 
 - **Adding.** Add apps puts the ones you pick in the feed's organization, all with one approval on the
   node's page ([`addApps.ts`](app/src/addApps.ts); it needs a node that knows
   [`addApps`](https://calimero-network.github.io/core/protocol/consent-page/#moderation-and-settings)).
   Each app then lists that organization by itself. The people you later invite to those apps cannot
   open your feed: it is on a closed team of its own.
-- **Connecting.** Connect opens the app's own page. The two pages find each other by origin
-  ([`feedLink.ts`](../../packages/connect/src/feedLink.ts)), you confirm there, and the app calls
-  `connectFeed` on every channel, project, pipeline or other instance you have in the feed's organization. No link carries the
-  feed, so nobody can send you one that points your alerts at theirs. `connectCode` is what the feed
-  knows a genuine app by; an app without it is told `feedClosed` and nothing is kept.
+- **Connecting.** Nobody does it by hand. When Hyperfeed opens an app, from the launcher, from Settings or
+  after signing you in for it, it says which feed is open here, and the app calls `connectFeed` on every
+  channel, project, pipeline or other instance you have in the feed's organization, and on each one you get
+  later ([`feedLink.ts`](../../packages/connect/src/feedLink.ts)). The app believes only a page it finds by
+  origin, or the answer to a sign-in its own tab asked for, so nobody can send you a link that points your
+  alerts at their feed. `autoConnectCode` is what the feed knows a genuine app by; an app without it is told
+  `feedClosed` and nothing is kept.
 - **Sending.** The app's contract calls the feed's `postFromApp` ([`feed-link`](../../packages/feed-link)).
   It knows accounts, not names, so the row carries `from_id` and this app names it from the organization.
 - **Answering.** `callApp` calls the app as you. The node allows it only once you approved this feed
   for that channel, board or pipeline with your passkey, asked for the first time you answer there.
   Calendar, Sign, Forms and Pass have nothing to answer with: you do that in the app.
-- **Stopping.** Disconnect here, or in the app's settings. A link also lapses after 30 days in which
+- **Turning off.** Turn an app off here or in its settings, and it stays off on every device until you turn it
+  on here (`appsTurnedOff`). A link also lapses after 30 days in which
   you did not use the app.
 - **The collector** leaves the events a connected app tells of (`events` in [`connected.ts`](app/src/connected.ts))
   to the app, so none shows twice.
 
 **Limits.** Apps reach only a feed in their own organization, so add one there (Settings → Connected
 apps → Add a feed to another organization): it needs the right to add apps there, and only you can
-open it. One you join later connects when you next open its app.
+open it. An app you never opened from Hyperfeed sends nothing yet.
 
 [`feed.spec.ts`](../../e2e/cross-app/feed.spec.ts) runs all of it in a browser on `merod local`. It
 does not cover the node's approval page a Cloud session is sent to.

@@ -40,8 +40,8 @@ export default defineConfig({
         short_name: "Hyperfeed Chat",
         description:
           "Private team chat: channels, threads and direct messages only your team can read.",
-        theme_color: "#f6f6f2",
-        background_color: "#f6f6f2",
+        theme_color: "#f6f7fb",
+        background_color: "#f6f7fb",
         display: "standalone",
         categories: ["social", "communication", "productivity"],
         scope: "/",

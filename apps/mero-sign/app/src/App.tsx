@@ -3,8 +3,6 @@ import { Routes, Route, BrowserRouter } from 'react-router-dom';
 import { nodeBasename as servedBasename } from '@calimero-apps/node-served';
 import {
   FeedConnect,
-  FeedConnectSignIn,
-  useFeedConnectPending,
   useFeedSync,
 } from '@calimero-apps/passkey';
 import { ThemeProvider } from './contexts/ThemeContext';
@@ -85,8 +83,6 @@ function FeedLink({ session }: { session: SignedIn }) {
     <FeedConnect
       {...app}
       target={session.target}
-      appName="Sign"
-      noun={['agreement', 'agreements']}
       env={import.meta.env}
     />
   );
@@ -97,7 +93,6 @@ function AppContent() {
   const { api } = useSessionApi();
   const signedIn = useMaybeSignedIn();
   const [notNow, setNotNow] = useState(false);
-  const [connectingFeed, notNowFeed] = useFeedConnectPending();
 
   // Restoring a stored session: render nothing rather than flash the
   // connect screen at someone already signed in.
@@ -113,13 +108,6 @@ function AppContent() {
     return <InvitationPage onNotNow={() => setNotNow(true)} />;
   }
 
-  if (!signedIn && connectingFeed) {
-    return (
-      <FeedConnectSignIn appName="Sign" onNotNow={notNowFeed}>
-        <SignInBody titleId="feed-signin-title" />
-      </FeedConnectSignIn>
-    );
-  }
 
   return (
     <>

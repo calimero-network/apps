@@ -1,5 +1,5 @@
 import React, { useState, useSyncExternalStore } from "react";
-import { FeedConnectSignIn, useFeedConnectPending, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
+import { signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
 import { pendingNativeSignIn } from "@calimero-apps/passkey/native";
 import { APP_PACKAGE, useCalimero } from "../../api/calimero";
 import { clearStoredSession, clearNamespaceReady } from "../../utils/session";
@@ -14,7 +14,6 @@ import {
 } from "../../utils/invitation";
 import { useNavigate } from "react-router-dom";
 import { FEED_CONNECT_KEY } from "@calimero-apps/connect";
-import SignInPanel from "./SignInPanel";
 import SignInPopup from "./SignInPopup";
 import InvitationPage from "./InvitationPage";
 import NamespaceEntryPopup from "../../components/popups/NamespaceEntryPopup";
@@ -101,7 +100,6 @@ export function SignedOut() {
   // Opened by the native app, or from Hyperfeed: straight to the passkey sign-in.
   const [loginOpen, setLoginOpen] = useState(() => pendingNativeSignIn() !== null || signInAsked());
   const [deferred, setDeferred] = useState(() => inviteDeferred());
-  const [connectingFeed, notNow] = useFeedConnectPending();
   const { isAuthenticated, status, target, signedOutClient } = useCalimero();
   if (!isAuthenticated && !deferred && pendingInvite() !== null) {
     return (
@@ -112,13 +110,6 @@ export function SignedOut() {
           setDeferred(true);
         }}
       />
-    );
-  }
-  if (!isAuthenticated && connectingFeed) {
-    return (
-      <FeedConnectSignIn appName="Chat" onNotNow={notNow}>
-        <SignInPanel invited={false} beforeCeremony={clearStorageForConnect} />
-      </FeedConnectSignIn>
     );
   }
   return (

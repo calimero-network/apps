@@ -38,12 +38,12 @@
    leaves, and click-through, so the first drag still reaches the canvas. */
 /* The board is white in the dark theme too, so the hint on it keeps the light theme's ink. */
 .emptyHint {
-  --glass-ink: #131215;
-  --glass-ink-2: #3d3d38;
-  --glass-muted: #6a6a64;
-  --glass-accent: #2462d4;
+  --glass-ink: #0e1222;
+  --glass-ink-2: #3c4256;
+  --glass-muted: #6f7589;
+  --glass-accent: #3451d1;
   --glass-surface: #ffffff;
-  --glass-edge: #d8d8d0;
+  --glass-edge: #dfe2ec;
   position: absolute;
   top: 50%;
   left: calc((100% - var(--md-panel-space)) / 2);

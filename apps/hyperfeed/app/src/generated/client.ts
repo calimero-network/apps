@@ -696,6 +696,11 @@ export interface AskAiArgs {
   chain: string;
 }
 
+/** The arguments of `autoConnectCode`. */
+export interface AutoConnectCodeArgs {
+  appKey: string;
+}
+
 /** The arguments of `callApp`. */
 export interface CallAppArgs {
   app: string;
@@ -834,6 +839,11 @@ export interface ImageBytesArgs {
 /** The arguments of `item`. */
 export interface ItemArgs {
   id: string;
+}
+
+/** The arguments of `leaveFeed`. */
+export interface LeaveFeedArgs {
+  off?: boolean | null;
 }
 
 /** The arguments of `links`. */
@@ -1395,10 +1405,14 @@ export interface HyperfeedApi {
   answerNotification(args: AnswerNotificationArgs, options?: CallOptions): Promise<FeedItem>;
   /** call `approveRule`. */
   approveRule(args: ApproveRuleArgs, options?: CallOptions): Promise<RuleView>;
+  /** view `appsTurnedOff`. */
+  appsTurnedOff(options?: ViewOptions): Promise<string[]>;
   /** call `archive`. */
   archive(args: ArchiveArgs, options?: CallOptions): Promise<number>;
   /** call `askAi`. */
   askAi(args: AskAiArgs, options?: CallOptions): Promise<AiView>;
+  /** call `autoConnectCode`. */
+  autoConnectCode(args: AutoConnectCodeArgs, options?: CallOptions): Promise<string | null>;
   /** view `autoruns`. */
   autoruns(options?: ViewOptions): Promise<AutorunView[]>;
   /** call `callApp`. */
@@ -1454,7 +1468,7 @@ export interface HyperfeedApi {
   /** view `item`. */
   item(args: ItemArgs, options?: ViewOptions): Promise<FeedItem | null>;
   /** call `leaveFeed`. */
-  leaveFeed(options?: CallOptions): Promise<null>;
+  leaveFeed(args: LeaveFeedArgs, options?: CallOptions): Promise<null>;
   /** view `lenses`. */
   lenses(options?: ViewOptions): Promise<LensView[]>;
   /** view `links`. */
@@ -1598,10 +1612,14 @@ export interface HyperfeedRawApi {
   answerNotification(args: AnswerNotificationArgs, options?: CallOptions): Promise<CallAnswer<FeedItem>>;
   /** call `approveRule`. */
   approveRule(args: ApproveRuleArgs, options?: CallOptions): Promise<CallAnswer<RuleView>>;
+  /** view `appsTurnedOff`. */
+  appsTurnedOff(options?: ViewOptions): Promise<ViewAnswer<string[]>>;
   /** call `archive`. */
   archive(args: ArchiveArgs, options?: CallOptions): Promise<CallAnswer<number>>;
   /** call `askAi`. */
   askAi(args: AskAiArgs, options?: CallOptions): Promise<CallAnswer<AiView>>;
+  /** call `autoConnectCode`. */
+  autoConnectCode(args: AutoConnectCodeArgs, options?: CallOptions): Promise<CallAnswer<string | null>>;
   /** view `autoruns`. */
   autoruns(options?: ViewOptions): Promise<ViewAnswer<AutorunView[]>>;
   /** call `callApp`. */
@@ -1653,7 +1671,7 @@ export interface HyperfeedRawApi {
   /** view `item`. */
   item(args: ItemArgs, options?: ViewOptions): Promise<ViewAnswer<FeedItem | null>>;
   /** call `leaveFeed`. */
-  leaveFeed(options?: CallOptions): Promise<CallAnswer<null>>;
+  leaveFeed(args: LeaveFeedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `lenses`. */
   lenses(options?: ViewOptions): Promise<ViewAnswer<LensView[]>>;
   /** view `links`. */
@@ -1790,8 +1808,10 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
       answerAsk: (args, options = {}) => this.#call<FeedItem>('answerAsk', args, options),
       answerNotification: (args, options = {}) => this.#call<FeedItem>('answerNotification', args, options),
       approveRule: (args, options = {}) => this.#call<RuleView>('approveRule', args, options),
+      appsTurnedOff: (options = {}) => this.#view<string[]>('appsTurnedOff', {}, options),
       archive: (args, options = {}) => this.#call<number>('archive', args, options),
       askAi: (args, options = {}) => this.#call<AiView>('askAi', args, options),
+      autoConnectCode: (args, options = {}) => this.#call<string | null>('autoConnectCode', args, options),
       autoruns: (options = {}) => this.#view<AutorunView[]>('autoruns', {}, options),
       callApp: (args, options = {}) => this.#call<string>('callApp', args, options),
       cancelWatch: (args, options = {}) => this.#call<WatchView>('cancelWatch', args, options),
@@ -1817,7 +1837,7 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
       fireAutorun: (args, options = {}) => this.#call<FeedItem>('fireAutorun', args, options),
       fireWatch: (args, options = {}) => this.#call<WatchView>('fireWatch', args, options),
       item: (args, options = {}) => this.#view<FeedItem | null>('item', args, options),
-      leaveFeed: (options = {}) => this.#call<null>('leaveFeed', {}, options),
+      leaveFeed: (args, options = {}) => this.#call<null>('leaveFeed', args, options),
       lenses: (options = {}) => this.#view<LensView[]>('lenses', {}, options),
       links: (args, options = {}) => this.#view<LinkView[]>('links', args, options),
       markAllSeen: (options = {}) => this.#call<number>('markAllSeen', {}, options),
@@ -2019,6 +2039,11 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
     return (await this.#call<RuleView>('approveRule', args, options)).result;
   }
 
+  /** view `appsTurnedOff`. */
+  async appsTurnedOff(options: ViewOptions = {}): Promise<string[]> {
+    return (await this.#view<string[]>('appsTurnedOff', {}, options)).result;
+  }
+
   /** call `archive`. */
   async archive(args: ArchiveArgs, options: CallOptions = {}): Promise<number> {
     return (await this.#call<number>('archive', args, options)).result;
@@ -2027,6 +2052,11 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
   /** call `askAi`. */
   async askAi(args: AskAiArgs, options: CallOptions = {}): Promise<AiView> {
     return (await this.#call<AiView>('askAi', args, options)).result;
+  }
+
+  /** call `autoConnectCode`. */
+  async autoConnectCode(args: AutoConnectCodeArgs, options: CallOptions = {}): Promise<string | null> {
+    return (await this.#call<string | null>('autoConnectCode', args, options)).result;
   }
 
   /** view `autoruns`. */
@@ -2163,8 +2193,8 @@ export class HyperfeedClient<T extends AppCallTransport = AppTransport> implemen
   }
 
   /** call `leaveFeed`. */
-  async leaveFeed(options: CallOptions = {}): Promise<null> {
-    return (await this.#call<null>('leaveFeed', {}, options)).result;
+  async leaveFeed(args: LeaveFeedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('leaveFeed', args, options)).result;
   }
 
   /** view `lenses`. */

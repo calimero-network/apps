@@ -1,7 +1,7 @@
 import "./styles/normalize.css";
 // The fleet's shared light-glass look. First, so this app's own stylesheets
 // (styles/theme.css maps its tokens onto these) override it, never the reverse.
-import "@calimero-apps/glass/calimero.css";
+import "@calimero-apps/glass/hyperfeed.css";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";

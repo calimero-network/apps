@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Routes, Route, Navigate, useLocation, useMatch } from "react-router-dom";
-import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
+import { FeedConnect, useFeedSync, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
 import "@calimero-apps/passkey/passkey.css";
 import { PACKAGE } from "./api/calendar";
 import { useFeedApp } from "./api/feed";
@@ -15,7 +15,6 @@ import ConsentReturn from "./components/common/consent-return/ConsentReturn";
 import OpenPlace from "./components/common/open-place/OpenPlace";
 import InvitationPrompt from "./components/common/invitation-prompt/InvitationPrompt";
 import SignInModal from "./components/common/modals/sign-in-modal/SignInModal";
-import SignInPanel from "./components/common/modals/sign-in-modal/SignInPanel";
 import InvitationPage from "./components/common/invitation-page/InvitationPage";
 
 /** Where a signed-out visitor was going when the guard sent them to the front door. */
@@ -59,7 +58,6 @@ function FrontDoor() {
   const { api } = useSessionApi();
   const from = (useLocation().state as FromState)?.from;
   const [signingIn, setSigningIn] = useState(signInAsked);
-  const [connectingFeed, notNow] = useFeedConnectPending();
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   const signedIn = api.session.status === "signed-in";
   // Joined at sign-up: InvitationPrompt is opening what the link named. Held
@@ -85,13 +83,6 @@ function FrontDoor() {
           setDeferred(true);
         }}
       />
-    );
-  }
-  if (!signedIn && connectingFeed) {
-    return (
-      <FeedConnectSignIn appName="Calendar" onNotNow={notNow}>
-        <SignInPanel invited={false} />
-      </FeedConnectSignIn>
     );
   }
   return (
@@ -122,8 +113,6 @@ function FeedLink() {
     <FeedConnect
       {...feedApp}
       target={target}
-      appName="Calendar"
-      noun={["calendar", "calendars"]}
       env={import.meta.env}
     />
   );

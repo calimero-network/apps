@@ -23,8 +23,8 @@ const THEME_EVENT = 'mero-sign:theme-change';
 
 /** Browser chrome colour (PWA title bar, mobile address bar): the glass ground. */
 export const THEME_COLOR: Record<Theme, string> = {
-  light: '#f6f6f2',
-  dark: '#131215',
+  light: '#f6f7fb',
+  dark: '#0b0e18',
 };
 
 export function readStoredTheme(): Theme {

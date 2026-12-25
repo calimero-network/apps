@@ -38,15 +38,15 @@ export function launcherGroups(installed: string[] | null): { yours: string[]; m
 
 /**
  * The apps grid in the top bar: every app Hyperfeed supports, one tile each,
- * as a launcher. A tile for an app on your node opens it in a new tab, where
- * it signs in to your node with a key of its own: Hyperfeed never hands its
- * session over, since the node lets a refresh token be used once and a shared
- * one logs both apps out. One you don't have takes you to Settings → Connected
+ * as a launcher. A tile for an app on your node opens it in a new tab, with a
+ * session of its own that your sign-in here approved, and connects it to the
+ * feed. One you don't have takes you to Settings → Connected
  * apps to add it.
  */
 export function AppLauncher({
   installed,
   href,
+  open: openApp = () => false,
   onInstall,
   addable = () => true,
 }: {
@@ -54,6 +54,8 @@ export function AppLauncher({
   installed: string[] | null;
   /** Where an app opens. */
   href: (app: string) => string | null;
+  /** Opens one of Hyperfeed's own apps, connected to the feed; `false` for any other, which opens at `href`. */
+  open?: (app: string) => boolean;
   /** Go where an app you don't have is added. */
   onInstall?: () => void;
   /** Whether an app you don't have can be added there. */
@@ -79,8 +81,9 @@ export function AppLauncher({
   const { yours, more: rest } = launcherGroups(installed);
   const more = rest.filter(addable);
   const launch = (app: string) => {
-    const url = href(app);
     setOpen(false);
+    if (openApp(app)) return;
+    const url = href(app);
     if (url) window.open(url, "_blank", "noopener,noreferrer");
   };
   const tiles = (keys: string[], installable: boolean) => (

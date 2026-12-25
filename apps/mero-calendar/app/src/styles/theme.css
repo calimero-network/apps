@@ -27,7 +27,7 @@
    that reads on it, and --accent is the glass accent blue for text, icons,
    outlines and focus rings. */
 :root {
-  --glass-tint: #2b6be4;
+  --glass-tint: #3e63f5;
 
   --radius: var(--glass-radius);
   --radius-sm: var(--glass-radius-sm);

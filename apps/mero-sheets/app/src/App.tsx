@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ToastProvider } from '@calimero-network/mero-design';
-import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, signInAsked, HyperfeedDoor } from '@calimero-apps/passkey';
+import { FeedConnect, signInAsked, HyperfeedDoor } from '@calimero-apps/passkey';
 import { nodeBasename } from '@calimero-apps/node-served';
 
 import AppPage from './pages/app/AppPage';
@@ -52,14 +52,6 @@ function FrontDoor() {
   const { session } = useSessionApi().api;
   const from = (useLocation().state as FromState)?.from;
   const [signingIn, setSigningIn] = useState(signInAsked);
-  const [connectingFeed, notNow] = useFeedConnectPending();
-  if (connectingFeed && !isAuthenticated) {
-    return (
-      <FeedConnectSignIn appName="Sheets" onNotNow={notNow}>
-        <SignInPanel titleId="feed-signin-title" />
-      </FeedConnectSignIn>
-    );
-  }
   return (
     <>
       <HyperfeedDoor
@@ -100,8 +92,6 @@ function FeedLink() {
     <FeedConnect
       {...useFeedApp()}
       target={target}
-      appName="Sheets"
-      noun={['spreadsheet', 'spreadsheets']}
       env={import.meta.env}
     />
   );

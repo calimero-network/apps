@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useMatch, useParams } from "react-router-dom";
-import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync, useInstanceRelease, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
+import { FeedConnect, useFeedSync, useInstanceRelease, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
 import type { CalimeroClient } from "@calimero-network/mero-js";
 import { feedMethods, feedSources } from "./api/feed";
 import { APP_PACKAGE } from "./config";
@@ -82,7 +82,6 @@ function FrontDoor() {
   const { session } = useSessionApi().api;
   const from = (useLocation().state as FromState)?.from;
   const [signingIn, setSigningIn] = useState(signInAsked);
-  const [connectingFeed, notNow] = useFeedConnectPending();
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   if (!isAuthenticated && !isLoading && !deferred && invites.token()) {
     return (
@@ -92,13 +91,6 @@ function FrontDoor() {
           setDeferred(true);
         }}
       />
-    );
-  }
-  if (!isAuthenticated && !isLoading && connectingFeed) {
-    return (
-      <FeedConnectSignIn appName="Design" onNotNow={notNow}>
-        <SignInPanel invited={false} titleId="feed-signin-title" />
-      </FeedConnectSignIn>
     );
   }
   return (
@@ -125,7 +117,7 @@ function FeedLink({ client }: { client: CalimeroClient }) {
   const app = useMemo(() => ({ client, methods: feedMethods, sources: feedSources }), [client]);
   useFeedSync(app, useMatch("/teams/:teamId/*")?.params.teamId ?? null);
   const target = api.session.status === "signed-in" ? api.session.target : null;
-  return <FeedConnect {...app} target={target} appName="Design" noun={["board", "boards"]} env={import.meta.env} />;
+  return <FeedConnect {...app} target={target} env={import.meta.env} />;
 }
 
 function AppRoutes() {

@@ -46,8 +46,8 @@ targets:
       path: Sources/Generated-Info.plist
       properties:
         CFBundleDisplayName: Hyperfeed Pass
-        # Inter Tight and JetBrains Mono (SIL Open Font License, Resources/Fonts/OFL.txt).
-        UIAppFonts: [InterTight.ttf, JetBrainsMono.ttf]
+        # Figtree and JetBrains Mono (SIL Open Font License, Resources/Fonts/OFL.txt).
+        UIAppFonts: [Figtree.ttf, JetBrainsMono.ttf]
         UILaunchScreen:
           UIColorName: LaunchBackground
         # Unlocking the device key asks for Face ID (or Touch ID / the passcode).

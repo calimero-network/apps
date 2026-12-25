@@ -40,7 +40,7 @@ export const LEGACY_THEME_KEY = 'app:theme';
 
 /** The browser chrome colour (PWA title bar, mobile address bar) per theme:
  *  the glass ground. */
-const THEME_COLOR: Record<ThemeMode, string> = { light: '#f6f6f2', dark: '#131215' };
+const THEME_COLOR: Record<ThemeMode, string> = { light: '#f6f7fb', dark: '#0b0e18' };
 
 /** Light first: only a saved "dark" opens dark (the fleet's glass look opens
  *  light for everyone; the toggle and a saved choice still win). A choice made

@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./glass.css": "./src/glass.css",
+    "./hyperfeed.css": "./src/hyperfeed.css",
     "./calimero.css": "./src/calimero.css",
     "./fonts.css": "./src/fonts.css"
   },

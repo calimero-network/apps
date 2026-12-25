@@ -1,4 +1,4 @@
-import "@calimero-apps/glass/calimero.css";
+import "@calimero-apps/glass/hyperfeed.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { captureFeedConnect } from "@calimero-apps/connect";

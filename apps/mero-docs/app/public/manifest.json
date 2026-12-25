@@ -3,7 +3,7 @@
   "short_name": "Hyperfeed Docs",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#f6f6f2",
+  "theme_color": "#f6f7fb",
   "icons": [
     {
       "src": "./icons/icon.svg",
