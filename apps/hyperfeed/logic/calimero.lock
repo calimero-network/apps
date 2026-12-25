@@ -22,7 +22,7 @@ package = "com.calimero.mero-crm"
 version = "0.1.0"
 range = "*"
 mode = "attach"
-abi = "sha256:2b85c96070fe8d72adb3d4f63679bc379991e225b5fa75e5de0c6f94a7268fb1"
+abi = "sha256:0c2bcc2ccfeeaeda08d7e3d7b349c8315f8980f39e5696053166a498363cb733"
 
 [[uses]]
 name = "design"

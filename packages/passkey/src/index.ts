@@ -31,6 +31,7 @@ export {
   type SignUpHereOptions,
 } from "./ceremony";
 export {
+  RESTORE_CHECK_TIMEOUT_MS,
   accountHintKey,
   knownPasskeysKey,
   describeTarget,
