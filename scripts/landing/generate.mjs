@@ -565,22 +565,10 @@ function renderOverview(o) {
 }
 
 /**
- * The Calimero productivity apps: their pages follow the brand book, which has
- * one blue, so they take no tint of their own. Hyperfeed Pass is one too, on a
- * hand-written page.
+ * The apps that are Calimero's own: their pages follow the brand book, which has
+ * one blue, so they take no tint. Hyperfeed's ten apps have no page here.
  */
-const BRANDED = new Set([
-  'mero-calendar',
-  'mero-chat',
-  'mero-crm',
-  'mero-design',
-  'mero-docs',
-  'mero-forms',
-  'mero-issue-tracker',
-  'mero-sheets',
-  'mero-sign',
-  'mero-support',
-]);
+const BRANDED = new Set(['mero-support']);
 
 /**
  * The light behind each app's glass, taken from the app's own icon so the page

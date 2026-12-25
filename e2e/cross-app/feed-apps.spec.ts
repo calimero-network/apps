@@ -101,7 +101,7 @@ const respond = (name: string, email: string) =>
     source: "website",
   });
 
-test("1. Bob connects each app from its own page", async () => {
+test("1. Each app connects by itself when Bob opens it", async () => {
   const page = browser.page;
   feed = await addFeed(page, bob, "Acme");
   for (const [key, says] of [
@@ -112,8 +112,7 @@ test("1. Bob connects each app from its own page", async () => {
     ["forms", "1 workspace: Marketing"],
     ["pass", "1 vault: Production"],
   ] as const) {
-    await connect(page, bob, key);
-    await expect(page.getByTestId(`connected-${key}`)).toContainText(says);
+    await connect(page, bob, key, says);
   }
 });
 

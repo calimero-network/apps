@@ -16,7 +16,7 @@ import { expect, test } from "@playwright/test";
 import { LOCAL_NODES, signUp, type Person } from "../../packages/merod-local/src/cluster.ts";
 
 import { browse, holdPasskey, type Browsing } from "./browsing.ts";
-import { addFeed, call, connect, now, openAs, openSettings, passkeyOf } from "./connect.ts";
+import { addFeed, call, connect, now, openAs, openSettings, passkeyOf, signInThroughHyperfeed } from "./connect.ts";
 import { SEED, type Seed } from "./global-setup.ts";
 import { ORIGINS } from "./origins.ts";
 
@@ -89,15 +89,11 @@ test("1. Bob adds a feed to his team's organization, and only he can open it", a
   await expect(ann.client.apps.view({ app: feed, method: "connections", args: {} })).rejects.toThrow();
 });
 
-test("2. He connects each app from its own page", async () => {
-  await connect(browser.page, bob, "chat");
-  await expect(browser.page.getByTestId("connected-chat")).toContainText("1 channel: #launch");
-  await connect(browser.page, bob, "issue-tracker");
-  await expect(browser.page.getByTestId("connected-issue-tracker")).toContainText("1 project: Web");
-  await connect(browser.page, bob, "crm");
-  await expect(browser.page.getByTestId("connected-crm")).toContainText("1 pipeline: Sales");
-  await connect(browser.page, bob, "calendar");
-  await expect(browser.page.getByTestId("connected-calendar")).toContainText("1 calendar: Team");
+test("2. Each app connects by itself when he opens it", async () => {
+  await connect(browser.page, bob, "chat", "1 channel: #launch");
+  await connect(browser.page, bob, "issue-tracker", "1 project: Web");
+  await connect(browser.page, bob, "crm", "1 pipeline: Sales");
+  await connect(browser.page, bob, "calendar", "1 calendar: Team");
 });
 
 test("3. With every page closed, what needs him in each app reaches his feed", async ({ browser: chromium }) => {
@@ -209,11 +205,17 @@ test("5. He answers Ann from the feed, as himself, once he allows it", async () 
     .toContainEqual([bob.client.session!.accountId, "Calling them today"]);
 });
 
-test("6. Disconnected, Chat sends nothing more", async () => {
+test("6. Turned off, Chat sends nothing more, and opening it does not turn it on", async () => {
   await openSettings(browser.page);
   const row = browser.page.getByTestId("connected-chat");
-  await row.getByRole("button", { name: "Disconnect", exact: true }).click();
-  await row.getByRole("button", { name: "Disconnect Chat" }).click();
-  await expect(row.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
+  await row.getByRole("button", { name: "Turn off", exact: true }).click();
+  await row.getByRole("button", { name: "Turn off Chat" }).click();
+  await expect(row.getByRole("button", { name: "Turn on", exact: true })).toBeVisible();
   await expect.poll(async () => (await bob.client.apps.view({ app: chat, method: "myFeed", args: {} })).result).toBeNull();
+  const page = await browser.context.newPage();
+  await holdPasskey(page, await passkeyOf(bob));
+  await signInThroughHyperfeed(page, ORIGINS.chat);
+  await expect(page.getByTestId("channel-item").filter({ hasText: "launch" })).toBeVisible();
+  expect((await bob.client.apps.view({ app: chat, method: "myFeed", args: {} })).result).toBeNull();
+  await page.close();
 });

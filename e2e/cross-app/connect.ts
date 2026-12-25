@@ -31,17 +31,16 @@ export async function finish(popup: Page, done: string): Promise<void> {
   await closed;
 }
 
-/** Connects `app` from Hyperfeed's settings, in the page it opens, and closes that page. */
-export async function connect(page: Page, who: Person, app: string): Promise<void> {
+/** Opens `app` from Hyperfeed's settings: it signs in and connects by itself, which its row then `says`. */
+export async function connect(page: Page, who: Person, app: string, says: string): Promise<void> {
   const row = page.getByTestId(`connected-${app}`);
   const [popup] = await Promise.all([
     page.waitForEvent("popup"),
-    row.getByRole("button", { name: "Connect", exact: true }).click(),
+    row.getByRole("button", { name: "Open", exact: true }).click(),
   ]);
   await holdPasskey(popup, await passkeyOf(who));
-  await signIn(popup);
-  await popup.getByTestId("feed-connect-confirm").click();
-  await finish(popup, "feed-connect-done");
+  await expect(row).toContainText(says);
+  await popup.close();
 }
 
 /** Signs in with the passkey: on Hyperfeed's page, where an app sends someone signed out, or on the app's own. */
