@@ -16,7 +16,7 @@ import { expect, test } from "@playwright/test";
 import { LOCAL_NODES, signUp, type Person } from "../../packages/merod-local/src/cluster.ts";
 
 import { browse, holdPasskey, type Browsing } from "./browsing.ts";
-import { addFeed, call, connect, now, openAs, openSettings, passkeyOf, signInThroughHyperfeed } from "./connect.ts";
+import { addFeed, call, connect, now, openAs, openSettings, passkeyOf } from "./connect.ts";
 import { SEED, type Seed } from "./global-setup.ts";
 import { ORIGINS } from "./origins.ts";
 
@@ -214,7 +214,8 @@ test("6. Turned off, Chat sends nothing more, and opening it does not turn it on
   await expect.poll(async () => (await bob.client.apps.view({ app: chat, method: "myFeed", args: {} })).result).toBeNull();
   const page = await browser.context.newPage();
   await holdPasskey(page, await passkeyOf(bob));
-  await signInThroughHyperfeed(page, ORIGINS.chat);
+  await page.goto(ORIGINS.chat);
+  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByTestId("channel-item").filter({ hasText: "launch" })).toBeVisible();
   expect((await bob.client.apps.view({ app: chat, method: "myFeed", args: {} })).result).toBeNull();
   await page.close();

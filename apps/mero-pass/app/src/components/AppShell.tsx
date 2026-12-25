@@ -217,7 +217,6 @@ function Rail({ slotRef }: { slotRef: (el: HTMLElement | null) => void }) {
         />
         <span className={frame.brandText}>
           <span className={frame.brandName}>Hyperfeed Pass</span>
-          <span className={frame.brandBy}>by Calimero</span>
         </span>
       </button>
 
