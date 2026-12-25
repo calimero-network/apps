@@ -1,5 +1,5 @@
 /**
- * The colours of Calimero Pass's icon, for the places the app draws it itself.
+ * The colours of Hyperfeed Pass's icon, for the places the app draws it itself.
  * Kept in TypeScript so `brandMark.test.ts` can hold them to the favicon that
  * `scripts/brand-icons.mjs` writes.
  */

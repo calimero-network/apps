@@ -32,7 +32,7 @@ export type SettingsSection = "controls" | "apps" | "actions" | "rules" | "agent
 
 const SECTIONS: { id: SettingsSection; label: string; hint: string }[] = [
   { id: "controls", label: "Controls", hint: "What your agent may do, and what always asks you" },
-  { id: "apps", label: "Connected apps", hint: "Which Calimero apps send this feed what needs you" },
+  { id: "apps", label: "Connected apps", hint: "Which apps send this feed what needs you" },
   { id: "actions", label: "Actions", hint: "What your agent can do in each app, one action at a time" },
   { id: "rules", label: "Rules", hint: "The language your agents answer in, rules every agent keeps, and rules for one agent" },
   { id: "agents", label: "Agents", hint: "Who works for this feed, and what each can reach" },
@@ -66,7 +66,7 @@ export function SettingsView({
 }: {
   feed: Feed;
   contextId: string | null;
-  /** The Calimero apps that send to this feed; absent in the demo. */
+  /** The Hyperfeed apps that send to this feed; absent in the demo. */
   connected?: ConnectedApps;
   /** The apps installed on your node, by key; null in the demo, or until the node says. */
   installed?: string[] | null;
@@ -942,7 +942,7 @@ function reachLabel(l: ReachLine): string {
     ...(l.shell ? ["shell"] : []),
     ...(l.web ? ["web"] : []),
   ];
-  return `${who}: Calimero apps${where.length ? `, ${where.join(", ")}` : " only"}`;
+  return `${who}: Hyperfeed apps${where.length ? `, ${where.join(", ")}` : " only"}`;
 }
 
 const SERVES: Record<string, string> = {
@@ -970,7 +970,7 @@ function AgentReach({ feed }: { feed: Feed }) {
     <section className="panel" aria-labelledby="h-reach">
       <h2 id="h-reach">What your agents can reach</h2>
       <p className="muted">
-        Besides your Calimero apps: folders on the agent's computer, a shell and the web. Only you can change these, and
+        Besides your Hyperfeed apps: folders on the agent's computer, a shell and the web. Only you can change these, and
         the agent's runtime checks every call against them.
       </p>
       {names.length === 0 ? (
@@ -1027,7 +1027,7 @@ function AgentAccess({ feed, agent }: { feed: Feed; agent: string }) {
         </p>
       )}
       <ul className="folders" aria-label={`Folders ${agent} may use`}>
-        {folders.length === 0 && <li className="muted">No folders: your Calimero apps only.</li>}
+        {folders.length === 0 && <li className="muted">No folders: your Hyperfeed apps only.</li>}
         {folders.map((f) => (
           <li key={f.path} className="folder">
             <span className="mono">{f.path}</span>

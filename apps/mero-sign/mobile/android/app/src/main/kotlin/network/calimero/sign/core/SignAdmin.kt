@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** One app instance of Calimero Sign the account reaches. (Swift `SignInstance`.) */
+/** One app instance of Hyperfeed Sign the account reaches. (Swift `SignInstance`.) */
 data class SignInstance(
     val appId: String,
     val name: String,
@@ -19,7 +19,7 @@ data class SignInstance(
 )
 
 /**
- * What Calimero Sign needs beyond `MeroInstanceBackend`, from the signed-in `CalimeroClient`, the same calls
+ * What Hyperfeed Sign needs beyond `MeroInstanceBackend`, from the signed-in `CalimeroClient`, the same calls
  * the web makes (`app/src/lib/agreements.ts`): files (the contract's `addFile` with the bytes as the
  * call's body answers the 64-hex id the contract stores; its `fileContent` view streams them back),
  * this app's instances, creating the library, and member names. The app uses
@@ -42,7 +42,7 @@ interface SignAdmin {
         contextId: String,
     ): ByteArray
 
-    /** Calimero Sign's instances the account reaches. */
+    /** Hyperfeed Sign's instances the account reaches. */
     suspend fun instances(): List<SignInstance>
 
     /**

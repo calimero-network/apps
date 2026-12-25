@@ -77,7 +77,7 @@ fun SignInScreen(
         ) {
             Spacer(Modifier.height(24.dp))
             BrandMark(56.dp)
-            Text("Calimero Chat", style = MaterialTheme.typography.headlineLarge)
+            Text("Hyperfeed Chat", style = MaterialTheme.typography.headlineLarge)
             Text(
                 "Channels, threads and direct messages on your own Calimero cluster.",
                 style = MaterialTheme.typography.bodyLarge,

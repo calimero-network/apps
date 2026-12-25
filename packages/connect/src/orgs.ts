@@ -218,17 +218,17 @@ export async function orgsWithApp(
 
 const KNOWN_TITLES: Record<string, string> = {
   // The productivity apps are named after Calimero; the rest after Hyperfeed.
-  chat: "Calimero Chat",
-  docs: "Calimero Docs",
-  "mero-drive-docs": "Calimero Docs",
-  "mero-calendar": "Calimero Calendar",
-  "mero-crm": "Calimero CRM",
-  "mero-design": "Calimero Design",
-  "mero-forms": "Calimero Forms",
-  "mero-issue-tracker": "Calimero Issues",
-  "mero-pass": "Calimero Pass",
-  "mero-sheets": "Calimero Sheets",
-  "mero-sign": "Calimero Sign",
+  chat: "Hyperfeed Chat",
+  docs: "Hyperfeed Docs",
+  "mero-drive-docs": "Hyperfeed Docs",
+  "mero-calendar": "Hyperfeed Calendar",
+  "mero-crm": "Hyperfeed CRM",
+  "mero-design": "Hyperfeed Design",
+  "mero-forms": "Hyperfeed Forms",
+  "mero-issue-tracker": "Hyperfeed Issues",
+  "mero-pass": "Hyperfeed Pass",
+  "mero-sheets": "Hyperfeed Sheets",
+  "mero-sign": "Hyperfeed Sign",
   "kv-store": "KV Store",
 };
 
@@ -259,7 +259,7 @@ export function holdingsLabel(holds: readonly OrgHolding[]): string {
 }
 
 /**
- * An org's apps in words, from its app teams: "Calimero Chat, Hyperfeed Blocks", with
+ * An org's apps in words, from its app teams: "Hyperfeed Chat, Hyperfeed Blocks", with
  * the ones this account is not in marked "(not yours)". An org whose apps
  * this account does not reach still holds them, which the instance list
  * ({@link holdingsLabel}) cannot see: it said "No apps yet" for a shared org

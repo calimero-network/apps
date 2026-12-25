@@ -1,4 +1,4 @@
-# XcodeGen spec for the native iOS Calimero Sign app.
+# XcodeGen spec for the native iOS Hyperfeed Sign app.
 #
 #   brew install xcodegen
 #   xcodegen generate          # writes MeroSign.xcodeproj (not committed)
@@ -45,7 +45,7 @@ targets:
     info:
       path: Sources/Generated-Info.plist
       properties:
-        CFBundleDisplayName: Calimero Sign
+        CFBundleDisplayName: Hyperfeed Sign
         # Inter Tight and JetBrains Mono (SIL Open Font License, Resources/Fonts/OFL.txt).
         UIAppFonts: [InterTight.ttf, JetBrainsMono.ttf]
         UILaunchScreen:

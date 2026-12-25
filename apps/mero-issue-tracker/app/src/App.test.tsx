@@ -278,7 +278,7 @@ describe('App', () => {
 
     const dialog = await screen.findByTestId('accept-dialog', {}, SLOW);
     expect(dialog.dataset.token).toBe('tok-xyz');
-    expect(dialog.dataset.app).toBe('Calimero Issues');
+    expect(dialog.dataset.app).toBe('Hyperfeed Issues');
     fireEvent.click(screen.getByTestId('invitation-join'));
     expect(await screen.findByText('Login broken', {}, SLOW)).toBeTruthy();
     expect(invites.token()).toBeNull();
@@ -291,7 +291,7 @@ describe('App', () => {
     render(<App deps={deps(fakeClient())} />);
 
     expect(await screen.findByTestId('invitation-page', {}, SLOW)).toBeTruthy();
-    expect(screen.getByText(/You've been invited to join the workspace in Calimero Issues/)).toBeTruthy();
+    expect(screen.getByText(/You've been invited to join the workspace in Hyperfeed Issues/)).toBeTruthy();
     expect(screen.getByTestId('signin-passkey')).toBeTruthy();
     // A page, not a popup over the front door.
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -416,7 +416,7 @@ describe('App', () => {
 
     it('opens the shared dialog on this app\'s team, and a link that opens the app', async () => {
       const props = await openMembers(true);
-      expect(props).toMatchObject({ org: 'org-1', teams: ['team-tracker'], appName: 'Calimero Issues' });
+      expect(props).toMatchObject({ org: 'org-1', teams: ['team-tracker'], appName: 'Hyperfeed Issues' });
       const base = new URL(props.linkBase);
       expect(base.searchParams.get('org')).toBe('org-1');
       expect(base.searchParams.get('to')).toBe('/issue-tracker/members');
@@ -430,7 +430,7 @@ describe('App', () => {
 
     it('says an invite gives this app only where the org keeps its apps apart', async () => {
       await openMembers(true, 'shared');
-      expect(screen.getByTestId('invite-note').textContent).toMatch(/Invites to Calimero Issues only/);
+      expect(screen.getByTestId('invite-note').textContent).toMatch(/Invites to Hyperfeed Issues only/);
     });
   });
 

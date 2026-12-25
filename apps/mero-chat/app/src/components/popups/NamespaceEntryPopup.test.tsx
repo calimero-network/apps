@@ -168,7 +168,7 @@ describe("NamespaceEntryPopup", () => {
   it("says how to join when the node has no workspace yet", async () => {
     h.listGroups.mockResolvedValue({ data: [], error: null });
     open();
-    expect(await screen.findByText("Welcome to Calimero Chat")).toBeInTheDocument();
+    expect(await screen.findByText("Welcome to Hyperfeed Chat")).toBeInTheDocument();
     expect(screen.getByTestId("join-hint")).toBeInTheDocument();
     expect(
       screen.queryByText("Join existing workspace"),
@@ -178,12 +178,12 @@ describe("NamespaceEntryPopup", () => {
   it("stays mounted but invisible and hidden from assistive tech while the create dialog is open", async () => {
     h.listGroups.mockResolvedValue({ data: [], error: null });
     const view = render(<NamespaceEntryPopup isAuthenticated isConfigSet onLogout={() => {}} />);
-    const title = await screen.findByText("Welcome to Calimero Chat");
+    const title = await screen.findByText("Welcome to Hyperfeed Chat");
     const card = () => title.closest("[aria-hidden]") ?? title.parentElement!;
     expect(title.closest("[aria-hidden=true]")).toBeNull();
     h.createOpen = true;
     view.rerender(<NamespaceEntryPopup isAuthenticated isConfigSet onLogout={() => {}} />);
-    expect(screen.getByText("Welcome to Calimero Chat")).toBeInTheDocument();
+    expect(screen.getByText("Welcome to Hyperfeed Chat")).toBeInTheDocument();
     expect(card().getAttribute("aria-hidden")).toBe("true");
     h.createOpen = false;
     view.rerender(<NamespaceEntryPopup isAuthenticated isConfigSet onLogout={() => {}} />);
@@ -211,7 +211,7 @@ describe("NamespaceEntryPopup", () => {
     it("is neither listed nor preselected: create is primary", async () => {
       h.listGroups.mockResolvedValue({ data: [], error: null });
       open();
-      expect(await screen.findByText("Welcome to Calimero Chat")).toBeInTheDocument();
+      expect(await screen.findByText("Welcome to Hyperfeed Chat")).toBeInTheDocument();
       expect(screen.queryByText("Select workspace")).not.toBeInTheDocument();
       expect(screen.getAllByRole("button")[0]).toHaveTextContent("Create workspace");
       expect(screen.queryByTestId("connect-org-ow")).not.toBeInTheDocument();

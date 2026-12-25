@@ -3,7 +3,7 @@ import type { ClientRoutes } from "@calimero-apps/connect";
 import { approveInWindow } from "./connected";
 
 /**
- * Adding Calimero apps to the feed's organization, several at once, with one
+ * Adding Hyperfeed apps to the feed's organization, several at once, with one
  * approval on the node's page (`addApps`,
  * https://calimero-network.github.io/core/protocol/consent-page/#moderation-and-settings).
  * Each then finds the organization by itself; Hyperfeed gains nothing in them.

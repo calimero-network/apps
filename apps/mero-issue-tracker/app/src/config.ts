@@ -12,7 +12,7 @@ export const APP_PACKAGE = 'com.calimero.mero-issue-tracker';
 export const APP_NAME = 'mero-issue-tracker';
 /** Where the tracker lives inside the router. */
 export const APP_ROUTE = '/issue-tracker';
-export const PRODUCT_NAME = 'Calimero Issues';
+export const PRODUCT_NAME = 'Hyperfeed Issues';
 export const APP_DESCRIPTION =
   'A private, real-time issue tracker for any team - plan, assign, and discuss work together';
 export const THEME = {

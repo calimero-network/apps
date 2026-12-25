@@ -34,7 +34,7 @@ migrateLegacyInvite();
 captureFeedConnect();
 // Or at one row's place (`?open=&item=`), kept through a sign-in the same way.
 captureOpenAt();
-// Or by Calimero Forms, to turn a form's responses into deals (`#connect-forms`).
+// Or by Hyperfeed Forms, to turn a form's responses into deals (`#connect-forms`).
 captureFormsConnect();
 invites.capture(window.location, { basename: nodeBasename(new URL(window.location.href), '/') });
 

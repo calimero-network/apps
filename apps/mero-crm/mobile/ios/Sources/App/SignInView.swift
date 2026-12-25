@@ -18,7 +18,7 @@ struct SignInView: View {
                 Spacer(minLength: 40)
                 BrandMark()
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Calimero CRM").font(.brand(.largeTitle, .bold)).foregroundStyle(Palette.ink)
+                    Text("Hyperfeed CRM").font(.brand(.largeTitle, .bold)).foregroundStyle(Palette.ink)
                     Text("A simple, private sales CRM: deals, the people behind them, and what to do next.")
                         .font(.brand(.body)).foregroundStyle(Palette.ink2)
                 }

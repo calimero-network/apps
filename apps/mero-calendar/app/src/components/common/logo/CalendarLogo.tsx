@@ -5,7 +5,7 @@ interface Props {
 /** The app's icon, as `scripts/brand-icons.mjs` draws the favicon. */
 export default function CalendarLogo({ size = 28 }: Props) {
   return (
-    <svg width={size} height={size} viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" aria-label="Calimero Calendar">
+    <svg width={size} height={size} viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" aria-label="Hyperfeed Calendar">
       <rect width="512" height="512" rx="112" fill="#2b6be4" />
       <g transform="translate(112 112) scale(12)" fill="none" stroke="#ffffff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M8 2v4" />

@@ -36,8 +36,8 @@ export default defineConfig({
         // release, broken once that release is gone. On a root-hosted web
         // deploy "/" and "./" are the same.
         id: "/",
-        name: "Calimero Chat",
-        short_name: "Calimero Chat",
+        name: "Hyperfeed Chat",
+        short_name: "Hyperfeed Chat",
         description:
           "Private team chat: channels, threads and direct messages only your team can read.",
         theme_color: "#f6f6f2",

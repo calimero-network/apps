@@ -1,7 +1,7 @@
 import Foundation
 import MeroKit
 
-/// One app instance of Calimero Sign the account reaches: an agreement or the
+/// One app instance of Hyperfeed Sign the account reaches: an agreement or the
 /// account's signature library.
 public struct SignInstance: Hashable, Sendable {
     public let appId: String
@@ -19,7 +19,7 @@ public struct SignInstance: Hashable, Sendable {
     }
 }
 
-/// What Calimero Sign needs beyond ``MeroInstanceBackend``'s screens, from the signed-in
+/// What Hyperfeed Sign needs beyond ``MeroInstanceBackend``'s screens, from the signed-in
 /// ``CalimeroClient``, the same calls the web makes (`app/src/lib/agreements.ts`):
 ///
 /// - files: a document's PDF and every signed version, the signature images
@@ -37,9 +37,9 @@ public protocol SignAdmin: Sendable {
     func uploadBlob(_ data: Data, contentType: String, contextId: String) async throws -> String
     /// A file's bytes, streamed by the instance that holds it (`fileContent`).
     func getBlob(_ blobId: String, contextId: String) async throws -> Data
-    /// Calimero Sign's instances the account reaches.
+    /// Hyperfeed Sign's instances the account reaches.
     func instances() async throws -> [SignInstance]
-    /// Create an instance of Calimero Sign named `name` in `org` that only the account reaches. Without
+    /// Create an instance of Hyperfeed Sign named `name` in `org` that only the account reaches. Without
     /// `org` the node uses the account's only organization, or makes one. Returns its app id.
     func createPrivateInstance(name: String, org: String?) async throws -> String
     /// The name a member set for themselves in an organization (its member metadata).

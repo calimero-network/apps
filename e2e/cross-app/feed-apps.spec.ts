@@ -2,7 +2,7 @@
  * Docs, Sheets, Design, Sign, Forms and Pass with a person's Hyperfeed feed, each connected
  * from its own page (feed.spec.ts has Chat, Issues, CRM and Calendar, and disconnecting):
  * what needs Bob in each reaches him with every page closed, and he answers from the feed
- * where the app has something to answer with. Then Ann connects a form to a Calimero CRM
+ * where the app has something to answer with. Then Ann connects a form to a Hyperfeed CRM
  * pipeline on CRM's own page, and the next response is a deal there by itself.
  */
 import { readFileSync } from "node:fs";
@@ -196,7 +196,7 @@ test("4. He answers in Docs, Sheets and Design from the feed, as himself", async
     .toContain("Made it bigger");
 });
 
-test("5. Ann connects the form to a pipeline on Calimero CRM's own page, and its next response is a deal", async ({ browser: chromium }) => {
+test("5. Ann connects the form to a pipeline on Hyperfeed CRM's own page, and its next response is a deal", async ({ browser: chromium }) => {
   const hers = await openAs(chromium, ann, ORIGINS.forms);
   const page = hers.page;
   await page.goto(`${ORIGINS.forms}/#/form/${form}/connect`);

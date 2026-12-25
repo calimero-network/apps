@@ -21,7 +21,7 @@ import {
 export interface FeedConnectApp {
   client: ClientRoutes<{ apps: "get" }>;
   target: Target | null;
-  /** "Calimero Chat". */
+  /** "Hyperfeed Chat". */
   appName: string;
   /** What the app has one instance of per place: `["channel", "channels"]`. */
   noun: readonly [string, string];

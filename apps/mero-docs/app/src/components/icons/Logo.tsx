@@ -30,7 +30,7 @@ export const LogoWithText: React.FC<LogoProps & { textClassName?: string }> = ({
     <div className={`flex items-center gap-2 ${className}`}>
       <Logo size={size} />
       <span className={`font-semibold text-xl tracking-tight ${textClassName}`}>
-        Calimero Docs
+        Hyperfeed Docs
       </span>
     </div>
   );

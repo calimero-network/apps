@@ -318,7 +318,7 @@ function ResponsePanel({
         <div className="panel-crm">
           {response.crm_deal ? (
             <p className="ok" data-testid="sent-to-crm">
-              <Icon name="check" size={14} /> In Calimero CRM as deal <code>{response.crm_deal}</code>, sent{" "}
+              <Icon name="check" size={14} /> In Hyperfeed CRM as deal <code>{response.crm_deal}</code>, sent{" "}
               {ago(response.crm_sent_at)}
               {response.crm_sent_by ? (
                 <>
@@ -332,7 +332,7 @@ function ResponsePanel({
             </p>
           ) : crmState(response) === "sending" ? (
             <p className="meta" role="status">
-              Sending to Calimero CRM…
+              Sending to Hyperfeed CRM…
             </p>
           ) : linked ? (
             <button
@@ -343,7 +343,7 @@ function ResponsePanel({
             </button>
           ) : (
             <p className="meta">
-              Connect this form to a Calimero CRM pipeline to send responses there.{" "}
+              Connect this form to a Hyperfeed CRM pipeline to send responses there.{" "}
               <button className="link" onClick={onConnect}>
                 Set it up
               </button>
@@ -359,7 +359,7 @@ function ResponsePanel({
         </div>
         {response.crm_error && !response.crm_deal && (
           <p className="err-inline" role="alert">
-            Calimero CRM made no deal: {response.crm_error}. Choose the pipeline again in the Connect tab, then send it again.
+            Hyperfeed CRM made no deal: {response.crm_error}. Choose the pipeline again in the Connect tab, then send it again.
           </p>
         )}
         {error && <pre className="err">{error}</pre>}

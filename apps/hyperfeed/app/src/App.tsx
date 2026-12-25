@@ -290,7 +290,7 @@ function Screen({
   installed?: string[] | null;
   /** Install an app on your node by its package; null in the demo. */
   install?: ((pkg: string) => Promise<void>) | null;
-  /** The Calimero apps that send to this feed; absent in the demo. */
+  /** The Hyperfeed apps that send to this feed; absent in the demo. */
   connected?: ConnectedApps;
 }) {
   const navigate = useNavigate();

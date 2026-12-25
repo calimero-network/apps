@@ -75,7 +75,7 @@ describe("InvitationPrompt", () => {
     expect(h.dialog.mock.calls.at(-1)![0]).toMatchObject({
       open: true,
       token: "tok",
-      appName: "Calimero Chat",
+      appName: "Hyperfeed Chat",
       client: { id: "client" },
       passkey: { id: "pk" },
     });

@@ -1,4 +1,4 @@
-# XcodeGen spec for the native iOS Calimero Docs app.
+# XcodeGen spec for the native iOS Hyperfeed Docs app.
 #
 #   brew install xcodegen
 #   xcodegen generate          # writes MeroDocs.xcodeproj (not committed)
@@ -46,7 +46,7 @@ targets:
     info:
       path: Sources/Generated-Info.plist
       properties:
-        CFBundleDisplayName: Calimero Docs
+        CFBundleDisplayName: Hyperfeed Docs
         # Inter Tight and JetBrains Mono (SIL Open Font License, Resources/Fonts/OFL.txt).
         UIAppFonts: [InterTight.ttf, JetBrainsMono.ttf]
         UILaunchScreen:

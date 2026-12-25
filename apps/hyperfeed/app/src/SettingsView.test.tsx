@@ -442,9 +442,9 @@ describe("Settings → Agents: what your agents can reach", () => {
     render(<Harness backend={backend} section="agents" />);
     const agent = within(await section()).getByRole("group", { name: `What ${AGENT} can reach` });
     expect(within(agent).getByRole("list", { name: `What ${AGENT} reports` })).toHaveTextContent(
-      "Default · near (z-ai/glm-5.3-flash), attested: Calimero apps only",
+      "Default · near (z-ai/glm-5.3-flash), attested: Hyperfeed apps only",
     );
-    expect(within(agent).getByText(/Your messages/).closest("li")).toHaveTextContent("claude: Calimero apps, ~/workspace/calimero, shell, web");
+    expect(within(agent).getByText(/Your messages/).closest("li")).toHaveTextContent("claude: Hyperfeed apps, ~/workspace/calimero, shell, web");
     expect(within(agent).getByText(/Not set by you/)).toBeInTheDocument();
 
     // Starts from what it reported: the workspace, read and write, shell and web on.

@@ -65,7 +65,7 @@ public struct AgreementDirectory: Sendable {
             .sorted { Self.name(of: $0).localizedCaseInsensitiveCompare(Self.name(of: $1)) == .orderedAscending }
     }
 
-    /// The agreements in a workspace: Calimero Sign's app instances in that organization but a signature library, by name.
+    /// The agreements in a workspace: Hyperfeed Sign's app instances in that organization but a signature library, by name.
     public func agreements(in workspace: Organization) async throws -> [AgreementRef] {
         try await admin.instances()
             .filter { $0.org == workspace.id && $0.name != SignConstants.libraryName }

@@ -1,7 +1,7 @@
 import { MARK_INK } from '../lib/brandMark';
 
 /**
- * The Calimero Pass mark, a padlock: the one `scripts/brand-icons.mjs` puts in
+ * The Hyperfeed Pass mark, a padlock: the one `scripts/brand-icons.mjs` puts in
  * the favicon and every other icon, so the tab, the installed app and this
  * page's header are one product. The header paints its tile in `MARK_BG`.
  */

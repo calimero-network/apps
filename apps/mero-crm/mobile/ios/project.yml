@@ -1,4 +1,4 @@
-# XcodeGen spec for the native iOS Calimero CRM app.
+# XcodeGen spec for the native iOS Hyperfeed CRM app.
 #
 #   brew install xcodegen
 #   xcodegen generate          # writes MeroCRM.xcodeproj (not committed)
@@ -44,7 +44,7 @@ targets:
     info:
       path: Sources/Generated-Info.plist
       properties:
-        CFBundleDisplayName: Calimero CRM
+        CFBundleDisplayName: Hyperfeed CRM
         # Inter Tight and JetBrains Mono (SIL Open Font License, Resources/Fonts/OFL.txt).
         UIAppFonts: [InterTight.ttf, JetBrainsMono.ttf]
         UILaunchScreen:

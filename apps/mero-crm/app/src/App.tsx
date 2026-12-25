@@ -65,7 +65,7 @@ function FrontDoor() {
     return (
       <ConnectSignIn
         title="Turn form responses into deals"
-        text="Sign in to Calimero CRM first. Then you choose the pipeline they go to."
+        text="Sign in to Hyperfeed CRM first. Then you choose the pipeline they go to."
         onNotNow={() => {
           dropFormsConnect();
           setConnectingForms(false);

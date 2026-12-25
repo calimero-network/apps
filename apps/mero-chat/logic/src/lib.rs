@@ -1,4 +1,4 @@
-//! Calimero Chat: one conversation (a channel or a DM) with threads, reactions,
+//! Hyperfeed Chat: one conversation (a channel or a DM) with threads, reactions,
 //! mentions, attachments, profiles, drafts, read receipts and moderation, on
 //! core's component SDK (`calimero-sdk`).
 //!

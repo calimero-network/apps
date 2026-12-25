@@ -5,7 +5,7 @@
 //
 // feed.spec.ts connects Chat, Issues, CRM and Calendar to a person's Hyperfeed feed;
 // feed-apps.spec.ts the other productivity apps, and a form to a CRM pipeline.
-// design-pan.spec.ts pans a Calimero Design board over a shape.
+// design-pan.spec.ts pans a Hyperfeed Design board over a shape.
 //
 // Dev servers, one per app, each on its own origin (origins.ts), all
 // against `merod local` (VITE_CALIMERO_TARGET=local) and from the installed

@@ -1,4 +1,4 @@
-//! Calimero Docs on core's component SDK (`calimero-sdk`): a workspace of
+//! Hyperfeed Docs on core's component SDK (`calimero-sdk`): a workspace of
 //! folders, each holding rich-text documents its members edit together.
 //!
 //! # Instances

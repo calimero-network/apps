@@ -458,7 +458,7 @@ ${entry.overview ? renderOverviewSpec(entry.overview) : ''}${entry.availability 
   }
 
   test('the brand never wraps under its own icon on a phone', async ({ page }) => {
-    // \`Calimero Issues\` used to wrap under the mark and double the sticky
+    // \`Hyperfeed Issues\` used to wrap under the mark and double the sticky
     // header's height. The header itself is taller on a phone now — the nav
     // wraps onto its own row rather than disappearing, because it is the only
     // way to reach two of the three pages — so this measures the brand, which
@@ -566,7 +566,7 @@ function renderOverview(o) {
 
 /**
  * The Calimero productivity apps: their pages follow the brand book, which has
- * one blue, so they take no tint of their own. Calimero Pass is one too, on a
+ * one blue, so they take no tint of their own. Hyperfeed Pass is one too, on a
  * hand-written page.
  */
 const BRANDED = new Set([

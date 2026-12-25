@@ -155,7 +155,7 @@ fun SignInScreen(
         Spacer(Modifier.height(40.dp))
         BrandMark(76.dp)
         Spacer(Modifier.height(18.dp))
-        Text("Calimero Issues", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink)
+        Text("Hyperfeed Issues", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink)
         Spacer(Modifier.height(18.dp))
         Text(
             "A private, real-time issue board for a small engineering team. Create, triage and discuss issues together.",
@@ -244,7 +244,7 @@ fun TrackerScreen(
         remember(backend) {
             ApprovalsModel(
                 Tracker.PACKAGE_NAME,
-                "Calimero Issues",
+                "Hyperfeed Issues",
                 fetch = { org -> vm.pendingApprovals(org) },
                 consent = { request, confirm -> vm.requestConsent(activity, request, confirm) },
             )

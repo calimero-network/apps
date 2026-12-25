@@ -250,7 +250,7 @@ function AddApps({ apps }: { apps: ConnectedApps }) {
   );
 }
 
-/** Settings → Connected apps: which Calimero apps send this feed what needs you. */
+/** Settings → Connected apps: which apps send this feed what needs you. */
 export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

@@ -1,4 +1,4 @@
-//! Calimero Issues: a private, real-time issue tracker for any team, on core's
+//! Hyperfeed Issues: a private, real-time issue tracker for any team, on core's
 //! component SDK (`calimero-sdk`).
 //!
 //! One app instance is one project: its issues, their labels and comment

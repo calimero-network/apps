@@ -10,7 +10,7 @@ import { memberNamesOf } from "./lensHost";
 import { camel, wireArgs, type OtherApps } from "./otherApps";
 
 /**
- * Calimero apps connected to this feed: they send it what needs you
+ * Hyperfeed apps connected to this feed: they send it what needs you
  * themselves, with this page closed (`logic/src/connections.rs`), and you
  * answer in them from here.
  *
