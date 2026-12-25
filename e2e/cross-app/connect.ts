@@ -44,7 +44,7 @@ export async function connect(page: Page, who: Person, app: string): Promise<voi
   await finish(popup, "feed-connect-done");
 }
 
-/** Signs in with the passkey, from the app's landing page or its dialog. */
+/** Signs in with the passkey: on Hyperfeed's page, where an app sends someone signed out, or on the app's own. */
 export async function signIn(page: Page): Promise<void> {
   const passkey = page.getByTestId("signin-passkey");
   const landing = page.getByRole("button", { name: /sign in|open/i }).first();
@@ -53,11 +53,19 @@ export async function signIn(page: Page): Promise<void> {
   await passkey.click();
 }
 
-/** `who`, in a browser of their own, signed in to `origin`. */
+/** Opens the app at `origin` signed out: Hyperfeed signs the person in and sends the tab back, which signs in there too. */
+export async function signInThroughHyperfeed(page: Page, origin: string): Promise<void> {
+  await page.goto(`${origin}/`);
+  await page.waitForURL(`${ORIGINS.feed}/**`);
+  await page.getByTestId("signin-passkey").click();
+  await page.waitForURL(`${origin}/**`);
+  await expect(page.getByTestId("signin-passkey")).toHaveCount(0);
+}
+
+/** `who`, in a browser of their own, signed in to `origin` by way of Hyperfeed. */
 export async function openAs(chromium: Browser, who: Person, origin: string): Promise<Browsing> {
   const theirs = await browse(chromium, await passkeyOf(who));
-  await theirs.page.goto(origin);
-  await signIn(theirs.page);
+  await signInThroughHyperfeed(theirs.page, origin);
   return theirs;
 }
 
@@ -67,7 +75,6 @@ export async function addFeed(page: Page, who: Person, org: string): Promise<str
   const { orgId } = await who.client.orgs.create({ name: who.name });
   await who.client.apps.create({ package: "com.calimero.hyperfeed", name: "My feed", org: orgId });
   await page.goto(`${ORIGINS.feed}/`);
-  await page.getByRole("button", { name: /open your feed|sign in/i }).first().click();
   await page.getByTestId("signin-passkey").click();
   await expect(page.getByTestId("signin-passkey")).toHaveCount(0);
   await page.getByText("My feed").first().click();
