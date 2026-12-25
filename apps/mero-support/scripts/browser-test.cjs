@@ -14,7 +14,10 @@ async function signIn(page, account) {
 (async () => {
   const b = await chromium.launch();
   const errs = [];
-  const watch = (p, who) => { p.on('pageerror', e => errs.push(who + ' ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push(who + ' ' + m.text())); p.on('dialog', d => { errs.push(who + ' DIALOG ' + d.message()); d.accept(); }); };
+  // The devserver refuses a visitor's events and presence (403 VISITOR_ONLY), as a node before
+  // core 1.0.3 does: the widget's one probe of each is expected, and it falls back to polling.
+  const probe = (m) => /\b403\b/.test(m.text()) && /\/apps\/[^/]+\/(events|presence)/.test(m.location()?.url || '');
+  const watch = (p, who) => { p.on('pageerror', e => errs.push(who + ' ' + e.message)); p.on('console', m => m.type() === 'error' && !probe(m) && errs.push(who + ' ' + m.text())); p.on('dialog', d => { errs.push(who + ' DIALOG ' + d.message()); d.accept(); }); };
   // The customer on the company's website (another origin).
   const site = await (await b.newContext({ viewport: { width: 1280, height: 860 } })).newPage(); watch(site, 'site');
   await site.goto('http://127.0.0.1:8080/');
@@ -52,12 +55,14 @@ async function signIn(page, account) {
   await fr.click('#send button');
   await fr.waitForSelector('.atts .att.img img[src^="blob:"]', { timeout: 15000 });
   console.log('  ok  the customer attaches a screenshot, shown inline');
-  // A file over what fits in one call goes in pieces (600 KB: three of 256 KB).
+  // A file over what fits in one call: one byte body (uploadBody) where the desk takes it, as the
+  // devserver's harness does, else in pieces (600 KB: three of 256 KB).
   const LOG = Buffer.alloc(600 * 1024, 'log line\n');
   await fr.setInputFiles('#file', { name: 'app.log', mimeType: 'text/plain', buffer: LOG });
   await fr.click('#send button');
   await fr.waitForSelector('.att:has-text("app.log")', { timeout: 30000 });
-  console.log('  ok  a 600 KB file goes in pieces and shows in the conversation');
+  if (await fr.evaluate(() => document.body.dataset.events) !== 'unsupported') throw new Error('the widget did not fall back to polling');
+  console.log(`  ok  a 600 KB file goes as ${await fr.evaluate(() => document.body.dataset.upload === 'body' ? 'one byte body' : 'pieces')} and shows in the conversation; the widget polls (no visitor events here)`);
   await site.screenshot({ path: SHOTS + '/3_widget_sent.png' });
   // The agent in the console.
   const con = await (await b.newContext({ viewport: { width: 1400, height: 860 } })).newPage(); watch(con, 'console');

@@ -2,9 +2,16 @@
 // visitor through the site's public link (shared/backend.js: the devserver, or a cluster through
 // mero-js), and to the host page only through postMessage: "ready", "unread" and "close" out;
 // "open", "closed" and "identify" in.
+//
+// Live updates: where the cluster lets a visitor hear the events the desk addresses to it and
+// take part in presence (core 1.0.3), the widget follows its event stream instead of polling,
+// says "typing" through presence and shows the agent's, and sends a large file as one byte body.
+// Where the node refuses (an rc.47 cluster, or the devserver), it polls, types through the
+// desk's `typing` call and sends files in pieces, as before (src/shared/live.ts).
 
-import { visitorBackend, fileToB64 } from "../src/shared/backend.js";
+import { visitorBackend, fileToB64, presenceValue } from "../src/shared/backend.js";
 import { MAX_FILE, planFiles, size } from "../src/shared/util";
+import { agentsTyping, uploadAll, visitorPresence } from "../src/shared/live";
 
 const q = new URLSearchParams(location.search);
 const desk = q.get("desk"), link = q.get("link"), host = q.get("host");
@@ -22,6 +29,12 @@ let poll = null;
 let thread = null;         // the open conversation: { id, messages, lastSeq, status, rating }
 let files = [];            // attachments waiting to be sent: File objects
 const urls = new Map();    // "id/seq/n" -> object URL of a downloaded attachment
+let events = null;         // the desk's events for this visitor (live.ts follow), or null
+const agentsHere = new Map(); // agent account -> { conv, writing, name } they addressed to us
+let polledTyping = null;   // { name, until }: the agent typing, from the last read of the conversation
+let here = null;           // visitorPresence: on the desk's presence, else typing through calls
+const caps = {};           // { bodies }: what this cluster and link turned out to take
+let lastUnread = 0;        // when the unread badge was last read
 
 async function loadInfo() {
   info = await api.view("widgetInfo", { at: String(Date.now()) });
@@ -129,7 +142,7 @@ function renderNewChat(error = "") {
     try {
       const id = await api.call("start", { kind: "chat", subject: "", body: body || "(attachment)", name: info.you?.name || "", email, attachments });
       // Large files need the conversation: they follow in a message of their own.
-      if (big.length) await api.call("send", { id, body: "", attachments: [], uploads: await sendInPieces(id, big) });
+      if (big.length) await api.call("send", { id, body: "", attachments: [], uploads: await uploadBig(id, big) });
       files = [];
       await loadInfo();
       openThread(id);
@@ -157,16 +170,17 @@ function renderTicket(error = "", values = {}) {
     try {
       const { attachments, big } = await split([...e.target.elements.namedItem("files").files]);
       const id = await api.call("start", { kind: "ticket", subject: v.subject, body: v.body, name: v.name, email: v.email, attachments });
-      if (big.length) await api.call("send", { id, body: "", attachments: [], uploads: await sendInPieces(id, big) });
+      if (big.length) await api.call("send", { id, body: "", attachments: [], uploads: await uploadBig(id, big) });
       await loadInfo();
       openThread(id, "Thanks! Your ticket is in. We'll reply here and by email.");
     } catch (err) { renderTicket(err.message, v); }
   };
 }
 
-// Small files go inline in the call itself. The node takes no byte body from a visitor and a
-// call's arguments are at most 512 KiB, so a larger file (up to 10 MB) goes in pieces of the
-// size the desk names, one call each (`beginUpload`, `uploadPart`), and `send` names the upload.
+// Small files go inline in the call itself. A larger one (up to 10 MB) goes as one byte body
+// (`uploadBody`) where the node takes a visitor's (core 1.0.3, and a link whose owner set
+// `maxBodyBytes`); elsewhere, as a call's arguments are at most 512 KiB, in pieces of the size
+// the desk names, one call each (`beginUpload`, `uploadPart`). `send` names the upload.
 async function split(list) {
   const plan = planFiles(list.map((f) => f.size));
   const attachments = await Promise.all(plan.inline.map(async (i) => {
@@ -176,20 +190,31 @@ async function split(list) {
   return { attachments, big: plan.pieces.map((i) => list[i]) };
 }
 
-async function sendInPieces(conv, list) {
-  const ids = [];
-  for (const f of list) {
-    const up = await api.call("beginUpload", { id: String(conv), name: f.name, mime: f.type || "application/octet-stream", size: String(f.size) });
-    const step = Number(up.partBytes), parts = Number(up.parts);
-    for (let k = 0; k < parts; k++) {
-      progress(`Uploading ${f.name}: ${Math.round((100 * k) / parts)}%`);
-      const data = await fileToB64(f.slice(k * step, (k + 1) * step));
-      await api.call("uploadPart", { upload: up.upload, k: String(k), data });
-    }
-    ids.push(up.upload);
+async function uploadBig(conv, list) {
+  const mime = (f) => f.type || "application/octet-stream";
+  try {
+    return await uploadAll(list, {
+      caps,
+      body: api.body && (async (f) => {
+        progress(`Uploading ${f.name}…`);
+        return (await api.body("uploadBody", { id: String(conv), name: f.name, mime: mime(f) }, f)).upload;
+      }),
+      pieces: async (f) => {
+        const up = await api.call("beginUpload", { id: String(conv), name: f.name, mime: mime(f), size: String(f.size) });
+        const step = Number(up.partBytes), parts = Number(up.parts);
+        for (let k = 0; k < parts; k++) {
+          progress(`Uploading ${f.name}: ${Math.round((100 * k) / parts)}%`);
+          const data = await fileToB64(f.slice(k * step, (k + 1) * step));
+          await api.call("uploadPart", { upload: up.upload, k: String(k), data });
+        }
+        return up.upload;
+      },
+    });
+  } finally {
+    progress("");
+    // For tests: how this widget sends large files now ("body" once a body went through).
+    document.body.dataset.upload = caps.bodies === true ? "body" : "pieces";
   }
-  progress("");
-  return ids;
 }
 
 function progress(text) {
@@ -206,6 +231,8 @@ function progress(text) {
 async function openThread(id, banner = "") {
   view = { name: "thread", id, banner };
   thread = null;
+  polledTyping = null;
+  if (isOpen) here?.open(String(id));
   await refreshThread(true);
   startPolling();
 }
@@ -221,18 +248,23 @@ async function refreshThread(full = false) {
   thread.messages.push(...added);
   thread.lastSeq = Math.max(thread.lastSeq, ...thread.messages.map((m) => Number(m.seq)), 0);
   // A view runs at the time of the desk's last entry: judge "typing" by this browser's clock.
-  const typing = t.agentTyping && Number(t.agentTyping.until) > Date.now() ? t.agentTyping.name : "";
+  polledTyping = t.agentTyping ? { name: t.agentTyping.name, until: Number(t.agentTyping.until) } : null;
   const changed = fresh || added.length || thread.status !== t.status || thread.rating !== Number(t.rating);
   Object.assign(thread, { status: t.status, rating: Number(t.rating), subject: t.subject, agent: t.agent, kind: t.kind });
   if (changed) renderThread();
-  showTyping(typing);
+  showTyping();
   if ((isOpen && added.some((m) => m.kind === "agent")) || (isOpen && fresh)) {
     api.call("markRead", { id, seq: String(thread.lastSeq) }).catch(() => {});
   }
 }
 
-function showTyping(name) {
+/** Who is typing in the open conversation: the agents' presence addressed to us, else the desk's view. */
+function showTyping() {
+  const names = thread ? agentsTyping(agentsHere, thread.id) : [];
+  const name = names[0] || (polledTyping && polledTyping.until > Date.now() ? polledTyping.name : "");
   const el = document.getElementById("typing");
+  // Which way it came, for tests: the agent's presence (core 1.0.3), or the desk's view.
+  if (el) el.dataset.via = names.length ? "presence" : name ? "desk" : "";
   if (el) { el.hidden = !name; el.innerHTML = name ? `<span class="dots"><i></i><i></i><i></i></span> ${esc(name)} is typing` : ""; }
 }
 
@@ -277,13 +309,14 @@ function renderThread() {
   if (atBottom) { const b = document.querySelector(".body"); b.scrollTop = b.scrollHeight; }
   loadImages();
   wireCompose(async (body, attachments, big) => {
-    const uploads = big.length ? await sendInPieces(t.id, big) : [];
+    const uploads = big.length ? await uploadBig(t.id, big) : [];
     await api.call("send", { id: t.id, body, attachments, uploads });
+    here?.stopped();
     files = [];
     view.banner = "";
     await refreshThread();
     renderThread();
-  }, () => api.call("typing", { id: t.id }).catch(() => {}));
+  }, () => here?.typed());
   document.querySelectorAll("[data-rate]").forEach((b) => (b.onclick = async () => {
     await api.call("rate", { id: t.id, rating: b.dataset.rate, comment: document.getElementById("rc")?.value || "" });
     await refreshThread(true);
@@ -307,11 +340,10 @@ function loadImages() {
 
 function wireCompose(onSend, onTyping) {
   const form = document.getElementById("send"), text = document.getElementById("text");
-  let lastTyping = 0;
   text.addEventListener("input", () => {
     text.style.height = "auto"; text.style.height = `${Math.min(text.scrollHeight, 120)}px`;
-    // Each typing call is a log entry: at most one every 4 s while typing.
-    if (onTyping && text.value.trim() && Date.now() - lastTyping > 4000) { lastTyping = Date.now(); onTyping(); }
+    // visitorPresence says it on presence, or through a `typing` call (a log entry) every 4 s.
+    if (onTyping && text.value.trim()) onTyping();
   });
   text.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
   document.getElementById("file").onchange = (e) => {
@@ -352,24 +384,80 @@ function wireChips() {
 
 function startPolling() {
   stopPolling();
-  // Visitors cannot use the node's event stream (it is not a public method), so the open
-  // conversation is polled: every 2 s while the messenger is open, every 15 s otherwise.
-  poll = setInterval(() => { if (view.name === "thread" && (isOpen || Date.now() % 15000 < 2000)) refreshThread().catch(() => {}); }, 2000);
+  // While the event stream is open the desk tells this visitor what changed (`Customer`), so the
+  // open conversation is not polled. Without it (a cluster before core 1.0.3, a dropped stream)
+  // it is: every 2 s while the messenger is open, every 15 s otherwise.
+  poll = setInterval(() => {
+    if (events?.live || view.name !== "thread") return;
+    if (isOpen || Date.now() % 15000 < 2000) refreshThread().catch(() => {});
+  }, 2000);
 }
 function stopPolling() { if (poll) clearInterval(poll); poll = null; }
+// "Typing" from a read lapses at its `until`, with no new read to say so.
+setInterval(() => { if (view.name === "thread") showTyping(); }, 1000);
 
-// While closed, keep the launcher's unread badge current; while open on the home page, the list.
-setInterval(async () => {
-  if (isOpen && view.name === "home") { await loadInfo().catch(() => {}); return renderHome(); }
-  if (isOpen) return;
+async function readUnread() {
+  lastUnread = Date.now();
   try {
     const convs = await api.view("myConversations");
     toParent({ type: "unread", count: convs.reduce((n, c) => n + Number(c.unread), 0) });
   } catch { /* offline */ }
+}
+
+// While closed, keep the launcher's unread badge current; while open on the home page, the list.
+// With the event stream open an event does that, and this only checks once a minute.
+setInterval(async () => {
+  if (isOpen && view.name === "home") { await loadInfo().catch(() => {}); return renderHome(); }
+  if (isOpen) return;
+  if (events?.live && Date.now() - lastUnread < 60000) return;
+  await readUnread();
 }, 15000);
+
+/** One event the desk addressed to this visitor: a conversation of theirs changed. */
+function onEvent({ name, data }) {
+  if (name !== "Customer" || !data?.id) return;
+  if (view.name === "thread" && String(view.id) === String(data.id)) refreshThread().catch(() => {});
+  else if (isOpen && view.name === "home") renderHome().catch(() => {});
+  else if (!isOpen) readUnread();
+}
+
+/**
+ * What core 1.0.3 gives a visitor, each tried once and left for good when the node refuses it
+ * (live.ts): the event stream, the agents' presence addressed to this visitor, and "typing"
+ * through presence.
+ */
+function startLive() {
+  here = visitorPresence({
+    publish: (state) => (api.presence ? api.presence.publish(state) : Promise.reject({ status: 404 })),
+    call: (conv) => api.call("typing", { id: conv }),
+  });
+  if (api.events) {
+    events = api.events(onEvent, (mode) => {
+      document.body.dataset.events = mode; // for tests: "live", or "unsupported" and polling
+      // Open again after a drop: catch up on what the stream missed.
+      if (mode === "live" && view.name === "thread") refreshThread().catch(() => {});
+    });
+  }
+  if (api.presence) {
+    api.presence.follow((kind, data) => {
+      if (kind === "snapshot") agentsHere.clear();
+      for (const e of kind === "snapshot" ? data || [] : [data]) {
+        if (!e?.account) continue;
+        const v = presenceValue(e.state);
+        if (v) agentsHere.set(e.account, v); else agentsHere.delete(e.account);
+      }
+      showTyping();
+    }, (mode) => {
+      document.body.dataset.presence = mode;
+      if (mode !== "live") { agentsHere.clear(); showTyping(); }
+    });
+  }
+}
 
 document.addEventListener("click", async (e) => {
   const go = e.target.closest("[data-go]")?.dataset.go;
+  // Leaving the conversation: off the desk's presence.
+  if (go || e.target.closest("[data-article]")) here?.close();
   if (go === "home") { view = { name: "home" }; files = []; renderHome(); }
   else if (go === "new-chat") { view = { name: "new" }; renderNewChat(); }
   else if (go === "ticket") { view = { name: "ticket" }; renderTicket(); }
@@ -390,8 +478,11 @@ document.addEventListener("click", async (e) => {
 window.addEventListener("message", async (e) => {
   if (e.source !== window.parent || (host && e.origin !== host) || !e.data) return;
   const m = e.data;
-  if (m.type === "open") { isOpen = true; if (view.name === "home") renderHome(); else if (thread) refreshThread(true); }
-  else if (m.type === "closed") { isOpen = false; }
+  if (m.type === "open") {
+    isOpen = true;
+    if (view.name === "home") renderHome();
+    else if (thread) { if (view.name === "thread") here?.open(String(thread.id)); refreshThread(true); }
+  } else if (m.type === "closed") { isOpen = false; here?.close(); }
   else if (m.type === "identify" && m.who) {
     try {
       await api.call("identify", { userId: String(m.who.userId), name: m.who.name || "", email: m.who.email || "", hash: m.who.hash || "" });
@@ -405,6 +496,7 @@ window.addEventListener("message", async (e) => {
   if (!desk || !link) { app.innerHTML = '<p class="note">This widget needs a desk and a public link.</p>'; return; }
   try {
     api = await visitorBackend(desk, link);
+    startLive();
     await loadInfo();
     toParent({ type: "ready", color: info.config.color });
     await renderHome();

@@ -7,18 +7,20 @@ Everything here runs on a local 3-node cluster of **core 1.0.0-rc.47** (`meroctl
   request is attested and sealed.
 
 The desk was first built on rc.37; [Moving to 1.0.0-rc.47](#moving-to-100-rc47) lists what that
-changed.
+changed. It now pins core master for 1.0.3's visitor features, so until 1.0.3 is cut every run
+here uses core master's `merod` and `meroctl` ([Visitors on core 1.0.3](#visitors-on-core-103)).
 
 Commands below run from `apps/mero-support`. The scripts build the frontend with the
 workspace's Vite (`pnpm install` at the repository root first).
 
 ## Prerequisites
 
-`merod` and `meroctl` from core 1.0.0-rc.47, on PATH:
+`merod` and `meroctl` from the core commit `logic/Cargo.toml` pins, on PATH (an rc.47 node
+refuses the component: it imports `calimero:app` 1.1.1):
 
 ```sh
 git clone https://github.com/calimero-network/core && cd core
-git checkout 1.0.0-rc.47                 # 37b7f81c768174e96ac85f359c3ee956076aa849
+git checkout b98af2aa3c5c9ffed21e256548e39f58e75ef87e   # master, ahead of 1.0.0-rc.47
 cargo build -p merod -p meroctl          # a debug build is enough
 export PATH=$PWD/target/debug:$PATH
 ```
@@ -85,6 +87,62 @@ all passed
 
 With egress switched off (`meroctl app egress APP off`), the same download by a visitor is
 `404 NOT_FOUND`, while agents still stream the file: checked on these nodes.
+
+## Visitors on core 1.0.3
+
+Core 1.0.3 (cluster version 1.0.3) lets a public link's visitor hear the events an app addresses
+to its key, take part in presence, and send a byte body to a method that accepts one from
+visitors ([Public links](https://calimero-network.github.io/core/protocol/organizations/#public-links)).
+The release opts in (`[package.metadata.calimero.visitors]` in `logic/Cargo.toml`; `meroctl`
+rc.47 drops it when it packs, master keeps it). On a cluster of core master, after
+`cluster-up.sh`, make one link that takes bodies and one that does not:
+
+```sh
+S=~/.support-on-calimero-cluster
+link() { meroctl --home $S/ada raw post "/apps/$APP/public-links" "$1" --dev-passkey $S/ada/dev-passkey.json | jq -r .token; }
+BODIES=$(link '{"label":"website","ratePerMinute":300,"maxBodyBytes":10485760}')
+PLAIN=$(link '{"label":"plain","ratePerMinute":300}')
+python3 scripts/cluster_visitors.py "$APP" "$BODIES" "$PLAIN"
+```
+
+```
+  ok  a visitor opens the event stream (visitors.events, cluster version 1.0.3)
+  ok  the customer hears the reply and the status live, never the note: ['message', 'status']
+  ok  another visitor hears nothing of it
+  ok  a visitor opens the presence stream (visitors.presence)
+  ok  agents see the customer's presence (visitor:<key>)
+  ok  an agent addresses their presence to the customer (to)
+  ok  the customer sees it: the agent is typing
+  ok  another visitor sees no one
+  ok  a visitor addresses no one (400)
+  ok  a customer sends a 3 MiB file as one byte body (uploadBody, maxBodyBytes)
+  ok  the agent streams it back whole
+  ok  and so does the customer (bytes egress on)
+  ok  over the method's 10 MiB: 413 (413)
+  ok  a link without maxBodyBytes takes no body (403 FORBIDDEN)
+  ok  so the file goes in pieces, as before
+every visitor check passed
+```
+
+`cluster_e2e.py` passes unchanged on the same cluster (its pieces check sends in pieces on
+purpose), and `cluster-browser-test.cjs` adds three checks: the widget follows its events and
+presence and the customer's typing reaches the console through presence; "Sam is typing" reaches
+the widget through the presence Sam addressed to that customer; a 400 KB file from the widget goes
+as one byte body through the link Settings made (with `maxBodyBytes`).
+
+The fallbacks, for a cluster below 1.0.3 or a link or release without the opt-ins:
+
+| Refused | What the desk does |
+| --- | --- |
+| The widget's `/events` (`409 FEATURE_NOT_ACTIVE`, `403 VISITOR_ONLY` on rc.47) | Polls as before (2 s open, 15 s unread). The desk's `Audience::Visitors` emit is a soft error it ignores. |
+| The widget's presence | Typing goes through `typing(id)` as before; an agent's typing reaches it through `myConversation`'s `agentTyping`. |
+| `to` on an agent's presence (`409` below 1.0.3; an rc.47 node ignores it) | The console addresses no one and keeps calling `typing` until it sees the customer's own presence entry. |
+| `maxBodyBytes` on a new link (`409` below 1.0.3, `400` on rc.47) | The console makes the link without it. |
+| The widget's byte body (`403`, `409`, `413`, `404`) | The file goes in pieces (`beginUpload`, `uploadPart`). |
+
+The devserver models a node before 1.0.3 for visitors (it refuses their events and presence), so
+`scripts/browser-test.cjs` checks the widget on its polling fallback; its harness does take a
+visitor's byte body.
 
 ## 2. The console and the widget in a browser
 

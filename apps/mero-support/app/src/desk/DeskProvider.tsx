@@ -7,16 +7,23 @@
  * redraws when a customer writes; Settings and forms keep what is being typed.
  *
  * Presence (which conversation each agent has open, and whether they are writing a reply or a
- * note) is the node's presence channel, kept in memory and never in the desk's log. Customers
- * cannot read presence, so a reply's "is typing" still goes through the desk (`typing`).
+ * note) is the node's presence channel, kept in memory and never in the desk's log. From core
+ * 1.0.3 the customer takes part too
+ * (https://calimero-network.github.io/core/protocol/presence/#visitors): an agent writing a
+ * reply addresses their entry `to` the customer's visitor key, so the widget shows them typing,
+ * and the widget's own entry (`visitor:<key>`) says when the customer types. A node before
+ * cluster version 1.0.3 refuses `to` (`409 FEATURE_NOT_ACTIVE`): the console then publishes
+ * without it, and a reply's "is typing" goes through the desk (`typing`), as before.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useToast } from '@calimero-network/mero-design';
 
 import { presenceValue } from '../shared/util';
+import { unsupported } from '../shared/live';
 import type { AgentBackend, PresenceEntry } from '../shared/backend';
 import { short } from './format';
 import type { Counts, DeskSettings, Here, Inbox, Typing } from './types';
+import type { VisitorHere } from '../shared/live';
 
 export interface HereEntry extends Here {
   at: number;
@@ -43,8 +50,20 @@ export interface DeskValue {
   /** Other agents' presence: account -> what they have open. */
   here: Map<string, HereEntry>;
   othersOn: (conv: string | null) => [string, HereEntry][];
-  /** Says which conversation this console has open, and whether its agent is writing. */
-  publishHere: (conv: string | null, writing?: Here['writing']) => void;
+  /**
+   * Says which conversation this console has open, and whether its agent is writing; `customer`
+   * (a visitor key) also shows a reply being written to that customer.
+   */
+  publishHere: (conv: string | null, writing?: Here['writing'], customer?: string) => void;
+  /** Whether this cluster takes presence addressed to a customer (`to`); unknown until tried. */
+  addressesCustomers: boolean | undefined;
+  /** Whether the customer (`requester`, a visitor key) is typing in `conv`, through presence. */
+  customerTyping: (conv: string, requester: string) => boolean;
+  /**
+   * Whether the customer's widget is on presence now (core 1.0.3): it then also hears the
+   * entries addressed to it, so a reply being written needs no `typing` call.
+   */
+  customerHere: (requester: string) => boolean;
   /** Who is typing in each conversation (from views and Typing events): conv -> name -> until. */
   typing: Map<string, Map<string, number>>;
   setTyping: (conv: string, list: Typing[]) => void;
@@ -57,6 +76,11 @@ export interface DeskValue {
 }
 
 const DeskContext = createContext<DeskValue | null>(null);
+
+/** How the node names a public link visitor's presence entry: `visitor:<key>`. */
+const VISITOR = 'visitor:';
+/** A visitor's key: 64 lowercase hex (an agent-made ticket's requester is `agent:<account>`). */
+const VISITOR_KEY = /^[0-9a-f]{64}$/;
 
 export function useDesk(): DeskValue {
   const v = useContext(DeskContext);
@@ -129,6 +153,9 @@ export function DeskProvider({
   const [version, setVersion] = useState(0);
   const [live, setLive] = useState(false);
   const [here, setHere] = useState<Map<string, HereEntry>>(new Map());
+  // Customers' presence (core 1.0.3): visitor key -> what their widget says.
+  const [customers, setCustomers] = useState<Map<string, VisitorHere & { at: number }>>(new Map());
+  const [addressesCustomers, setAddressesCustomers] = useState<boolean | undefined>(undefined);
   const [typing, setTypingMap] = useState<Map<string, Map<string, number>>>(new Map());
   const [typingPing, setTypingPing] = useState(0);
   const current = useRef<string | null>(null);
@@ -244,15 +271,29 @@ export function DeskProvider({
     if (!settings) return;
     const me = settings.me;
     setHere(new Map());
+    setCustomers(new Map());
     const stop = be.presence.stream((kind, data) => {
-      const list = (kind === 'snapshot' ? data : [data]) as PresenceEntry[];
+      const list = ((kind === 'snapshot' ? data : [data]) as PresenceEntry[]) || [];
+      // A customer's widget publishes as `visitor:<key>` (core 1.0.3); everyone else is an agent.
+      const isVisitor = (e: PresenceEntry) => e.account.startsWith(VISITOR);
       setHere((prev) => {
         const next = kind === 'snapshot' ? new Map<string, HereEntry>() : new Map(prev);
-        for (const e of list || []) {
-          if (!e || e.account === me) continue;
+        for (const e of list) {
+          if (!e || e.account === me || isVisitor(e)) continue;
           const v = presenceValue(e.state) as Here | null;
           if (v) next.set(e.account, { ...v, at: Date.now() });
           else next.delete(e.account);
+        }
+        return next;
+      });
+      setCustomers((prev) => {
+        const next = kind === 'snapshot' ? new Map<string, VisitorHere & { at: number }>() : new Map(prev);
+        for (const e of list) {
+          if (!e || !isVisitor(e)) continue;
+          const key = e.account.slice(VISITOR.length);
+          const v = presenceValue(e.state) as VisitorHere | null;
+          if (v) next.set(key, { ...v, at: Date.now() });
+          else next.delete(key);
         }
         return next;
       });
@@ -285,24 +326,53 @@ export function DeskProvider({
 
   // What this console publishes. The node drops an entry not refreshed for 7 s; a writing flag
   // lapses after 6 s of quiet.
-  const mine = useRef<Here | null>(null);
+  // `to` rides with the state: a heartbeat repeats both, as the node expects.
+  const mine = useRef<(Here & { to: string[] }) | null>(null);
   const lastKey = useRef(0);
+  const canAddress = useRef<boolean | undefined>(undefined);
   const publishHere = useCallback(
-    (conv: string | null, writing: Here['writing'] = null) => {
+    (conv: string | null, writing: Here['writing'] = null, customer?: string) => {
       if (!be.desk) return;
       if (writing) lastKey.current = Date.now();
-      const next: Here = { conv: conv ? String(conv) : null, writing };
-      if (mine.current && mine.current.conv === next.conv && mine.current.writing === next.writing) return;
+      // Only a reply is shown to the customer, never a note; and only to a visitor's key.
+      const to = writing === 'reply' && customer && VISITOR_KEY.test(customer) && canAddress.current !== false ? [customer] : [];
+      const next = { conv: conv ? String(conv) : null, writing, to };
+      const m = mine.current;
+      if (m && m.conv === next.conv && m.writing === next.writing && m.to.join() === to.join()) return;
       mine.current = next;
-      be.presence.publish(next.conv ? next : null).catch(() => {});
+      // The customer sees the agent's name, never their account.
+      const state = (n: typeof next) => (n.conv ? { conv: n.conv, writing: n.writing, ...(n.to.length ? { name: nameRef.current } : {}) } : null);
+      be.presence.publish(state(next), false, to).then(
+        () => {
+          if (to.length && canAddress.current !== true) {
+            canAddress.current = true;
+            setAddressesCustomers(true);
+          }
+        },
+        (e: unknown) => {
+          if (!to.length || !unsupported(e)) return;
+          // A cluster before 1.0.3: the same state, addressed to no one.
+          canAddress.current = false;
+          setAddressesCustomers(false);
+          if (mine.current === next) {
+            next.to = [];
+            be.presence.publish(state(next)).catch(() => {});
+          }
+        },
+      );
     },
     [be],
   );
+  const nameRef = useRef('Support');
   useEffect(() => {
     const t = setInterval(() => {
       const m = mine.current;
       if (m?.writing && Date.now() - lastKey.current > 6000) publishHere(m.conv, null);
-      if (mine.current?.conv) be.presence.publish(mine.current, true).catch(() => {});
+      const h = mine.current;
+      if (h?.conv) {
+        const state = { conv: h.conv, writing: h.writing, ...(h.to.length ? { name: nameRef.current } : {}) };
+        be.presence.publish(state, true, h.to).catch(() => {});
+      }
     }, 3000);
     return () => {
       clearInterval(t);
@@ -311,6 +381,17 @@ export function DeskProvider({
       mine.current = null;
     };
   }, [be, publishHere]);
+
+  // A customer's typing lasts while their entry says so and was heard in the last 7 s.
+  const customerTyping = useCallback(
+    (conv: string, requester: string) => {
+      const v = customers.get(requester);
+      return Boolean(v && v.typing && String(v.conv) === String(conv) && Date.now() - v.at < 7000);
+    },
+    [customers],
+  );
+
+  const customerHere = useCallback((requester: string) => customers.has(requester), [customers]);
 
   const othersOn = useCallback(
     (conv: string | null) => (conv ? [...here].filter(([, v]) => String(v.conv) === String(conv)) : []),
@@ -339,6 +420,9 @@ export function DeskProvider({
     [settings, orgNames, memberNames],
   );
 
+  // What customers call this agent: the desk's name for them, as in its replies, else "Support".
+  nameRef.current = (settings && settings.names[settings.me]) || 'Support';
+
   const available = Boolean(settings && settings.available.includes(settings.me));
   const setAvailable = useCallback(
     async (on: boolean) => {
@@ -365,6 +449,9 @@ export function DeskProvider({
       here,
       othersOn,
       publishHere,
+      addressesCustomers,
+      customerTyping,
+      customerHere,
       typing,
       setTyping,
       setCurrent,
@@ -372,7 +459,7 @@ export function DeskProvider({
       available,
       setAvailable,
     }),
-    [be, deskName, settings, settingsError, reloadSettings, nameOf, hasName, counts, version, refresh, live, here, othersOn, publishHere, typing, setTyping, setCurrent, typingPing, available, setAvailable],
+    [be, deskName, settings, settingsError, reloadSettings, nameOf, hasName, counts, version, refresh, live, here, othersOn, publishHere, addressesCustomers, customerTyping, customerHere, typing, setTyping, setCurrent, typingPing, available, setAvailable],
   );
   return <DeskContext.Provider value={value}>{children}</DeskContext.Provider>;
 }

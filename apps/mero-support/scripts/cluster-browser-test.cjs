@@ -206,14 +206,29 @@ async function installPackage({ cdp, authenticatorId }) {
   await fr.type('#text', 'Also', { delay: 30 });
   await con.locator('[data-testid="typing"]:has-text("typing")').waitFor({ timeout: 30000 });
   ok('the agent sees the customer typing');
+  // Core 1.0.3: the widget follows the desk's events and presence instead of polling, and its
+  // typing reached the console through presence, not the desk's log.
+  await fr.waitForFunction(() => document.body.dataset.events === 'live' && document.body.dataset.presence === 'live', null, { timeout: 30000 });
+  await con.locator('[data-testid="typing"][data-customer-presence="1"]').waitFor({ timeout: 30000 });
+  ok('the widget follows its events and presence (visitors, core 1.0.3); the customer typed through presence');
   await fr.fill('#text', '');
   await con.locator('#reply').type('Open the app, choose Restore and pick the date.', { delay: 10 });
   await fr.waitForFunction(() => { const t = document.querySelector('#typing'); return t && !t.hidden && t.textContent.includes('Sam'); }, null, { timeout: 30000 });
   ok('the customer sees "Sam is typing"');
+  if ((await fr.getAttribute('#typing', 'data-via')) !== 'presence') throw new Error('the agent\'s typing did not come through presence');
+  ok('through the presence Sam addressed to that customer');
   await con.getByTestId('send-pending').click();
   await fr.waitForSelector('.m.agent', { timeout: 30000 });
   if (!(await fr.textContent('.msgs')).includes('choose Restore')) throw new Error('the reply did not reach the widget');
   ok('the agent replies; the widget gets it');
+  // A file over the inline limit goes as one byte body: Settings made the link with maxBodyBytes.
+  const log = Buffer.alloc(400 * 1024, 'restore log line\n');
+  await fr.setInputFiles('#file', { name: 'restore.log', mimeType: 'text/plain', buffer: log });
+  await fr.click('#send button');
+  await fr.waitForSelector('.att:has-text("restore.log")', { timeout: 60000 });
+  if ((await fr.evaluate(() => document.body.dataset.upload)) !== 'body') throw new Error('the file did not go as a byte body');
+  await con.locator('text=restore.log').first().waitFor({ timeout: 30000 });
+  ok('the customer sends a 400 KB file as one byte body; it reaches the console live');
   await site.screenshot({ path: `${SHOTS}/c3_widget_reply.png` });
 
   // ---- a second agent, invited from the console
