@@ -60,6 +60,7 @@ import {
   listAppInfos,
   orgModeOf,
   orgWideAccess,
+  orgsWithApp,
   removeFromApp,
   removeFromAppTeam,
   removeFromPrivateTeam,
@@ -90,6 +91,8 @@ export interface Namespace {
   role?: string;
   /** How many members the org has, when it could be read. */
   memberCount?: number;
+  /** Docs was added to it and holds nothing there yet: an owner or admin makes its registry by opening it. */
+  empty?: true;
 }
 
 export type OrgRole = 'owner' | 'admin' | 'member' | 'guest';
@@ -314,25 +317,29 @@ export class OrgAdmin {
     return listAppInfos(this.client, filter);
   }
 
-  /** Every workspace this account is in: an org holding an instance of this app. */
+  /**
+   * Every workspace this account is in: an org holding an instance of this
+   * app, or one Docs was added to (from Hyperfeed, say) and holds nothing in yet.
+   */
   listNamespaces(fresh = false): Promise<Namespace[]> {
     if (fresh || !this.orgList) {
       this.orgList = (async () => {
-        const [me, apps] = await Promise.all([this.client.auth.me(), this.instances()]);
-        const withApp = new Set(apps.map((a) => a.org).filter((o): o is string => !!o));
-        const orgs = (record(me).orgs ?? []) as Array<{ orgId: string; name?: string; role?: string }>;
+        const [orgs, apps] = await Promise.all([
+          orgsWithApp(this.client, this.source, { marked: true }),
+          this.instances(),
+        ]);
+        const inUse = new Set(apps.map((a) => a.org));
         const rows = await Promise.all(
-          orgs
-            .filter((o) => withApp.has(o.orgId))
-            .map(async (o) => {
-              const view = await this.org(o.orgId).catch(() => null);
-              return {
-                namespaceId: o.orgId,
-                name: o.name ?? view?.name,
-                role: o.role,
-                ...(view ? { memberCount: this.people(view).length } : {}),
-              };
-            }),
+          orgs.map(async (o): Promise<Namespace> => {
+            const view = await this.org(o.orgId).catch(() => null);
+            return {
+              namespaceId: o.orgId,
+              name: o.name || view?.name,
+              role: o.role,
+              ...(view ? { memberCount: this.people(view).length } : {}),
+              ...(inUse.has(o.orgId) ? {} : { empty: true }),
+            };
+          }),
         );
         return rows
           .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '') || a.namespaceId.localeCompare(b.namespaceId));
