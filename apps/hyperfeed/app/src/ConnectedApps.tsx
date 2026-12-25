@@ -1,3 +1,4 @@
+import { SignInOnce } from "./SignInOnce";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CONNECT_HASH,
@@ -255,6 +256,7 @@ export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
   const [busy, setBusy] = useState(false);
   return (
     <div className="controls">
+      <SignInOnce />
       <AddApps apps={apps} />
       <section className="panel wide" aria-labelledby="h-connected">
         <h2 id="h-connected">Connected apps</h2>

@@ -324,6 +324,37 @@ describe("SessionStore", () => {
     expect(storage.writes).toBe(2);
   });
 
+  it("keeps the stored copy current, and takes another tab's session rather than swap a used token", async () => {
+    const storage = new MemoryStorage();
+    const store = new SessionStore("kv-store", LOCAL, storage);
+    const soon = Math.floor(Date.now() / 1000) + 600;
+    let swaps = 0;
+    const tab = () => {
+      const client = {
+        session: undefined as typeof SESSION | undefined,
+        transport: {
+          useSession: (s: typeof SESSION) => void (client.session = s),
+          refresh: async () => {
+            const next = { ...SESSION, refreshToken: `swap-${++swaps}`, expiresAt: soon + swaps };
+            client.transport.useSession(next);
+            return next;
+          },
+        },
+      };
+      new SessionStore("kv-store", LOCAL, storage).keep(client);
+      return client;
+    };
+    const [a, b] = [tab(), tab()];
+    a.transport.useSession({ ...SESSION, expiresAt: 1 });
+    b.transport.useSession({ ...SESSION, expiresAt: 1 });
+    await Promise.all([a.transport.refresh(), a.transport.refresh()]);
+    expect(swaps).toBe(1);
+    expect(store.load()?.refreshToken).toBe("swap-1");
+    await b.transport.refresh();
+    expect(swaps).toBe(1);
+    expect(b.session?.refreshToken).toBe("swap-1");
+  });
+
   it("restores a stored session onto the client", () => {
     const storage = new MemoryStorage();
     const store = new SessionStore("kv-store", LOCAL, storage);

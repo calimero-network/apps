@@ -249,10 +249,13 @@ export function startCalimero(): Promise<void> {
       set({ knownAccount: knownAccountHere(target) });
       if (made) {
         sessions.sync(client);
+        sessions.keep(client);
         if (made.joined) noteJoined(made.joined.org, "");
         set({ status: "signed-in", accountId: made.accountId, message: null });
         return;
       }
+      // The native app's session is its own, never stored here.
+      if (!pendingNativeSignIn()) sessions.keep(client);
       // A native sign-in starts fresh: the app gets a session of its own.
       if (!pendingNativeSignIn() && sessions.restore(client) && client.session) {
         set({ status: "signed-in", accountId: client.session.accountId, message: null });
@@ -517,6 +520,8 @@ export interface CalimeroState {
   session: Session | null;
   /** The cluster, once connected. */
   target: Target | null;
+  /** The client while signed out: the front door asks Hyperfeed to open the app with it. */
+  signedOutClient: CalimeroClient | null;
 }
 
 const meroHandle = { events: connectEvents };
@@ -548,5 +553,6 @@ export function useCalimero(): CalimeroState {
         ? { status: "signed-in", client, target, accountId: s.accountId }
         : null,
     target,
+    signedOutClient: s.status === "signed-out" ? client : null,
   };
 }

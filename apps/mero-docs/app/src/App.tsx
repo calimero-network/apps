@@ -100,6 +100,7 @@ function FrontDoor({ signingIn, onSignIn }: { signingIn: boolean; onSignIn: () =
       package={PACKAGE_NAME}
       status={session.status}
       target={session.status === 'signed-out' ? session.target : null}
+      client={session.status === 'signed-out' ? session.client : null}
       signingIn={signingIn}
       onSignIn={onSignIn}
       env={import.meta.env}

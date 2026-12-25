@@ -93,6 +93,7 @@ function Screen({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => voi
           package={APP_PACKAGE}
           status={api.session.status}
           target={api.session.status === "signed-out" ? api.session.target : null}
+          client={api.session.status === "signed-out" ? api.session.client : null}
           signingIn={signingIn}
           onSignIn={() => setSigningIn(true)}
           at={`${path}${window.location.search}${window.location.hash}`}

@@ -135,3 +135,4 @@ export {
   type FeedConnectProps,
   type FeedSettingProps,
 } from "./FeedConnect";
+export { openAsked, stopOpening } from "./openApps";

@@ -102,7 +102,7 @@ export function SignedOut() {
   const [loginOpen, setLoginOpen] = useState(() => pendingNativeSignIn() !== null || signInAsked());
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   const [connectingFeed, notNow] = useFeedConnectPending();
-  const { isAuthenticated, status, target } = useCalimero();
+  const { isAuthenticated, status, target, signedOutClient } = useCalimero();
   if (!isAuthenticated && !deferred && pendingInvite() !== null) {
     return (
       <InvitationPage
@@ -128,6 +128,7 @@ export function SignedOut() {
         package={APP_PACKAGE}
         status={status}
         target={target}
+        client={signedOutClient}
         signingIn={loginOpen}
         at="/"
         env={import.meta.env}

@@ -19,6 +19,7 @@ import {
   CalimeroError,
   NotFound,
   withoutAccountPageReturn,
+  type AccountPageRequest,
   type AccountPageReturn,
   type CalimeroClient,
 } from "@calimero-network/mero-js";
@@ -61,7 +62,7 @@ export interface AccountPageAsk {
   nameInOrg: boolean;
 }
 
-interface Redirected extends AccountPageAsk {
+export interface Redirected extends AccountPageAsk {
   requestId: string;
   /** The app's own fragment, put back on return (the node takes none in `returnTo`). */
   hash: string;
@@ -89,6 +90,11 @@ function readAsk(storage: KeyValueStorage | null): Redirected | null {
   } catch {
     return null;
   }
+}
+
+/** Remember what this tab asked for, before it leaves with the request. */
+export function keepAccountPageAsk(ask: Redirected): void {
+  sessionStore()?.setItem(ACCOUNT_PAGE_ASK_KEY, JSON.stringify(ask));
 }
 
 /** The return this tab's own redirect came back with, until {@link resumeAccountPage} takes it. */
@@ -192,7 +198,11 @@ function sessionOf(back: AccountPageReturn | null): { accountId: string } {
  */
 export async function signUpOnNode(
   client: AccountPageClient,
-  options: AccountPageAsk & { package: string; signal?: AbortSignal },
+  options: AccountPageAsk & {
+    package: string;
+    opens?: readonly string[];
+    signal?: AbortSignal;
+  },
   win: Window = window,
 ): Promise<{ accountId: string } | null> {
   if (!client.openAccountPage || !client.finishAccountPage) {
@@ -209,25 +219,40 @@ export async function signUpOnNode(
     let url = "";
     let requestId: string;
     try {
-      ({ requestId } = await client.openAccountPage(
-        {
-          package: pkg,
-          returnTo: `${origin}${pathname}${search}`,
-          mode: "signUp",
-          ...(name ? { name } : {}),
-          ...(invite ? { invite } : {}),
-          ...(deployment ? { deployment } : {}),
-        },
-        { navigate: (to) => void (url = to) },
-      ));
+      const ask: AccountPageRequest = {
+        package: pkg,
+        returnTo: `${origin}${pathname}${search}`,
+        mode: "signUp",
+        ...(name ? { name } : {}),
+        ...(invite ? { invite } : {}),
+        ...(deployment ? { deployment } : {}),
+      };
+      const openPage = client.openAccountPage.bind(client);
+      const send = (request: AccountPageRequest) => openPage(request, { navigate: (to) => void (url = to) });
+      const { opens = [] } = options;
+      // A node that takes no `opens` makes the account without: each app then asks for the passkey itself.
+      const made = opens.length
+        ? await send({ ...ask, opens } as AccountPageRequest).catch((e: unknown) => {
+            if (e instanceof CalimeroError && ["BAD_REQUEST", "FEATURE_NOT_ACTIVE"].includes(e.code)) return send(ask);
+            throw e;
+          })
+        : await send(ask);
+      requestId = made.requestId;
     } catch (e) {
       if (hasNoAccountPage(e)) return null;
       throw e;
     }
     if (signal?.aborted) throw new SignUpCancelled();
     if (!popup) {
-      const ask: Redirected = { requestId, hash, invite, join, name, nameInOrg };
-      sessionStore()?.setItem(ACCOUNT_PAGE_ASK_KEY, JSON.stringify(ask));
+      const ask: Redirected = {
+        requestId,
+        hash,
+        invite,
+        join,
+        name,
+        nameInOrg,
+      };
+      keepAccountPageAsk(ask);
       win.location.assign(url);
       return await leaving(win);
     }

@@ -62,6 +62,19 @@ describe("an app opened signed out", () => {
     expect(asked(go.mock.calls[0]![0] as string).get("open")).toBe(PKG);
   });
 
+  it("brings a request of its own, for Hyperfeed to open it with no second prompt", async () => {
+    window.history.replaceState(null, "", "/1.2.3/app/deals/42?tab=notes");
+    const openAccountPage = vi.fn(async () => ({ requestId: "1.a" }));
+    const target = { kind: "cloud", cluster: "c" } as unknown as Target;
+    const { go } = open({ target, client: { openAccountPage } as unknown as HyperfeedDoorProps["client"] });
+    await vi.waitFor(() => expect(go).toHaveBeenCalledTimes(1));
+    expect(asked(go.mock.calls[0]![0] as string).get("request")).toBe("1.a");
+    expect(openAccountPage).toHaveBeenCalledWith(
+      { package: PKG, returnTo: `${window.location.origin}/1.2.3/app/deals/42?tab=notes`, mode: "signIn" },
+      expect.anything(),
+    );
+  });
+
   it("does not leave when they close the sign-in they opened", () => {
     const { go, again } = open({ signingIn: true });
     again({ signingIn: false });

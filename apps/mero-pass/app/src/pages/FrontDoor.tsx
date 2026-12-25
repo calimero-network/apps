@@ -8,7 +8,7 @@ import { PACKAGE } from '../lib/meroPass';
 
 /** Signed out: Hyperfeed's front door, or the passkey sign-in where they came to sign in here. */
 export default function FrontDoor() {
-  const { status, target } = useCalimero();
+  const { status, target, client } = useCalimero();
   const from = (useLocation().state as { from?: string } | null)?.from;
   const [signingIn, setSigningIn] = useState(signInAsked);
   return (
@@ -18,6 +18,7 @@ export default function FrontDoor() {
         package={PACKAGE}
         status={status}
         target={target}
+        client={client}
         signingIn={signingIn}
         onSignIn={() => setSigningIn(true)}
         at={from}

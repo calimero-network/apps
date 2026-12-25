@@ -64,6 +64,7 @@ function FrontDoor() {
         package={APP_PACKAGE}
         status={api.session.status}
         target={api.session.status === "signed-out" ? api.session.target : null}
+        client={api.session.status === "signed-out" ? api.session.client : null}
         signingIn={signingIn}
         onSignIn={() => setSigningIn(true)}
         at={from}

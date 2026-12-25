@@ -18,6 +18,7 @@ export default function ConnectGate() {
       package={PACKAGE_NAME}
       status={session.status}
       target={session.status === 'signed-out' ? session.target : null}
+      client={session.status === 'signed-out' ? session.client : null}
       signingIn={signInOpen}
       onSignIn={login}
       env={import.meta.env}

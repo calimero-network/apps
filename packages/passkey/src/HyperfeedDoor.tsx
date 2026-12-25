@@ -12,6 +12,8 @@ import { appOrigins, devOrigins, FEED_PACKAGE, sessionStore, type Target } from 
 
 import { signInAsked } from "./askSignIn";
 import { pendingNativeSignIn } from "./native";
+import type { AccountPageClient } from "./accountPage";
+import { askToBeOpened } from "./openApps";
 import type { Session } from "./session";
 
 const LEFT = "calimero-passkey:signed-out";
@@ -37,10 +39,25 @@ function takeSignedOut(): boolean {
 }
 
 /** Hyperfeed's page beside this one, asked to open `pkg` at `at` once signed in; `null` where this page has none beside it. */
-export function hyperfeedDoor(target: Target, pkg: string, at: string | null, env?: object, href = window.location.href): string | null {
+export function hyperfeedDoor(
+  target: Target,
+  pkg: string,
+  at: string | null,
+  env?: object,
+  href = window.location.href,
+  request?: string | null,
+): string | null {
   const origin = appOrigins(FEED_PACKAGE, href, target, dev(env))[0];
   if (!origin) return null;
-  return at === null ? `${origin}/` : `${origin}/#${new URLSearchParams({ open: pkg, at: at.replace(RELEASE, "") })}`;
+  return at === null
+    ? `${origin}/`
+    : `${origin}/#${new URLSearchParams({ open: pkg, at: at.replace(RELEASE, ""), ...(request ? { request } : {}) })}`;
+}
+
+/** `at` on this page's own release: where Hyperfeed sends a session back to. */
+function pageAt(at: string): URL {
+  const { pathname, origin } = window.location;
+  return new URL(`${RELEASE.exec(pathname)?.[0] ?? ""}${at.replace(RELEASE, "")}`, origin);
 }
 
 export interface HyperfeedDoorProps {
@@ -52,6 +69,8 @@ export interface HyperfeedDoorProps {
   status: Session["status"];
   /** The cluster, once connected; `null` where there is none. */
   target: Target | null;
+  /** The signed-out client: with it, Hyperfeed opens the app with no second prompt ({@link askToBeOpened}). */
+  client?: AccountPageClient | null;
   /** The person is signing in here: the tab stays. */
   signingIn?: boolean;
   onSignIn: () => void;
@@ -65,22 +84,36 @@ export interface HyperfeedDoorProps {
 
 const leave = (url: string) => window.location.replace(url);
 
-export function HyperfeedDoor({ name, package: pkg, status, target, signingIn = false, onSignIn, at, env, go = leave }: HyperfeedDoorProps) {
+export function HyperfeedDoor({
+  name,
+  package: pkg,
+  status,
+  target,
+  client = null,
+  signingIn = false,
+  onSignIn,
+  at,
+  env,
+  go = leave,
+}: HyperfeedDoorProps) {
   const titleId = useId();
   // Sent here to sign in, by Hyperfeed or a phone app: this page is where they do it.
   const [stay, setStay] = useState(() => signingIn || signInAsked() || pendingNativeSignIn() !== null);
   if (signingIn && !stay) setStay(true);
-  const url = (own = false) => {
-    const back = at ?? `${window.location.pathname}${window.location.search}`;
-    return target && hyperfeedDoor(target, pkg, own ? null : back, env);
-  };
+  const back = at ?? `${window.location.pathname}${window.location.search}`;
+  const url = (own = false, request?: string | null) => target && hyperfeedDoor(target, pkg, own ? null : back, env, undefined, request);
   const going = !stay && status === "signed-out" && Boolean(url());
   const gone = useRef(false);
   useEffect(() => {
     if (!going || gone.current) return;
     gone.current = true;
-    go(url(takeSignedOut())!);
+    void open(takeSignedOut());
   });
+  /** To Hyperfeed: with a request of this app's own to be opened, unless they signed out here. */
+  async function open(own: boolean): Promise<void> {
+    const request = own || !client || target?.kind !== "cloud" ? null : await askToBeOpened(client, pkg, pageAt(back));
+    go(url(own, request)!);
+  }
   if (going || status === "connecting" || status === "signed-in") return null;
   const door = url();
   return (
@@ -97,7 +130,7 @@ export function HyperfeedDoor({ name, package: pkg, status, target, signingIn = 
             Sign in
           </button>
           {door && (
-            <button type="button" className="cp-consent__primary" onClick={() => go(door)}>
+            <button type="button" className="cp-consent__primary" onClick={() => void open(false)}>
               Continue with Hyperfeed
             </button>
           )}
