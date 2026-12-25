@@ -579,6 +579,7 @@ const BRANDED = new Set([
   'mero-issue-tracker',
   'mero-sheets',
   'mero-sign',
+  'mero-support',
 ]);
 
 /**

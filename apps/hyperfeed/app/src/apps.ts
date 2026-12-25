@@ -67,6 +67,7 @@ const ICONS: Record<string, string> = {
   standup: "standup",
   pixart: "pixart",
   models: "models",
+  support: "support",
 };
 
 const iconFor = (key: string): string | undefined => (ICONS[key] ? `${nodeBasename()}app-icons/${ICONS[key]}.png` : undefined);

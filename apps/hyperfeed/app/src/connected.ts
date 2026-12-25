@@ -182,7 +182,11 @@ export async function approveInWindow(
   const returnTo = new URL(nodeBasename(), window.location.origin).toString();
   const started = await client.openConsentPage(
     // mero-js's types trail the kinds the node takes.
-    { ...request, returnTo } as unknown as ConsentRequest,
+    {
+      kind: request.kind as ConsentRequest["kind"],
+      subject: request.subject as ConsentRequest["subject"],
+      returnTo,
+    } as ConsentRequest,
     {
       // Your click on Continue is what lets the window open.
       confirm: async (s) => (went = await confirmConsentHandoff({ code: s.code ?? "", appName: "Hyperfeed", action })),

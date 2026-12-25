@@ -1,0 +1,561 @@
+/**
+ * Settings: your name, the widget and how it goes on a website (public link, embed code, files
+ * for customers), business hours, first-response targets, identity verification and saved
+ * replies. Admins change the desk's; every agent changes their own name.
+ */
+import React, { useEffect, useMemo, useState } from 'react';
+import styled from 'styled-components';
+import { useLocation } from 'react-router-dom';
+import { useToast } from '@calimero-network/mero-design';
+
+import { tokens as t } from '../../theme';
+import { useDesk } from '../../desk/DeskProvider';
+import { DAYS, OFFSETS, hhmm, minutesOf, offsetLabel } from '../../desk/format';
+import { embedCode, widgetLoaderUrl, widgetUnframeable } from '../../desk/embed';
+import type { DeskSettings, Hours, Sla, WidgetConfig } from '../../desk/types';
+import type { Egress } from '../../shared/backend';
+import { IconChat, IconCheck, IconX } from '../../components/icons';
+import { Button, Input, Label, Page, Panel, Select, copyText } from '../../components/ui';
+import { Intro } from './KnowledgePage';
+
+const SECTIONS = [
+  ['you', 'You'],
+  ['widget', 'Widget'],
+  ['embed', 'Website'],
+  ['files', 'Files'],
+  ['hours', 'Business hours'],
+  ['sla', 'Targets'],
+  ['identity', 'Identity'],
+  ['replies', 'Saved replies'],
+] as const;
+
+
+export default function SettingsPage(): React.ReactElement {
+  const { settings, reloadSettings, nameOf } = useDesk();
+  const toast = useToast();
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    void reloadSettings();
+  }, [reloadSettings]);
+  useEffect(() => {
+    if (!hash || !settings) return;
+    document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [hash, settings]);
+
+  if (!settings) return <Page />;
+  const act = async (p: Promise<unknown>) => {
+    try {
+      await p;
+      toast.show({ variant: 'success', description: 'Saved' });
+      await reloadSettings();
+    } catch (e) {
+      toast.show({ variant: 'error', description: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  const dis = !settings.admin;
+
+  return (
+    <Page>
+      <Intro>
+        <div>
+          <h1>Settings</h1>
+          <p>
+            {settings.admin
+              ? 'How the desk looks to customers, when it is open, and how fast you answer.'
+              : `Only the organization's admins change the widget, hours, targets and identity verification. You are ${nameOf(settings.me)}.`}
+          </p>
+        </div>
+      </Intro>
+      <Layout>
+        <nav className="toc" aria-label="Settings sections">
+          {SECTIONS.map(([id, label]) => (
+            <a key={id} href={`#${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
+              {label}
+            </a>
+          ))}
+        </nav>
+        <div className="col">
+          <YouSection settings={settings} act={act} />
+          <WidgetSection widget={settings.widget} disabled={dis} act={act} />
+          <EmbedSection disabled={dis} />
+          <FilesSection />
+          <HoursSection hours={settings.hours} disabled={dis} act={act} />
+          <SlaSection sla={settings.sla} disabled={dis} act={act} />
+          <IdentitySection on={settings.identityVerification} disabled={dis} act={act} />
+          <RepliesSection macros={settings.macros} act={act} />
+          <Panel>
+            <h3>Agents taking chats</h3>
+            <p className="help">New chats go round robin to these agents. Each agent switches it with Available in the top bar.</p>
+            {settings.available.length ? (
+              <div className="chips">
+                {settings.available.map((a) => (
+                  <span key={a} className="chip" title={a}>
+                    <span className="dot" /> {nameOf(a)}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="muted">Nobody: new chats wait unassigned, and the widget shows the away message.</p>
+            )}
+          </Panel>
+        </div>
+      </Layout>
+    </Page>
+  );
+
+}
+
+type Act = (p: Promise<unknown>) => Promise<void>;
+
+function YouSection({ settings: s, act: run }: { settings: DeskSettings; act: Act }) {
+  const { be } = useDesk();
+  const [name, setName] = useState(s.names[s.me] || '');
+  return (
+    <Panel as="form" id="you" onSubmit={(e: React.SyntheticEvent) => { e.preventDefault(); void run(be.call('setMyName', { name })); }}>
+      <h3>You</h3>
+      <p className="help">
+        Customers see this name on your replies and when you're typing. Without one they see{' '}
+        {s.me.length > 20 ? '“Support”' : `“${s.me.split(/[@. ]/)[0]}”`}.
+      </p>
+      <div className="inline">
+        <Input name="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="what customers see, e.g. Sam" />
+        <Button type="submit">Save</Button>
+      </div>
+    </Panel>
+  );
+}
+
+function WidgetSection({ widget, disabled, act }: { widget: WidgetConfig; disabled: boolean; act: Act }) {
+  const { be } = useDesk();
+  const [w, setW] = useState(widget);
+  useEffect(() => setW(widget), [widget]);
+  return (
+    <Panel as="form" id="widget" onSubmit={(e: React.SyntheticEvent) => { e.preventDefault(); void act(be.call('setWidget', { config: w })); }}>
+      <h3>Widget</h3>
+      <div className="widget">
+        <div className="fields">
+          <Label>
+            Title
+            <Input name="title" value={w.title} disabled={disabled} onChange={(e) => setW({ ...w, title: e.target.value })} />
+          </Label>
+          <Label>
+            Greeting
+            <Input name="greeting" value={w.greeting} disabled={disabled} onChange={(e) => setW({ ...w, greeting: e.target.value })} />
+          </Label>
+          <Label>
+            Away message
+            <Input name="offlineMessage" value={w.offlineMessage} disabled={disabled} onChange={(e) => setW({ ...w, offlineMessage: e.target.value })} />
+          </Label>
+          <div className="inline">
+            <Label className="color">
+              Color
+              <input type="color" name="color" value={w.color} disabled={disabled} onChange={(e) => setW({ ...w, color: e.target.value })} />
+            </Label>
+            <label className="check">
+              <input type="checkbox" name="requireEmail" checked={w.requireEmail} disabled={disabled} onChange={(e) => setW({ ...w, requireEmail: e.target.checked })} />
+              Ask for an email <span>before a chat starts</span>
+            </label>
+          </div>
+        </div>
+        <div className="preview" aria-label="Widget preview">
+          <div className="win">
+            <div className="wh" style={{ background: w.color }}>
+              <b>{w.title || 'Support'}</b>
+              <span>{w.greeting || 'Hi! How can we help?'}</span>
+            </div>
+            <div className="wb">
+              <div className="bubble">Hi, I can’t find my invoice.</div>
+              <div className="bubble agent" style={{ background: w.color }}>
+                It’s under Billing → Invoices. Want me to send it?
+              </div>
+            </div>
+          </div>
+          <span className="launcher" style={{ background: w.color }}>
+            <IconChat size={18} />
+          </span>
+        </div>
+      </div>
+      <div className="end">
+        <Button $variant="primary" type="submit" disabled={disabled}>
+          Save widget
+        </Button>
+      </div>
+    </Panel>
+  );
+}
+
+function EmbedSection({ disabled }: { disabled: boolean }) {
+  const { be } = useDesk();
+  const toast = useToast();
+  const [code, setCode] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const make = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const token = await be.createPublicLink();
+      setCode(embedCode(widgetLoaderUrl(), be.desk, token));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Panel id="embed">
+      <h3>Put the widget on your website</h3>
+      <p className="help">
+        Visitors reach this desk through a public link: anyone holding it may call the desk's customer methods, nothing
+        else, and each visitor only ever sees their own conversations.
+      </p>
+      {widgetUnframeable() && (
+        <p className="err" data-testid="embed-unframeable">
+          This console is served by the node, whose pages no other website may frame, so a widget loaded from here will not
+          open on your site. Use the embed code from a console on your support host.
+        </p>
+      )}
+      <div className="inline">
+        <Button type="button" $variant={code ? 'ghost' : 'primary'} onClick={() => void make()} disabled={disabled || busy} id="mk">
+          {busy ? 'Creating…' : code ? 'Create another link' : 'Create a public link and embed code'}
+        </Button>
+      </div>
+      {code && (
+        <div className="embed" data-testid="embed">
+          <p className="help">
+            Paste before <code>&lt;/body&gt;</code> on every page (the token is shown once):
+          </p>
+          <pre className="code">{code}</pre>
+          <Button
+            $small
+            type="button"
+            onClick={() => void copyText(code).then((ok) => toast.show({ variant: ok ? 'success' : 'error', description: ok ? 'Copied' : 'Copy refused by the browser' }))}
+          >
+            Copy
+          </Button>
+        </div>
+      )}
+      {error && <p className="err">{error}</p>}
+    </Panel>
+  );
+}
+
+function FilesSection() {
+  const { be } = useDesk();
+  const toast = useToast();
+  const [eg, setEg] = useState<Egress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useMemo(() => () => be.egress().then(setEg).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))), [be]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const status = error
+    ? `Unknown (${error})`
+    : !eg
+      ? '…'
+      : eg.on
+        ? 'On: customers download files'
+        : eg.declared === false
+          ? 'Not declared by this release'
+          : 'Off: customers cannot download files';
+  return (
+    <Panel id="files">
+      <h3>Files for customers</h3>
+      <p className="help">
+        Customers download the files agents attach only while <b>bytes egress</b> is on: the release declares it, and the
+        desk's owner or an admin switches it on with a passkey. It is off on every new desk. Agents always get files.
+      </p>
+      <div className="inline status">
+        <span className={`state${eg?.on ? ' on' : ''}`} data-testid="egress-status">
+          {eg?.on ? <IconCheck /> : <IconX />} {status}
+        </span>
+        <span className="grow" />
+        {be.setEgress && eg?.canChange && eg.declared !== false && (
+          <Button
+            type="button"
+            id="egb"
+            onClick={() =>
+              void be.setEgress!(!eg.on)
+                .then(() => {
+                  toast.show({ variant: 'success', description: 'Saved' });
+                  return load();
+                })
+                .catch((e: unknown) => toast.show({ variant: 'error', description: e instanceof Error ? e.message : String(e) }))
+            }
+          >
+            {eg.on ? 'Turn off' : 'Turn on'}
+          </Button>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+function HoursSection({ hours, disabled, act }: { hours: Hours; disabled: boolean; act: Act }) {
+  const { be } = useDesk();
+  const [enabled, setEnabled] = useState(hours.enabled);
+  const [offset, setOffset] = useState(hours.utcOffsetMinutes);
+  const [days, setDays] = useState(() =>
+    DAYS.map((_, i) => {
+      const x = hours.windows.find((w) => w.day === i);
+      return { on: Boolean(x), open: hhmm(x?.open ?? 540), close: x?.close === 1440 ? '23:59' : hhmm(x?.close ?? 1020) };
+    }),
+  );
+  const browser = -new Date().getTimezoneOffset();
+  const save = (e: React.SyntheticEvent) => {
+    e.preventDefault();
+    const windows = days
+      .map((d, i) => ({ ...d, day: i }))
+      .filter((d) => d.on)
+      .map((d) => ({ day: d.day, open: minutesOf(d.open), close: d.close === '23:59' ? 1440 : minutesOf(d.close) }));
+    void act(be.call('setHours', { hours: { enabled, utcOffsetMinutes: offset, windows } }));
+  };
+  return (
+    <Panel as="form" id="hours" onSubmit={save}>
+      <h3>Business hours</h3>
+      <p className="help">
+        Outside these hours the widget shows the away message and when you're back, even if an agent is marked available.
+        Customers can still write.
+      </p>
+      <div className="inline">
+        <label className="check">
+          <input type="checkbox" checked={enabled} disabled={disabled} onChange={(e) => setEnabled(e.target.checked)} name="enabled" />
+          Use business hours
+        </label>
+        <span className="grow" />
+        <Select value={offset} disabled={disabled} onChange={(e) => setOffset(Number(e.target.value))} aria-label="Time zone" style={{ width: 140 }}>
+          {OFFSETS.map((m) => (
+            <option key={m} value={m}>
+              {offsetLabel(m)}
+            </option>
+          ))}
+        </Select>
+        <span className="muted">your browser: {offsetLabel(browser)}</span>
+      </div>
+      <div className="days">
+        {DAYS.map((d, i) => {
+          const x = days[i]!;
+          const set = (patch: Partial<typeof x>) => setDays(days.map((y, j) => (j === i ? { ...y, ...patch } : y)));
+          return (
+            <div className={`day${x.on ? '' : ' off'}`} key={d}>
+              <label className="check">
+                <input type="checkbox" checked={x.on} disabled={disabled} onChange={(e) => set({ on: e.target.checked })} />
+                {d}
+              </label>
+              <input type="time" value={x.open} disabled={disabled || !x.on} onChange={(e) => set({ open: e.target.value })} aria-label={`${d} opens`} />
+              <span className="muted">–</span>
+              <input type="time" value={x.close} disabled={disabled || !x.on} onChange={(e) => set({ close: e.target.value })} aria-label={`${d} closes`} />
+            </div>
+          );
+        })}
+      </div>
+      <div className="end">
+        <Button $variant="primary" type="submit" disabled={disabled}>
+          Save hours
+        </Button>
+      </div>
+    </Panel>
+  );
+}
+
+function SlaSection({ sla, disabled, act }: { sla: Sla; disabled: boolean; act: Act }) {
+  const { be } = useDesk();
+  const [v, setV] = useState(sla);
+  useEffect(() => setV(sla), [sla]);
+  return (
+    <Panel as="form" id="sla" onSubmit={(e: React.SyntheticEvent) => { e.preventDefault(); void act(be.call('setSla', { sla: v })); }}>
+      <h3>First-response targets</h3>
+      <p className="help">Minutes to the first reply, per priority. The inbox shows when a reply is due and flags breaches; reports count them.</p>
+      <div className="sla">
+        {(['urgent', 'high', 'normal', 'low'] as const).map((p) => (
+          <Label key={p}>
+            {p[0]!.toUpperCase() + p.slice(1)}
+            <Input type="number" min={1} name={p} value={v[p]} disabled={disabled} onChange={(e) => setV({ ...v, [p]: Number(e.target.value) })} />
+          </Label>
+        ))}
+      </div>
+      <div className="end">
+        <Button $variant="primary" type="submit" disabled={disabled}>
+          Save targets
+        </Button>
+      </div>
+    </Panel>
+  );
+}
+
+function IdentitySection({ on, disabled, act }: { on: boolean; disabled: boolean; act: Act }) {
+  const { be } = useDesk();
+  const [secret, setSecret] = useState('');
+  return (
+    <Panel as="form" id="identity" onSubmit={(e: React.SyntheticEvent) => { e.preventDefault(); void act(be.call('setIdentitySecret', { secret })).then(() => setSecret('')); }}>
+      <h3>
+        Identity verification <span className={`badge${on ? ' on' : ''}`}>{on ? 'On' : 'Off'}</span>
+      </h3>
+      <p className="help">
+        Your server signs a signed-in user's id with this secret, <code>HMAC-SHA256(secret, userId)</code>, and the page
+        passes it to <code>MeroSupport.identify({'{ userId, name, email, hash }'})</code>. Agents then see the customer as
+        verified, and their name and email come from you. The secret is write-only: nobody reads it back, and only attested
+        nodes hold it.
+      </p>
+      <div className="inline">
+        <Input name="secret" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="New secret: at least 16 characters; empty turns it off" disabled={disabled} />
+        <Button type="submit" disabled={disabled}>
+          Set
+        </Button>
+      </div>
+    </Panel>
+  );
+}
+
+function RepliesSection({ macros, act }: { macros: Record<string, string>; act: Act }) {
+  const { be } = useDesk();
+  const [name, setName] = useState('');
+  const [text, setText] = useState('');
+  return (
+    <Panel id="replies">
+      <h3>Saved replies</h3>
+      <p className="help">Insert them from the reply box with “Saved replies”.</p>
+      <div className="macros">
+        {Object.entries(macros).map(([k, v]) => (
+          <div className="macro" key={k}>
+            <b>{k}</b>
+            <span>{v}</span>
+            <Button $small $variant="danger" type="button" onClick={() => void act(be.call('setMacro', { name: k, text: '' }))}>
+              Delete
+            </Button>
+          </div>
+        ))}
+        {Object.keys(macros).length === 0 && <p className="muted">None yet.</p>}
+      </div>
+      <form
+        className="inline"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void act(be.call('setMacro', { name, text })).then(() => {
+            setName('');
+            setText('');
+          });
+        }}
+      >
+        <Input name="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" style={{ maxWidth: 180 }} />
+        <Input name="text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Text" />
+        <Button type="submit">Add</Button>
+      </form>
+    </Panel>
+  );
+}
+
+const Layout = styled.div`
+  display: grid;
+  grid-template-columns: 160px minmax(0, 860px);
+  gap: 24px;
+  align-items: start;
+  @media (max-width: 940px) {
+    grid-template-columns: minmax(0, 1fr);
+    .toc { display: none; }
+  }
+  .toc {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    a {
+      font-size: 13px;
+      font-weight: 550;
+      color: ${t.color.text2};
+      padding: 7px 10px;
+      border-radius: 8px;
+      &:hover { background: ${t.color.hover}; color: ${t.color.text}; }
+    }
+  }
+  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .col > * { scroll-margin-top: 12px; }
+  .help code, .embed code { font-family: ${t.font.mono}; font-size: 11.5px; }
+  .muted { color: ${t.color.text3}; font-size: 12.5px; }
+  .err { color: ${t.color.urgent}; font-size: 12.5px; margin-top: 10px; }
+  .inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .inline > input { flex: 1 1 220px; }
+  .grow { flex: 1 1 auto; }
+  .end { display: flex; justify-content: flex-end; margin-top: 14px; }
+  .check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: ${t.color.text}; }
+  .check span { font-weight: 400; color: ${t.color.text3}; font-size: 12.5px; }
+  .widget { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 20px; }
+  @media (max-width: 1100px) { .widget { grid-template-columns: minmax(0, 1fr); } }
+  .fields { display: flex; flex-direction: column; gap: 12px; }
+  .color { flex-direction: row; align-items: center; gap: 10px; }
+  .color input { width: 40px; height: 30px; border: 1px solid ${t.color.borderStrong}; border-radius: 8px; padding: 2px; background: ${t.color.raised}; }
+  .preview { position: relative; padding-bottom: 52px; }
+  .win {
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid ${t.color.border};
+    box-shadow: ${t.shadowFloat};
+    background: ${t.color.panel};
+  }
+  .wh { color: #fff; padding: 14px 14px 16px; display: flex; flex-direction: column; gap: 2px; }
+  .wh b { font-size: 14px; }
+  .wh span { font-size: 12px; opacity: 0.9; }
+  .wb { padding: 12px; display: flex; flex-direction: column; gap: 8px; background: ${t.color.raised2}; }
+  .bubble { font-size: 11.5px; padding: 7px 10px; border-radius: 12px; background: ${t.color.panel}; border: 1px solid ${t.color.border}; max-width: 85%; }
+  .bubble.agent { align-self: flex-end; color: #fff; border-color: transparent; }
+  .launcher {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    color: #fff;
+    display: grid;
+    place-items: center;
+    box-shadow: ${t.shadowFloat};
+  }
+  .code {
+    font-family: ${t.font.mono};
+    font-size: 12px;
+    background: ${t.color.raised2};
+    border: 1px solid ${t.color.border};
+    border-radius: 10px;
+    padding: 12px 14px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin: 6px 0 10px;
+  }
+  .embed { margin-top: 14px; }
+  .status .state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: ${t.color.text2}; }
+  .status .state.on { color: ${t.color.done}; }
+  .days { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+  .day { display: grid; grid-template-columns: 150px 120px 16px 120px; align-items: center; gap: 8px; }
+  .day.off input[type='time'] { opacity: 0.45; }
+  .day input[type='time'] {
+    font: inherit;
+    font-size: 13px;
+    color: ${t.color.text};
+    background: ${t.color.raised};
+    border: 1px solid ${t.color.borderStrong};
+    border-radius: 8px;
+    padding: 6px 8px;
+  }
+  .sla { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 720px) { .sla { grid-template-columns: repeat(2, minmax(0, 1fr)); } .day { grid-template-columns: 120px 1fr 12px 1fr; } }
+  .badge { font-size: 11px; font-weight: 650; padding: 1px 8px; border-radius: 999px; background: ${t.color.raised2}; color: ${t.color.text3}; }
+  .badge.on { background: ${t.color.goodBg}; color: ${t.color.done}; }
+  .macros { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .macro {
+    display: grid;
+    grid-template-columns: 160px minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    padding: 8px 10px;
+    border: 1px solid ${t.color.border};
+    border-radius: 10px;
+    background: ${t.color.raised};
+    font-size: 13px;
+    span { color: ${t.color.text2}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: ${t.color.raised2}; border: 1px solid ${t.color.border}; }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: ${t.color.done}; }
+`;

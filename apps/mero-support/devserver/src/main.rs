@@ -564,6 +564,10 @@ fn content_type(path: &Path) -> &'static str {
         Some("css") => "text/css; charset=utf-8",
         Some("svg") => "image/svg+xml",
         Some("json") => "application/json",
+        Some("webmanifest") => "application/manifest+json",
+        Some("png") => "image/png",
+        Some("ico") => "image/x-icon",
+        Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     }
 }
@@ -763,7 +767,7 @@ fn main() {
     let _site = thread::spawn(move || serve_site(&site, site_dir, secret, desk_origin, embed));
 
     let listener = TcpListener::bind(&cfg.listen).unwrap_or_else(|e| panic!("listen on {}: {e}", cfg.listen));
-    eprintln!("devserver on http://{}  desks: {}  console: http://{}/console/  demo website: http://{}/  (not attested, not sealed: loopback only)", cfg.listen, cfg.repos.join(", "), cfg.listen, cfg.site_listen);
+    eprintln!("devserver on http://{}  desks: {}  console: http://{}/app  demo website: http://{}/  (not attested, not sealed: loopback only)", cfg.listen, cfg.repos.join(", "), cfg.listen, cfg.site_listen);
     for stream in listener.incoming().flatten() {
         let (tx, web) = (tx.clone(), cfg.web.clone());
         let _ = thread::spawn(move || handle(stream, tx, web));
@@ -835,6 +839,19 @@ fn static_file(root: &Path, parts: &[&str]) -> HttpResponse {
     let mut file = root.join(parts.join("/"));
     if file.is_dir() {
         file = file.join("index.html");
+    }
+    // As a node serves a frontend: a built asset asked for below a deep route
+    // (`/app/inbox/assets/x.js`, from the relative base) is the one under `/assets/`, and any
+    // other path without a file extension is a client-side route of the entry page.
+    if !file.is_file() {
+        if let Some(i) = parts.iter().position(|p| *p == "assets").filter(|i| *i > 0) {
+            file = root.join(parts[i..].join("/"));
+        } else if let Some(last) = parts.last().filter(|p| p.contains('.')) {
+            // `./favicon.svg` and `./theme-init.js` of the entry page, asked for below a route.
+            file = root.join(last);
+        } else {
+            file = root.join("index.html");
+        }
     }
     match fs::read(&file) {
         Ok(bytes) => HttpResponse::new(200, content_type(&file), bytes).with_header("Cache-Control", "no-cache"),

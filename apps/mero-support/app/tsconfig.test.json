@@ -3,7 +3,9 @@
   "compilerOptions": {
     "outDir": "./dist-types/test",
     "tsBuildInfoFile": "./dist-types/test.tsbuildinfo",
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client"],
+    "noUncheckedIndexedAccess": false,
+    "verbatimModuleSyntax": false
   },
-  "include": ["src/**/*.test.ts", "src/**/*.ts"]
+  "include": ["src"]
 }
