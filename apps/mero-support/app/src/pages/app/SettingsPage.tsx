@@ -11,7 +11,7 @@ import { useToast } from '@calimero-network/mero-design';
 import { tokens as t } from '../../theme';
 import { useDesk } from '../../desk/DeskProvider';
 import { DAYS, OFFSETS, hhmm, minutesOf, offsetLabel } from '../../desk/format';
-import { embedCode, widgetLoaderUrl } from '../../desk/embed';
+import { embedCode, widgetLoaderUrl, widgetUnframeable } from '../../desk/embed';
 import type { DeskSettings, Hours, Sla, WidgetConfig } from '../../desk/types';
 import type { Egress } from '../../shared/backend';
 import { IconChat, IconCheck, IconX } from '../../components/icons';
@@ -210,6 +210,12 @@ function EmbedSection({ disabled }: { disabled: boolean }) {
         Visitors reach this desk through a public link: anyone holding it may call the desk's customer methods, nothing
         else, and each visitor only ever sees their own conversations.
       </p>
+      {widgetUnframeable() && (
+        <p className="err" data-testid="embed-unframeable">
+          This console is served by the node, whose pages no other website may frame, so a widget loaded from here will not
+          open on your site. Use the embed code from a console on your support host.
+        </p>
+      )}
       <div className="inline">
         <Button type="button" $variant={code ? 'ghost' : 'primary'} onClick={() => void make()} disabled={disabled || busy} id="mk">
           {busy ? 'Creating…' : code ? 'Create another link' : 'Create a public link and embed code'}

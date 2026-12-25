@@ -1,17 +1,8 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy, Suspense, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { ToastProvider } from '@calimero-network/mero-design';
 import '@calimero-apps/passkey/passkey.css';
 import { nodeBasename } from '@calimero-apps/node-served';
 
-import LandingPage from './pages/landing/LandingPage';
-import AppPage from './pages/app/AppPage';
-import DevAppPage from './pages/app/DevAppPage';
-import InboxPage from './pages/app/InboxPage';
-import KnowledgePage from './pages/app/KnowledgePage';
-import ReportsPage from './pages/app/ReportsPage';
-import SettingsPage from './pages/app/SettingsPage';
-import MembersPage from './pages/app/MembersPage';
 import InvitationHost from './components/InvitationHost';
 import SignInModal from './components/SignInModal';
 import DevSignInModal from './components/DevSignInModal';
@@ -21,6 +12,18 @@ import { consoleRoute } from './desk/format';
 import { DEV_SESSION_EVENT, readDevSession } from './devSession';
 import { SessionProvider, useSessionApi } from './sessionContext';
 import type { SessionDeps } from './session';
+
+// Loaded when first shown, so the first load carries only what its page draws: a visitor on the
+// landing page does not download the console, and an agent opening the inbox does not download
+// the landing page, reports, the knowledge base or settings. The inbox comes with the console.
+const LandingPage = lazy(() => import('./pages/landing/LandingPage'));
+const AppPage = lazy(() => import('./pages/app/console').then((m) => ({ default: m.ClusterConsole })));
+const DevAppPage = lazy(() => import('./pages/app/console').then((m) => ({ default: m.DevConsole })));
+const InboxPage = lazy(() => import('./pages/app/InboxPage'));
+const KnowledgePage = lazy(() => import('./pages/app/KnowledgePage'));
+const ReportsPage = lazy(() => import('./pages/app/ReportsPage'));
+const SettingsPage = lazy(() => import('./pages/app/SettingsPage'));
+const MembersPage = lazy(() => import('./pages/app/MembersPage'));
 
 /** Every path the shared landing page serves. See src/pages/landing. */
 const LANDING_PATHS = ['/', '/docs', '/preview'];
@@ -100,13 +103,13 @@ function Landing() {
 function ClusterApp({ deps }: { deps?: SessionDeps }) {
   return (
     <SessionProvider deps={deps}>
-      <ToastProvider>
-        <AppThemeProvider>
-          <BrowserRouter basename={basename()}>
-            {/* An invitation link can land on ANY route, so the invitation screens wrap the
-                router's outlet: while one is pending they stand in for the route, and joining
-                goes to the route the link opened. */}
-            <InvitationHost>
+      <AppThemeProvider>
+        <BrowserRouter basename={basename()}>
+          {/* An invitation link can land on ANY route, so the invitation screens wrap the
+              router's outlet: while one is pending they stand in for the route, and joining
+              goes to the route the link opened. */}
+          <InvitationHost>
+            <Suspense fallback={null}>
               <Routes>
                 {LANDING_PATHS.map((p) => (
                   <Route
@@ -137,10 +140,10 @@ function ClusterApp({ deps }: { deps?: SessionDeps }) {
                 </Route>
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
-            </InvitationHost>
-          </BrowserRouter>
-        </AppThemeProvider>
-      </ToastProvider>
+            </Suspense>
+          </InvitationHost>
+        </BrowserRouter>
+      </AppThemeProvider>
     </SessionProvider>
   );
 }
@@ -167,7 +170,11 @@ function DevLanding() {
   const [signingIn, setSigningIn] = useState(false);
   return (
     <>
-      <LandingPage onConnect={() => setSigningIn(true)} isAuthenticated={signedIn} onOpenApp={() => navigate(APP_ROUTE)} />
+      <LandingPage
+        onConnect={() => setSigningIn(true)}
+        isAuthenticated={signedIn}
+        onOpenApp={() => navigate(APP_ROUTE)}
+      />
       {signingIn && <DevSignInModal onClose={() => setSigningIn(false)} />}
     </>
   );
@@ -180,9 +187,9 @@ function DevRequire({ children }: { children: ReactNode }) {
 function DevApp() {
   const signedIn = useDevSignedIn();
   return (
-    <ToastProvider>
-      <AppThemeProvider>
-        <BrowserRouter basename={basename()}>
+    <AppThemeProvider>
+      <BrowserRouter basename={basename()}>
+        <Suspense fallback={null}>
           <Routes>
             <Route path="/" element={signedIn ? <Navigate to={APP_ROUTE} replace /> : <DevLanding />} />
             <Route path="/docs" element={<DevLanding />} />
@@ -201,9 +208,9 @@ function DevApp() {
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </BrowserRouter>
-      </AppThemeProvider>
-    </ToastProvider>
+        </Suspense>
+      </BrowserRouter>
+    </AppThemeProvider>
   );
 }
 

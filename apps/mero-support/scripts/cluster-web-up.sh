@@ -31,7 +31,9 @@ json() { python3 -c 'import json,sys; d=json.load(sys.stdin); print(eval(sys.arg
 say "web build (the package's frontend: a local target, mock attestation; a served page uses the cluster's own node list)"
 NODES=http://127.0.0.1:2501,http://127.0.0.1:2502,http://127.0.0.1:2503
 build() { (cd "$HERE/app" && VITE_CALIMERO_TARGET=local VITE_CALIMERO_NODES=$NODES pnpm exec vite build --outDir "$1" --emptyOutDir >&2); }
-build "$S/web-pkg"
+# The package's copy names the widget's own host (step 2): its embed code must not load the
+# widget from the package's origin, which no website may frame.
+VITE_SUPPORT_WIDGET_ORIGIN=http://localhost:5173 build "$S/web-pkg"
 VERSION="0.1.$(date +%s)"
 say "pack $PKG $VERSION with its frontend"
 meroctl app pack "$HERE/logic" --wasm "$S/mero_support.wasm" --frontend "$S/web-pkg" --app-version "$VERSION" --out "$S/desk.mpk" >&2
@@ -55,13 +57,16 @@ curl -sf -X POST http://127.0.0.1:7971/apps/$APP/intents -H 'Content-Type: appli
 say "widget on http://localhost:5173, demo website on http://127.0.0.1:8090"
 build "$S/web-site"
 pkill -f "http.server 5173" 2>/dev/null || true
-pkill -f "http.server 3000" 2>/dev/null || true
+pkill -f "vite preview --outDir $S/web-site" 2>/dev/null || true
 pkill -f "site_server.py 8090" 2>/dev/null || true
 nohup python3 -m http.server 5173 --bind 127.0.0.1 --directory "$S/web-site" >"$S/widget-host.log" 2>&1 &
 # The console for agents, on the cluster's other default origin (see the header: passkeys).
-nohup python3 -m http.server 3000 --bind 127.0.0.1 --directory "$S/web-site" >"$S/console-host.log" 2>&1 &
+# `vite preview`, not a plain file server: the console's routes are paths (`/app/inbox/open`),
+# so every route answers the entry page, and a deep route's relative assets resolve
+# (`servedAssetsFallback`), as the node serves a package's frontend.
+nohup pnpm --dir "$HERE/app" exec vite preview --outDir "$S/web-site" --host localhost --port 3000 --strictPort >"$S/console-host.log" 2>&1 &
 nohup python3 "$HERE/scripts/site_server.py" 8090 http://localhost:5173 "$APP" "$TOKEN" >"$S/site.log" 2>&1 &
-for _ in $(seq 1 20); do curl -sf http://127.0.0.1:8090/embed.json >/dev/null 2>&1 && curl -sf http://localhost:5173/widget/widget.js >/dev/null 2>&1 && break; sleep 0.5; done
+for _ in $(seq 1 20); do curl -sf http://127.0.0.1:8090/embed.json >/dev/null 2>&1 && curl -sf http://localhost:5173/widget/widget.js >/dev/null 2>&1 && curl -sf http://localhost:3000/app >/dev/null 2>&1 && break; sleep 0.5; done
 
 printf 'APP=%s\nCONSOLE=%s\nSERVED=%s\nTOKEN=%s\nORG=%s\n' "$APP" "$CONSOLE" "$SERVED" "$TOKEN" "$ORG" > "$S/web.env"
 echo "$APP $CONSOLE $TOKEN"

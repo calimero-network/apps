@@ -34,6 +34,9 @@ import { IconPlus } from '../../components/icons';
 import DeskWorkspace from './DeskWorkspace';
 
 const CREATE_LABELS = {
+  // The review step's button and the dialog's own sentences say "Create help desk", not the
+  // shared dialog's default "Create workspace".
+  noun: 'help desk',
   title: 'Create your help desk',
   subtitle: 'Name your organization: your team, as customers know it. Its first desk is made with it.',
   nameLabel: 'Organization name',
