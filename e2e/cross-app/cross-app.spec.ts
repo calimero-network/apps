@@ -11,6 +11,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { LOCAL_NODES, signUp, type Person } from "../../packages/merod-local/src/cluster.ts";
 
 import { browse, type Browsing } from "./browsing.ts";
+import { signInThroughHyperfeed } from "./connect.ts";
 import { SEED, type Seed } from "./global-setup.ts";
 import { ORIGINS } from "./origins.ts";
 
@@ -55,13 +56,6 @@ async function signInWithPasskey(page: Page): Promise<void> {
   await expect(page.getByTestId("signin-passkey")).toHaveCount(0);
 }
 
-/** Chat, signed in: its landing page's "Sign in" opens the passkey dialog. */
-async function signInToChat(page: Page): Promise<void> {
-  await page.goto(`${ORIGINS.chat}/`);
-  await page.getByRole("button", { name: "Sign in", exact: true }).first().click();
-  await signInWithPasskey(page);
-}
-
 /** Home, signed in, on `org`. */
 async function openHome(page: Page, org?: string): Promise<void> {
   await page.goto(`${ORIGINS.home}/${org ? `?org=${encodeURIComponent(org)}` : ""}`);
@@ -99,7 +93,7 @@ test("1. Alice makes a workspace in Chat, on its own", async ({ browser }) => {
   aliceBrowser = await browse(browser, await alice.passkey.toBrowser());
   const page = aliceBrowser.page;
 
-  await signInToChat(page);
+  await signInThroughHyperfeed(page, ORIGINS.chat);
   await expect(page.getByText("You have no Hyperfeed Chat workspace yet")).toBeVisible();
   await page.getByRole("button", { name: "Create workspace" }).click();
   // mero-react's shared dialog: names, then the review, from which it creates.
@@ -187,7 +181,7 @@ test("4. Alice invites Bob to every app; he joins from Home and reaches the org 
   await expect(bob.page.getByRole("row").filter({ hasText: STORE })).toContainText("shared");
 
   // Chat: the workspace is offered, and he is in it. His Chat stays open.
-  await signInToChat(bob.page);
+  await signInThroughHyperfeed(bob.page, ORIGINS.chat);
   await expect(bob.page.getByText("Select workspace")).toBeVisible();
   await expect(bob.page.getByRole("combobox")).toContainText(WORKSPACE);
   await bob.page.getByRole("button", { name: "Continue" }).click();
