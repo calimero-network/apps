@@ -67,7 +67,7 @@ export function LandingShell({ page, children }: { page: "home" | "docs"; childr
           <span className="hl-footer-name">
             <BrandLockup size={22} />
           </span>
-          <span className="hl-muted">Open source, MIT</span>
+          <span className="hl-muted">Open source, Apache-2.0</span>
           <span className="hl-footer-links">
             <Link to="/docs">Docs</Link>
             <Link to="/demo">Demo</Link>

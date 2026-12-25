@@ -141,8 +141,8 @@ function Hero() {
             <Lock />
           </span>
           <div>
-            Stored only on your devices
-            <small>No company server</small>
+            Sealed, even while it runs
+            <small>We can’t read it</small>
           </div>
         </div>
 
@@ -566,15 +566,15 @@ function Private() {
       <div className="hl-private">
         <div className="hl-stack">
           <span className="hl-eyebrow hl-glass">Private by default</span>
-          <h2 className="hl-h2">We can’t read your feed. Nobody can.</h2>
+          <h2 className="hl-h2">We can’t read your feed. Check for yourself.</h2>
           <ul className="hl-points">
-            <li>Lives on your own node, on your devices</li>
-            <li>No Hyperfeed server to leak</li>
+            <li>Kept sealed on our servers, even while they work on it</li>
+            <li>Your browser checks each server before it sends anything</li>
             <li>Every AI action on the record</li>
           </ul>
         </div>
         <div className="hl-diagram-card hl-glass">
-          <svg className="hl-diagram" viewBox="0 0 520 320" role="img" aria-label="Your laptop, phone and private server sync directly. There is no company cloud in the middle.">
+          <svg className="hl-diagram" viewBox="0 0 520 320" role="img" aria-label="Your laptop, your phone and your assistant each connect to sealed servers, which are checked before anything is sent.">
             <defs>
               <linearGradient id="hl-link" x1="0" y1="0" x2="1" y2="0">
                 <stop offset="0" stopColor="#3e63f5" />
@@ -582,13 +582,18 @@ function Private() {
                 <stop offset="1" stopColor="#ec4899" />
               </linearGradient>
             </defs>
-            <path d="M214 74a30 30 0 0 1 58-10 24 24 0 0 1 34 22 20 20 0 0 1-4 40h-84a26 26 0 0 1-4-52Z" className="dev" strokeWidth="2" strokeDasharray="4 5" />
-            <path d="M240 70l42 42M282 70l-42 42" stroke="#f25f5c" strokeWidth="3.5" strokeLinecap="round" />
-            <text x="260" y="146" textAnchor="middle">
-              no company cloud
+            <rect className="dev" x="150" y="14" width="220" height="96" rx="16" stroke="url(#hl-link)" strokeWidth="2.5" />
+            {[170, 236, 302].map((x) => (
+              <g key={x}>
+                <rect className="scr" x={x} y="30" width="48" height="40" rx="8" />
+                <path d={`M${x + 18} 50v-4a6 6 0 0 1 12 0v4`} fill="none" stroke="#22c55e" strokeWidth="2.5" />
+                <rect x={x + 14} y="50" width="20" height="13" rx="3" fill="#22c55e" />
+              </g>
+            ))}
+            <text x="260" y="96" textAnchor="middle">
+              sealed servers, checked first
             </text>
-            <path d="M120 196 C 190 150, 330 150, 420 196" fill="none" stroke="url(#hl-link)" strokeWidth="2.5" strokeDasharray="6 6" />
-            <path d="M150 236 H 232 M288 236 H 376" fill="none" stroke="url(#hl-link)" strokeWidth="2.5" strokeDasharray="6 6" />
+            <path d="M100 190 C 110 130, 150 130, 196 116 M260 168 V 116 M420 190 C 410 130, 370 130, 324 116" fill="none" stroke="url(#hl-link)" strokeWidth="2.5" strokeDasharray="6 6" />
             <rect className="dev" x="30" y="196" width="120" height="78" rx="12" />
             <rect className="scr" x="40" y="206" width="100" height="58" rx="6" />
             <rect className="hi" x="48" y="214" width="62" height="8" rx="4" />
@@ -606,14 +611,10 @@ function Private() {
             <text x="260" y="292" textAnchor="middle">
               your phone
             </text>
-            <rect className="dev" x="376" y="196" width="112" height="34" rx="9" />
-            <rect className="dev" x="376" y="236" width="112" height="34" rx="9" />
-            <circle cx="396" cy="213" r="5" fill="#22c55e" />
-            <circle cx="396" cy="253" r="5" fill="#22c55e" />
-            <rect className="ln" x="410" y="209" width="60" height="8" rx="4" />
-            <rect className="ln" x="410" y="249" width="44" height="8" rx="4" />
-            <text x="432" y="306" textAnchor="middle">
-              your private server
+            <rect className="dev" x="372" y="196" width="112" height="74" rx="12" />
+            <path d="m400 222 12 10-12 10M422 244h24" fill="none" stroke="#8b5cf6" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            <text x="428" y="306" textAnchor="middle">
+              your assistant
             </text>
           </svg>
         </div>
@@ -764,11 +765,11 @@ function Questions() {
         </details>
         <details className="hl-glass">
           <summary>Can an assistant do something I didn’t want?</summary>
-          <p>Only what your rules allow. Money, signing, new contacts and deleting always ask you, and anything can be undone.</p>
+          <p>Only what your rules allow. Money, signing, new contacts and deleting ask you first until you say otherwise, and you see everything it did.</p>
         </details>
         <details className="hl-glass">
           <summary>Where is my data?</summary>
-          <p>On your own Calimero node, synced only between your devices. There is no Hyperfeed server holding it.</p>
+          <p>On our servers, sealed inside the processor while it is stored and while it is used. Your browser checks what each server runs before it sends anything. We see how busy a server is, never what is in your feed. An assistant you connect sees what you let it read.</p>
         </details>
       </div>
     </section>

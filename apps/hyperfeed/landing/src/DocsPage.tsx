@@ -23,7 +23,7 @@ const SECTIONS: Section[] = [
     id: "concepts",
     heading: "The words, and what they mean here",
     paragraphs: [
-      "Your feed is one Calimero context. You create it, and only you write to it: your devices, and your agent, which writes as your node. Nothing in it is shared with anyone else.",
+      "Your feed is one app of your own. You create it, and only you, your agent and the apps you connect write to it. Nothing in it is shared with anyone else.",
     ],
     terms: [
       { term: "Action", def: "Something your agent did, or wants to do: an app, a method, a title and its reason. A proposal waits for you; an outcome is reported after the fact." },
@@ -39,12 +39,12 @@ const SECTIONS: Section[] = [
   {
     id: "start",
     heading: "Getting started",
-    paragraphs: ["To look around first, open the demo: the same screens against a feed kept in your browser, with a pretend agent. No node needed."],
+    paragraphs: ["To look around first, open the demo: the same screens against a feed kept in your browser, with a pretend agent. Nothing to install."],
     steps: [
       "Sign in: press Open your feed and sign in with a passkey, or create an account; then create your feed.",
-      "Create your feed: one button makes the context. Notifications from your other apps start arriving while the app is open.",
+      "Create your feed: one button makes it. In Settings → Connected apps, connect the apps you want to hear from.",
       "Set your rules: in Settings → Controls, choose what your agent may do in each app, and which guards always ask you.",
-      "Start your agent: run mero-bot against the same node. It finds your feed, reports in every half minute, and the header turns to Agent live.",
+      "Start your agent: in Settings → Agents, add a cloud agent by its account id, or run mero-bot on your computer. It finds your feed, reports in every half minute, and the header turns to Agent live.",
     ],
   },
   {
@@ -54,7 +54,7 @@ const SECTIONS: Section[] = [
       "Open a row to see its whole thread, its answer box and its actions. Act on it and the next row opens.",
       "J and K move between rows, E archives, S puts a row away for three hours, O opens it in its app, U undoes, Esc closes.",
       "Archive all done clears the Done lane. An archived chain comes back by itself when something new happens in it; Archived lists the rest.",
-      "Open in its app shows the app beside the feed, signed in to your node, at the row’s channel or document. Only first-party apps are handed your session.",
+      "Open in its app shows the app beside the feed, at the row’s channel or document. It is signed in already if you approved Hyperfeed’s apps when you signed in.",
       "The feed’s id beside the brand switches between your feeds without signing in again, and makes a new one.",
     ],
   },
@@ -62,7 +62,7 @@ const SECTIONS: Section[] = [
     id: "agent",
     heading: "Your agent",
     bullets: [
-      "Every call your agent makes through your node is checked against your rules before it runs. Writes it may make run and are logged; guarded ones wait for you in To do; refused ones never run.",
+      "Every call your agent makes through Hyperfeed is checked against your rules before it runs. Writes it may make run and are logged; guarded ones wait for you in To do; refused ones never run.",
       "When mero-bot needs permission for something on your computer, such as running a command or writing a file, the same prompt lands in To do with the exact command. Answer it there or at the terminal: the first answer wins.",
       "Your agent can never answer for you: approving, answering and changing your rules are refused to it.",
       "The header shows Agent live while an agent has reported in during the last 90 seconds, No agent connected otherwise, and Agent paused when you paused it.",
@@ -78,7 +78,7 @@ const SECTIONS: Section[] = [
       "Nothing from your other apps but what their events said about you: a title, a sender, a short body.",
     ],
     paragraphs: [
-      "Your node holds the whole feed, so it works offline and merges with your other devices when they meet again.",
+      "Your feed is kept on sealed servers, several copies of it, encrypted on disk and in use. Your browser checks what each server runs before it sends anything. We can see how busy a server is, never what is in your feed. An agent you connect reads what you let it read.",
     ],
   },
   {
@@ -86,7 +86,7 @@ const SECTIONS: Section[] = [
     heading: "When something looks wrong",
     terms: [
       { term: "No agent connected", def: "Nothing has reported in for 90 seconds. Start mero-bot against this feed; if it stops with a 401, its sign-in expired: sign it in again." },
-      { term: "A notification never arrived", def: "Notifications are recorded while something watches: this app while it is open, or mero-bot while it runs. Check Settings → Lenses too: an app with no approved lens records nothing." },
+      { term: "A notification never arrived", def: "Check Settings → Connected apps: a connected app sends what concerns you with this page closed too. For an app you did not connect, check Settings → Lenses: with no approved lens it records nothing, and only while this page is open or mero-bot runs." },
       { term: "You approved and nothing happened", def: "Your agent carries decisions out. Check the header says Agent live; mero-bot picks up approvals it missed when it starts." },
       { term: "Your agent asked when it could have acted", def: "A guard is on for that kind of action, the app is set to ask first, or the agent is paused. Settings → Controls shows all three." },
     ],
@@ -111,8 +111,8 @@ export default function DocsPage() {
             <span className="hl-eyebrow">Documentation</span>
             <h1 className="hl-h2">How Hyperfeed works</h1>
             <p className="hl-lead">
-              One feed for your agent and your apps, on your own node. Here is what it holds, what your agent may do, and
-              what to check when something looks wrong.
+              One feed for your agent and your apps. Here is what it holds, what your agent may do, and what to
+              check when something looks wrong.
             </p>
           </div>
           {SECTIONS.map((s) => (
