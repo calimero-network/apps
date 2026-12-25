@@ -18,7 +18,6 @@ import { useActiveWorkspace } from './lib/activeWorkspace';
 import { feedApp } from './lib/feed';
 import { pendingInvite } from './lib/invites';
 import { useCalimero } from './lib/useCalimero';
-import { SignInBody, SignInModal } from './lib/loginGate';
 import { ROUTES, type Screen } from './routes';
 import type { SessionDeps } from './session';
 import {
