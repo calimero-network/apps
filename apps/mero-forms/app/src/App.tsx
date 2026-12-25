@@ -6,7 +6,7 @@ import { PublicForm } from "./PublicForm";
 import { PUBLIC_PATH } from "./lib/publicLink";
 import { CaptchaCard } from "./CaptchaCard";
 import { TeamCard } from "./TeamCard";
-import { InvitationHost, SignInModal, SignInPanel } from "./SignIn";
+import { InvitationHost, SignInModal } from "./SignIn";
 import { WorkspacePicker } from "./WorkspacePicker";
 import { Avatar, Icon, useTheme, type Theme } from "./ui";
 import { PersonName, TeamNamespace, useSpaceNames } from "./names";

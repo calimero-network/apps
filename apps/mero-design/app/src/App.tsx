@@ -13,7 +13,6 @@ import { ToastProvider } from "./contexts/ToastContext";
 import InvitationPage from "./components/InvitationPage";
 import InvitationPrompt from "./components/InvitationPrompt";
 import SignInModal from "./components/SignInModal";
-import SignInPanel from "./components/SignInPanel";
 import type { SessionDeps } from "./session";
 import { SessionProvider, useAuth, useSessionApi } from "./sessionContext";
 import { nodeBasename } from "./utils/servedByNode";

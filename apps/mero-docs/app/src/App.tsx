@@ -39,7 +39,6 @@ import { PACKAGE_NAME } from '@/constants/config';
 import { InvitationPage } from '@/components/workspace/InvitationPage';
 import { ConsentReturn } from '@/components/workspace/ConsentReturn';
 import { InvitationPrompt } from '@/components/workspace/InvitationPrompt';
-import { SignInPanel } from '@/components/workspace/SignInPanel';
 import { SignInDialog } from '@/components/workspace/SignInDialog';
 import { deferInvite, inviteDeferred, joinedAtSignUpPending, pendingInvite } from '@/hooks/useNamespaceInvitation';
 

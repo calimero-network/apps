@@ -7,7 +7,7 @@ import { nodeBasename } from '@calimero-apps/node-served';
 import AppPage from './pages/app/AppPage';
 import InvitationPage from './components/InvitationPage';
 import InvitationPrompt from './components/InvitationPrompt';
-import SignInModal, { SignInPanel } from './components/SignInModal';
+import SignInModal from './components/SignInModal';
 import { APP_PACKAGE, APP_ROUTE } from './config';
 import { useFeedApp } from './feed';
 import { pendingInvite, type AcceptedInvite } from './lib/workspaces';
@@ -48,7 +48,6 @@ function RedirectIfAuthed({ children }: { children: ReactNode }) {
 
 /** Signed out: Hyperfeed's front door, or the passkey sign-in where they came to sign in here. */
 function FrontDoor() {
-  const { isAuthenticated } = useAuth();
   const { session } = useSessionApi().api;
   const from = (useLocation().state as FromState)?.from;
   const [signingIn, setSigningIn] = useState(signInAsked);
