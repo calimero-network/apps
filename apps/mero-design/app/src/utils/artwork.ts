@@ -4,13 +4,13 @@
  * keeps its look on every device.
  */
 
-/** The two tones a generated tile is drawn in: the brand book's blue tints and paper greys. */
+/** The two tones a generated tile is drawn in: Hyperfeed's tints. */
 const TILE_PALETTES: [string, string][] = [
-  ["#e1eafb", "#2b6be4"],
-  ["#c3d6f8", "#2462d4"],
-  ["#ecece6", "#6a6a64"],
-  ["#d8d8d0", "#3d3d38"],
-  ["#a9c4f4", "#1d4fa8"],
+  ["#e3e9ff", "#3e63f5"],
+  ["#cdd8ff", "#3451d1"],
+  ["#eceef5", "#6f7589"],
+  ["#dfe2ec", "#3c4256"],
+  ["#ddd4ff", "#1d4fa8"],
 ];
 
 /** A stable small number for a string, so a team or project keeps its colours. */

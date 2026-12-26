@@ -1830,6 +1830,7 @@ fn a_feed_is_disconnected_here_or_by_its_owner_and_never_by_a_key() {
         (left[0].0.as_str(), left[0].1.as_str()),
         ("feed-owner", "leaveFeed")
     );
+    assert_eq!(left[0].2, json!({ "off": true }));
     assert_eq!(view(&mut t, "owner", "myFeed", json!({})), Value::Null);
 }
 

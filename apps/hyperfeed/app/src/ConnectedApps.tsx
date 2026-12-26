@@ -1,3 +1,4 @@
+import { SignInOnce } from "./SignInOnce";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CONNECT_HASH,
@@ -7,11 +8,11 @@ import {
   findPage,
   offerFeed,
   otherOrgs,
-  type FeedOffer,
   type OtherOrg,
 } from "@calimero-apps/connect";
 import { ConnectExistingOrg } from "@calimero-apps/passkey";
 import { Badge } from "./FeedView";
+import { addApps, addedApps } from "./addApps";
 import { appLook } from "./apps";
 import { CONNECTABLE } from "./connected";
 import { createFeed } from "./feeds";
@@ -29,11 +30,25 @@ export interface ConnectedApps {
   pages: Record<string, string>;
   /** The same by app key, `null` for an app that is not on this cluster. */
   pageOf: (app: string) => string | null;
-  /** Opens an app's page to connect it. Called from a click: a browser opens windows only then. */
-  connect: (app: string, pkg: string) => void;
-  /** The app whose page was just opened. */
+  /** The apps you turned off, by app key: they stay so until you connect them. */
+  off: readonly string[];
+  /**
+   * Opens one of Hyperfeed's apps, which connects itself to this feed unless you
+   * turned it off; `false` for an app that is not here. Called from a click: a
+   * browser opens windows only then.
+   */
+  openApp: (app: string) => boolean;
+  /** Connects an app you turned off, by opening it. */
+  connect: (app: string) => void;
+  /** The app being connected. */
   connecting: string | null;
   disconnect: (app: string) => Promise<void>;
+  /** The packages the feed's organization has, as far as Hyperfeed can tell ({@link addedApps}). */
+  added: readonly string[];
+  /** Adds packages to the feed's organization, answering why it could not; absent while it can hold no others. */
+  add?: (packages: string[]) => Promise<string | null>;
+  /** Everyone in the feed's organization can read it, so no one else may join: a feed made by an earlier Hyperfeed. */
+  open: boolean;
   /** Your organizations with no feed of yours. */
   otherOrgs: () => Promise<OtherOrg[]>;
   /** Makes a feed there, only yours, and opens it. */
@@ -41,15 +56,21 @@ export interface ConnectedApps {
   error: string | null;
 }
 
+/** The launcher's names for two of them, as a feed files them. */
+const connectKey = (key: string) => (key === "issues" ? "issue-tracker" : key === "docs" ? "drive-docs" : key);
+
 /** The apps connected to the feed `appId`; `nudge` says when it changed. */
 export function useConnectedApps(appId: string, nudge: number): ConnectedApps | undefined {
   const { session } = useSessionApi();
   const live = signedIn(session);
   const client = live?.client ?? null;
   const target = live?.target ?? null;
+  const account = live?.accountId ?? null;
   const feed = useMemo(() => (client ? new HyperfeedClient(client, appId) : null), [client, appId]);
   const [connections, setConnections] = useState<ConnectionView[] | null>(null);
-  const [place, setPlace] = useState<{ org: string; orgName: string; name: string } | null>(null);
+  const [off, setOff] = useState<string[]>([]);
+  const [place, setPlace] = useState<{ org: string; orgName: string; name: string; open: boolean } | null>(null);
+  const [added, setAdded] = useState<string[]>([]);
   const [pages, setPages] = useState<Record<string, string>>({});
   const [connecting, setConnecting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,8 +78,13 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
 
   useEffect(() => {
     let on = true;
-    feed?.connections().then(
-      (all) => on && setConnections(all),
+    void (async () => {
+      if (!feed) return;
+      const [all, turnedOff] = await Promise.all([feed.connections(), feed.appsTurnedOff()]);
+      if (!on) return;
+      setConnections(all);
+      setOff(turnedOff);
+    })().catch(
       (e: unknown) => on && setError(describeError(e)),
     );
     return () => {
@@ -75,7 +101,11 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
       const meta = (app.metadata ?? null) as { name?: unknown } | null;
       const name = (typeof meta?.name === "string" && meta.name) || app.name || "";
       const orgName = org ? await client.orgs.get({ org }).then((o) => o.name, () => "") : "";
-      if (on) setPlace({ org, orgName, name });
+      const open = app.grants.some((g) => g.kind === "org");
+      if (on) {
+        setPlace({ org, orgName, name, open });
+        setAdded(addedApps(org));
+      }
     })().catch((e: unknown) => on && setError(describeError(e)));
     return () => {
       on = false;
@@ -97,33 +127,48 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
 
   useEffect(() => () => offering.current?.abort(), []);
 
-  const connect = useCallback(
-    (app: string, pkg: string) => {
-      const url = pages[pkg];
-      if (!url || !feed || !place) return;
-      offering.current?.abort();
-      const stop = (offering.current = new AbortController());
-      setError(null);
+  /** Opens `app`'s page and tells it which feed is yours: `codeOf` says with what code, `null` for not at all. */
+  const openWith = useCallback(
+    (app: string, codeOf: (feed: HyperfeedClient) => Promise<string | null>, onDone?: () => void) => {
+      const pkg = CONNECTABLE.find((c) => c.app === app)?.package;
+      const url = pkg && pages[pkg];
+      if (!pkg || !url || !feed || !place || !account) return false;
       const page = window.open(url + CONNECT_HASH, "_blank");
       if (!page) {
         setError(`Your browser blocked ${appLook(app).name}'s page. Allow windows from Hyperfeed and try again.`);
-        return;
+        return true;
       }
-      setConnecting(app);
+      setError(null);
+      offering.current ??= new AbortController();
+      const { signal } = offering.current;
       const origins = appOrigins(pkg, window.location.href, target, devOrigins(import.meta.env.VITE_CALIMERO_APP_ORIGINS));
-      feed.connectCode({ appKey: app }).then(
+      codeOf(feed).then(
         (code) => {
-          if (stop.signal.aborted) return;
-          const offer: FeedOffer = { feed: appId, code, org: place.org, name: place.name };
-          offerFeed(page, origins, offer, () => setConnecting(null), stop.signal);
+          if (code === null || signal.aborted) return;
+          offerFeed(page, origins, { feed: appId, code, org: place.org, account }, () => onDone?.(), signal);
         },
         (e: unknown) => {
-          setConnecting(null);
+          onDone?.();
           setError(describeError(e));
         },
       );
+      return true;
     },
-    [appId, feed, pages, place, target],
+    [account, appId, feed, pages, place, target],
+  );
+
+  const connect = useCallback(
+    (app: string) => {
+      if (openWith(app, (f) => f.connectCode({ appKey: app }), () => setConnecting(null))) setConnecting(app);
+    },
+    [openWith],
+  );
+  const openApp = useCallback(
+    (key: string) => {
+      const app = connectKey(key);
+      return openWith(app, (f) => f.autoConnectCode({ appKey: app }));
+    },
+    [openWith],
   );
 
   const disconnect = useCallback(
@@ -134,6 +179,7 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
         // A hundred at a time, the most one call may tell.
         while ((await feed.disconnectApp({ appKey: app })) > 0);
         setConnections(await feed.connections());
+        setOff(await feed.appsTurnedOff());
       } catch (e) {
         setError(describeError(e));
       }
@@ -141,40 +187,114 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
     [feed],
   );
 
+  const add = useCallback(
+    async (packages: string[]) => {
+      if (!client || !place) return null;
+      try {
+        if (await addApps(client, place.org, packages)) setAdded(addedApps(place.org));
+        return null;
+      } catch (e) {
+        return describeError(e);
+      }
+    },
+    [client, place],
+  );
+
   const loadOrgs = useCallback(async () => (client ? otherOrgs(client, feedSource()) : []), [client]);
   const addFeed = useCallback(
     async (org: OtherOrg) => {
-      if (client) openFeed(await createFeed(client, feedSource(), place?.name || "My feed", org.orgId, { onlyMine: true }));
+      if (client) openFeed(await createFeed(client, feedSource(), place?.name || "My feed", org.orgId));
     },
     [client, place],
   );
 
   const pageOf = useCallback(
     (key: string) => {
-      // The launcher's names for two of them.
-      const app = key === "issues" ? "issue-tracker" : key === "docs" ? "drive-docs" : key;
-      const pkg = CONNECTABLE.find((c) => c.app === app)?.package;
+      const pkg = CONNECTABLE.find((c) => c.app === connectKey(key))?.package;
       return (pkg && pages[pkg]) || null;
     },
     [pages],
   );
 
   if (!client) return undefined;
-  return { pageOf, org: place?.orgName ?? "", connections, pages, connect, connecting, disconnect, otherOrgs: loadOrgs, addFeed, error };
+  const has = [...added, ...CONNECTABLE.filter((c) => connections?.some((x) => x.app === c.app)).map((c) => c.package)];
+  const open = place?.open ?? false;
+  return { ...(place?.org && !open ? { add } : {}), added: has, open, pageOf, org: place?.orgName ?? "", connections, off, pages, openApp, connect, connecting, disconnect, otherOrgs: loadOrgs, addFeed, error };
 }
 
-/** Settings → Connected apps: which Calimero apps send this feed what needs you. */
+/** The apps this cluster has that the feed's organization does not: pick some, approve once. */
+function AddApps({ apps }: { apps: ConnectedApps }) {
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const more = CONNECTABLE.filter((c) => apps.pages[c.package] && !apps.added.includes(c.package));
+  const chosen = picked.filter((p) => more.some((c) => c.package === p));
+  if (more.length === 0) return null;
+  return (
+    <section className="panel wide" aria-labelledby="h-add-apps">
+      <h2 id="h-add-apps">Add apps</h2>
+      <p className="muted">
+        {apps.open
+          ? "Everyone in this feed's organization can read it, so other apps can't join it here. Make a new feed, which only you can open, and add apps there."
+          : `Pick the apps you want in ${apps.org || "your organization"}. You approve them once, with your passkey.`}
+      </p>
+      {apps.add && (
+        <>
+          <ul className="add-apps">
+            {more.map(({ app, package: pkg }) => (
+              <li key={pkg}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={chosen.includes(pkg)}
+                    disabled={busy}
+                    onChange={(e) => setPicked(e.target.checked ? [...chosen, pkg] : chosen.filter((p) => p !== pkg))}
+                  />
+                  <Badge app={app} size="sm" />
+                  {appLook(app).name}
+                </label>
+              </li>
+            ))}
+          </ul>
+          {failed && (
+            <div className="error" role="alert">
+              {failed}
+            </div>
+          )}
+          <button
+            type="button"
+            className="primary small add-apps-go"
+            disabled={busy || chosen.length === 0}
+            onClick={() => {
+              setBusy(true);
+              setFailed(null);
+              void apps.add!(chosen)
+                .then(setFailed)
+                .finally(() => setBusy(false));
+            }}
+          >
+            {busy ? "Waiting for your approval…" : chosen.length > 1 ? `Add ${chosen.length} apps` : "Add app"}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Settings → Connected apps: which apps send this feed what needs you. */
 export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
     <div className="controls">
+      <SignInOnce />
+      <AddApps apps={apps} />
       <section className="panel wide" aria-labelledby="h-connected">
         <h2 id="h-connected">Connected apps</h2>
         <p className="muted">
-          Connect opens the app in a new tab, where you confirm. From then on it sends what needs you here, with this page closed
-          too, and you answer it from the feed. The first
-          time you answer in a channel or board, you allow it with your passkey.
+          An app connects by itself the first time you open it from Hyperfeed. From then on what needs you in it also comes
+          here, with its page closed too, and you answer it from the feed. The first time you answer in a channel or board, you
+          allow it with your passkey.
         </p>
         {apps.error && (
           <div className="error" role="alert">
@@ -185,13 +305,14 @@ export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
           {CONNECTABLE.map(({ app, package: pkg, sends, place }) => {
             const mine = (apps.connections ?? []).filter((c) => c.app === app);
             const name = appLook(app).name;
+            const isOff = apps.off.includes(app);
             const names = mine.map((c) => c.name || "Unnamed").sort((a, b) => a.localeCompare(b));
             return (
               <li key={app} data-testid={`connected-${app}`}>
                 <Badge app={app} size="sm" />
                 <div className="connected-text">
                   {apps.pages[pkg] ? (
-                    <a className="connected-link" href={apps.pages[pkg]} target="_blank" rel="noopener noreferrer" title={`Open ${name} in a new tab`}>
+                    <a className="connected-link" href={apps.pages[pkg]} target="_blank" rel="noopener noreferrer" title={`Open ${name} in a new tab`} onClick={(e) => apps.openApp(app) && e.preventDefault()}>
                       {name}
                     </a>
                   ) : (
@@ -201,10 +322,12 @@ export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
                     {mine.length > 0
                       ? `${mine.length} ${place}${mine.length === 1 ? "" : "s"}: ${names.slice(0, 4).join(", ")}${names.length > 4 ? ` and ${names.length - 4} more` : ""}`
                       : apps.connecting === app
-                        ? `Finish in the ${name} tab that just opened.`
-                        : apps.pages[pkg]
-                          ? sends
-                          : "Not on this cluster"}
+                        ? `Connecting in the ${name} tab that just opened…`
+                        : !apps.pages[pkg]
+                          ? "Not on this cluster"
+                          : isOff
+                            ? `Turned off. Nothing in ${name} reaches this feed.`
+                            : sends}
                   </span>
                 </div>
                 {confirming === app ? (
@@ -221,7 +344,7 @@ export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
                         });
                       }}
                     >
-                      {busy ? "Disconnecting…" : `Disconnect ${name}`}
+                      {busy ? "Turning off…" : `Turn off ${name}`}
                     </button>
                     <button type="button" className="ghost small" disabled={busy} onClick={() => setConfirming(null)}>
                       Cancel
@@ -231,18 +354,18 @@ export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
                   <div className="row">
                     {mine.length > 0 && (
                       <button type="button" className="ghost small" onClick={() => setConfirming(app)}>
-                        Disconnect
+                        Turn off
                       </button>
                     )}
                     {mine.length === 0 && (
                       <button
                         type="button"
-                        className="primary small"
+                        className={isOff ? "ghost small" : "primary small"}
                         disabled={!apps.pages[pkg] || apps.connections === null}
                         title={`Opens ${name} in a new tab`}
-                        onClick={() => apps.connect(app, pkg)}
+                        onClick={() => (isOff ? apps.connect(app) : apps.openApp(app))}
                       >
-                        Connect
+                        {isOff ? "Turn on" : "Open"}
                       </button>
                     )}
                   </div>

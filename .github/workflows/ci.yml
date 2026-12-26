@@ -416,11 +416,10 @@ jobs:
       # The vitest copy-lint suite only scans string literals and JSX text in a
       # handful of files, so an em dash in a comment, a test name or a Rust doc
       # comment slips past review every time. This scans
-      # every tracked file under apps/mero-docs instead. The landing page is a
-      # generated copy of scripts/landing/template, so it is fixed there.
+      # every tracked file under apps/mero-docs instead.
       - name: Assert no em dash in apps/mero-docs
         run: |
-          ! git grep -nI $'\u2014' -- apps/mero-docs ':!apps/mero-docs/app/src/pages/landing' ':!apps/mero-docs/app/src/generated'
+          ! git grep -nI $'\u2014' -- apps/mero-docs ':!apps/mero-docs/app/src/generated'
 
       # The matrix resolver decides what the rest of this file runs, and both of
       # its wrong answers are silent — too broad only costs money, too narrow
@@ -507,6 +506,11 @@ jobs:
           fi
           echo "PNPM_FILTER=$filter" >> "$GITHUB_ENV"
           echo "VERCEL_APPS=$apps" >> "$GITHUB_ENV"
+          # Sites of their own (`apps/<a>/landing`), which hold no app.
+          if [ -z "$filter" ]; then sites=$(ls -d apps/*/landing | tr '\n' ' '); else
+            sites=$(jq -r '.[] | select(startswith("apps/") and endswith("/landing"))' <<<"$DIRS" | tr '\n' ' ')
+          fi
+          echo "VERCEL_SITES=$sites" >> "$GITHUB_ENV"
           # The app checks below run over every app when VERCEL_APPS is empty,
           # so skip them when the change built no app (only a package).
           if [ -z "$filter" ] || [ -n "$apps" ]; then
@@ -580,6 +584,11 @@ jobs:
         if: env.CHECK_APPS == 'true'
         # shellcheck disable=SC2086 - word-splitting the list is the point
         run: scripts/check-vercel-output.sh $VERCEL_APPS
+
+      - name: Assert each site's vercel.json matches its build output
+        if: env.VERCEL_SITES != ''
+        # shellcheck disable=SC2086 - word-splitting the list is the point
+        run: scripts/check-vercel-output.sh $VERCEL_SITES
 
       # Reads vitest's report for each app's node shield gate, so a skipped,
       # deleted or excluded gate fails by name, and a new app cannot skip it.

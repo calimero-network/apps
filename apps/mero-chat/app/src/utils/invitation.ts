@@ -128,7 +128,7 @@ export function dropInvite(storage: Pick<Storage, "removeItem"> = localStorage):
 }
 
 /**
- * "Not now" on the invitation page: the ordinary landing page for the rest of
+ * "Not now" on the invitation page: the front door for the rest of
  * this tab, with the token KEPT, so signing in later still offers it.
  */
 export function deferInvite(storage: Pick<Storage, "setItem"> = sessionStorage): void {

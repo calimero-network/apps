@@ -1,7 +1,7 @@
-# Calimero Forms
+# Hyperfeed Forms
 
 Forms with the questions you choose, the responses they collect, and the deals
-they become in [Calimero CRM](../mero-crm). A **component app** on
+they become in [Hyperfeed CRM](../mero-crm). A **component app** on
 Calimero 1.0: the contract runs on core's component SDK (`calimero-sdk`,
 `wasm32-wasip2`), the frontend talks to the cluster through mero-js
 `CalimeroClient` (`@calimero-apps/connect`), and local development runs on
@@ -25,7 +25,7 @@ What using it looks like:
   instead of storing junk.
 - **Read them**: a summary of every choice question, a searchable table
   (New, All, In CRM, Archived), one response in full, CSV export.
-- **Deals in Calimero CRM**: connect a form to a pipeline once and map which
+- **Deals in Hyperfeed CRM**: connect a form to a pipeline once and map which
   question is the contact's name, email, phone and organization. Every new
   response, or each one you send, becomes a contact (reused when the email matches), a
   deal in the stage you chose, and a note on the deal with every answer.
@@ -143,13 +143,13 @@ with `client.useVisitor({ link: token, seed })`.
 - **An expiry**, optional, chosen when the link is made: core and the
   contract both stop it then.
 
-## Deals in Calimero CRM
+## Deals in Hyperfeed CRM
 
-A form's responses become deals in one Calimero CRM pipeline, by themselves as
+A form's responses become deals in one Hyperfeed CRM pipeline, by themselves as
 they arrive or when a teammate sends them. The two contracts do it, with no page
 open:
 
-1. **Connect**, once per form. **Connect** → **Choose a pipeline** opens Calimero
+1. **Connect**, once per form. **Connect** → **Choose a pipeline** opens Hyperfeed
    CRM's own page, because a page reaches only its own app. There the person picks
    a pipeline of theirs in the same organization and the stage new deals start in.
    That calls the pipeline's `connectForms`, which lets this workspace add deals in
@@ -204,7 +204,7 @@ Events carry ids only, never answers. Errors are `Invalid`, `NotFound`,
 | --- | --- | --- |
 | `createForm(title, description)` / `updateForm(formId, title, description, fields)` | team | Make a form, replace its questions |
 | `setFormOpen(formId, open)` / `deleteForm(formId)` | team | Close or reopen; delete one with no responses |
-| `setCrmLink(formId, link)` | team | Where its responses go in Calimero CRM |
+| `setCrmLink(formId, link)` | team | Where its responses go in Hyperfeed CRM |
 | `getForm(formId)` | anyone in the org, a form key | One form, so a website may read what it answers |
 | `listForms()` / `fieldKinds()` | team / anyone | Forms with response counts; the kinds of question |
 | `submitResponse(formId, answers, source)` | anyone in the org, a form key | Store a checked response; returns its id |
@@ -245,23 +245,23 @@ Events carry ids only, never answers. Errors are `Invalid`, `NotFound`,
 | Tests | `TestHost` + merobox two-node workflow + Playwright journey | `TestApp` harness (`tests/harness.rs`) + `scenarios/*.json` in the harness and on `merod local` |
 
 
-## Calimero Forms's app team
+## Hyperfeed Forms's app team
 
 An organization can hold several apps, each with its own **app team**
-(core#4890; see Calimero Home's README). Calimero Forms reaches its organization only
+(core#4890; see Calimero Home's README). Hyperfeed Forms reaches its organization only
 through `@calimero-apps/connect`'s org-app module
 (`scripts/check-org-app-module.py` fails CI otherwise):
 
-- A new organization made here gets Calimero Forms's team at once, **open**
+- A new organization made here gets Hyperfeed Forms's team at once, **open**
   (`standalone`: everyone in the org has the app). New workspaces use
   a `{ kind: "team" }` grant on it, invites name it (`appInvite`), and the
   people shown are its people (`appPeople`).
 - Once an admin keeps the org's apps apart in Calimero Home (`shared`), an
-  invite gives Calimero Forms only (the dialog says so) and only its people are shown.
+  invite gives Hyperfeed Forms only (the dialog says so) and only its people are shown.
   Forms has no organization-level Remove or Leave: its team (who builds forms
-  and reads responses) is the contract's, and only people in Calimero Forms are
+  and reads responses) is the contract's, and only people in Hyperfeed Forms are
   offered for it.
-- Adding Calimero Forms to an organization whose apps have teams makes its team
+- Adding Hyperfeed Forms to an organization whose apps have teams makes its team
   first: owners and admins only (anyone else is told so), open in an open org
   and closed in one that keeps its apps apart.
 - An organization from before app teams stays **legacy** (organization

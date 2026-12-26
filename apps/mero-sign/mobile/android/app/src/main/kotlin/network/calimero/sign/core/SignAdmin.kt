@@ -8,18 +8,18 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** One app instance of Calimero Sign the account reaches. (Swift `SignInstance`.) */
+/** One app instance of Hyperfeed Sign the account reaches. (Swift `SignInstance`.) */
 data class SignInstance(
     val appId: String,
     val name: String,
     /** The account that created it. */
     val owner: String,
-    /** The organization it is in; null for an instance the account owns outright. */
+    /** The organization it is in. */
     val org: String?,
 )
 
 /**
- * What Calimero Sign needs beyond `MeroInstanceBackend`, from the signed-in `CalimeroClient`, the same calls
+ * What Hyperfeed Sign needs beyond `MeroInstanceBackend`, from the signed-in `CalimeroClient`, the same calls
  * the web makes (`app/src/lib/agreements.ts`): files (the contract's `addFile` with the bytes as the
  * call's body answers the 64-hex id the contract stores; its `fileContent` view streams them back),
  * this app's instances, creating the library, and member names. The app uses
@@ -42,11 +42,14 @@ interface SignAdmin {
         contextId: String,
     ): ByteArray
 
-    /** Calimero Sign's instances the account reaches. */
+    /** Hyperfeed Sign's instances the account reaches. */
     suspend fun instances(): List<SignInstance>
 
-    /** Create an instance named [name] in [org] (or the account's own, in none). Returns its app id. */
-    suspend fun createInstance(
+    /**
+     * Create an instance named [name] in [org] that only the account reaches. Without [org] the node
+     * uses the account's only organization, or makes one. Returns its app id.
+     */
+    suspend fun createPrivateInstance(
         name: String,
         org: String?,
     ): String
@@ -108,14 +111,20 @@ class ClientSignAdmin(
         return listed.map { SignInstance(it.appId, it.name, it.owner, it.org) }
     }
 
-    override suspend fun createInstance(
+    override suspend fun createPrivateInstance(
         name: String,
         org: String?,
     ): String =
         signedIn()
             .apps
-            .create(name = name, bundle = applicationId.takeIf { isBundle }, `package` = applicationId.takeUnless { isBundle }, org = org)
-            .appId
+            .create(
+                name = name,
+                bundle = applicationId.takeIf { isBundle },
+                `package` = applicationId.takeUnless { isBundle },
+                org = org,
+                // No grant: nobody else in the organization reaches it.
+                grants = emptyList(),
+            ).appId
 
     override suspend fun memberName(
         namespaceId: String,

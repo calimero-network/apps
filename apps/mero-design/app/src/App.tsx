@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useLocation, useMatch, useNavigate, useParams } from "react-router-dom";
-import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync, useInstanceRelease } from "@calimero-apps/passkey";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useMatch, useParams } from "react-router-dom";
+import { FeedConnect, useFeedSync, useInstanceRelease, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
 import type { CalimeroClient } from "@calimero-network/mero-js";
 import { feedMethods, feedSources } from "./api/feed";
-import LandingPage from "./pages/landing/LandingPage";
+import { APP_PACKAGE } from "./config";
 import DesignShell from "./components/shell/DesignShell";
 import TeamIndex from "./pages/TeamIndex";
 import TeamHome from "./pages/TeamHome";
@@ -13,7 +13,6 @@ import { ToastProvider } from "./contexts/ToastContext";
 import InvitationPage from "./components/InvitationPage";
 import InvitationPrompt from "./components/InvitationPrompt";
 import SignInModal from "./components/SignInModal";
-import SignInPanel from "./components/SignInPanel";
 import type { SessionDeps } from "./session";
 import { SessionProvider, useAuth, useSessionApi } from "./sessionContext";
 import { nodeBasename } from "./utils/servedByNode";
@@ -21,9 +20,6 @@ import { deferInvite, inviteDeferred, invites, joinedAtSignUpPending } from "./u
 
 /** Where a signed-out visitor was going when the guard sent them to the front door. */
 type FromState = { from?: string } | null;
-
-/** Every path the shared landing page serves. See src/pages/landing. */
-const LANDING_PATHS = ['/', '/docs', '/preview'];
 
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -74,17 +70,17 @@ function BoardRoute() {
 }
 
 /**
- * The landing page with the passkey sign-in as its connect action.
+ * The front door with the passkey sign-in as its connect action.
  *
  * Signed out with an invitation waiting, the invitation IS the page: no hero
  * behind it, no popup, no extra click. "Not now" comes back here to the
  * ordinary page, keeping the token for a later sign-in.
  */
-function Landing() {
+function FrontDoor() {
   const { isAuthenticated, isLoading } = useAuth();
-  const navigate = useNavigate();
-  const [signingIn, setSigningIn] = useState(false);
-  const [connectingFeed, notNow] = useFeedConnectPending();
+  const { session } = useSessionApi().api;
+  const from = (useLocation().state as FromState)?.from;
+  const [signingIn, setSigningIn] = useState(signInAsked);
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   if (!isAuthenticated && !isLoading && !deferred && invites.token()) {
     return (
@@ -96,19 +92,18 @@ function Landing() {
       />
     );
   }
-  if (!isAuthenticated && !isLoading && connectingFeed) {
-    return (
-      <FeedConnectSignIn appName="Design" onNotNow={notNow}>
-        <SignInPanel invited={false} titleId="feed-signin-title" />
-      </FeedConnectSignIn>
-    );
-  }
   return (
     <>
-      <LandingPage
-        onConnect={() => setSigningIn(true)}
-        isAuthenticated={isAuthenticated}
-        onOpenApp={() => navigate("/teams")}
+      <HyperfeedDoor
+        name="Design"
+        package={APP_PACKAGE}
+        status={session.status}
+        target={session.status === "signed-out" ? session.target : null}
+        client={session.status === "signed-out" ? session.client : null}
+        signingIn={signingIn}
+        onSignIn={() => setSigningIn(true)}
+        at={from}
+        env={import.meta.env}
       />
       <SignInModal open={signingIn} onClose={() => setSigningIn(false)} />
     </>
@@ -121,7 +116,7 @@ function FeedLink({ client }: { client: CalimeroClient }) {
   const app = useMemo(() => ({ client, methods: feedMethods, sources: feedSources }), [client]);
   useFeedSync(app, useMatch("/teams/:teamId/*")?.params.teamId ?? null);
   const target = api.session.status === "signed-in" ? api.session.target : null;
-  return <FeedConnect {...app} target={target} appName="Design" noun={["board", "boards"]} env={import.meta.env} />;
+  return <FeedConnect {...app} target={target} env={import.meta.env} />;
 }
 
 function AppRoutes() {
@@ -132,28 +127,7 @@ function AppRoutes() {
       <InvitationPrompt />
       {binding && <FeedLink client={binding.client} />}
       <Routes>
-        {/* The landing page is three pages: `/`, `/docs` and `/preview`. They are
-            real URLs so they can be shared and opened cold, which needs a route
-            here — otherwise this app's catch-all swallows the deep link before
-            the page ever renders. */}
-        {LANDING_PATHS.map((landingPath) => (
-          <Route
-            key={landingPath}
-            path={landingPath}
-            // ⚠️ Only `/` bounces a signed-in visitor into the app. `/docs` and
-            // `/preview` are reference pages, and somebody already signed in is
-            // exactly the person most likely to want to read them.
-            element={
-              landingPath === '/' ? (
-                <RedirectIfAuthed>
-                  <Landing />
-                </RedirectIfAuthed>
-              ) : (
-                <Landing />
-              )
-            }
-          />
-        ))}
+        <Route path="/" element={<RedirectIfAuthed><FrontDoor /></RedirectIfAuthed>} />
         {/* The /login PAGE is gone — every app had one, every one looked
             different, and its whole content was a button the visitor had
             already pressed to get there. The path stays as a redirect so a

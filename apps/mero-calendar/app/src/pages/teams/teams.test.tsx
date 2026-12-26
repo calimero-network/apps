@@ -207,12 +207,12 @@ describe("TeamsPage", () => {
     fireEvent.click(await screen.findByTestId("team-menu-org-a"));
     fireEvent.click(screen.getByText("Invite"));
     expect((await screen.findByTestId("invite-title")).textContent).toBe("Invite to this team");
-    expect(JSON.parse(screen.getByTestId("invite-props").textContent ?? "")).toEqual({ org: "org-a", appName: "Calimero Calendar", teams: [] });
+    expect(JSON.parse(screen.getByTestId("invite-props").textContent ?? "")).toEqual({ org: "org-a", appName: "Hyperfeed Calendar", teams: [] });
     expect(new URL(screen.getByTestId("invite-base").textContent ?? "").searchParams.get("org")).toBe("org-a");
     expect(screen.queryByTestId("invite-dialog")).toBeTruthy();
   });
 
-  it("names Calimero Calendar's own team in an org that has app teams", async () => {
+  it("names Hyperfeed Calendar's own team in an org that has app teams", async () => {
     client.me.mockResolvedValue({ orgs: [{ orgId: "org-a", name: "Alpha", role: "owner" }] });
     client.listApps.mockResolvedValue([{ appId: "c1", name: "A", owner: ME, org: "org-a", package: PKG }]);
     client.listAppTeams.mockResolvedValue({ mode: "shared", appTeams: [{ package: PKG, teamId: "team-cal" }] });
@@ -232,7 +232,7 @@ describe("TeamsPage", () => {
     fireEvent.click(await screen.findByTestId("team-menu-org-a"));
     fireEvent.click(screen.getByText("Invite"));
     const labels = JSON.parse((await screen.findByTestId("invite-labels")).textContent ?? "");
-    expect(labels).toEqual({ noun: "team", note: appOnlyInviteNote("Calimero Calendar") });
+    expect(labels).toEqual({ noun: "team", note: appOnlyInviteNote("Hyperfeed Calendar") });
   });
 
   it("adds no app-only note outside a shared org", async () => {
@@ -245,7 +245,7 @@ describe("TeamsPage", () => {
     expect(labels).toEqual({ noun: "team" });
   });
 
-  it("opens no dialog, and says why, when the org has app teams but none for Calimero Calendar", async () => {
+  it("opens no dialog, and says why, when the org has app teams but none for Hyperfeed Calendar", async () => {
     client.me.mockResolvedValue({ orgs: [{ orgId: "org-a", name: "Alpha", role: "owner" }] });
     client.listApps.mockResolvedValue([{ appId: "c1", name: "A", owner: ME, org: "org-a", package: PKG }]);
     client.listAppTeams.mockResolvedValue({ mode: "shared", appTeams: [{ package: "com.calimero.other", teamId: "team-x" }] });

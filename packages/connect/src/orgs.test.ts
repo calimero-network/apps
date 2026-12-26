@@ -158,15 +158,15 @@ describe("otherOrgs: labels from app teams (core#4890)", () => {
       appTeamsLabel([
         { package: "com.calimero.mero-sheets", teamId: "t", name: "", join: "everyone", memberCount: 1, defaultCapabilities: 2, member: true, manages: true },
       ]),
-    ).toBe("Calimero Sheets");
+    ).toBe("Hyperfeed Sheets");
   });
 });
 
 describe("labels", () => {
   it("names a package in words", () => {
     expect(packageTitle("com.calimero.mero-blocks")).toBe("Hyperfeed Blocks");
-    expect(packageTitle("com.calimero.chat")).toBe("Calimero Chat");
-    expect(packageTitle("com.calimero.mero-issue-tracker")).toBe("Calimero Issues");
+    expect(packageTitle("com.calimero.chat")).toBe("Hyperfeed Chat");
+    expect(packageTitle("com.calimero.mero-issue-tracker")).toBe("Hyperfeed Issues");
     expect(packageTitle("com.calimero.kv-store")).toBe("KV Store");
   });
 

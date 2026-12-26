@@ -9,10 +9,9 @@
    onto its `--glass-*` values, so components keep their names and only the
    values move. Light is the default; `<html data-theme="dark">` (set by the
    person's choice, see theme.ts) switches glass.css to smoked glass and the
-   dark block below follows it.
-   The landing page does NOT use these. */
+   dark block below follows it. */
 :root {
-  --glass-tint: #2b6be4;
+  --glass-tint: #3e63f5;
 
   /* CRM view tokens (`tokens` in theme.ts). */
   --crm-bg: var(--glass-ground);

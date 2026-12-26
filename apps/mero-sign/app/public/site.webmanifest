@@ -1,6 +1,6 @@
 {
-  "name": "Calimero Sign",
-  "short_name": "Calimero Sign",
+  "name": "Hyperfeed Sign",
+  "short_name": "Hyperfeed Sign",
   "description": "Sign documents peer-to-peer: agreements and signatures replicated across your own nodes, with no service holding the paperwork.",
   "icons": [
     {
@@ -16,8 +16,8 @@
       "purpose": "any maskable"
     }
   ],
-  "theme_color": "#f6f6f2",
-  "background_color": "#f6f6f2",
+  "theme_color": "#f6f7fb",
+  "background_color": "#f6f7fb",
   "display": "standalone",
   "id": "/",
   "scope": "/",

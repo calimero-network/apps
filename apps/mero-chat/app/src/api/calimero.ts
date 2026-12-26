@@ -18,6 +18,7 @@ import { countCalls } from "../utils/callCounter";
 import { useSyncExternalStore } from "react";
 import {
   browserPasskey,
+  LoginRequired,
   type CalimeroClient,
   type PasskeyProvider,
   type SignUpPolicy,
@@ -43,9 +44,11 @@ import {
   knownAccountHere,
   noAccountHereAfter,
   passkeyUnknownAfter,
+  RESTORE_CHECK_TIMEOUT_MS,
   signInHere,
   signUpFlowHere,
   resumeSignUpHere,
+  noteSignedOut,
   signsUpOnNode,
   signUpHere,
   type CeremonyFailure,
@@ -67,7 +70,7 @@ export const APP_PACKAGE = "com.calimero.chat";
 
 /** What the listing page (`<AppListing>`) shows on a copy no Calimero Cloud cluster serves. */
 export const LISTING: ListingProps = {
-  name: "Calimero Chat",
+  name: "Hyperfeed Chat",
   description: "Private team chat for your organization: channels, threads and direct messages.",
   package: APP_PACKAGE,
   dir: "mero-chat",
@@ -155,7 +158,7 @@ function offerUpgrades(): void {
   if (signedIn && !stopUpgrades) {
     stopUpgrades = {
       ...signedIn,
-      stop: watchUpgrades({ client: signedIn.client, package: APP_PACKAGE, appName: "Calimero Chat", accountId: signedIn.accountId }),
+      stop: watchUpgrades({ client: signedIn.client, package: APP_PACKAGE, appName: "Hyperfeed Chat", accountId: signedIn.accountId }),
     };
   }
 }
@@ -226,6 +229,20 @@ function access(s: State = state): SignUpAccess {
   return signUpAccess(s.policy, pendingInvite() !== null);
 }
 
+/**
+ * Whether the cluster still knows the stored session: logging out of Hyperfeed
+ * also ends the sessions it opened. Only a refusal says no; a node that is
+ * down or slow keeps the session.
+ */
+async function stillKnown(c: CalimeroClient): Promise<boolean> {
+  const late = new Promise<true>((yes) => setTimeout(() => yes(true), RESTORE_CHECK_TIMEOUT_MS));
+  const asked = c.auth.me().then(
+    () => true,
+    (e: unknown) => !(e instanceof LoginRequired),
+  );
+  return Promise.race([asked, late]);
+}
+
 let started: Promise<void> | null = null;
 
 /** Connects once: the target from the build's environment, then a stored session if any. */
@@ -248,13 +265,26 @@ export function startCalimero(): Promise<void> {
       set({ knownAccount: knownAccountHere(target) });
       if (made) {
         sessions.sync(client);
+        sessions.keep(client);
         if (made.joined) noteJoined(made.joined.org, "");
         set({ status: "signed-in", accountId: made.accountId, message: null });
         return;
       }
+      // The native app's session is its own, never stored here.
+      if (!pendingNativeSignIn()) sessions.keep(client);
       // A native sign-in starts fresh: the app gets a session of its own.
       if (!pendingNativeSignIn() && sessions.restore(client) && client.session) {
-        set({ status: "signed-in", accountId: client.session.accountId, message: null });
+        const { accountId } = client.session;
+        if (await stillKnown(client)) {
+          sessions.sync(client);
+          set({ status: "signed-in", accountId, message: null });
+          return;
+        }
+        sessions.clear();
+        // The old client still holds the dead session: start clean.
+        client = await createClient(target);
+        sessions.keep(client);
+        set({ status: "signed-out", message: null });
       } else {
         set({ status: "signed-out", message: null });
       }
@@ -413,6 +443,7 @@ export function cancelSignUp(): void {
 }
 
 export async function signOut(): Promise<void> {
+  noteSignedOut();
   try {
     await client?.signOut();
   } catch {
@@ -513,6 +544,10 @@ export interface CalimeroState {
   logout: () => void;
   /** The session as `@calimero-apps/passkey` sees it (`ManageInHomeLink`); null unless signed in. */
   session: Session | null;
+  /** The cluster, once connected. */
+  target: Target | null;
+  /** The client while signed out: the front door asks Hyperfeed to open the app with it. */
+  signedOutClient: CalimeroClient | null;
 }
 
 const meroHandle = { events: connectEvents };
@@ -543,5 +578,7 @@ export function useCalimero(): CalimeroState {
       s.status === "signed-in" && client && target && s.accountId
         ? { status: "signed-in", client, target, accountId: s.accountId }
         : null,
+    target,
+    signedOutClient: s.status === "signed-out" ? client : null,
   };
 }

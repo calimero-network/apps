@@ -39,7 +39,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('a tab Calimero Forms opened', () => {
+describe('a tab Hyperfeed Forms opened', () => {
   it('lets the workspace in only once a person picked a pipeline, and tells Forms which', async () => {
     render(<FormsConnect />);
     offer('http://elsewhere.test', 'evil');

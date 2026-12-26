@@ -1,5 +1,5 @@
-//! Calimero Forms: forms a team designs, the responses they collect, and the deals
-//! they become in Calimero CRM, on core's component SDK (`calimero-sdk`).
+//! Hyperfeed Forms: forms a team designs, the responses they collect, and the deals
+//! they become in Hyperfeed CRM, on core's component SDK (`calimero-sdk`).
 //!
 //! An app instance is one workspace of forms; the organization it lives in
 //! decides who reaches it. Inside, the contract keeps its own **team**: the
@@ -43,7 +43,7 @@
 //! | `roles: AccessControl` (admins + `team` role) | `admins: Set<account>`, `team: Set<account>` |
 //! | counts by scanning every response | stored counts, kept with each write: `formStats`, `linkStats`, `senderStats` |
 //!
-//! # Deals in Calimero CRM
+//! # Deals in Hyperfeed CRM
 //!
 //! A form connected to a pipeline (`setCrmLink`) sends its responses there, each
 //! as it arrives (`automatic`) or when a teammate says so (`sendToCrm`). It goes
@@ -127,7 +127,7 @@ const DEFAULT_LINK_CAP: u32 = 30;
 const MAX_LINK_CAP: u32 = 10_000;
 /// Responses one `sendToCrm` sends: a run may send 100 messages.
 const MAX_SENDS: usize = 50;
-/// Calimero CRM's limits: a name or a title, and a note.
+/// Hyperfeed CRM's limits: a name or a title, and a note.
 const CRM_NAME: usize = 120;
 const CRM_TEXT: usize = 10_000;
 /// One hour, in milliseconds: the link cap's window.
@@ -169,12 +169,12 @@ pub struct Field {
     pub options: Vec<String>,
 }
 
-/// Where a form's responses go in Calimero CRM, and which field fills what.
+/// Where a form's responses go in Hyperfeed CRM, and which field fills what.
 /// Empty strings mean "not set".
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, AbiType)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CrmLink {
-    /// The Calimero CRM app instance (pipeline) the deals go to. Empty: no CRM.
+    /// The Hyperfeed CRM app instance (pipeline) the deals go to. Empty: no CRM.
     #[serde(default)]
     pub context_id: String,
     /// The stage a new deal starts in.
@@ -953,7 +953,7 @@ fn crm_lead(id: &str, form: &FormRow, response: &Response) -> serde_json::Value 
         "id": id,
         "stageId": link.stage_id,
         "title": clip(&title, CRM_NAME),
-        "source": clip(&format!("Calimero Forms · {}", form.title), CRM_NAME),
+        "source": clip(&format!("Hyperfeed Forms · {}", form.title), CRM_NAME),
         "name": clip(&name, CRM_NAME),
         // Half an address is worse than none; the note has it whole.
         "email": if email.chars().count() <= CRM_NAME && looks_like_email(&email) { email } else { String::new() },
@@ -1074,7 +1074,7 @@ impl MeroForms {
         })
     }
 
-    /// Where the form's responses go in Calimero CRM, or `contextId` empty for
+    /// Where the form's responses go in Hyperfeed CRM, or `contextId` empty for
     /// nowhere. The mapped fields must be on the form. Team only.
     pub fn set_crm_link(&mut self, form_id: String, link: CrmLink) -> app::Result<FormView> {
         self.only_team()?;
@@ -1345,7 +1345,7 @@ impl MeroForms {
     /// Stops sending new responses to the caller's feed.
     pub fn disconnect_feed(&mut self) -> app::Result<()> {
         if let Some(link) = self.feeds.remove(&self.person()?)? {
-            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            env::xcall(&link.feed, feed_link::LEAVE, &feed_link::turned_off())?;
         }
         Ok(())
     }

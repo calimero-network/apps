@@ -216,7 +216,7 @@ await client.createApp(name, source, { org: others[0].orgId }); // only on the p
   keeps the others with `canCreate: false`). Each carries `holds` (the
   instances it holds that the account reaches) and `label`, what it holds in
   words. On a node with app teams (core#4890) the label is the org's apps by
-  name from `listAppTeams` ("Mero Blocks, Calimero Chat (not yours)"), so an org
+  name from `listAppTeams` ("Mero Blocks, Hyperfeed Chat (not yours)"), so an org
   whose apps are closed to the account no longer reads "No apps yet"; `apps`
   and `mode` carry the teams. A node without the route (404), or a legacy org
   with no app teams, keeps the instance label: "Mero Blocks: overworld". In
@@ -340,7 +340,7 @@ admin keeps their apps apart in Calimero Home: a team made here passes
 import { appInvite, appPeople, createAppOrg, getOrgAll, leaveApp, orgInstanceOptions, removeFromApp } from "@calimero-apps/connect";
 
 const { orgId } = await createAppOrg(client, "Acme", source, passkey, { capabilities: MEMBER_DEFAULTS });
-await client.createApp("Main", source, await orgInstanceOptions(client, orgId, source, passkey, "Calimero CRM"));
+await client.createApp("Main", source, await orgInstanceOptions(client, orgId, source, passkey, "Hyperfeed CRM"));
 const { token, appOnly } = await appInvite(client, orgId, source, passkey); // appOnly: show appOnlyInviteNote()
 const people = appPeople(await getOrgAll(client, orgId), PACKAGE); // getOrg is paged: getOrgAll follows `next`
 await removeFromApp(client, orgId, source, account, passkey); // "app" in a shared org, else "org"

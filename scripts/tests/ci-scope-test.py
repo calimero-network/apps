@@ -50,6 +50,9 @@ def workspace(tmp: pathlib.Path) -> pathlib.Path:
     pj("apps/mero-web-clip/app", {"name": "mero-web-clip"})
     pj("apps/mero-web-clip/extension", {"name": "mero-web-clip-extension",
                                        "devDependencies": {"@calimero-apps/invite": "workspace:*"}})
+    pj("apps/hyperfeed/app", {"name": "hyperfeed"})
+    pj("apps/hyperfeed/landing", {"name": "hyperfeed-landing", "dependencies": {
+        "hyperfeed": "workspace:*", "@calimero-apps/join-sync": "workspace:*"}})
     return tmp
 
 
@@ -85,12 +88,18 @@ with tempfile.TemporaryDirectory() as t:
            "frontend_dirs": ["apps/mero-web-clip/app", "apps/mero-web-clip/extension"]})
     check("an extension README", s("apps/mero-web-clip/extension/README.md"), none)
 
+    print("── a site beside its app builds with the app's screens")
+    check("a site file", s("apps/hyperfeed/landing/src/Site.tsx"),
+          {"app_paths": [], "frontend_dirs": ["apps/hyperfeed/landing"]})
+    check("an app file reaches its site", s("apps/hyperfeed/app/src/App.tsx"),
+          {"app_paths": ["apps/hyperfeed/"], "frontend_dirs": ["apps/hyperfeed/app", "apps/hyperfeed/landing"]})
+
     print("── shared packages reach their dependents, transitively")
     check("invite → forum and the extension that tests with it", s("packages/invite/src/index.ts"),
           {"app_paths": ["apps/mero-forum/"],
            "frontend_dirs": ["apps/mero-forum/app", "apps/mero-web-clip/extension", "packages/invite"]})
     check("join-sync → invite → forum, and pass via devDependencies", s("packages/join-sync/src/a.ts"),
-          {"app_paths": ["apps/mero-forum/", "apps/mero-pass/"], "frontend_dirs": ["apps/mero-forum/app", "apps/mero-pass/app",
+          {"app_paths": ["apps/mero-forum/", "apps/mero-pass/"], "frontend_dirs": ["apps/hyperfeed/landing", "apps/mero-forum/app", "apps/mero-pass/app",
                              "apps/mero-web-clip/extension", "packages/invite", "packages/join-sync"]})
     check("an app that imports no package is not reached", "apps/mero-chat/" in s("packages/invite/x.ts")["app_paths"], False)
 

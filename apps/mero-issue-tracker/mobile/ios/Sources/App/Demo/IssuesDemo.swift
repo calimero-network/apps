@@ -3,7 +3,7 @@ import Foundation
 import IssueTrackerCore
 import MeroKit
 
-/// Calimero Issues' demo: three team workspaces, their projects, and
+/// Hyperfeed Issues' demo: three team workspaces, their projects, and
 /// a few weeks of issues and comments, answered in the generated client's wire
 /// shape (`list_issues`, `get_issue`, `get_project`, ...). Writes change the
 /// fixtures, so the tour can move, file and comment on issues.

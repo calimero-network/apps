@@ -13,14 +13,6 @@ import type { SessionDeps } from "./api/session";
 import { invites, migrateLegacyInvite } from "./api/teams";
 import { withRoutes } from "@calimero-apps/connect/testing";
 
-// The landing page is generated and tested on its own; here it is the door.
-vi.mock("./pages/landing/LandingPage", () => ({
-  default: ({ onConnect }: { onConnect?: () => void }) => (
-    <button type="button" onClick={onConnect}>
-      Landing sign in
-    </button>
-  ),
-}));
 // The signed-in screens: only where the app goes matters here.
 function Where() {
   return <p data-testid="where">{useLocation().pathname}</p>;
@@ -118,18 +110,18 @@ beforeEach(() => {
 });
 
 describe("an invitation link opened while signed out", () => {
-  it("shows the invitation as the page, not the landing hero", async () => {
+  it("shows the invitation as the page, not the front door", async () => {
     localStorage.setItem(PENDING, "tok-1");
     migrateLegacyInvite();
     renderApp(fakeClient());
     expect(await screen.findByTestId("invitation-page")).toBeTruthy();
     expect(screen.getByText("You're invited")).toBeTruthy();
     expect(screen.getByTestId("signin-desc").textContent).toContain(
-      "You've been invited to join the team in Calimero Calendar.",
+      "You've been invited to join the team in Hyperfeed Calendar.",
     );
     expect(screen.getByTestId("signin-passkey")).toBeTruthy();
     expect(screen.getByTestId("signup-passkey")).toBeTruthy();
-    expect(screen.queryByText("Landing sign in")).toBeNull();
+    expect(screen.queryByTestId("hyperfeed-door")).toBeNull();
   });
 
   it("signing in asks before joining (B5): the shared dialog is opened for the token, which asks your name in the team once and opens it", async () => {
@@ -139,7 +131,7 @@ describe("an invitation link opened while signed out", () => {
     const client = fakeClient();
     renderApp(client);
     fireEvent.click(await screen.findByTestId("signin-passkey"));
-    expect((await screen.findByTestId("accept-props")).textContent).toBe("tok-1 Calimero Calendar");
+    expect((await screen.findByTestId("accept-props")).textContent).toBe("tok-1 Hyperfeed Calendar");
     expect(invites.token()).toBe("tok-1");
     fireEvent.click(screen.getByTestId("accept-done"));
     const input = (await screen.findByTestId("username-input")) as HTMLInputElement;
@@ -188,12 +180,12 @@ describe("an invitation link opened while signed out", () => {
     expect(screen.queryByText("You joined the team.")).toBeNull();
   });
 
-  it("Not now shows the landing page and keeps the token", async () => {
+  it("Not now shows the front door and keeps the token", async () => {
     localStorage.setItem(PENDING, "tok-1");
     migrateLegacyInvite();
     renderApp(fakeClient());
     fireEvent.click(await screen.findByTestId("invitation-not-now"));
-    fireEvent.click(await screen.findByText("Landing sign in"));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
     expect((await screen.findByTestId("signin-desc")).textContent).toContain("You've been invited");
     expect(invites.token()).toBe("tok-1");
   });

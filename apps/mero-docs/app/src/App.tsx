@@ -3,7 +3,7 @@
 // is guarded by the workspace page; useDriveWorkspace owns cache invalidation.
 //
 // Routes:
-//   /, /docs, /preview → landing page (public); "Sign in" opens SignInDialog
+//   / → Hyperfeed's front door, signed out; "Sign in" there opens SignInDialog
 //   /app/*             → WorkspacePage (auth-guarded shell, mounts
 //                        WorkspaceLayout; screen URLs in lib/routes)
 //   *                  → redirect to /
@@ -20,7 +20,7 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom';
-import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync } from '@calimero-apps/passkey';
+import { FeedConnect, useFeedSync, signInAsked, HyperfeedDoor } from '@calimero-apps/passkey';
 import '@calimero-apps/passkey/passkey.css';
 import { useFeedApp } from '@/calimero/feed';
 import { useOpenAt } from '@/calimero/openAt';
@@ -34,27 +34,22 @@ import { DriveWorkspaceProvider } from '@/hooks/useDriveWorkspace';
 import { ThemeProvider, useTheme } from '@/components/theme/ThemeProvider';
 import { appPath, readReturnTo } from '@/lib/routes';
 import { nodeBasename } from '@/lib/servedByNode';
+import { PACKAGE_NAME } from '@/constants/config';
 
 import { InvitationPage } from '@/components/workspace/InvitationPage';
 import { ConsentReturn } from '@/components/workspace/ConsentReturn';
 import { InvitationPrompt } from '@/components/workspace/InvitationPrompt';
-import { SignInPanel } from '@/components/workspace/SignInPanel';
 import { SignInDialog } from '@/components/workspace/SignInDialog';
 import { deferInvite, inviteDeferred, joinedAtSignUpPending, pendingInvite } from '@/hooks/useNamespaceInvitation';
 
-import LandingPage from './pages/landing/LandingPage';
 import WorkspacePage from './pages/workspace';
 
-/** Every path the shared landing page serves. See src/pages/landing. */
-const LANDING_PATHS = ['/', '/docs', '/preview'];
 // Clears EditorStatusBar's bottom bar so a toast never covers "Saved • E2E Encrypted".
 const TOAST_BOTTOM_OFFSET = 64;
 
 /**
- * An authenticated visitor has no business on the marketing page.
- *
- * Signing in on the landing page lands here, and this carries the visitor
- * into the app (or on to the link they opened, see WorkspacePage).
+ * Someone signed in goes on into the app, or to the link they opened (see
+ * WorkspacePage), which this tab keeps while Hyperfeed signs them in.
  */
 function RedirectIfAuthed({ children }: { children: ReactNode }) {
   const { isAuthenticated, isLoading, nodeUrl } = useMero();
@@ -71,14 +66,13 @@ function RedirectIfAuthed({ children }: { children: ReactNode }) {
 }
 
 /**
- * The landing page, or, signed out with an invitation waiting, the invitation
+ * Hyperfeed's front door, or, signed out with an invitation waiting, the invitation
  * as the whole page: no hero behind it, no popup, no extra click. "Not now"
  * comes back to the ordinary page, keeping the token for a later sign-in.
  */
-function FrontDoor({ onConnect }: { onConnect: () => void }) {
-  const { isAuthenticated, isLoading } = useMero();
+function FrontDoor({ signingIn, onSignIn }: { signingIn: boolean; onSignIn: () => void }) {
+  const { isAuthenticated, isLoading, session } = useMero();
   const [deferred, setDeferred] = useState(() => inviteDeferred());
-  const [connectingFeed, notNow] = useFeedConnectPending();
   const invite = !isAuthenticated && !isLoading && !deferred ? pendingInvite() : null;
   if (invite) {
     return (
@@ -91,14 +85,18 @@ function FrontDoor({ onConnect }: { onConnect: () => void }) {
       />
     );
   }
-  if (connectingFeed && !isAuthenticated) {
-    return (
-      <FeedConnectSignIn appName="Docs" onNotNow={notNow}>
-        <SignInPanel invite={null} />
-      </FeedConnectSignIn>
-    );
-  }
-  return <LandingPage onConnect={onConnect} />;
+  return (
+    <HyperfeedDoor
+      name="Docs"
+      package={PACKAGE_NAME}
+      status={session.status}
+      target={session.status === 'signed-out' ? session.target : null}
+      client={session.status === 'signed-out' ? session.client : null}
+      signingIn={signingIn}
+      onSignIn={onSignIn}
+      env={import.meta.env}
+    />
+  );
 }
 
 /** Connects this person's folders to their Hyperfeed feed when it asked, and keeps the open workspace's connected. */
@@ -112,8 +110,6 @@ function FeedLink() {
     <FeedConnect
       {...feedApp}
       target={session.target}
-      appName="Docs"
-      noun={['folder', 'folders']}
       env={import.meta.env}
     />
   );
@@ -181,7 +177,7 @@ function AppRoutes() {
     [navigate],
   );
   useOpenAt();
-  const [signInOpen, setSignInOpen] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(signInAsked);
   const closeSignIn = useCallback(() => setSignInOpen(false), []);
   const openSignIn = useCallback(() => setSignInOpen(true), []);
 
@@ -191,27 +187,14 @@ function AppRoutes() {
       <FeedLink />
       <SignInDialog open={signInOpen} onClose={closeSignIn} />
       <Routes>
-        {/* The landing page is three pages: `/`, `/docs` and `/preview`. They are
-              real URLs so they can be shared and opened cold, which needs a route
-              here - otherwise this app's catch-all swallows the deep link before
-              the page ever renders. */}
-        {LANDING_PATHS.map((landingPath) => (
-          <Route
-            key={landingPath}
-            path={landingPath}
-            // Only `/` bounces a signed-in visitor into the app; `/docs` and
-            // `/preview` are reference pages someone signed in may still want.
-            element={
-              landingPath === '/' ? (
-                <RedirectIfAuthed>
-                  <FrontDoor onConnect={openSignIn} />
-                </RedirectIfAuthed>
-              ) : (
-                <FrontDoor onConnect={openSignIn} />
-              )
-            }
-          />
-        ))}
+        <Route
+          path="/"
+          element={
+            <RedirectIfAuthed>
+              <FrontDoor signingIn={signInOpen} onSignIn={openSignIn} />
+            </RedirectIfAuthed>
+          }
+        />
         {/* The /login PAGE is gone - every app had one, every one looked
               different, and its whole content was a button the visitor had
               already pressed to get there. The path stays as a redirect so a

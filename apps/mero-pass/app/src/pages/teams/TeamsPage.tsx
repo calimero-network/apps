@@ -133,7 +133,7 @@ export default function TeamsPage() {
     void load();
   }, [load, location.key]);
 
-  // Arriving from the landing redirect (`state.resume`: a sign-in, a cold
+  // Arriving from the front-door redirect (`state.resume`: a sign-in, a cold
   // open, a reload of the desktop window), go on to the team open last if this
   // node still lists it; the team screen carries the mark on to its vault.
   // Otherwise the mark is DROPPED, by replacing this entry without it: left in
@@ -472,7 +472,7 @@ export default function TeamsPage() {
         {/* ── Start one, or join one ──────────────────────────────────────
             Side by side: creating a team and joining somebody else's are
             different intents, and a person doing one is not half-doing the
-            other. Same pairing as Calimero Sign's workspaces screen.
+            other. Same pairing as Hyperfeed Sign's workspaces screen.
         */}
         <div className={styles.split}>
           <div className={styles.panel}>
@@ -499,7 +499,7 @@ export default function TeamsPage() {
                 New team
               </button>
             </div>
-            <ConnectExistingOrg appName="Calimero Pass" load={loadOtherOrgs} onConnect={connectOrg} />
+            <ConnectExistingOrg appName="Hyperfeed Pass" load={loadOtherOrgs} onConnect={connectOrg} />
           </div>
         </div>
       </main>

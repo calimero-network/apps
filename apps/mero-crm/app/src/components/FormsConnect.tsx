@@ -23,7 +23,7 @@ type Step =
   | { at: 'done'; pipeline: string };
 
 /**
- * CRM's half of connecting a Calimero Forms workspace: shown in a tab that
+ * CRM's half of connecting a Hyperfeed Forms workspace: shown in a tab that
  * workspace's page opened (`captureFormsConnect`). The person picks a pipeline
  * and the stage new deals start in, and lets the workspace add deals there by
  * itself. Nothing at all in any other tab.
@@ -117,12 +117,12 @@ function Dialog({ onClose }: { onClose: () => void }) {
     <div className="cp-consent" data-testid="forms-connect">
       <div ref={card} className="cp-consent__card" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
         <h2 id={titleId} className="cp-consent__title">
-          {step.at === 'done' ? 'Connected to Calimero Forms' : 'Turn form responses into deals'}
+          {step.at === 'done' ? 'Connected to Hyperfeed Forms' : 'Turn form responses into deals'}
         </h2>
-        {step.at === 'asking' && <p className="cp-consent__text">Asking Calimero Forms which form this is…</p>}
+        {step.at === 'asking' && <p className="cp-consent__text">Asking Hyperfeed Forms which form this is…</p>}
         {step.at === 'nobody' && (
           <p className="cp-consent__text" role="alert">
-            Calimero Forms did not answer. Keep its page open, and choose Connect there again.
+            Hyperfeed Forms did not answer. Keep its page open, and choose Connect there again.
           </p>
         )}
         {none && !error && (
@@ -161,7 +161,7 @@ function Dialog({ onClose }: { onClose: () => void }) {
         {step.at === 'done' && (
           <p className="cp-consent__text">
             Its responses can now become deals in {step.pipeline ? <strong>{step.pipeline}</strong> : 'this pipeline'}. Finish in
-            Calimero Forms: check which question fills what.
+            Hyperfeed Forms: check which question fills what.
           </p>
         )}
         {error && (
@@ -197,7 +197,7 @@ function Dialog({ onClose }: { onClose: () => void }) {
                 window.close();
               }}
             >
-              Back to Calimero Forms
+              Back to Hyperfeed Forms
             </button>
           )}
         </div>

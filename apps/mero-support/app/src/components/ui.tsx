@@ -1,5 +1,5 @@
 // The console's view primitives: buttons, panels, chips and form controls that
-// every page composes (Calimero CRM's, on the same brand book tokens).
+// every page composes (Hyperfeed CRM's, on the same brand book tokens).
 import styled, { css } from 'styled-components';
 import { tokens as t } from '../theme';
 

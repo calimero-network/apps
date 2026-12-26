@@ -19,7 +19,7 @@ import SignInPanel from './SignInPanel';
  * sees a page about the invitation instead of the route:
  *
  *  - signed out: "You're invited", with the same passkey sign-in and sign-up
- *    as the landing page's dialog. "Not now" shows the app as usual and keeps
+ *    as the front door's dialog. "Not now" shows the app as usual and keeps
  *    the token, so signing in later still asks.
  *  - signed in: "Join this team?" straight away. It asks rather than joins
  *    (joining puts you in someone else's team).
@@ -99,7 +99,7 @@ export default function InvitationPrompt({
       passkey={passkey()}
       token={token}
       org={pending?.org ?? undefined}
-      appName="Calimero Pass"
+      appName="Hyperfeed Pass"
       labels={{ noun: 'team' }}
       onClose={dismiss}
       onError={(e) => {

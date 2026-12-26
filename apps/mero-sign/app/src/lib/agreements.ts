@@ -5,7 +5,7 @@
  * |---|---|
  * | a workspace: a namespace of the app | an **organization** (`createOrg`) |
  * | an agreement: a subgroup + its context, `init(false, name)` | an **app instance** in the org (`createApp(name, source, { org })`), then `setup(false, name)` |
- * | the private signature library: a context `init(true, "default")` in a hidden personal namespace | an app instance the account owns, in no org, then `setup(true, "default")` |
+ * | the private signature library: a context `init(true, "default")` in a hidden personal namespace | an app instance in one of the account's orgs that only the account reaches, then `setup(true, "default")` |
  * | joining an agreement by inheritance, waiting for it to replicate | nothing: every member of the org reaches its instances; `registerSelfAsParticipant` adds you to the agreement's roster |
  * | a member key per context | the account: one id everywhere |
  *
@@ -24,6 +24,7 @@ import {
   finishAppOrg,
   isAppOnly,
   listAppInfos,
+  myOrgs,
   orgInstanceOptions,
   orgsWithApp,
   sourcePackage,
@@ -34,9 +35,9 @@ import {
 } from '@calimero-apps/connect';
 
 /** The app's name where an owner or admin is told who may add it, and in invite notes. */
-export const PRODUCT_NAME = 'Calimero Sign';
+export const PRODUCT_NAME = 'Hyperfeed Sign';
 
-/** Where no passkey was handed over: asked for only to add Calimero Sign's team to an org. */
+/** Where no passkey was handed over: asked for only to add Hyperfeed Sign's team to an org. */
 const noPasskey = (): PasskeyProvider => {
   throw new Error(`A passkey is needed to add ${PRODUCT_NAME} to this organization.`);
 };
@@ -73,6 +74,15 @@ export async function listInstances(
   return listAppInfos(client, filter);
 }
 
+/** The agreements among them in organization `org`: every instance there but a signature library. */
+export async function agreementInstances(
+  client: ClientRoutes<{ apps: 'list' }>,
+  source: AppSource,
+  org: string,
+): Promise<AppInfo[]> {
+  return (await listInstances(client, source)).filter((a) => a.org === org && a.name !== LIBRARY_NAME);
+}
+
 // ── workspaces ───────────────────────────────────────────────────────────────
 
 export interface WorkspaceRow {
@@ -87,7 +97,7 @@ export interface WorkspaceRow {
 
 /**
  * The workspaces: the orgs this account is in that hold an agreement or were
- * made for Calimero Sign, with agreement and member counts. An org made for
+ * made for Hyperfeed Sign, with agreement and member counts. An org made for
  * another app is offered under "Connect to an existing organization" instead.
  */
 export async function listWorkspaces(
@@ -105,7 +115,7 @@ export async function listWorkspaces(
         namespaceId: o.orgId,
         name: o.name,
         role: o.role,
-        agreementCount: apps.filter((a) => a.org === o.orgId).length,
+        agreementCount: apps.filter((a) => a.org === o.orgId && a.name !== LIBRARY_NAME).length,
         memberCount: members ? members.roles.size : 0,
       };
     }),
@@ -129,7 +139,7 @@ export const MEMBER_DEFAULTS =
  * What follows a workspace the node approved: its mark, the member defaults (a
  * passkey step-up, skipped on a session bound to the app; refused, the org
  * stays and only its owner and admins can create agreements and invite) and
- * Calimero Sign's own team, open (declined, or an older node: a legacy org).
+ * Hyperfeed Sign's own team, open (declined, or an older node: a legacy org).
  */
 export async function finishWorkspace(
   client: ClientRoutes<{ orgs: 'capabilities' | 'get' | 'metadata' | 'appTeamsScope' }>,
@@ -154,9 +164,9 @@ export interface OrgMembers {
   roles: Map<string, string>;
   /** account -> the name they set for the workspace, where one is set. */
   names: Map<string, string>;
-  /** Who has Calimero Sign in the workspace, in org order: its app team, else the org (no guest once it has app teams). */
+  /** Who has Hyperfeed Sign in the workspace, in org order: its app team, else the org (no guest once it has app teams). */
   people: string[];
-  /** The org keeps its apps apart and Calimero Sign has its team: an invite gives Calimero Sign only. */
+  /** The org keeps its apps apart and Hyperfeed Sign has its team: an invite gives Hyperfeed Sign only. */
   appOnly: boolean;
 }
 
@@ -197,16 +207,18 @@ export async function publishWorkspaceName(
 
 /**
  * The account's private library: the instance named {@link LIBRARY_NAME} it
- * owns outside any org, created and set up on first use.
+ * owns, created and set up on first use. Every instance is in an organization,
+ * so a new one goes into the first that holds an agreement, else the account's
+ * first, with no `grants`: nobody else there reaches it.
  */
 export async function ensurePrivateLibrary(
-  client: ClientRoutes<{ apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
+  client: ClientRoutes<{ auth: 'me'; apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
   source: AppSource,
   accountId: string,
   after: () => void = () => {},
 ): Promise<string> {
   const found = (await listInstances(client, source)).find(
-    (a) => a.name === LIBRARY_NAME && a.owner === accountId && !a.org,
+    (a) => a.name === LIBRARY_NAME && a.owner === accountId,
   );
   if (found) {
     // Set up once; an instance whose setup never ran is set up now.
@@ -216,7 +228,10 @@ export async function ensurePrivateLibrary(
     }
     return found.appId;
   }
-  const appId = (await client.apps.create({ name: LIBRARY_NAME, ...appTarget(source) })).appId;
+  const org = ((await orgsWithApp(client, source))[0] ?? (await myOrgs(client))[0])?.orgId;
+  const appId = (
+    await client.apps.create({ name: LIBRARY_NAME, ...appTarget(source), ...(org ? { org } : {}), grants: [] })
+  ).appId;
   await new MeroSignClient(client, appId, { after }).setup({
     isPrivate: true,
     contextName: 'default',
@@ -247,7 +262,7 @@ export async function listAgreements(
   org: string,
   accountId: string,
 ): Promise<AgreementRow[]> {
-  const apps = (await listInstances(client, source)).filter((a) => a.org === org);
+  const apps = await agreementInstances(client, source, org);
   const rows = await Promise.all(
     apps.map(async (a) => {
       const roster = await new MeroSignClient(client, a.appId)
@@ -269,7 +284,7 @@ export async function listAgreements(
   );
 }
 
-/** The agreement created in an org the account connects to Calimero Sign ("Connect to an existing organization"). */
+/** The agreement created in an org the account connects to Hyperfeed Sign ("Connect to an existing organization"). */
 export const CONNECTED_AGREEMENT_NAME = 'Untitled agreement';
 
 /**
@@ -279,20 +294,20 @@ export const CONNECTED_AGREEMENT_NAME = 'Untitled agreement';
  */
 export async function createAgreement(
   client: Pick<CalimeroClient, 'session' | 'events'> &
-    ClientRoutes<{ apps: 'create' | 'list' | 'call' | 'view'; orgs: 'get' | 'appTeamsScope' }>,
+    ClientRoutes<{ auth: 'me'; apps: 'create' | 'list' | 'call' | 'view'; orgs: 'get' | 'appTeamsScope' }>,
   opts: {
     source: AppSource;
     org: string;
     name: string;
     accountId: string;
-    /** For adding Calimero Sign to an org whose other apps have teams (an owner's or admin's step-up). */
+    /** For adding Hyperfeed Sign to an org whose other apps have teams (an owner's or admin's step-up). */
     passkey?: () => PasskeyProvider;
   },
   onStatus: StatusFn = noop,
   after: () => void = () => {},
 ): Promise<string> {
   onStatus('Creating the agreement…');
-  // On Calimero Sign's team (made first, by an owner or admin, in an org whose
+  // On Hyperfeed Sign's team (made first, by an owner or admin, in an org whose
   // other apps have teams), or organization access in a legacy org.
   const appId = (
     await client.apps.create({
@@ -312,7 +327,7 @@ export async function createAgreement(
 
 /** Records a joined agreement in the private library; best-effort. */
 export async function recordInLibrary(
-  client: ClientRoutes<{ apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
+  client: ClientRoutes<{ auth: 'me'; apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
   source: AppSource,
   accountId: string,
   appId: string,
@@ -340,7 +355,7 @@ export async function recordInLibrary(
  * removed, is refused by the contract and gets its sentence.
  */
 export async function enterAgreement(
-  client: ClientRoutes<{ apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
+  client: ClientRoutes<{ auth: 'me'; apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
   opts: { source: AppSource; appId: string; accountId: string; name: string },
   after: () => void = () => {},
 ): Promise<string> {

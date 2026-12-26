@@ -22,6 +22,12 @@ dashboard has to know is the Root Directory. `scripts/check-vercel-output.sh`
 (run by CI) asserts each declared `outputDirectory` is the directory the build
 actually writes, and that the SPA rewrite is present.
 
+**Hyperfeed's site** (`hyperfeed.me`) is the one project that is not an app: Root Directory
+`apps/hyperfeed/landing`, everything else as above. It is the landing page, the
+docs and the demo; the Hyperfeed app itself is served by Calimero Cloud. Set
+`VITE_HYPERFEED_APP_URL` only to send "Open your feed" somewhere other than
+production's address.
+
 ## Only `main` deploys, and only the apps it touches
 
 Every project is linked to this one repository, so Vercel's Git integration
@@ -140,7 +146,7 @@ keep them that way, and republish the bundle if a domain changes.
 | app | Vercel project | Root Directory | Output | Frontend URL (= redirect URI) |
 |---|---|---|---|---|
 | `battleships` | `battleships` | `apps/battleships/app` | `dist` | https://battleships.vercel.app |
-| `hyperfeed` | `hyperfeed` | `apps/hyperfeed/app` | `dist` | https://hyperfeed.me (www redirects here) |
+| `hyperfeed` (the site) | `hyperfeed` | `apps/hyperfeed/landing` | `dist` | https://hyperfeed.me (www redirects here) |
 | `kv-store` | `mero-kv-store` | `apps/kv-store/app` | `dist` | https://mero-kv-store.vercel.app |
 | `mero-blocks` | `mero-blocks` | `apps/mero-blocks/app` | `dist` | https://mero-blocks.vercel.app/ |
 | `mero-calendar` | `mero-calendar` | `apps/mero-calendar/app` | `dist` | https://mero-calendar.vercel.app |

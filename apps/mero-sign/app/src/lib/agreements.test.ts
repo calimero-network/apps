@@ -13,6 +13,7 @@ import {
   listWorkspaces,
   pickInvitedAgreement,
 } from './agreements';
+import { feedApp } from './feed';
 import { withRoutes } from '@calimero-apps/connect/testing';
 
 const ME = 'acct-alice';
@@ -65,7 +66,7 @@ describe('workspaces', () => {
   it('are the orgs holding agreements, with their agreement and member counts, by name', async () => {
     const c = fake([app('a1', 'NDA', 'org-a'), app('a2', 'SOW', 'org-a'), app('lib', LIBRARY_NAME, null)]);
     const rows = await listWorkspaces(c as never, 'bundle');
-    // Beta holds no agreement and was not made for Calimero Sign: another app's org.
+    // Beta holds no agreement and was not made for Hyperfeed Sign: another app's org.
     expect(rows.map((r) => [r.name, r.agreementCount, r.memberCount])).toEqual([['Acme', 2, 2]]);
     expect(c.listApps).toHaveBeenCalledWith({ bundle: 'bundle' });
   });
@@ -116,24 +117,39 @@ describe('workspaces', () => {
 });
 
 describe('the private library', () => {
-  it('is created once, outside any org, and set up as the default private context', async () => {
-    const c = fake();
+  it('is created once, in the first organization with an agreement, for its owner alone', async () => {
+    const c = fake([app('a1', 'NDA', 'org-a')]);
     const id = await ensurePrivateLibrary(c as never, 'bundle', ME);
     expect(id).toBe('new-1');
-    expect(c.createApp).toHaveBeenCalledWith(LIBRARY_NAME, 'bundle');
+    // `grants: []`: nobody else in the organization reaches it.
+    expect(c.createApp).toHaveBeenCalledWith(LIBRARY_NAME, 'bundle', { org: 'org-a', grants: [] });
     expect(c.calls).toEqual([
       { app: 'new-1', method: 'setup', args: { isPrivate: true, contextName: 'default' } },
     ]);
   });
 
-  it('is found again, and never someone else’s', async () => {
+  it('names an organization too for someone in several who has no agreement yet', async () => {
+    const c = fake();
+    await ensurePrivateLibrary(c as never, 'bundle', ME);
+    expect(c.createApp).toHaveBeenCalledWith(LIBRARY_NAME, 'bundle', { org: 'org-a', grants: [] });
+  });
+
+  it('is found again in the organization it is in, and never someone else’s', async () => {
     const c = fake(
-      [app('theirs', LIBRARY_NAME, null, 'acct-bob'), app('mine', LIBRARY_NAME, null)],
+      [app('theirs', LIBRARY_NAME, 'org-a', 'acct-bob'), app('mine', LIBRARY_NAME, 'org-a')],
       { isDefaultPrivateContext: true },
     );
     expect(await ensurePrivateLibrary(c as never, 'bundle', ME)).toBe('mine');
     expect(c.createApp).not.toHaveBeenCalled();
     expect(c.calls).toEqual([]);
+  });
+
+  it('is never listed or counted as an agreement', async () => {
+    const c = fake([app('a1', 'NDA', 'org-a'), app('lib', LIBRARY_NAME, 'org-a')]);
+    expect((await listAgreements(c as never, 'bundle', 'org-a', ME)).map((r) => r.agreementId)).toEqual(['a1']);
+    expect((await listWorkspaces(c as never, 'bundle')).map((r) => r.agreementCount)).toEqual([1]);
+    const feed = feedApp({ client: c, source: 'bundle', after: () => {} } as never);
+    expect((await feed.sources('org-a')).map((x) => x.appId)).toEqual(['a1']);
   });
 });
 

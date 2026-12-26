@@ -1,3 +1,5 @@
+export { HyperfeedDoor, noteSignedOut, type HyperfeedDoorProps } from "./HyperfeedDoor";
+export { signInAsked, withSignIn } from "./askSignIn";
 export { AccountPageClosed, SIGN_UP_ON_NODE, SIGN_UP_ON_NODE_WAITING, SignInToFinish, signsUpOnNode } from "./accountPage";
 export { knownPasskeys, thisClusterPasskey } from "./knownPasskeys";
 export {
@@ -29,6 +31,7 @@ export {
   type SignUpHereOptions,
 } from "./ceremony";
 export {
+  RESTORE_CHECK_TIMEOUT_MS,
   accountHintKey,
   knownPasskeysKey,
   describeTarget,
@@ -125,11 +128,10 @@ export {
 export {
   ConnectSignIn,
   FeedConnect,
-  FeedConnectSignIn,
   FeedSetting,
-  useFeedConnectPending,
   useFeedSync,
-  type FeedConnectApp,
+  type FeedApp,
   type FeedConnectProps,
   type FeedSettingProps,
 } from "./FeedConnect";
+export { openAsked, stopOpening } from "./openApps";

@@ -1,10 +1,10 @@
 {
-  "name": "Calimero Sheets",
-  "short_name": "Calimero Sheets",
+  "name": "Hyperfeed Sheets",
+  "short_name": "Hyperfeed Sheets",
   "description": "Spreadsheets for your team on Calimero, with formulas, comments and alerts.",
   "display": "standalone",
-  "background_color": "#f6f6f2",
-  "theme_color": "#f6f6f2",
+  "background_color": "#f6f7fb",
+  "theme_color": "#f6f7fb",
   "icons": [
     {
       "src": "./icon-192.png",

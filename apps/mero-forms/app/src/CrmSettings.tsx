@@ -40,7 +40,7 @@ const MAPPED: [keyof Mapping, string, string][] = [
 ];
 
 /**
- * Link a form to a Calimero CRM pipeline. CRM's own page opens to pick the
+ * Link a form to a Hyperfeed CRM pipeline. CRM's own page opens to pick the
  * pipeline and the stage, since a page reaches only its own app; here is which
  * question fills which CRM field, and whether responses go by themselves.
  * Stored on the form, so the whole team sends to the same place.
@@ -95,7 +95,7 @@ export function CrmSettings({ form, workspace, appId, org }: { form: FormView; w
     setError(null);
     const crm = window.open(page + CONNECT_FORMS_HASH, "_blank");
     if (!crm) {
-      setError("Your browser blocked Calimero CRM's page. Allow windows from Calimero Forms and try again.");
+      setError("Your browser blocked Hyperfeed CRM's page. Allow windows from Hyperfeed Forms and try again.");
       return;
     }
     setWaiting(true);
@@ -120,11 +120,11 @@ export function CrmSettings({ form, workspace, appId, org }: { form: FormView; w
     <section className="card" data-testid="crm-settings">
       <h2>Turn responses into deals</h2>
       <p className="empty">
-        Each response becomes a contact and a deal in a Calimero CRM pipeline, with every answer in a note on the deal. You pick
-        the pipeline on Calimero CRM&apos;s own page, from the organization this workspace is in.
+        Each response becomes a contact and a deal in a Hyperfeed CRM pipeline, with every answer in a note on the deal. You pick
+        the pipeline on Hyperfeed CRM&apos;s own page, from the organization this workspace is in.
       </p>
 
-      {page === null && <p className="note">Calimero CRM is not on this cluster yet. Add it in Calimero Home, then come back.</p>}
+      {page === null && <p className="note">Hyperfeed CRM is not on this cluster yet. Add it in Calimero Home, then come back.</p>}
       {!org && <p className="note">This workspace is in no organization, so no pipeline can be connected to it.</p>}
 
       {chosen && (
@@ -171,7 +171,7 @@ export function CrmSettings({ form, workspace, appId, org }: { form: FormView; w
 
       {waiting && (
         <p className="empty" role="status">
-          Waiting for Calimero CRM. Pick a pipeline in the tab that opened.
+          Waiting for Hyperfeed CRM. Pick a pipeline in the tab that opened.
         </p>
       )}
       {error && <pre className="err">{error}</pre>}

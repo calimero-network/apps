@@ -59,6 +59,14 @@ async function connectClient(target: Target, options: ClientOptions): Promise<Ca
   });
 }
 
+/** What {@link SessionStore.keep} follows of a client's transport. */
+interface Refreshing {
+  useSession(session: CalimeroSession): void;
+  refresh(): Promise<CalimeroSession>;
+}
+/** A session another tab made is taken as it is only with this long left. */
+const LEFT_SECS = 30;
+
 /** The `Storage` methods the session store uses (`localStorage` in a browser). */
 export type KeyValueStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -77,10 +85,10 @@ function isSession(value: unknown): value is CalimeroSession {
  * The signed-in session, kept per app and per target, so a dev session never
  * reaches a cloud cluster and two apps on one origin do not share one.
  *
- * The refresh token is single-use: the client swaps it on a `401` and holds
- * the new session, so call {@link SessionStore.sync} after requests (or let
- * {@link SessionStore.watch} do it) to keep the stored copy current. A stale
- * copy only costs a sign-in on the next load.
+ * The refresh token is single-use: the client swaps it on a `401`, and the
+ * node ends the session of a token used twice, with every app it opened. So
+ * {@link SessionStore.keep} a client's session: the stored copy follows each
+ * swap, and the app's tabs take turns and share it.
  */
 export class SessionStore {
   readonly key: string;
@@ -134,6 +142,43 @@ export class SessionStore {
   sync(client: Pick<CalimeroClient, "session">): void {
     const session = client.session;
     if (session) this.save(session);
+  }
+
+  /**
+   * Keeps the stored copy current from here on: every session `client` takes
+   * is stored, and a refresh first takes the one another tab made.
+   */
+  keep(client: Pick<CalimeroClient, "session"> & { transport?: Refreshing }): void {
+    const transport = client.transport;
+    if (!transport || typeof transport.refresh !== "function") return;
+    const use = transport.useSession.bind(transport);
+    const refresh = transport.refresh.bind(transport);
+    transport.useSession = (session) => {
+      use(session);
+      this.save(session);
+    };
+    const swap = async (): Promise<CalimeroSession> => {
+      const held = client.session;
+      const kept = this.load();
+      if (held && kept && kept.accountId === held.accountId) {
+        const lasts = kept.expiresAt - Date.now() / 1000 > LEFT_SECS;
+        if (kept.refreshToken !== held.refreshToken || (lasts && kept.expiresAt > held.expiresAt)) {
+          use(kept);
+          if (lasts) return kept;
+        }
+      }
+      return refresh();
+    };
+    let pending: Promise<CalimeroSession> | undefined;
+    transport.refresh = () => {
+      if (pending) return pending;
+      const locks = globalThis.navigator?.locks;
+      const mine: Promise<CalimeroSession> = locks ? locks.request(this.key, swap) : swap();
+      pending = mine;
+      const done = () => void (pending = undefined);
+      mine.then(done, done);
+      return mine;
+    };
   }
 
   /** Puts a stored session on `client`; `true` when there was one. */

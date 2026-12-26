@@ -19,6 +19,7 @@
 import type { OrgMode } from "@calimero-network/mero-js";
 
 import { appClusterLabel, appLabel } from "./appHost";
+import { hyperfeedOrigin, onHyperfeed } from "./hyperfeedHost";
 import type { Target } from "./target";
 import type { ClientRoutes } from "./routes";
 
@@ -37,6 +38,7 @@ const CLUSTER_NAME = /^[a-z0-9][a-z0-9-]*$/i;
  * Where Home is served beside the page at `href`: `{scheme}//{home label}.{apps
  * domain}[:port]`, on cluster `cluster`'s own host when given. `null` when the
  * page is not on an apps host (a dev server, a static host, a custom domain).
+ * On Hyperfeed's own addresses, `pkg`'s there, for the packages that have one.
  */
 export function homeOrigin(href: string, cluster?: string | null, pkg: string = HOME_PACKAGE): string | null {
   let url: URL;
@@ -46,6 +48,7 @@ export function homeOrigin(href: string, cluster?: string | null, pkg: string = 
     return null;
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (onHyperfeed(url)) return hyperfeedOrigin(pkg);
   const host = APP_HOST.exec(url.hostname);
   if (!host) return null;
   const label = cluster ? appClusterLabel(cluster, pkg) : appLabel(pkg);

@@ -63,14 +63,6 @@ vi.mock('@calimero-network/mero-react', async (importOriginal) => {
   };
 });
 
-// The landing page is generated and tested on its own; here it is the door.
-vi.mock('./pages/landing/LandingPage', () => ({
-  default: ({ onConnect }: { onConnect?: () => void }) => (
-    <button type="button" onClick={onConnect}>
-      Connect
-    </button>
-  ),
-}));
 // pdf.js and the embedding model are not what these tests are about.
 vi.mock('./components/PDFViewer', () => ({ default: () => null }));
 
@@ -93,10 +85,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('App', () => {
-  it('signs in with a passkey from the landing page and lands on the workspaces', async () => {
+  it('signs in with a passkey from the front door and lands on the workspaces', async () => {
     const client = fakeClient();
     render(<App deps={deps(client)} />);
-    fireEvent.click(await screen.findByText('Connect'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
     fireEvent.click(await screen.findByTestId('signin-passkey'));
     await screen.findByText('Acme Legal');
     expect(client.signIn).toHaveBeenCalled();
@@ -133,7 +125,7 @@ describe('App', () => {
     it('opens the shared dialog for the workspace, with the app team of a package app', async () => {
       const client = fakeClient();
       await openInvite(client, PACKAGE_ENV);
-      expect(await props()).toEqual({ org: 'org-1', teams: ['team-sign'], appName: 'Calimero Sign', linkBase: `${window.location.origin}/?org=org-1` });
+      expect(await props()).toEqual({ org: 'org-1', teams: ['team-sign'], appName: 'Hyperfeed Sign', linkBase: `${window.location.origin}/?org=org-1` });
       expect(screen.getByTestId('invite-title').textContent).toBe('Invite to Acme Legal');
       expect(JSON.parse(screen.getByTestId('invite-labels').textContent ?? 'null')).toEqual({ noun: 'workspace' });
       fireEvent.click(screen.getByTestId('invite-close'));
@@ -142,10 +134,10 @@ describe('App', () => {
 
     it('adds the app-only note when the workspace keeps its apps apart', async () => {
       const client = fakeClient();
-      client.listAppTeams.mockResolvedValue({ mode: 'shared', appTeams: [{ package: 'com.calimero.mero-sign', teamId: 'team-sign', name: 'Calimero Sign', join: 'everyone', memberCount: 2, defaultCapabilities: 0, member: true }] });
+      client.listAppTeams.mockResolvedValue({ mode: 'shared', appTeams: [{ package: 'com.calimero.mero-sign', teamId: 'team-sign', name: 'Hyperfeed Sign', join: 'everyone', memberCount: 2, defaultCapabilities: 0, member: true }] });
       await openInvite(client, PACKAGE_ENV);
       const labels = JSON.parse((await screen.findByTestId('invite-labels')).textContent ?? 'null');
-      expect(labels.note).toMatch(/^Invites to Calimero Sign only/);
+      expect(labels.note).toMatch(/^Invites to Hyperfeed Sign only/);
     });
 
     it('names no team for a raw bundle', async () => {
@@ -223,14 +215,14 @@ describe('App', () => {
     });
   });
 
-  it('signed out with a pending invite, shows the invitation page instead of the landing page', async () => {
+  it('signed out with a pending invite, shows the invitation page instead of the front door', async () => {
     hold(JSON.stringify({ token: 'tok-1', agreement: null }));
     render(<App deps={deps(fakeClient())} />);
     const page = await screen.findByTestId('invitation-page');
     expect(page.textContent).toContain("You're invited");
     expect(page.textContent).toContain("You've been invited to join the workspace");
     expect(screen.getByTestId('signin-passkey')).toBeTruthy();
-    expect(screen.queryByText('Connect')).toBeNull();
+    expect(screen.queryByTestId('hyperfeed-door')).toBeNull();
   });
 
   it('signing in on the invitation page goes straight to the join prompt, then into the workspace', async () => {
@@ -280,11 +272,11 @@ describe('App', () => {
     expect(pendingInvite()).toBeNull();
   });
 
-  it('"Not now" on the invitation page shows the landing page and keeps the token', async () => {
+  it('"Not now" on the invitation page shows the front door and keeps the token', async () => {
     hold(JSON.stringify({ token: 'tok-1', agreement: null }));
     render(<App deps={deps(fakeClient())} />);
     fireEvent.click(await screen.findByTestId('invitation-not-now'));
-    await screen.findByText('Connect');
+    await screen.findByTestId('hyperfeed-door');
     expect(pendingInvite()).not.toBeNull();
   });
 
@@ -315,7 +307,7 @@ describe('App', () => {
     remember();
     hold(JSON.stringify({ token: 'tok-1', agreement: null }));
     render(<App deps={deps(fakeClient())} />);
-    expect(JSON.parse((await screen.findByTestId('accept-props')).textContent ?? 'null')).toMatchObject({ token: 'tok-1', appName: 'Calimero Sign', noun: 'workspace' });
+    expect(JSON.parse((await screen.findByTestId('accept-props')).textContent ?? 'null')).toMatchObject({ token: 'tok-1', appName: 'Hyperfeed Sign', noun: 'workspace' });
     fireEvent.click(screen.getByTestId('accept-close'));
     await waitFor(() => expect(screen.queryByTestId('accept-dialog')).toBeNull());
     expect(pendingInvite()).toBeNull();
@@ -382,7 +374,7 @@ describe('App', () => {
 function hyperfeedOpened() {
   const origin = 'http://feed.test';
   vi.stubEnv('VITE_CALIMERO_APP_ORIGINS', JSON.stringify({ 'com.calimero.hyperfeed': origin }));
-  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', name: 'My feed' };
+  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', account: ME };
   const opener = {
     postMessage: vi.fn(
       ({ type }: { type: string }) =>
@@ -415,22 +407,19 @@ describe('Hyperfeed', () => {
     vi.unstubAllEnvs();
     Object.defineProperty(window, 'opener', { configurable: true, value: null });
     sessionStorage.clear();
+    localStorage.clear();
   });
 
-  it("signs in and connects the workspace's agreements on one page, not the private library", async () => {
+  it("connects the workspace's agreements by itself when Hyperfeed opened the tab, not the private library", async () => {
+    remember();
     hyperfeedOpened();
     const client = fakeClient();
     client.listApps.mockResolvedValue([AGREEMENT, NEWER, LIBRARY]);
     render(<App deps={deps(client)} />);
-    expect(await screen.findByRole('heading', { name: 'Connect Sign to Hyperfeed' })).toBeTruthy();
-    expect(screen.queryByText('Connect')).toBeNull();
-    fireEvent.click(await screen.findByTestId('signin-passkey'));
-    fireEvent.click(await screen.findByTestId('feed-connect-confirm'));
-    await screen.findByText(/2 agreements connected/);
-    expect(calls(client, 'connectFeed')).toEqual([
+    await waitFor(() => expect(calls(client, 'connectFeed')).toEqual([
       ['agr-1', { feed: 'feed-1', code: 'code', name: 'Series A', team: null }],
       ['agr-2', { feed: 'feed-1', code: 'code', name: 'Series B', team: null }],
-    ]);
+    ]));
   });
 
   it('connects an agreement you got since, and disconnects them all from the workspace', async () => {
@@ -440,7 +429,7 @@ describe('Hyperfeed', () => {
     window.history.replaceState(null, '', '/workspaces/org-1');
     render(<App deps={deps(client)} />);
     await waitFor(() => expect(calls(client, 'connectFeed').map(([app]) => app)).toEqual(['agr-2']));
-    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
     await waitFor(() => expect(screen.queryByTestId('feed-setting')).toBeNull());
     expect(calls(client, 'disconnectFeed').map(([app]) => app).sort()).toEqual(['agr-1', 'agr-2']);
   });

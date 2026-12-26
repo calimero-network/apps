@@ -28,6 +28,7 @@ import { watchUpgrades } from "./upgrade";
 import { bindNodeShield } from "./NodeShield";
 import { passkeyAppName, passkeyCluster, passkeyName } from "./passkeyName";
 import { signsUpOnNode } from "./accountPage";
+import { noteSignedOut } from "./HyperfeedDoor";
 import {
   describeCeremonyFailure,
   knownAccountHere,
@@ -230,6 +231,12 @@ export interface PasskeySessionOptions {
   upgradePrompt?: boolean;
   /** The app's name in that prompt; by default the page title's first part. */
   appName?: string;
+  /**
+   * The packages a sign-in here also approves opening in this browser without
+   * another prompt ({@link signInOpening}), read at each sign-in: Hyperfeed's
+   * own apps. The node opens only those of the same publisher.
+   */
+  opens?: () => readonly string[];
 }
 
 /**
@@ -248,7 +255,10 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
     approveWithClick = true,
     upgradePrompt = true,
     appName,
+    opens,
   } = options;
+  const opened = useRef(opens);
+  opened.current = opens;
   const invite = options.invite ?? invites?.token;
   const [session, setSession] = useState<Session>({ status: "connecting" });
   const [store, setStore] = useState<SessionStore | null>(null);
@@ -317,6 +327,7 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
         }
         // Stored before anything else: a page mounted twice restores it.
         if (made) sessions.sync(client);
+        sessions.keep(client);
         if (!live) return;
         setKnownAccount(knownAccountHere(target, hintStorage));
         if (made) {
@@ -345,6 +356,7 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
             sessions.clear();
             // The old client still holds the dead session: start clean.
             const fresh = await deps.makeClient(target);
+            sessions.keep(fresh);
             if (live) setSession({ status: "signed-out", client: fresh, target });
             return;
           }
@@ -460,7 +472,7 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
 
   // Every ceremony offers this cluster's passkeys only ({@link signInHere}).
   const signIn = useCallback(
-    () => ceremony("sign-in", (c, target) => signInHere(c, target, deps.passkey(), hintStorage)),
+    () => ceremony("sign-in", (c, target) => signInHere(c, target, deps.passkey(), hintStorage, { opens: opened.current?.() ?? [] })),
     [ceremony, deps, hintStorage],
   );
   // With `onJoinedAtSignUp` the app hands the invite's join to the sign-up;
@@ -488,6 +500,7 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
           try {
             made = await signUpHere(c, target, passkey, {
               package: pkg ?? "",
+              opens: opened.current?.() ?? [],
               ...(nodeSignUp.current ? { signal: nodeSignUp.current.signal } : {}),
               name,
               ...(signUpOptions?.passkeyLabel ? { passkeyLabel: signUpOptions.passkeyLabel } : {}),
@@ -535,6 +548,7 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
     if (session.status !== "signed-in") return;
     const { client, target } = session;
     store?.clear();
+    noteSignedOut();
     // The next person on this browser is not asked to join.
     invites?.signedOut();
     setFailure(null);

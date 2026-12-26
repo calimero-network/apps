@@ -2,7 +2,7 @@
  * Docs, Sheets, Design, Sign, Forms and Pass with a person's Hyperfeed feed, each connected
  * from its own page (feed.spec.ts has Chat, Issues, CRM and Calendar, and disconnecting):
  * what needs Bob in each reaches him with every page closed, and he answers from the feed
- * where the app has something to answer with. Then Ann connects a form to a Calimero CRM
+ * where the app has something to answer with. Then Ann connects a form to a Hyperfeed CRM
  * pipeline on CRM's own page, and the next response is a deal there by itself.
  */
 import { readFileSync } from "node:fs";
@@ -101,7 +101,7 @@ const respond = (name: string, email: string) =>
     source: "website",
   });
 
-test("1. Bob connects each app from its own page", async () => {
+test("1. Each app connects by itself when Bob opens it", async () => {
   const page = browser.page;
   feed = await addFeed(page, bob, "Acme");
   for (const [key, says] of [
@@ -112,8 +112,7 @@ test("1. Bob connects each app from its own page", async () => {
     ["forms", "1 workspace: Marketing"],
     ["pass", "1 vault: Production"],
   ] as const) {
-    await connect(page, bob, key);
-    await expect(page.getByTestId(`connected-${key}`)).toContainText(says);
+    await connect(page, bob, key, says);
   }
 });
 
@@ -196,7 +195,7 @@ test("4. He answers in Docs, Sheets and Design from the feed, as himself", async
     .toContain("Made it bigger");
 });
 
-test("5. Ann connects the form to a pipeline on Calimero CRM's own page, and its next response is a deal", async ({ browser: chromium }) => {
+test("5. Ann connects the form to a pipeline on Hyperfeed CRM's own page, and its next response is a deal", async ({ browser: chromium }) => {
   const hers = await openAs(chromium, ann, ORIGINS.forms);
   const page = hers.page;
   await page.goto(`${ORIGINS.forms}/#/form/${form}/connect`);

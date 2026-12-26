@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The icons of the Calimero productivity apps, as the brand book draws an app
-// icon: a blue square with one white mark at about 56% of its width. The mark is
+// The icons of Hyperfeed's apps: a square in Hyperfeed's gradient with one white
+// mark at about 56% of its width (Support's is Calimero's blue). The mark is
 // a 2px line icon (Lucide, ISC licence), so the apps read as one set and still
 // tell apart. Writes, for each app, every icon file its app/public already has,
 // and the copy Hyperfeed's launcher shows.
@@ -45,15 +45,15 @@ function ico(image, size) {
   return Buffer.concat([head, image]);
 }
 
-for (const [app, mark] of Object.entries(MARKS)) {
-  const square = svg(mark, 0);
+for (const app of Object.keys(MARKS)) {
+  const square = svg(app, 0);
   const dir = join(ROOT, 'apps', `mero-${app}`, 'app/public');
   for (const folder of [dir, join(dir, 'icons')]) {
     if (!existsSync(folder)) continue;
     for (const file of readdirSync(folder)) {
       const size = file === 'apple-touch-icon.png' ? 180 : Number(/^(?:icon|maskable)-(\d+)(?:x\d+)?\.png$/.exec(file)?.[1]);
       if (size) writeFileSync(join(folder, file), await png(square, size));
-      else if (['favicon.svg', 'icon.svg', 'logo.svg'].includes(file)) writeFileSync(join(folder, file), svg(mark, 112));
+      else if (['favicon.svg', 'icon.svg', 'logo.svg'].includes(file)) writeFileSync(join(folder, file), svg(app, 112));
       else if (file === 'favicon.ico') writeFileSync(join(folder, file), ico(await png(square, 48), 48));
     }
   }

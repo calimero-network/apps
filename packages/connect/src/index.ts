@@ -22,6 +22,7 @@ export {
   type Target,
 } from "./target";
 export type { ClientRoutes } from "./routes";
+export { HYPERFEED_DOMAIN, HYPERFEED_NAMES, hyperfeedOrigin } from "./hyperfeedHost";
 export { APPS_DOMAIN, CLOUD_DEPLOY, appClusterLabel, appLabel, appUrl } from "./appHost";
 export {
   SessionStore,
@@ -232,6 +233,10 @@ export {
   feedConnectPending,
   offerFeed,
   syncFeed,
+  readFeedOffer,
+  keepFeed,
+  forgetFeed,
+  FEED_KEPT_EVENT,
   type AskedFeed,
   type Connected,
   type FeedMethods,

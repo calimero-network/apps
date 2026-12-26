@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { AiView } from "./hyperfeedTypes";
 
 export type Theme = "light" | "dark";
 
@@ -37,13 +38,37 @@ export function agentLive(agents: { seen_at: number }[] | undefined, now = Date.
   return (agents ?? []).some((a) => now - a.seen_at < AGENT_LIVE_MS);
 }
 
+/** Hyperfeed's own thinking, as far as the header and the hints need it; `null` on a feed made before it. */
+type Ai = Pick<AiView, "on" | "available" | "error"> | null | undefined;
+
+/** Whether Hyperfeed's own recommendations are on and have a model to ask. */
+const aiAnswers = (ai: Ai): boolean => Boolean(ai?.on && ai.available);
+
+/**
+ * The header's pill: who looks after your feed now. A feed needs no agent, so
+ * it is red only when nothing can look after it.
+ */
+export function carePill(paused: boolean, agent: string, ai: Ai): { label: string; tone: string; title: string } {
+  if (paused) return { label: "Agent paused", tone: "pill-wait", title: "Writes wait for you" };
+  if (agent) return { label: "Agent live", tone: "pill-good", title: agent };
+  if (aiAnswers(ai)) {
+    return ai?.error
+      ? { label: "Recommendations failing", tone: "pill-wait", title: `The last request failed: ${ai.error}` }
+      : { label: "Recommendations on", tone: "pill-good", title: "Hyperfeed reads what needs you and recommends what to do" };
+  }
+  if (ai?.available) return { label: "Recommendations off", tone: "", title: "Turn them on in Settings → Controls" };
+  return { label: "No agent connected", tone: "pill-bad", title: "This feed has no Confidential Inference to ask, and no agent has reported in" };
+}
+
 /**
  * What to tell you about a message nothing has picked up, from what the feed
- * knows instead of a guess: no agent has reported in, or one has but has not
- * reached your message yet.
+ * knows instead of a guess: an agent is there but has not reached it, Hyperfeed
+ * itself has not, or nothing is there to answer.
  */
-export function notPickedUp(live: boolean): string {
-  return live
-    ? "Your agent is connected but hasn't picked this up yet. It checks for waiting messages every 30 seconds."
-    : "mero-bot isn't connected to this feed: no agent has reported in for 90 seconds. Start it, or restart it if its login expired, and it answers this.";
+export function notPickedUp(live: boolean, ai: Ai): string {
+  if (live) return "Your agent is connected but hasn't picked this up yet. It checks for waiting messages every 30 seconds.";
+  if (aiAnswers(ai)) return "Hyperfeed hasn't picked this up yet. If it stays like this, write again.";
+  return ai?.available
+    ? "Nothing picked this up: no agent is connected to this feed. Turn on Recommendations in Settings → Controls, then write again, and Hyperfeed answers you."
+    : "Nothing picked this up: no agent is connected to this feed, and it has no Confidential Inference to ask.";
 }

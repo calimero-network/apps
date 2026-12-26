@@ -1,4 +1,4 @@
-// Calimero Design: moving around the board never moves what is on it.
+// Hyperfeed Design: moving around the board never moves what is on it.
 import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";

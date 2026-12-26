@@ -10,6 +10,7 @@ import {
   homeUrl,
   showsHomeLink,
 } from "./home";
+import { appOrigins } from "./pageLink";
 import type { Target } from "./target";
 
 const CHESS = appLabel("com.calimero.mero-chess");
@@ -47,6 +48,19 @@ describe("homeOrigin", () => {
     expect(homeOrigin("https://chess.example.com/1.0.0/")).toBeNull();
     expect(homeOrigin("not a url")).toBeNull();
     expect(homeOrigin(`file:///${CHESS}.apps.calimero.network/`)).toBeNull();
+  });
+
+  it("finds Hyperfeed's apps by name from one of their own addresses, and only from there", () => {
+    const crm = "https://crm.hyperfeed.me/1.0.0/crm/contacts";
+    expect(homeOrigin(crm, "eu-shared-1", "com.calimero.hyperfeed")).toBe("https://app.hyperfeed.me");
+    expect(homeOrigin(crm, null, "com.calimero.chat")).toBe("https://chat.hyperfeed.me");
+    expect(appOrigins("com.calimero.chat", crm, { kind: "cloud", cluster: "eu-shared-1", minReleaseVersion: "1" })).toEqual([
+      "https://chat.hyperfeed.me",
+    ]);
+    expect(homeOrigin(crm)).toBeNull(); // Calimero Home has no address there
+    for (const other of ["https://hyperfeed.me/", "https://evil.hyperfeed.me/", "http://crm.hyperfeed.me/", "https://crm.hyperfeed.me.evil.com/"]) {
+      expect(homeOrigin(other, null, "com.calimero.chat")).toBeNull();
+    }
   });
 });
 

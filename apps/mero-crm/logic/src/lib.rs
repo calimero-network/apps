@@ -1,4 +1,4 @@
-//! Calimero CRM: one sales pipeline, shared by the team that works it, on core's
+//! Hyperfeed CRM: one sales pipeline, shared by the team that works it, on core's
 //! component SDK (`calimero-sdk`).
 //!
 //! One app instance is one pipeline. It holds the stages, the deals moving
@@ -1236,7 +1236,7 @@ impl Crm {
     /// Stops sending the caller's alerts to their feed.
     pub fn disconnect_feed(&mut self) -> app::Result<()> {
         if let Some(link) = self.feeds.remove(&account()?)? {
-            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            env::xcall(&link.feed, feed_link::LEAVE, &feed_link::turned_off())?;
         }
         Ok(())
     }
@@ -1274,7 +1274,7 @@ impl Crm {
 
     // ── deals from forms ─────────────────────────────────────────────────────
 
-    /// Lets a Calimero Forms workspace (`app`, its instance in this
+    /// Lets a Hyperfeed Forms workspace (`app`, its instance in this
     /// organization) add deals here by itself: one per response it sends, made
     /// in the caller's name. Until this, it is refused.
     pub fn connect_forms(&mut self, app: String, name: String) -> app::Result<()> {

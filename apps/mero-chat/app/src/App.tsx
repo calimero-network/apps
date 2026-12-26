@@ -13,12 +13,6 @@ import InvitationPrompt from "./components/popups/InvitationPrompt";
 import ChatWorkspaceCreator from "./components/popups/ChatWorkspaceCreator";
 
 const Login = lazy(() => import("./pages/Login"));
-// `/docs` and `/preview` are the shared landing template's other two pages.
-// Real URLs, so they can be shared and opened cold — and reachable signed in
-// too, since someone already using the app is who most wants the docs.
-const Landing = lazy(() =>
-  import("./pages/Login").then((m) => ({ default: m.UnauthenticatedLanding })),
-);
 const Home = lazy(() => import("./pages/Home"));
 
 function ToastDisplay() {
@@ -69,7 +63,7 @@ function App() {
   }, [native]);
   if (native) return <LoadingSpinner />;
   // Opened by the native app to approve a change (an invite, …) with the passkey.
-  if (pendingNativeApproval()) return <NativeApproval appName="Calimero Chat" callback={NATIVE_APPROVE_CALLBACK} />;
+  if (pendingNativeApproval()) return <NativeApproval appName="Hyperfeed Chat" callback={NATIVE_APPROVE_CALLBACK} />;
 
   return (
     <ToastProvider>
@@ -84,8 +78,6 @@ function App() {
         <FeedConnect
           client={signedIn.client}
           target={signedIn.target}
-          appName="Chat"
-          noun={["channel", "channels"]}
           sources={feedSources}
           methods={feedMethods}
           env={import.meta.env}
@@ -122,8 +114,6 @@ function App() {
                 )
               }
             />
-            <Route path="/docs" element={<Landing />} />
-            <Route path="/preview" element={<Landing />} />
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
           <ToastDisplay />

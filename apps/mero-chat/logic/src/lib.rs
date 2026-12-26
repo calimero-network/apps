@@ -1,4 +1,4 @@
-//! Calimero Chat: one conversation (a channel or a DM) with threads, reactions,
+//! Hyperfeed Chat: one conversation (a channel or a DM) with threads, reactions,
 //! mentions, attachments, profiles, drafts, read receipts and moderation, on
 //! core's component SDK (`calimero-sdk`).
 //!
@@ -797,7 +797,7 @@ impl MeroChat {
     /// Stops sending the caller's alerts to their feed.
     pub fn disconnect_feed(&mut self) -> app::Result<()> {
         if let Some(link) = self.feeds.remove(&account()?)? {
-            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            env::xcall(&link.feed, feed_link::LEAVE, &feed_link::turned_off())?;
         }
         Ok(())
     }

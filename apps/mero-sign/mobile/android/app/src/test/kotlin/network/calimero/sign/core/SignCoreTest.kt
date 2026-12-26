@@ -3,6 +3,7 @@ package network.calimero.sign.core
 import com.calimero.mero.ConfirmCancelled
 import com.calimero.mero.LoginRequired
 import com.calimero.mero.app.OrgInvitation
+import com.calimero.mero.app.Organization
 import com.calimero.mero.crypto.Hex
 import com.calimero.mero.invite.InviteCodec
 import com.calimero.mero.testkit.InMemoryAppBackend
@@ -153,7 +154,7 @@ class PrivateStoreTest {
                 }.install(backend)
             val store = PrivateStore(backend, admin)
             val id = store.ensure()
-            assertEquals(listOf("mero-sign:library" to null), admin.created)
+            assertEquals(listOf("mero-sign:library"), admin.created.map { it.first })
             val setup = backend.recording.calls("setup").single()
             assertEquals(id, setup.instanceId)
             assertEquals(JsonObject(mapOf("isPrivate" to JsonPrimitive(true), "contextName" to JsonPrimitive("default"))), setup.args)
@@ -162,14 +163,33 @@ class PrivateStoreTest {
         }
 
     @Test
-    fun `finds the account's own library only`() =
+    fun `a new library goes into the first organization with an agreement`() =
+        runTest {
+            val backend = seededBackend()
+            backend.organizations = listOf(Organization(IDs.personal, "Aardvark", backend.applicationId)) + backend.organizations
+            val admin = seededAdmin()
+            PrivateStore(backend, admin).ensure()
+            assertEquals(listOf("mero-sign:library" to IDs.workspace), admin.created)
+        }
+
+    @Test
+    fun `a new library names an organization too with no agreement yet`() =
+        runTest {
+            val backend = seededBackend()
+            backend.organizations = backend.organizations + Organization(IDs.personal, "aardvark", backend.applicationId)
+            val admin = FakeSignAdmin()
+            PrivateStore(backend, admin).ensure()
+            assertEquals(listOf("mero-sign:library" to IDs.personal), admin.created)
+        }
+
+    @Test
+    fun `finds the account's own library in its organization, never someone else's`() =
         runTest {
             val backend = InMemoryAppBackend(account = IDs.me)
             val admin =
                 FakeSignAdmin().apply {
-                    instanceList += SignInstance(IDs.agreementContext, "mero-sign:library", IDs.me, IDs.workspace)
-                    instanceList += SignInstance(IDs.personal, "mero-sign:library", IDs.alice, null)
-                    instanceList += SignInstance(IDs.privateContext, "mero-sign:library", IDs.me, null)
+                    instanceList += SignInstance(IDs.personal, "mero-sign:library", IDs.alice, IDs.workspace)
+                    instanceList += SignInstance(IDs.privateContext, "mero-sign:library", IDs.me, IDs.workspace)
                 }
             Script().apply { json("isDefaultPrivateContext", "true") }.install(backend)
             assertEquals(IDs.privateContext, PrivateStore(backend, admin).find())
@@ -250,11 +270,12 @@ class SettleTest {
         }
 
     @Test
-    fun `agreements are the workspace's instances`() =
+    fun `agreements are the workspace's instances, never a signature library`() =
         runTest {
             val backend = seededBackend()
-            val admin = seededAdmin().apply { instanceList += SignInstance(IDs.privateContext, "mero-sign:library", IDs.me, null) }
+            val admin = seededAdmin().apply { instanceList += SignInstance(IDs.privateContext, "mero-sign:library", IDs.me, IDs.workspace) }
             assertEquals(listOf(agreementRef), directory(backend, admin).allAgreements())
+            assertEquals(listOf(agreementRef), directory(backend, admin).agreements(backend.organizations.single()))
         }
 
     @Test

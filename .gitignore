@@ -24,6 +24,7 @@ node_modules/
 apps/*/app/dist/
 apps/*/app/dist-types/
 apps/*/extension/dist/
+apps/*/landing/dist/
 apps/*/extension/dist-types/
 apps/*/extension/*.zip
 *.tsbuildinfo

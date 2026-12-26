@@ -63,7 +63,7 @@ The rules live in `app/src/utils/crm.ts` as pure functions with unit tests.
 **Light / dark and Log out.** Light is the default; the sun/moon button in the
 top bar (`app/src/components/ThemeToggle.tsx`) and **Settings → Your account**
 switch to dark. The choice is kept in `localStorage` under `mero-crm:theme`
-(`app/src/theme.ts`), which the landing page's toggle also writes, and an inline
+(`app/src/theme.ts`), and an inline
 script in `app/index.html` applies it before the first paint. **Log out** sits
 in the sidebar's identity block and in Settings (and in the corner of the
 no-workspace screen): `app/src/auth/signOut.ts` forgets the open workspace,
@@ -79,7 +79,7 @@ then ends the session. The theme choice survives a log out.
 | **member names** | org member metadata `{ name }` (Members → Set my alias) |
 | **roles** | the org's: owner and admins hold every capability; members get the workspace default (add pipelines, invite), which admins change per member |
 
-### Calimero CRM's app team
+### Hyperfeed CRM's app team
 
 An organization can hold several apps, each with its own **app team**
 (core#4890; see Calimero Home's README). This app reaches its organization
@@ -91,13 +91,13 @@ only through `@calimero-apps/connect`'s org-app module
   on it, invites name it (`appInvite`), and the member list is its people
   (`appPeople`).
 - Once an admin keeps the org's apps apart in Calimero Home (`shared`), an
-  invite gives Calimero CRM only (the dialog says so), the member list shows its
-  people, and **Remove** takes someone out of Calimero CRM (its team), never out of
+  invite gives Hyperfeed CRM only (the dialog says so), the member list shows its
+  people, and **Remove** takes someone out of Hyperfeed CRM (its team), never out of
   the organization. **Leave workspace** (Members page, anyone but the owner)
-  leaves Calimero CRM only, and offers to leave the organization too when it was
+  leaves Hyperfeed CRM only, and offers to leave the organization too when it was
   your last app there. In standalone and legacy orgs Remove and Leave are out
   of the org, as before.
-- Adding Calimero CRM to an organization whose apps have teams makes its team
+- Adding Hyperfeed CRM to an organization whose apps have teams makes its team
   first: owners and admins only (anyone else is told so), open in an open org
   and closed in one that keeps its apps apart.
 - An organization from before app teams stays **legacy** (organization
@@ -194,7 +194,7 @@ component ABI's conventions. What a client sees differently:
 | who may call | any member of the namespace | any owner, admin, member or guest of the workspace's org; anonymous `401`, others `404`; an API key acts as its account | the org is the access boundary |
 | the bundle | `services/crm.wasm`, a context created with `serviceName: crm` | one `app.wasm`; instances created from the package | a component bundle is one app |
 
-The frontend changed with it, and keeps its screens: the landing page, the
+The frontend changed with it, and keeps its screens: the
 pipeline board with drag and drop, deals, the deal page with the assistant,
 activities, contacts, insights, settings, the members table with roles and
 permissions, aliases, the light/dark theme. Behind them:
@@ -215,7 +215,7 @@ permissions, aliases, the light/dark theme. Behind them:
   `src/crm.ts` (v1's shapes and the conversion of each answer to them: the ABI
   names its records without their shapes, so the generated types are
   `unknown`), a passkey sign-in dialog
-  as the landing page's connect action, the invitation prompt after sign-in;
+  where someone signs in here, the invitation prompt after sign-in;
   teammates' changes arrive on the app's event stream (`client.events`), and
   org-level changes (a new pipeline, a new member) are re-read on window focus.
 - **URLs**: the app still lives at `/crm` (`/crm/deals/:id`, `/crm/members`,
@@ -225,9 +225,9 @@ permissions, aliases, the light/dark theme. Behind them:
 `mobile/`: the native apps are on the Swift and Kotlin SDKs'
 Calimero 1.0 clients; `mobile/README.md` says how they are built.
 
-## Deals from Calimero Forms
+## Deals from Hyperfeed Forms
 
-A [Calimero Forms](../mero-forms) workspace can turn responses into deals here,
+A [Hyperfeed Forms](../mero-forms) workspace can turn responses into deals here,
 with no page open. Its page opens this one (`#connect-forms`); whoever reaches the
 pipeline picks it and a stage, which calls `connectForms(app, name)`. From then on
 that workspace's contract, and no other app, may call `dealFromForm`: it makes a

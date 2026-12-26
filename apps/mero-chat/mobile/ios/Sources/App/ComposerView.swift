@@ -352,7 +352,7 @@ final class ComposerEditor: ObservableObject {
     }
 }
 
-/// A growing `UITextView` in Inter Tight 14, bound to the composer's text.
+/// A growing `UITextView` in Figtree 14, bound to the composer's text.
 struct ComposerTextView: UIViewRepresentable {
     @Binding var text: String
     @Binding var focused: Bool

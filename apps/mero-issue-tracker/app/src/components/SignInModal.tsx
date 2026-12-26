@@ -6,7 +6,7 @@ import '@calimero-apps/passkey/passkey.css';
 import { ONBOARDING } from '../session';
 import { Overlay, Dialog, Close } from './modalKit';
 
-/** The landing page's sign-in popup. Its body is `SignInPanel`, shared with the invitation page. */
+/** The front door's sign-in popup. Its body is `SignInPanel`, shared with the invitation page. */
 export default function SignInModal({ onClose }: { onClose: () => void }): React.ReactElement {
   const { api } = useSessionApi();
 

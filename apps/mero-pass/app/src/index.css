@@ -1,4 +1,4 @@
-/* ── Calimero Pass, in the fleet's light glass ──────────────────────────────────
+/* ── Hyperfeed Pass, in the fleet's light glass ──────────────────────────────────
  *
  * The shared look lives in `@calimero-apps/glass` (imported first, in
  * `src/index.tsx`): a cool off-white ground under soft colour fields tinted
@@ -30,7 +30,7 @@
 }
 
 :root {
-  --glass-tint: #2b6be4;
+  --glass-tint: #3e63f5;
   color-scheme: light;
 
   /* Grounds and lines. --surface is frosted glass for the frame;
@@ -93,7 +93,7 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --danger-ink: #131215;
+  --danger-ink: #0e1222;
   --scrim: rgba(0, 0, 0, 0.6);
   --shadow-button: none;
   --shadow: var(--glass-shadow);

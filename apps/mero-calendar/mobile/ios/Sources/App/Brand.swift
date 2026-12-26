@@ -2,8 +2,8 @@
 import SwiftUI
 import UIKit
 
-/// The Calimero brand book: paper, ink and one blue, flat cards with a 1px line,
-/// 8pt controls and 14pt cards, Inter Tight for what is read and JetBrains Mono
+/// Hyperfeed's look: a cool ground, ink and Hyperfeed's blue, cards with a 1px line,
+/// 12pt controls and 16pt cards, Figtree for what is read and JetBrains Mono
 /// for codes. The same values as the web app, light and dark.
 enum Brand {
     /// The page.
@@ -44,10 +44,10 @@ enum Brand {
     static let dangerSoft = Color(uiColor: UI.dangerSoft)
 
     /// Avatars and tiles, white on all of them.
-    static let tones: [Color] = [0x2B6BE4, 0x1D4EA8, 0x3D3D38, 0x6A6A64, 0x123272, 0x5B6B8C].map { Color(uiColor: UI.fixed($0)) }
+    static let tones: [Color] = [0x3E63F5, 0x3451D1, 0x7C4DE8, 0x3C4256, 0x263FAE, 0xC2307F].map { Color(uiColor: UI.fixed($0)) }
 
-    static let controlRadius: CGFloat = 8
-    static let cardRadius: CGFloat = 14
+    static let controlRadius: CGFloat = 12
+    static let cardRadius: CGFloat = 16
 
     /// The tone of a name or an id: always the same one for the same text, and the
     /// same one on Android.
@@ -59,24 +59,24 @@ enum Brand {
 
     /// The same colours for UIKit and Core Graphics.
     enum UI {
-        static let paper = pick(0xF6F6F2, 0x131215)
-        static let surface = pick(0xECECE6, 0x1C1B1F)
-        static let card = pick(0xFFFFFF, 0x242328)
-        static let line = pick(0xD8D8D0, 0x3A393E)
-        static let ink = pick(0x131215, 0xFCFCFC)
-        static let body = pick(0x3D3D38, 0xB2B2B2)
-        static let muted = pick(0x6A6A64, 0x9A9A9A)
-        static let onInk = pick(0xFFFFFF, 0x131215)
-        static let accent = pick(0x2B6BE4, 0x2B6BE4)
+        static let paper = pick(0xF6F7FB, 0x0B0E18)
+        static let surface = pick(0xECEEF5, 0x111626)
+        static let card = pick(0xFFFFFF, 0x161B2B)
+        static let line = pick(0xDFE2EC, 0x2A3046)
+        static let ink = pick(0x0E1222, 0xECEEF5)
+        static let body = pick(0x3C4256, 0xC7CCD9)
+        static let muted = pick(0x666C80, 0x9097AB)
+        static let onInk = pick(0xFFFFFF, 0x0B0E18)
+        static let accent = pick(0x3E63F5, 0x4A6CFF)
         static let onAccent = pick(0xFFFFFF, 0xFFFFFF)
-        static let accentText = pick(0x2462D4, 0x4D9BFF)
-        static let accentSoft = pick(0xE1EAFB, 0x17223A)
-        static let success = pick(0x1C6A43, 0x62C792)
-        static let successSoft = pick(0xE0EFE6, 0x14301F)
-        static let warning = pick(0x7C5100, 0xE3AC45)
-        static let warningSoft = pick(0xF6EEDA, 0x33290F)
-        static let danger = pick(0xA1301C, 0xFF8A73)
-        static let dangerSoft = pick(0xF9E4E0, 0x3A1A14)
+        static let accentText = pick(0x3451D1, 0x9AAFFF)
+        static let accentSoft = pick(0xE3E9FF, 0x1C2650)
+        static let success = pick(0x0B6B43, 0x7FE0B0)
+        static let successSoft = pick(0xD6F7E6, 0x0E3324)
+        static let warning = pick(0x6B4E00, 0xF5DC8A)
+        static let warningSoft = pick(0xFEF0B8, 0x3A300F)
+        static let danger = pick(0xA2194B, 0xF78BB0)
+        static let dangerSoft = pick(0xFFE4EA, 0x3D0F1E)
 
         static func fixed(_ hex: UInt32) -> UIColor {
             UIColor(
@@ -88,10 +88,10 @@ enum Brand {
             UIColor { $0.userInterfaceStyle == .dark ? fixed(dark) : fixed(light) }
         }
 
-        /// Inter Tight at a weight on its variable axis.
+        /// Figtree at a weight on its variable axis.
         static func font(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
             let traits = [UIFontDescriptor.TraitKey.weight: weight]
-            let face = UIFontDescriptor(fontAttributes: [.family: "Inter Tight", .traits: traits])
+            let face = UIFontDescriptor(fontAttributes: [.family: "Figtree", .traits: traits])
             return UIFont(descriptor: face, size: size)
         }
     }
@@ -107,12 +107,12 @@ enum Brand {
 }
 
 extension Font {
-    /// Inter Tight at a fixed size.
+    /// Figtree at a fixed size.
     static func brand(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .custom("Inter Tight", fixedSize: size).weight(weight)
+        .custom("Figtree", fixedSize: size).weight(weight)
     }
 
-    /// Inter Tight at a text style's size, growing with the reader's text size.
+    /// Figtree at a text style's size, growing with the reader's text size.
     static func brand(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {
         let size: CGFloat
         switch style {
@@ -127,7 +127,7 @@ extension Font {
         case .caption2: size = 11
         default: size = 17
         }
-        return .custom("Inter Tight", size: size, relativeTo: style)
+        return .custom("Figtree", size: size, relativeTo: style)
             .weight(weight ?? (style == .headline ? .semibold : .regular))
     }
 

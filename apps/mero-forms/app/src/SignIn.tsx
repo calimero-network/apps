@@ -35,7 +35,7 @@ export function SignInPanel({ titleId }: { titleId: string }) {
   return (
     <SharedSignInPanel
       api={api}
-      appName="Calimero Forms"
+      appName="Hyperfeed Forms"
       joining="the workspace"
       invited={invites.token() !== null}
       listing={LISTING}
@@ -74,7 +74,7 @@ export function SignInModal({ open, onClose }: { open: boolean; onClose: () => v
 
 const ACCEPT_LABELS = {
   title: "Join this workspace",
-  body: "You were invited to a workspace in Calimero Forms. Join it to reach its forms.",
+  body: "You were invited to a workspace in Hyperfeed Forms. Join it to reach its forms.",
   join: "Join the workspace",
 };
 
@@ -86,7 +86,7 @@ const ACCEPT_LABELS = {
  * route, is left alone, so a deep link opens where it pointed afterwards):
  *
  *  - signed out: "You're invited", with the same passkey sign-in and sign-up
- *    as the landing page's popup. "Not now" shows the landing page and keeps
+ *    as the front door's popup. "Not now" shows the front door and keeps
  *    the token, so signing in later still asks.
  *  - signed in: the shared join dialog (`AcceptInviteDialog`, through the node's
  *    consent page) straight away. It asks rather than joins: joining puts you
@@ -154,7 +154,7 @@ export function InvitationHost({ onJoined, children }: { onJoined: () => void; c
         passkey={signedIn.passkey()}
         token={invite.token}
         org={invite.org ?? undefined}
-        appName="Calimero Forms"
+        appName="Hyperfeed Forms"
         labels={ACCEPT_LABELS}
         onError={() => invites.drop()}
         onClose={() => {

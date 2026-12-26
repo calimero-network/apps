@@ -4,7 +4,7 @@
  * the Cloud cluster in production) and the account is a passkey, so the only
  * choices are signing in with one or creating an account with a new one.
  *
- * Opened by `useCalimero().login()` from the landing CTA, the signed-out app
+ * Opened by `useCalimero().login()` from the front door, the signed-out app
  * routes and the header.
  */
 import { useEffect } from 'react';
@@ -72,11 +72,11 @@ export function SignInBody({ titleId }: { titleId: string }) {
   return (
     <>
       <h2 className={styles.modalTitle} id={titleId}>
-        {invited ? "You're invited" : 'Sign in to Calimero Sign'}
+        {invited ? "You're invited" : 'Sign in to Hyperfeed Sign'}
       </h2>
       <p className={styles.modalDesc}>
         {invited
-          ? "You've been invited to join the workspace in Calimero Sign. "
+          ? "You've been invited to join the workspace in Hyperfeed Sign. "
           : ''}
         Accounts are passkeys: nothing to remember, nothing to leak.
         {where ? ` Connected to ${where}.` : ''}

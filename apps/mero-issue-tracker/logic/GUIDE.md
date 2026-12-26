@@ -1,8 +1,8 @@
-# Calimero Issues
+# Hyperfeed Issues
 
 ## Overview
 
-Calimero Issues is a private issue tracker for any team. An issue is one piece of work: a task, a bug or a request. Only its `title` is required. It can also have:
+Hyperfeed Issues is a private issue tracker for any team. An issue is one piece of work: a task, a bug or a request. Only its `title` is required. It can also have:
 
 - `summary`: the description.
 - `resolutionCriteria`: what has to be true for it to count as done.

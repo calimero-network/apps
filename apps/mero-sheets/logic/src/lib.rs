@@ -1,4 +1,4 @@
-//! Calimero Sheets: a collaborative spreadsheet on core's component SDK
+//! Hyperfeed Sheets: a collaborative spreadsheet on core's component SDK
 //! (`calimero-sdk`). One app instance is one workbook.
 //!
 //! Sheets, cells with formulas (the `mero-sheets-recalc` engine, shared with
@@ -1349,7 +1349,7 @@ impl Spreadsheet {
     /// Stops sending the caller's alerts to their feed.
     pub fn disconnect_feed(&mut self) -> app::Result<()> {
         if let Some(link) = self.feeds.remove(&person()?)? {
-            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            env::xcall(&link.feed, feed_link::LEAVE, &feed_link::turned_off())?;
         }
         Ok(())
     }

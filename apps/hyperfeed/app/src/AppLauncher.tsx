@@ -25,9 +25,9 @@ export const LAUNCHER_APPS: { key: string; installs: string[] }[] = [
 ];
 
 /**
- * The launcher's two groups: the apps on your node, and the rest it supports.
+ * The launcher's two groups: the apps you have, and the rest it supports.
  * With no word from the node yet (or in the demo) every app counts as yours,
- * so the launcher never hides one behind an Install it may not need.
+ * so the launcher never hides one behind an Add it may not need.
  */
 export function launcherGroups(installed: string[] | null): { yours: string[]; more: string[] } {
   const apps = LAUNCHER_APPS.filter((a) => FRONTENDS[a.key]);
@@ -38,23 +38,28 @@ export function launcherGroups(installed: string[] | null): { yours: string[]; m
 
 /**
  * The apps grid in the top bar: every app Hyperfeed supports, one tile each,
- * as a launcher. A tile for an app on your node opens it in a new tab, where
- * it signs in to your node with a key of its own: Hyperfeed never hands its
- * session over, since the node lets a refresh token be used once and a shared
- * one logs both apps out. One that isn't installed yet takes you to
- * Settings → Controls to install it.
+ * as a launcher. A tile for an app on your node opens it in a new tab, with a
+ * session of its own that your sign-in here approved, and connects it to the
+ * feed. One you don't have takes you to Settings → Connected
+ * apps to add it.
  */
 export function AppLauncher({
   installed,
   href,
+  open: openApp = () => false,
   onInstall,
+  addable = () => true,
 }: {
-  /** The apps installed on your node, by key; null in the demo, or until the node says. */
+  /** The apps you have, by key; null in the demo, or until the node says. */
   installed: string[] | null;
   /** Where an app opens. */
   href: (app: string) => string | null;
-  /** Go where an app not on your node is installed. */
+  /** Opens one of Hyperfeed's own apps, connected to the feed; `false` for any other, which opens at `href`. */
+  open?: (app: string) => boolean;
+  /** Go where an app you don't have is added. */
   onInstall?: () => void;
+  /** Whether an app you don't have can be added there. */
+  addable?: (app: string) => boolean;
 }) {
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -73,10 +78,12 @@ export function AppLauncher({
     };
   }, [open]);
 
-  const { yours, more } = launcherGroups(installed);
+  const { yours, more: rest } = launcherGroups(installed);
+  const more = rest.filter(addable);
   const launch = (app: string) => {
-    const url = href(app);
     setOpen(false);
+    if (openApp(app)) return;
+    const url = href(app);
     if (url) window.open(url, "_blank", "noopener,noreferrer");
   };
   const tiles = (keys: string[], installable: boolean) => (
@@ -88,7 +95,7 @@ export function AppLauncher({
             <button
               type="button"
               className={`launcher-tile${installable ? " off" : ""}`}
-              title={installable ? `${look.name} isn't on your node yet: install it` : `Open ${look.name}`}
+              title={installable ? `Add ${look.name}` : `Open ${look.name}`}
               onClick={() => {
                 if (!installable) return launch(key);
                 setOpen(false);
@@ -103,7 +110,7 @@ export function AppLauncher({
                 </span>
               )}
               <span className="launcher-name">{look.name}</span>
-              {installable && <span className="launcher-install">Install</span>}
+              {installable && <span className="launcher-install">Add</span>}
             </button>
           </li>
         );
@@ -129,8 +136,8 @@ export function AppLauncher({
       {open && (
         <div ref={panel} className="launcher-panel" role="dialog" aria-label="Apps">
           <section className="launcher-section">
-            <h2>{installed ? "On your node" : "Apps"}</h2>
-            {yours.length > 0 ? tiles(yours, false) : <p className="launcher-note">No apps on your node yet.</p>}
+            <h2>{installed ? "Your apps" : "Apps"}</h2>
+            {yours.length > 0 ? tiles(yours, false) : <p className="launcher-note">No apps yet.</p>}
           </section>
           {more.length > 0 && (
             <section className="launcher-section launcher-more">

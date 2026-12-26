@@ -1,7 +1,8 @@
 //! Your Calimero apps, connected to this feed.
 //!
-//! **Alerts, app to feed.** You make a code for a kind of app
-//! ([`crate::Hyperfeed::connect_code`]); each of its instances introduces itself
+//! **Alerts, app to feed.** An app connects by itself when you open it, unless
+//! you turned it off ([`crate::Hyperfeed::auto_connect_code`]). Your feed makes a
+//! code for each kind of app; each of its instances introduces itself
 //! with the code ([`crate::Hyperfeed::connect_app`]) and then sends what needs
 //! you ([`crate::Hyperfeed::post_from_app`]). They are messages between apps
 //! (<https://calimero-network.github.io/core/protocol/xcall/>): the platform
@@ -83,6 +84,26 @@ pub fn turn_away(app: &str) -> app::Result<()> {
 }
 
 impl Hyperfeed {
+    /// The code for an app that connects by itself; `None` once you turned it off.
+    pub(crate) fn code_unless_off(
+        &mut self,
+        app_key: String,
+        now: u64,
+    ) -> app::Result<Option<String>> {
+        if self.apps_off.get(&app_key)?.is_some() {
+            return Ok(None);
+        }
+        self.code_for(app_key, now).map(Some)
+    }
+
+    /// `app_key` stays off until you connect it yourself: no page connects it by
+    /// itself, and an instance that shows the old code is turned away.
+    pub(crate) fn turn_off(&mut self, app_key: String, now: u64) -> app::Result<()> {
+        self.connect_codes.remove(&app_key)?;
+        self.apps_off.insert(app_key, now)?;
+        Ok(())
+    }
+
     pub(crate) fn code_for(&mut self, app_key: String, now: u64) -> app::Result<String> {
         Self::check_app(&app_key)?;
         if app_key == "hyperfeed" {
@@ -136,8 +157,9 @@ impl Hyperfeed {
 
     /// Withdraws `app_key`'s code and drops its instances, telling each to stop:
     /// at most [`MAX_XCALLS`] of them. How many are left for the next call.
-    pub(crate) fn disconnect(&mut self, app_key: &str) -> app::Result<u32> {
-        self.connect_codes.remove(app_key)?;
+    pub(crate) fn disconnect(&mut self, app_key: &str, now: u64) -> app::Result<u32> {
+        Self::check_app(app_key)?;
+        self.turn_off(app_key.to_owned(), now)?;
         let all: Vec<String> = self
             .connections
             .entries()?

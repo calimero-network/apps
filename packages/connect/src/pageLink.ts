@@ -32,14 +32,15 @@ export function devOrigins(raw: unknown): DevOrigins {
 
 /**
  * The origins `pkg` is served on beside the page at `href`: its own on this
- * apps domain, and the one naming this cluster. Empty where the page is on no
+ * apps domain, and the one naming this cluster (one and the same on
+ * Hyperfeed's own addresses). Empty where the page is on no
  * apps host and `dev` does not name it.
  */
 export function appOrigins(pkg: string, href: string, target: Target | null | undefined, dev: DevOrigins = {}): string[] {
   const cluster = clusterName(target);
   const own = cluster ? homeOrigin(href, cluster, pkg) : null;
   const all = [own, homeOrigin(href, null, pkg)].filter((o): o is string => o !== null);
-  if (all.length > 0) return all;
+  if (all.length > 0) return [...new Set(all)];
   return dev[pkg] ? [dev[pkg]] : [];
 }
 

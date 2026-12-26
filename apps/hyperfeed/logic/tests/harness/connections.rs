@@ -79,6 +79,7 @@ fn an_app_you_did_not_connect_reaches_nothing() {
     assert!(t.as_(OWNER).call("postFromApp", note("m1")).is_err());
     for (method, args) in [
         ("connectCode", json!({ "appKey": "chat" })),
+        ("autoConnectCode", json!({ "appKey": "chat" })),
         ("disconnectApp", json!({ "appKey": "chat" })),
         (
             "callApp",
@@ -198,4 +199,39 @@ fn an_agent_with_your_key_is_held_to_your_rules() {
         t.as_(OWNER).call("callApp", write).is_ok(),
         "you are never held to your agent's rules"
     );
+}
+
+/// An app connects by itself, but never one you turned off: in Hyperfeed or in the app, and
+/// whatever another of your devices still remembers. Connecting it yourself undoes that.
+#[test]
+fn an_app_you_turned_off_does_not_connect_by_itself() {
+    let auto = |t: &mut TestApp| call(t, "autoConnectCode", json!({ "appKey": "chat" }));
+    let off = |t: &mut TestApp| view(t, "appsTurnedOff", json!({}));
+    for in_the_app in [false, true] {
+        let (mut t, first) = connected();
+        assert_eq!(auto(&mut t), json!(first), "the code it has");
+        // One channel that leaves, as when you lose access to it, turns nothing off.
+        let launch = json!({ "code": first, "name": "#launch" });
+        t.deliver("chat-launch", "connectApp", launch).unwrap();
+        t.deliver("chat-launch", "leaveFeed", json!({})).unwrap();
+        assert_eq!(off(&mut t), json!([]));
+        assert_eq!(auto(&mut t), json!(first));
+
+        if in_the_app {
+            t.deliver(CHAT, "leaveFeed", json!({ "off": true }))
+                .unwrap();
+        } else {
+            let _ = call(&mut t, "disconnectApp", json!({ "appKey": "chat" }));
+        }
+        assert_eq!(off(&mut t), json!(["chat"]));
+        assert_eq!(auto(&mut t), Value::Null);
+        let again = json!({ "code": first, "name": "#general" });
+        t.deliver(CHAT, "connectApp", again).unwrap();
+        assert_eq!(view(&mut t, "connections", json!({})), json!([]));
+
+        let new = code(&mut t, "chat");
+        assert_ne!(new, first);
+        assert_eq!(off(&mut t), json!([]));
+        assert_eq!(auto(&mut t), json!(new));
+    }
 }

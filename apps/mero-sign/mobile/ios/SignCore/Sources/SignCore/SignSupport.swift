@@ -7,7 +7,7 @@ public enum SignConstants {
     /// The registry package and invitation-link slug (`PACKAGE_NAME` on the web).
     public static let packageName = "com.calimero.mero-sign"
     /// The name of the account's signature-library instance (`LIBRARY_NAME`):
-    /// owned by the account, in no organization.
+    /// owned by the account, reached by nobody else.
     public static let libraryName = "mero-sign:library"
     /// The library's `contextName` (`isDefaultPrivateContext` answers on it).
     public static let privateContextName = "default"

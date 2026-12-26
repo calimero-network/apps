@@ -180,7 +180,7 @@
     "connectForms": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Lets a Calimero Forms workspace (`app`, its instance in this\norganization) add deals here by itself: one per response it sends, made\nin the caller's name. Until this, it is refused.",
+      "doc": "Lets a Hyperfeed Forms workspace (`app`, its instance in this\norganization) add deals here by itself: one per response it sends, made\nin the caller's name. Until this, it is refused.",
       "kind": "call",
       "params": [
         [

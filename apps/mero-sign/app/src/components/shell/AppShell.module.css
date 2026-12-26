@@ -62,13 +62,13 @@
   white-space: nowrap;
 }
 
-/* The brand tile: the app icon's blue, a white pen. */
+/* The brand tile: the app icon's gradient, a white pen. */
 .mark {
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
   border-radius: 8px;
-  background: var(--glass-primary);
+  background: linear-gradient(135deg, #3e63f5, #8b5cf6 55%, #ec4899);
   color: #ffffff;
 }
 

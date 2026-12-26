@@ -32,6 +32,7 @@ import {
   type Target,
 } from "@calimero-apps/connect";
 import { thisClusterPasskey } from "./knownPasskeys";
+import { signInOpening } from "./openApps";
 import { resumeAccountPage, SignInToFinish, signsUpOnNode, signUpOnNode, type AccountPageAsk, type AccountPageClient } from "./accountPage";
 import { pendingNativeSignIn } from "./native";
 import { labelledPasskey, passkeyAppName, passkeyCluster } from "./passkeyName";
@@ -148,20 +149,26 @@ type SignUpWithSignal = (
   options?: { invite?: string } & CeremonySignal,
 ) => Promise<{ accountId: string }>;
 
+export interface SignInHereOptions extends CeremonySignal {
+  /** The packages the passkey also approves opening in this browser ({@link signInOpening}). */
+  opens?: readonly string[];
+}
+
 /** Sign in on `target` offering only its passkeys; remembers the account here. */
 export async function signInHere(
   client: Pick<CalimeroClient, "signIn"> & Partial<Pick<CalimeroClient, "useHolder">>,
   target: Target,
   passkey: PasskeyProvider,
   storage?: KeyValueStorage,
-  { signal }: CeremonySignal = {},
+  { signal, opens = [] }: SignInHereOptions = {},
 ): Promise<{ accountId: string }> {
   // The native app that gets this session does not have this browser's key.
   if (pendingNativeSignIn()) client.useHolder?.(undefined);
   // Typed loosely: the installed mero-js may not take `signal` yet.
   const signIn = client.signIn.bind(client) as unknown as SignInWithSignal;
   const here = passkeyHere(passkey, target, storage);
-  const { accountId } = signal ? await signIn(here, { signal }) : await signIn(here);
+  const opening = opens.length && target.kind === "cloud" ? await signInOpening(client as CalimeroClient, here, opens, signal) : null;
+  const { accountId } = opening ?? (signal ? await signIn(here, { signal }) : await signIn(here));
   rememberAccountHere(target, storage);
   return { accountId };
 }
@@ -183,6 +190,8 @@ export function signUpFlowHere(
 export interface SignUpHereOptions extends CeremonySignal {
   /** The app's package id: the node's account page names it, and binds the session to it. */
   package: string;
+  /** The packages the new passkey also approves opening in this browser ({@link signInOpening}). */
+  opens?: readonly string[];
   /** The new account's name; optional. */
   name?: string;
   /** The invite token the page holds, if any. */
@@ -235,7 +244,7 @@ export async function signUpHere(
   const trimmed = name.trim();
   if (signsUpOnNode(target)) {
     const ask = { invite: carried, join, name: trimmed, nameInOrg };
-    const made = await signUpOnNode(client, { ...ask, package: options.package, ...(signal ? { signal } : {}) });
+    const made = await signUpOnNode(client, { ...ask, package: options.package, opens: options.opens ?? [], ...(signal ? { signal } : {}) });
     if (made) return signedUp(client, target, made, ask, storage);
   }
   const named = labelledPasskey(passkey, {

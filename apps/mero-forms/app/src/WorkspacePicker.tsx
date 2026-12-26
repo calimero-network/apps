@@ -35,7 +35,7 @@ export function WorkspacePicker({ onOpen }: { onOpen: (w: ActiveWorkspace) => vo
   const { client, accountId, source, passkey, after } = useSignedIn();
   const { source: release, pending: releasePending } = useResolvedSource(client, accountId, source);
   const [orgs, setOrgs] = useState<OrgRow[] | null>(null);
-  /** The orgs holding a workspace of this app: the only ones the start form offers. */
+  /** The orgs holding a workspace of this app, or that it was added to: the only ones the start form offers. */
   const [withApp, setWithApp] = useState<OrgRow[] | null>(null);
   /**
    * Of those, the orgs this account may add a workspace in (core's
@@ -53,7 +53,7 @@ export function WorkspacePicker({ onOpen }: { onOpen: (w: ActiveWorkspace) => vo
 
   useEffect(() => {
     let live = true;
-    Promise.all([listOrgs(client), listWorkspaces(client, source), orgsWithApp(client, source)])
+    Promise.all([listOrgs(client), listWorkspaces(client, source), orgsWithApp(client, source, { marked: true })])
       .then(async ([o, w, held]) => {
         if (!live) return;
         setOrgs(o);
@@ -62,7 +62,11 @@ export function WorkspacePicker({ onOpen }: { onOpen: (w: ActiveWorkspace) => vo
         setError(null);
         // `null` (cannot tell) keeps the org on offer: the node decides then.
         const may = await Promise.all(held.map((row) => canCreateIn(client, row.orgId)));
-        if (live) setCreatable(held.filter((_, i) => may[i] !== false));
+        if (!live) return;
+        const offered = held.filter((_, i) => may[i] !== false);
+        setCreatable(offered);
+        // Forms was added to an organization and has no workspace yet: start the first one there.
+        if (w.length === 0 && offered[0]) setOrg((o) => o || offered[0]!.orgId);
       })
       .catch((e: unknown) => live && setError(describeError(e)))
       .finally(after);
@@ -202,7 +206,7 @@ export function WorkspacePicker({ onOpen }: { onOpen: (w: ActiveWorkspace) => vo
           </p>
         )}
         {error && <pre className="err">{error}</pre>}
-        <ConnectExistingOrg appName="Calimero Forms" load={loadOtherOrgs} onConnect={connect} />
+        <ConnectExistingOrg appName="Hyperfeed Forms" load={loadOtherOrgs} onConnect={connect} />
       </form>
       <CreateWorkspaceDialog
         client={client}

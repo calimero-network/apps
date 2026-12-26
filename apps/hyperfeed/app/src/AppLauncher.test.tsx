@@ -30,7 +30,7 @@ describe("AppLauncher", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Apps" }));
     const panel = screen.getByRole("dialog", { name: "Apps" });
-    expect(within(panel).getByText("On your node")).toBeTruthy();
+    expect(within(panel).getByText("Your apps")).toBeTruthy();
 
     fireEvent.click(within(panel).getByRole("button", { name: /Chat/ }));
     expect(href).toHaveBeenCalledWith("chat");
@@ -38,7 +38,7 @@ describe("AppLauncher", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Apps" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Sheets.*Install/ }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Sheets.*Add/ }));
     expect(onInstall).toHaveBeenCalledOnce();
     expect(href).not.toHaveBeenCalledWith("sheets");
   });

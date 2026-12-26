@@ -1,0 +1,39 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   Hyperfeed, as values for the glass tokens.
+
+   Hyperfeed's ten apps (Chat, CRM, Calendar, Docs, Sheets, Issues, Design,
+   Sign, Forms, Pass) import this in place of glass.css, which it loads: the
+   same cool ground, soft colour fields and frosted frame as Hyperfeed itself
+   (`apps/hyperfeed/app/src/index.css`), Figtree throughout, and Hyperfeed's
+   blue on the main action. One tint for all of them, so they read as one
+   product.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+@import './glass.css';
+
+:root {
+  --glass-tint: #3e63f5;
+  --glass-primary: #3e63f5;
+  --glass-primary-hover: #3451d1;
+  --glass-on-primary: #ffffff;
+  --glass-accent-tint: #e3e9ff;
+  --glass-fields:
+    radial-gradient(900px 700px at -5% -10%, #d3defe 0, transparent 62%),
+    radial-gradient(800px 640px at 105% 0%, #f6d3ef 0, transparent 60%),
+    radial-gradient(900px 760px at 85% 105%, #ddd4ff 0, transparent 60%),
+    radial-gradient(760px 640px at -5% 100%, #d2f2e4 0, transparent 60%);
+}
+
+:root[data-theme='dark'],
+:root.dark,
+[data-glass-theme='dark'] {
+  --glass-primary: #4a6cff;
+  --glass-primary-hover: #5f7dff;
+  --glass-on-primary: #ffffff;
+  --glass-accent-tint: #1c2650;
+  --glass-fields:
+    radial-gradient(900px 700px at -5% -10%, rgba(62, 99, 245, 0.22) 0, transparent 62%),
+    radial-gradient(800px 640px at 105% 0%, rgba(236, 72, 153, 0.14) 0, transparent 60%),
+    radial-gradient(900px 760px at 85% 105%, rgba(139, 92, 246, 0.18) 0, transparent 60%),
+    radial-gradient(760px 640px at -5% 100%, rgba(52, 211, 153, 0.1) 0, transparent 60%);
+}

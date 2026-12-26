@@ -121,7 +121,7 @@ fun SignInScreen(vm: SheetsAppViewModel) {
         Spacer(Modifier.weight(1f))
         BrandMark(76.dp)
         Spacer(Modifier.height(18.dp))
-        Text("Calimero Sheets", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink)
+        Text("Hyperfeed Sheets", fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = Palette.ink)
         Spacer(Modifier.height(18.dp))
         Text(
             "Collaborative spreadsheets for your team. Open your team’s sheets, read the numbers and charts, and update a value on the go.",

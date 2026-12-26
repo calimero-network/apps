@@ -1194,7 +1194,7 @@ export function RowBody({
       {item.note && <p className="note">{answerLine(item)}</p>}
       {replaced(item) && <p className="note replaced">{REPLACED}</p>}
       {noRetry && <p className="note">{noRetry}</p>}
-      <LateHint item={item} live={agentLive(feed.settings?.agents)} />
+      <LateHint item={item} live={agentLive(feed.settings?.agents)} ai={feed.ai} />
       {!card && resolvable(item) && (
         <div className="row-answer">
           <Resolver key={item.id} item={item} feed={feed} />
@@ -1523,7 +1523,7 @@ export function AskAgent({
 const AGENT_LATE_MS = 10_000;
 
 /** Under a message nothing has picked up: a hint that no agent may be running. */
-function LateHint({ item, live }: { item: FeedItem; live: boolean }) {
+function LateHint({ item, live, ai }: { item: FeedItem; live: boolean; ai: Feed["ai"] }) {
   const waiting = item.kind === "message" && item.from === "you" && item.status === "waiting";
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -1539,7 +1539,7 @@ function LateHint({ item, live }: { item: FeedItem; live: boolean }) {
   if (!waiting || now - item.status_at < AGENT_LATE_MS) return null;
   return (
     <p className="hint" role="status">
-      {notPickedUp(live)}
+      {notPickedUp(live, ai)}
     </p>
   );
 }

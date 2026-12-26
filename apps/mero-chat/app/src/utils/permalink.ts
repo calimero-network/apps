@@ -66,7 +66,7 @@
  *
  * Query parameters rather than a path, because the app is already reached
  * through them (`?context-id=`, `?node_url=`) and a link may have to survive a
- * redirect through the landing page, which forwards the query string.
+ * redirect through the front door, which forwards the query string.
  */
 
 /** Query parameter naming the channel a linked message lives in. */

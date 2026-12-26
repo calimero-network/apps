@@ -65,7 +65,7 @@ export default function InvitationPrompt({ onJoined }: { onJoined: (landed: Acce
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per session; `joinedInvite` is set before it signs in
   }, [client]);
 
-  // Opened one render later: the landing page's own redirect into the app
+  // Opened one render later: the front door's own redirect into the app
   // runs in the sign-in's render, and would replace this navigation's state.
   useEffect(() => {
     if (!joinedAtSignUp) return;

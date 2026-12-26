@@ -192,7 +192,7 @@ fun WorkspaceScreen(
     if (confirmSignOut) {
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
-            title = { Text("Sign out of Calimero Issues?") },
+            title = { Text("Sign out of Hyperfeed Issues?") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmSignOut = false

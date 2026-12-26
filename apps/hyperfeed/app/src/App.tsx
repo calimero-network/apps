@@ -6,7 +6,7 @@ import { ChatView } from "./ChatView";
 import { TeamView } from "./TeamView";
 import { BriefView } from "./BriefView";
 import { FeedPicker, FeedSwitcher } from "./FeedPicker";
-import { NodeShield } from "@calimero-apps/passkey";
+import { NodeShield, withSignIn } from "@calimero-apps/passkey";
 import { InstallAppIconButton } from "@calimero-apps/install";
 import { useConnectedApps, type ConnectedApps } from "./ConnectedApps";
 import { NewFeedDialog } from "./NewFeedDialog";
@@ -18,25 +18,22 @@ import { closeFeed, useNewFeed, useOpenFeed } from "./newFeed";
 import { describeTarget, useSessionApi } from "./session";
 import { appHome, appLink, linkNamer } from "./links";
 import type { FeedItem } from "./hyperfeedTypes";
-import { AGENT_LIVE_MS, useTheme } from "./theme";
+import { AGENT_LIVE_MS, carePill, useTheme } from "./theme";
 import { useAttention } from "./useAttention";
 import { NeedsYou, opensAt, waitingCount } from "./NeedsYou";
 import type { NewFeed } from "./FeedView";
-import LandingPage from "./pages/landing/LandingPage";
-import DocsPage from "./pages/landing/DocsPage";
+import { Login } from "./Login";
+import { appPage, askedApp, dropAskedApp } from "./openApp";
 import { BrandLockup } from "./brand";
 import { AppLauncher } from "./AppLauncher";
+import { appKeyForPackage } from "./apps";
 import { nodeBasename } from "./served";
 
 /**
- * Two ways in, one set of screens.
- *
  * `/`, `/chat` and `/settings` run against your cluster (the local nodes in
  * dev, Calimero Cloud in production): sign in with a passkey, open your feed,
  * and the collector starts watching your other apps. The feed
- * opens on Brief; Lanes and Team are a click away. `/demo`,
- * `/demo/chat` and `/demo/settings` run the same screens against `DemoBackend`, the contract's rules kept in
- * memory, so the app can be tried with no node at all. Settings has a section
+ * opens on Brief; Lanes and Team are a click away. Settings has a section
  * per path segment (`/settings/agents`), and `/controls` lands on its first.
  */
 export function App() {
@@ -44,18 +41,10 @@ export function App() {
     <BrowserRouter basename={nodeBasename()}>
       <Routes>
         <Route path="/" element={<NodeApp page="feed" />} />
-        {/* Hyperfeed's own docs, signed in or not. /preview was the shared
-          template's animation page; the landing's hero is that now. */}
-        <Route path="/docs" element={<DocsPage />} />
-        <Route path="/preview" element={<Navigate to="/" replace />} />
         <Route path="/chat/:chain?" element={<NodeApp page="chat" />} />
         <Route path="/settings/:section?" element={<NodeApp page="settings" />} />
         {/* Controls became one section of Settings: old links still land. */}
         <Route path="/controls" element={<Navigate to="/settings/controls" replace />} />
-        <Route path="/demo" element={<DemoApp page="feed" />} />
-        <Route path="/demo/chat/:chain?" element={<DemoApp page="chat" />} />
-        <Route path="/demo/settings/:section?" element={<DemoApp page="settings" />} />
-        <Route path="/demo/controls" element={<Navigate to="/demo/settings/controls" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <NewFeedDialog />
@@ -63,11 +52,50 @@ export function App() {
   );
 }
 
+/**
+ * The same screens against `DemoBackend`, the contract's rules kept in memory:
+ * Hyperfeed tried with no node at all, on its site (`../../landing`).
+ */
+export function DemoRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<DemoApp page="feed" />} />
+      <Route path="/chat/:chain?" element={<DemoApp page="chat" />} />
+      <Route path="/settings/:section?" element={<DemoApp page="settings" />} />
+      <Route path="*" element={<Navigate to="/demo" replace />} />
+    </Routes>
+  );
+}
+
 type Page = "feed" | "chat" | "settings";
+
+/** Signed in, goes on to the app that sent this tab here; it is named while that happens. One the cluster has not got is forgotten. */
+function useAskedApp(session: ReturnType<typeof useSessionApi>["session"], feed: string | null) {
+  const [opening, setOpening] = useState(askedApp);
+  const signedIn = session.status === "signed-in" ? session : null;
+  const { client, target } = signedIn ?? {};
+  useEffect(() => {
+    if (!client || !target || !opening) return;
+    let on = true;
+    void appPage(client, target, opening, feed)
+      .catch(() => null)
+      .then((url) => {
+        if (!on) return;
+        dropAskedApp();
+        if (url) window.location.replace(url);
+        else setOpening(null);
+      });
+    return () => {
+      on = false;
+    };
+  }, [client, target, opening, feed]);
+  return opening;
+}
 
 function NodeApp({ page }: { page: Page }) {
   const { session: current, signOut } = useSessionApi();
   const feedId = useOpenFeed(current);
+  const opening = useAskedApp(current, feedId);
 
   if (current.status === "connecting") {
     return (
@@ -83,9 +111,14 @@ function NodeApp({ page }: { page: Page }) {
       </Shell>
     );
   }
-  // Signed out, the front door is the landing page; its "Open your feed"
-  // opens the passkey sign-in over it. The demo is linked from /docs.
-  if (current.status !== "signed-in") return <LandingPage />;
+  if (current.status !== "signed-in") return <Login />;
+  if (opening) {
+    return (
+      <Shell base="" page={page} feed={null}>
+        <div className="empty">Opening {opening.name}…</div>
+      </Shell>
+    );
+  }
   const session = { nodeUrl: describeTarget(current.target), logout: () => void signOut() };
   if (!feedId) {
     return (
@@ -127,14 +160,28 @@ function NodeFeedApp({
   const [query, setQuery] = useState("");
   // A row's app, at the row's app instance.
   const { pageOf } = connected ?? {};
-  const openLink = useCallback(async (item: FeedItem) => appLink(item, pageOf?.(item.app)), [pageOf]);
-  const home = useCallback((app: string) => pageOf?.(app) ?? appHome(app), [pageOf]);
+  const openLink = useCallback(
+    async (item: FeedItem) => {
+      const link = appLink(item, pageOf?.(item.app));
+      return link && withSignIn(link);
+    },
+    [pageOf],
+  );
+  const home = useCallback(
+    (app: string) => {
+      const page = pageOf?.(app) ?? appHome(app);
+      return page && withSignIn(page);
+    },
+    [pageOf],
+  );
   const navigate = useNavigate();
   const launcher = (
     <AppLauncher
-      installed={node.installed}
+      installed={node.installed && [...node.installed, ...(connected?.added ?? []).map((p) => appKeyForPackage(p, ""))]}
       href={home}
-      onInstall={node.install ? () => navigate("/settings/controls") : undefined}
+      open={connected?.openApp}
+      onInstall={connected?.add ? () => navigate("/settings/apps") : undefined}
+      addable={(app) => Boolean(connected?.pageOf(app))}
     />
   );
   const watching =
@@ -244,7 +291,7 @@ function Screen({
   installed?: string[] | null;
   /** Install an app on your node by its package; null in the demo. */
   install?: ((pkg: string) => Promise<void>) | null;
-  /** The Calimero apps that send to this feed; absent in the demo. */
+  /** The Hyperfeed apps that send to this feed; absent in the demo. */
   connected?: ConnectedApps;
 }) {
   const navigate = useNavigate();
@@ -366,6 +413,7 @@ function Shell({
   const paused = feed?.settings?.paused ?? false;
   const [theme, toggleTheme] = useTheme();
   const agent = feed?.settings?.agents?.find((a) => Date.now() - a.seen_at < AGENT_LIVE_MS);
+  const care = carePill(paused, agent ? `${agent.name}${status ? ` · ${status}` : ""}` : "", feed?.ai);
   const waiting = waitingCount(feed);
   const attention = useAttention(feed?.page ?? null, base, waiting);
   const [needsOpen, setNeedsOpen] = useState(false);
@@ -411,10 +459,10 @@ function Shell({
           <NodeShield compactBelow={1500} />
           {feed?.settings && (
             <span
-              className={`pill ${paused ? "pill-wait" : agent ? "pill-good" : "pill-bad"}`}
-              title={paused ? "Writes wait for you" : agent ? `${agent.name}${status ? ` · ${status}` : ""}` : "Start mero-bot against this feed"}
+              className={`pill ${care.tone}`}
+              title={care.title}
             >
-              {paused ? "Agent paused" : agent ? "Agent live" : "No agent connected"}
+              {care.label}
             </span>
           )}
           {feed?.settings && (

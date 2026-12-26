@@ -1,19 +1,22 @@
 /**
  * Connecting an app to the person's Hyperfeed feed, in the browser.
  *
- * Two pages meet once. The feed's page opens the app's page with
- * {@link CONNECT_HASH}; the app's page asks its opener for the feed
- * ({@link askForFeed}) and the feed's page answers ({@link offerFeed}), as
- * `pageLink` has two pages meet: a link someone sends can open the app, but
- * never make it send a person's messages to a feed that is not theirs.
+ * It happens by itself. Hyperfeed's page tells an app it opens which feed is the
+ * person's: it opens the app's page with {@link CONNECT_HASH}, the app's page asks
+ * its opener ({@link askForFeed}) and the feed's page answers ({@link offerFeed}),
+ * as `pageLink` has two pages meet; or it sends the feed back with the sign-in it
+ * answers (`openAsked` in `@calimero-apps/passkey`). So a link someone sends can
+ * open the app, but never make it send a person's messages to a feed that is not
+ * theirs. An app the person turned off in Hyperfeed is told of no feed.
  *
- * After that the app's contract sends the alerts by itself
- * (`packages/feed-link`); {@link syncFeed} covers chats and boards the person
- * gets later, and links about to lapse.
+ * The app's page remembers the feed ({@link keepFeed}), and {@link syncFeed}
+ * connects each chat or board of the person's to it, those they get later too.
+ * From then on the app's contract sends the alerts (`packages/feed-link`).
  */
 import { grantedTeam, grantsOf } from "./grants";
 import { askOpener, capturePageMark, dropPageMark, offerTo, pageMarked, type Peer, type Win } from "./pageLink";
 import type { ClientRoutes } from "./routes";
+import type { KeyValueStorage } from "./client";
 
 /** Hyperfeed's package id (`apps/hyperfeed/logic/Cargo.toml`). */
 export const FEED_PACKAGE = "com.calimero.hyperfeed";
@@ -29,8 +32,64 @@ export interface FeedOffer {
   code: string;
   /** The organization the feed is in: only apps in the same one can reach it. */
   org: string;
-  /** The feed's name, to show. */
-  name: string;
+  /** Whose feed it is: an app signed in to by someone else does not take it. */
+  account: string;
+}
+
+/** `d` as an offer, or `null`. */
+export function readFeedOffer(d: unknown): FeedOffer | null {
+  const { feed, code, org, account } = (d ?? {}) as Partial<Record<keyof FeedOffer, unknown>>;
+  return typeof feed === "string" && typeof code === "string" && typeof org === "string" && typeof account === "string"
+    ? { feed, code, org, account }
+    : null;
+}
+
+const KEPT = "calimero:feed:";
+/** Fired on `window` once a feed was kept, for a page that is open already. */
+export const FEED_KEPT_EVENT = "calimero:feed-kept";
+
+const local = (): KeyValueStorage | null => {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+};
+
+/** `applied`: connected to once, so with no link left the person turned it off. */
+type Kept = FeedOffer & { applied?: boolean };
+
+/** Remembers the person's feed in an organization, for {@link syncFeed}. */
+export function keepFeed(offer: FeedOffer, storage: KeyValueStorage | null = local()): void {
+  write(offer, storage);
+  globalThis.window?.dispatchEvent(new Event(FEED_KEPT_EVENT));
+}
+
+function write(kept: Kept, storage: KeyValueStorage | null): void {
+  try {
+    storage?.setItem(KEPT + kept.org, JSON.stringify(kept));
+  } catch {
+    // Nothing kept: the next time Hyperfeed opens this app, it is told again.
+  }
+}
+
+/** `account`'s feed in `org`, as this browser was told. */
+function read(org: string, account: string | undefined, storage: KeyValueStorage | null): Kept | null {
+  try {
+    const raw = JSON.parse(storage?.getItem(KEPT + org) ?? "null") as { applied?: unknown } | null;
+    const offer = readFeedOffer(raw);
+    return offer && offer.account === account ? { ...offer, applied: raw?.applied === true } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetFeed(org: string, storage: KeyValueStorage | null = local()): void {
+  try {
+    storage?.removeItem(KEPT + org);
+  } catch {
+    // Its code no longer works anyway once the person turned the feed off.
+  }
 }
 
 /**
@@ -59,11 +118,7 @@ export interface AskedFeed {
  * Hyperfeed's answers within `waitMs`.
  */
 export async function askForFeed(opener: Peer, origins: readonly string[], waitMs?: number, win?: Win): Promise<AskedFeed | null> {
-  const read = (d: Partial<Record<keyof FeedOffer, unknown>>): FeedOffer | null =>
-    typeof d.feed === "string" && typeof d.code === "string" && typeof d.org === "string"
-      ? { feed: d.feed, code: d.code, org: d.org, name: typeof d.name === "string" ? d.name : "" }
-      : null;
-  const got = await askOpener(KIND, opener, origins, read, waitMs, win);
+  const got = await askOpener(KIND, opener, origins, readFeedOffer, waitMs, win);
   return got && { offer: got.offer, done: (connected) => got.done({ connected }) };
 }
 
@@ -161,22 +216,48 @@ export async function disconnectAll(methods: FeedMethods, sources: readonly Feed
 }
 
 /**
- * When the app opens: connects the instances the person got since (a new
- * channel, a DM) to the feed the others use, and renews links that lapse
- * soon. Nothing when none is connected. Best effort: how many it connected.
+ * Connects what the person has in `org` (`sources`, all of it) to their feed,
+ * and renews links that lapse soon. The feed is the one Hyperfeed named
+ * ({@link keepFeed}): once, whatever the instances were connected to; after
+ * that the link they share, so a new channel or DM joins the others and an old
+ * browser never brings back a feed they replaced or turned off. Nothing when
+ * there is none. Best effort: how many it connected. One at a time for an
+ * organization, so a page that asks twice at once connects each instance once.
  */
-export async function syncFeed(
+export function syncFeed(...args: Parameters<typeof syncOnce>): Promise<number> {
+  const { org } = args[3];
+  const run = (syncing.get(org) ?? Promise.resolve(0)).catch(() => 0).then(() => syncOnce(...args));
+  syncing.set(org, run);
+  return run;
+}
+
+const syncing = new Map<string, Promise<number>>();
+
+async function syncOnce(
   client: ClientRoutes<{ apps: "get" }>,
   methods: FeedMethods,
   sources: readonly FeedSource[],
-  now: number = Date.now(),
+  { org, account, now = Date.now(), storage = local() }: { org: string; account: string | undefined; now?: number; storage?: KeyValueStorage | null },
 ): Promise<number> {
+  if (sources.length === 0) return 0;
+  const kept = read(org, account, storage);
   const links = await each(sources, (s) => methods.myFeed(s.appId));
-  const link = newest(links.map((l) => (l.status === "fulfilled" ? l.value : null)));
+  const shared = newest(links.map((l) => (l.status === "fulfilled" ? l.value : null)));
+  if (kept?.applied && !shared && links.every((l) => l.status === "fulfilled")) {
+    forgetFeed(org, storage);
+    return 0;
+  }
+  const named = kept && !kept.applied ? kept : null;
+  const link = named ?? shared;
   if (!link) return 0;
   const due = sources.filter((_, i) => {
     const l = links[i];
-    return l?.status === "fulfilled" && (!l.value || Number(l.value.until) - now < RENEW_BELOW_MS);
+    if (l?.status !== "fulfilled") return false;
+    const has = l.value;
+    if (!has || Number(has.until) - now < RENEW_BELOW_MS) return true;
+    return named !== null && (has.feed !== named.feed || has.code !== named.code);
   });
-  return (await connectAll(client, methods, due, link)).connected;
+  const { connected, error } = await connectAll(client, methods, due, link);
+  if (named && error === null) write({ ...named, applied: true }, storage);
+  return connected;
 }

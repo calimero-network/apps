@@ -3,7 +3,7 @@ import MeroKitUI
 import PassCore
 import SwiftUI
 
-/// The front door: what Calimero Pass is, and one way in.
+/// The front door: what Hyperfeed Pass is, and one way in.
 struct SignInView: View {
     @EnvironmentObject private var session: MeroAppSession
     var invitedTo: String?
@@ -14,7 +14,7 @@ struct SignInView: View {
             VStack(spacing: 20) {
                 BrandMark(size: 84)
                 VStack(spacing: 10) {
-                    Text("Calimero Pass").font(Typeface.display(34)).foregroundStyle(Palette.ink)
+                    Text("Hyperfeed Pass").font(Typeface.display(34)).foregroundStyle(Palette.ink)
                     Text("Passwords shared with your team, encrypted on your phone before they leave it.")
                         .font(.brand(17))
                         .foregroundStyle(Palette.muted)
@@ -59,7 +59,7 @@ struct LockScreen: View {
                     .foregroundStyle(Palette.onAccent)
                     .frame(width: 76, height: 76)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.accent))
-                Text(keeper.hasKey ? "Calimero Pass is locked" : "Protect this phone's key")
+                Text(keeper.hasKey ? "Hyperfeed Pass is locked" : "Protect this phone's key")
                     .font(Typeface.display(26)).foregroundStyle(Palette.ink)
                 Text(
                     keeper.hasKey
@@ -303,7 +303,7 @@ struct JoinSheet: View {
                     Label("Paste", systemImage: "doc.on.clipboard")
                 }
                 .buttonStyle(SecondaryButtonStyle(compact: true))
-                Text("Ask someone in the team to invite you from their Calimero Pass.")
+                Text("Ask someone in the team to invite you from their Hyperfeed Pass.")
                     .font(.brand(14)).foregroundStyle(Palette.muted)
                 Spacer()
             }

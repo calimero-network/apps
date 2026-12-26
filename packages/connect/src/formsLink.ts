@@ -1,5 +1,5 @@
 /**
- * Connecting a Calimero Forms workspace to a Calimero CRM pipeline, in the
+ * Connecting a Hyperfeed Forms workspace to a Hyperfeed CRM pipeline, in the
  * browser. Forms opens CRM's page; there the person picks a pipeline of
  * theirs and the stage new deals start in, and lets the workspace add deals
  * to it (the CRM contract's `connectForms`). CRM's page answers with where

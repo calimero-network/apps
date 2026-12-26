@@ -44,7 +44,7 @@ describe("LogoutButton", () => {
     expect(btn.textContent).toContain("Log out");
   });
 
-  it("signs out and lands on the landing page", async () => {
+  it("signs out and lands on the front door", async () => {
     renderAt("/teams/t/calendar/c");
     fireEvent.click(screen.getByTestId("logout-btn"));
     expect(logout).toHaveBeenCalledTimes(1);

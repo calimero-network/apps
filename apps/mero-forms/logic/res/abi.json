@@ -473,7 +473,7 @@
     "setCrmLink": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Where the form's responses go in Calimero CRM, or `contextId` empty for\nnowhere. The mapped fields must be on the form. Team only.",
+      "doc": "Where the form's responses go in Hyperfeed CRM, or `contextId` empty for\nnowhere. The mapped fields must be on the form. Team only.",
       "kind": "call",
       "params": [
         [
