@@ -129,8 +129,11 @@ pending ──approve──▶ approved ──complete(done)──▶ done ─�
    └──decline──▶ declined                         └──decline──▶ declined
 ```
 
-Approving does not perform anything. The agent watches the feed for `ActionChanged`, signs the
-warrant for the real call, and reports the result with `completeAction`.
+`resolveAction` itself performs nothing. A draft written for you to send is sent by the open page, as
+you, through `callApp`, which then reports with `completeAction` (`send` in
+[`useFeed.ts`](app/src/useFeed.ts)). Any other approved action waits for an agent, which watches the
+feed for `ActionChanged`, makes the call, and reports the result the same way. No agent does that on a
+1.0 cluster today: [mero-bot](#with-mero-bot) is not ported.
 
 ## Notifications: the collector and lenses
 
@@ -283,13 +286,14 @@ A cluster must have Confidential Inference installed before anyone can create a 
 
 ## With mero-bot
 
-mero-bot is for your own computer: it reaches files, a shell and git. Everywhere else Hyperfeed's own
-recommendations do the reading, above.
+> **mero-bot does not work with this Hyperfeed yet.** Its latest release, 0.5.0, speaks the v1 node's
+> API (contexts), and this feed is an app on a 1.0 cluster, so it cannot find or open the feed. What
+> follows, "Running mero-bot" included, is what it did on v1 and what a port has to keep. Until then
+> Hyperfeed's own [recommendations](#recommendations) do the reading, and you send the answers.
 
-
-[mero-bot](https://github.com/calimero-network/mero-bot) is a terminal agent that drives your node
-through mero-mcp. Run it on the machine with the node and it plugs into your feed by itself. It finds
-the feed context, then:
+[mero-bot](https://github.com/calimero-network/mero-bot) is a terminal agent for your own computer: it
+reaches files, a shell and git, and drives your node through mero-mcp. On v1 it runs on the machine
+with the node, finds the feed context, then:
 
 - **Gates and logs every call.** Each call it makes through mero-mcp is checked against your rules
   here. Allowed writes are logged when they finish. Guarded ones become a proposal you approve or
