@@ -459,7 +459,7 @@ function Shell({
           {feed?.settings && (
             <span
               className={`pill ${paused ? "pill-wait" : agent ? "pill-good" : "pill-bad"}`}
-              title={paused ? "Writes wait for you" : agent ? `${agent.name}${status ? ` · ${status}` : ""}` : "Start mero-bot against this feed"}
+              title={paused ? "Writes wait for you" : agent ? `${agent.name}${status ? ` · ${status}` : ""}` : "No agent has reported in. Hyperfeed's own recommendations work without one: Settings → Controls"}
             >
               {paused ? "Agent paused" : agent ? "Agent live" : "No agent connected"}
             </span>

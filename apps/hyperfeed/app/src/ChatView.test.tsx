@@ -88,7 +88,7 @@ describe("chat with your agent", () => {
     expect(within(list()).getByRole("button", { name: /The report/ })).toBeInTheDocument();
   });
 
-  it("says mero-bot isn't connected when nothing picks your message up and no agent reports in", async () => {
+  it("says no agent is connected, and what answers without one, when nothing picks your message up and no agent reports in", async () => {
     let now = Date.now();
     const backend = new DemoBackend(false, 0, () => now);
     const fresh = await backend.say("", "Anyone there?");
@@ -97,7 +97,7 @@ describe("chat with your agent", () => {
     unmount();
     now += UNANSWERED_MS + 1_000;
     render(<Harness backend={backend} start={fresh.chain} clock={() => now} />);
-    expect(await screen.findByText(/mero-bot isn't connected to this feed/)).toBeInTheDocument();
+    expect(await screen.findByText(/no agent is connected to this feed\. Turn on Recommendations/)).toBeInTheDocument();
   });
 
   it("says your agent is connected but behind when one reports in", async () => {

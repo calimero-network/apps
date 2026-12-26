@@ -369,7 +369,7 @@ function AgentsSection({
       <section className="panel wide" aria-labelledby="h-agents">
         <h2 id="h-agents">Your agents</h2>
         {settings.agents.length === 0 ? (
-          <p className="muted">No agent has reported in yet. Connect one below.</p>
+          <p className="muted">No agent has reported in. You don't need one for recommendations: turn those on in Controls.</p>
         ) : (
           <ul className="agent-list">
             {settings.agents.map((a) => {
@@ -404,14 +404,13 @@ function AgentsSection({
       <section className="panel" aria-labelledby="h-agent">
         <h2 id="h-agent">Connect your agent</h2>
         <p className="muted">
-          Run <strong>mero-bot</strong> on the machine with this node: it finds this feed by itself, checks every
-          call it makes against your controls, logs what it does here, and carries out what you approve or answer.
-          Any other agent uses the same API: <code>check_action</code> before acting, <code>record_action</code>{" "}
-          to log or propose, <code>complete_action</code> after your decision.
+          For developers: an agent of your own works through this feed's API. It calls <code>checkAction</code> before
+          acting, <code>recordAction</code> to log or propose, and <code>completeAction</code> after your decision.
+          mero-bot, the agent for your computer, does not work with this version of Hyperfeed yet.
         </p>
         <dl className="facts">
           <div className="fact">
-            <dt>Feed context</dt>
+            <dt>Feed id</dt>
             <dd className="mono">{contextId ?? "demo — not on a node"}</dd>
           </div>
           <div className="fact">
@@ -687,11 +686,11 @@ function PhoneAlerts({ feed }: { feed: Feed }) {
     <section className="panel" aria-labelledby="h-push">
       <h2 id="h-push">Phone alerts</h2>
       <p className="muted">
-        Your agent's runtime wakes your phone when something needs you and you haven't seen it for a minute. Each push is
+        A connected agent wakes your phone when something needs you and you haven't seen it for a minute. Each push is
         encrypted to the device: the push service sees only that one was sent.
       </p>
       {!key ? (
-        <p className="muted">Start mero-bot against this feed first: it sets the key your devices subscribe with.</p>
+        <p className="muted">Not available yet: alerts are sent by an agent, and none that sends them works with this version of Hyperfeed.</p>
       ) : !supported ? (
         <p className="muted">This browser can't take pushes. On an iPhone, add Hyperfeed to your Home Screen and open it from there.</p>
       ) : here ? (
@@ -865,8 +864,8 @@ function AgentAssignments({
     <section className="panel wide" aria-labelledby="h-assign">
       <h2 id="h-assign">Who works in each app</h2>
       <p className="muted">
-        Only the agent you pick takes an app's work and may call it. Code has no default: add your local mero-bot and give
-        it Code to let your agent work with shell, files and git. When an agent meets work that needs code, it asks you
+        Only the agent you pick takes an app's work and may call it. Code, which is shell, files and git on
+        your computer, has no default: it needs an agent running there. When an agent meets work that needs code, it asks you
         before handing it over.
       </p>
       <p className="assign-default" aria-label="The default agent">
@@ -974,7 +973,7 @@ function AgentReach({ feed }: { feed: Feed }) {
         the agent's runtime checks every call against them.
       </p>
       {names.length === 0 ? (
-        <p className="muted">No agent has said what it can reach yet. mero-bot does when it starts.</p>
+        <p className="muted">No agent has said what it can reach.</p>
       ) : (
         names.map((name) => <AgentAccess key={name} feed={feed} agent={name} />)
       )}
@@ -1023,7 +1022,7 @@ function AgentAccess({ feed, agent }: { feed: Feed; agent: string }) {
       )}
       {!set && (
         <p className="muted">
-          Not set by you: it uses its own default (the folder mero-bot sits in, read and write, with shell and web on).
+          Not set by you: it uses its own default (the folder it runs in, read and write, with shell and web on).
         </p>
       )}
       <ul className="folders" aria-label={`Folders ${agent} may use`}>

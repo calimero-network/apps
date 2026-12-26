@@ -45,5 +45,5 @@ export function agentLive(agents: { seen_at: number }[] | undefined, now = Date.
 export function notPickedUp(live: boolean): string {
   return live
     ? "Your agent is connected but hasn't picked this up yet. It checks for waiting messages every 30 seconds."
-    : "mero-bot isn't connected to this feed: no agent has reported in for 90 seconds. Start it, or restart it if its login expired, and it answers this.";
+    : "Nothing picked this up: no agent is connected to this feed. Turn on Recommendations in Settings → Controls, then write again, and Hyperfeed answers you.";
 }

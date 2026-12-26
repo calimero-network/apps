@@ -89,7 +89,7 @@ describe("Settings: one section at a time", () => {
   it("says no agent has reported in yet", async () => {
     render(<Harness backend={new DemoBackend(true, 0)} section="agents" />);
     const agents = await screen.findByRole("region", { name: "Your agents" });
-    expect(within(agents).getByText(/No agent has reported in yet/)).toBeInTheDocument();
+    expect(within(agents).getByText(/No agent has reported in\. You don't need one/)).toBeInTheDocument();
   });
 });
 
@@ -407,7 +407,7 @@ describe("Settings → Alerts: phone alerts", () => {
 
   it("says to start your agent's runtime before there is a key", async () => {
     render(<Harness backend={new PushDemo(true, 0)} section="alerts" />);
-    expect(await within(await section()).findByText(/Start mero-bot against this feed first/)).toBeInTheDocument();
+    expect(await within(await section()).findByText(/Not available yet: alerts are sent by an agent/)).toBeInTheDocument();
   });
 
   it("lists the devices pushed to, and takes one off", async () => {
