@@ -18,7 +18,7 @@ import { closeFeed, useNewFeed, useOpenFeed } from "./newFeed";
 import { describeTarget, useSessionApi } from "./session";
 import { appHome, appLink, linkNamer } from "./links";
 import type { FeedItem } from "./hyperfeedTypes";
-import { AGENT_LIVE_MS, useTheme } from "./theme";
+import { AGENT_LIVE_MS, carePill, useTheme } from "./theme";
 import { useAttention } from "./useAttention";
 import { NeedsYou, opensAt, waitingCount } from "./NeedsYou";
 import type { NewFeed } from "./FeedView";
@@ -413,6 +413,7 @@ function Shell({
   const paused = feed?.settings?.paused ?? false;
   const [theme, toggleTheme] = useTheme();
   const agent = feed?.settings?.agents?.find((a) => Date.now() - a.seen_at < AGENT_LIVE_MS);
+  const care = carePill(paused, agent ? `${agent.name}${status ? ` · ${status}` : ""}` : "", feed?.ai);
   const waiting = waitingCount(feed);
   const attention = useAttention(feed?.page ?? null, base, waiting);
   const [needsOpen, setNeedsOpen] = useState(false);
@@ -458,10 +459,10 @@ function Shell({
           <NodeShield compactBelow={1500} />
           {feed?.settings && (
             <span
-              className={`pill ${paused ? "pill-wait" : agent ? "pill-good" : "pill-bad"}`}
-              title={paused ? "Writes wait for you" : agent ? `${agent.name}${status ? ` · ${status}` : ""}` : "No agent has reported in. Hyperfeed's own recommendations work without one: Settings → Controls"}
+              className={`pill ${care.tone}`}
+              title={care.title}
             >
-              {paused ? "Agent paused" : agent ? "Agent live" : "No agent connected"}
+              {care.label}
             </span>
           )}
           {feed?.settings && (

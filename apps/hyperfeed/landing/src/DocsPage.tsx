@@ -65,7 +65,7 @@ const SECTIONS: Section[] = [
       "Every call your agent makes through Hyperfeed is checked against your rules before it runs. Writes it may make run and are logged; guarded ones wait for you in To do; refused ones never run.",
       "You don’t need an agent to use Hyperfeed. An agent for your own computer, which works with files, a shell and git, is not available for this version yet.",
       "Your agent can never answer for you: approving, answering and changing your rules are refused to it.",
-      "The header shows Agent live while an agent has reported in during the last 90 seconds, No agent connected otherwise, and Agent paused when you paused it.",
+      "The header shows Agent live while an agent has reported in during the last 90 seconds. Without one it shows whether Recommendations are on, off or failing. It shows Agent paused when you paused it.",
     ],
   },
   {
@@ -85,7 +85,8 @@ const SECTIONS: Section[] = [
     id: "trouble",
     heading: "When something looks wrong",
     terms: [
-      { term: "No agent connected", def: "No agent of yours has reported in for 90 seconds. Recommendations, drafted replies and Chat work without one: turn on Recommendations in Settings → Controls." },
+      { term: "No agent connected", def: "This feed has no agent, and no Confidential Inference to write recommendations. Create a new feed to get Recommendations." },
+      { term: "Recommendations failing", def: "The last request to the language model failed. Settings → Controls says why, for example that today’s requests are used up." },
       { term: "A notification never arrived", def: "Check Settings → Connected apps: a connected app sends what concerns you with this page closed too. For an app you did not connect, check Settings → Lenses: with no approved lens it records nothing, and only while this page is open." },
       { term: "You approved and nothing happened", def: "Replies are sent from this page, so keep it open until the row says Sent. Any other approved action waits for an agent to carry it out." },
       { term: "Your agent asked when it could have acted", def: "A guard is on for that kind of action, the app is set to ask first, or the agent is paused. Settings → Controls shows all three." },
