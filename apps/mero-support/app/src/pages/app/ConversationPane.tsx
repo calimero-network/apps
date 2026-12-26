@@ -96,7 +96,7 @@ export default function ConversationPane({
   agentOptions: { value: string; label: string }[];
   onSent: () => void;
 }): React.ReactElement {
-  const { be, nameOf, othersOn, typing, settings, publishHere, refresh } = useDesk();
+  const { be, nameOf, othersOn, typing, settings, publishHere, refresh, addressesCustomers, customerTyping, customerHere } = useDesk();
   const toast = useToast();
   const c = thread.conversation;
   const { draft, setDraft, note, setNote, files, setFiles } = composer;
@@ -107,7 +107,8 @@ export default function ConversationPane({
   const lastTyping = useRef(0);
   const nearBottom = useRef(true);
 
-  // Who is typing: the desk's view (customers, agents' replies) and presence (agents' notes).
+  // Who is typing: the desk's view (customers, agents' replies) and presence (agents' notes;
+  // from core 1.0.3 also the customer, whose widget publishes presence).
   useEffect(() => {
     const iv = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(iv);
@@ -117,6 +118,9 @@ export default function ConversationPane({
     .map(([n]) => n);
   const viewers = othersOn(c.id);
   for (const [a, v] of viewers) if (v.writing && !typingNames.includes(nameOf(a))) typingNames.push(nameOf(a));
+  const customerName = c.requesterName || 'Visitor';
+  const customerOnPresence = customerTyping(String(c.id), c.requester);
+  if (customerOnPresence && !typingNames.includes(customerName)) typingNames.push(customerName);
 
   // Keep the newest message in view, unless the agent scrolled up to read.
   useLayoutEffect(() => {
@@ -162,11 +166,14 @@ export default function ConversationPane({
   const onInput = (v: string) => {
     setDraft(v);
     if (!v.trim()) return;
-    // Other agents see it through presence, which costs nothing in the log.
-    publishHere(c.id, note ? 'note' : 'reply');
-    // The customer sees a reply being written only through the desk: a log entry, so at most
-    // one every 4 s, and never for a note.
-    if (!note && Date.now() - lastTyping.current > 4000) {
+    // Other agents see it through presence, which costs nothing in the log; a reply is also
+    // addressed to the customer (core 1.0.3), whose widget then shows it.
+    publishHere(c.id, note ? 'note' : 'reply', note ? undefined : c.requester);
+    // Unless the cluster takes presence addressed to a customer and their widget is on it, they
+    // see a reply being written only through the desk: a log entry, so at most one every 4 s,
+    // and never for a note. (An rc.47 node ignores `to` without refusing it.)
+    const viaPresence = addressesCustomers === true && customerHere(c.requester);
+    if (!note && !viaPresence && Date.now() - lastTyping.current > 4000) {
       lastTyping.current = Date.now();
       be.call('typing', { id: String(c.id) }).catch(() => {});
     }
@@ -283,7 +290,8 @@ export default function ConversationPane({
         )}
       </Msgs>
 
-      <TypingLine data-testid="typing" aria-live="polite">
+      {/* `data-customer-presence`: the customer's typing came through presence (core 1.0.3). */}
+      <TypingLine data-testid="typing" data-customer-presence={customerOnPresence ? '1' : undefined} aria-live="polite">
         {typingNames.length > 0 && (
           <>
             <span className="dots">

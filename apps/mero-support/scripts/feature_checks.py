@@ -49,7 +49,7 @@ def run(ada, bob, visitor, check, refused, egress=True):
     else:
         check(refused(lambda: v.file("myAttachment", id=cid, seq=seq, n="1"), 404), "with bytes egress off, the customer cannot download it (404)")
     big = bytes(range(256)) * 4096  # 1 MiB: four pieces
-    seq = v.send_file(cid, "trace.bin", big)
+    seq = v.send_file(cid, "trace.bin", big, pieces=True)
     check(bob.file("attachment", id=cid, seq=seq, n="1") == big, "a customer sends a 1 MiB file in pieces; the agent streams it back whole")
     other = visitor()
     check(refused(lambda: other.view("myConversation", id=cid, after="0"), "NoSuchConversation"), "another visitor cannot see it")

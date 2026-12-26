@@ -21,8 +21,9 @@
 //! `pending` (waiting for the customer), `solved` or `closed`; a customer's reply reopens it.
 //!
 //! Also here: **attachments**, files of the app (agents upload theirs as a call's byte body;
-//! visitors, whom the node refuses a byte body, send small files inline and the desk writes them
-//! as files; both download them as streamed views), a **search index** of the desk's own (core
+//! visitors send theirs as a byte body too where the cluster takes one from a visitor (core
+//! 1.0.3), and otherwise small files inline and large ones in pieces, which the desk writes as
+//! files; both download them as streamed views), a **search index** of the desk's own (core
 //! keeps none: full-text search moved out of core), a
 //! **knowledge base** (articles the widget's help tab searches, and that the desk suggests to
 //! agents and to customers from what they wrote), **typing indicators** and **business hours**.
@@ -137,9 +138,10 @@ pub struct Attachment {
     pub more: Vec<BlobRef>,
 }
 
-/// A large file a visitor is sending in pieces. The node takes no byte body from a visitor, and a
-/// call's arguments are at most 512 KiB, so the widget sends it `UPLOAD_PART` at a time
-/// (`uploadPart`) and names the upload when it sends the message (`send`'s `uploads`).
+/// A large file a visitor is sending. Where the node takes a byte body from a visitor (core
+/// 1.0.3, `uploadBody`) it is one piece, the whole file; where it takes none, a call's arguments
+/// are at most 512 KiB, so the widget sends it `UPLOAD_PART` at a time (`uploadPart`). Either
+/// way it names the upload when it sends the message (`send`'s `uploads`).
 #[derive(Record)]
 #[table(key = "id", index(by_visitor = ["visitor", "at"]))]
 pub struct Upload {
@@ -748,6 +750,10 @@ pub enum Event {
     Typing { id: String, who: String },
     /// An article was saved or deleted.
     Article { id: String },
+    /// For the customer of conversation `id` only, addressed to their visitor key: something
+    /// they see changed (`what`: `message`, `status` or `typing`), so the widget reads it again
+    /// instead of polling. Never names an agent's account.
+    Customer { id: String, what: String },
 }
 
 // ---------------------------------------------------------------------------- helpers
@@ -788,6 +794,35 @@ fn visitor() -> app::Result<String> {
     match env::caller() {
         Caller::Visitor { key, .. } => Ok(key),
         _ => Err(AppError::forbidden()),
+    }
+}
+
+/// Whether a conversation's `requester` is a visitor's key (64 lowercase hex), and not an
+/// agent-made ticket's `agent:<account>`.
+fn is_visitor_key(requester: &str) -> bool {
+    requester.len() == 64
+        && requester
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Tells the customer of conversation `id` (the visitor key `requester`) that `what` changed,
+/// on their own event stream (`Audience::Visitors`,
+/// [Events addressed to visitors](https://calimero-network.github.io/core/protocol/reads/#events-addressed-to-visitors)).
+///
+/// Until the cluster version brings `visitorEvents` (core 1.0.3) the host refuses the audience
+/// with a soft `Emit` error; the run goes on without it, and the widget keeps polling.
+fn tell_customer(requester: &str, id: u64, what: &str) -> app::Result<()> {
+    if !is_visitor_key(requester) {
+        return Ok(());
+    }
+    let event = Event::Customer {
+        id: id.to_string(),
+        what: what.into(),
+    };
+    match env::emit(event, Audience::Visitors(vec![requester.to_owned()])) {
+        Err(e) if e.code == "Emit" => Ok(()),
+        other => other,
     }
 }
 
@@ -1555,6 +1590,7 @@ impl SupportDesk {
             },
             Audience::Org,
         )?;
+        tell_customer(&c.requester, c.id, "status")?;
         self.view_of(self.get(&id)?)
     }
 
@@ -1814,7 +1850,17 @@ impl SupportDesk {
             until: now + TYPING_MS,
         })?;
         if !fresh {
-            env::emit(Event::Typing { id, who }, Audience::Org)?;
+            let agent = who != "customer";
+            env::emit(
+                Event::Typing {
+                    id: id.clone(),
+                    who,
+                },
+                Audience::Org,
+            )?;
+            if agent {
+                tell_customer(&self.get(&id)?.requester, conv, "typing")?;
+            }
         }
         Ok(())
     }
@@ -1879,26 +1925,7 @@ impl SupportDesk {
             });
         }
         let now = env::time_now();
-        // This visitor's uploads: drop those past their hour, then count the rest.
-        let mine = self
-            .uploads
-            .find(
-                "byVisitor",
-                &[key.to_key_part()],
-                FindOpts::default().limit(50),
-            )?
-            .items;
-        let mut open = 0;
-        for u in mine {
-            if now.saturating_sub(u.at) > UPLOAD_TTL_MS {
-                self.drop_upload(&u.id)?;
-            } else {
-                open += 1;
-            }
-        }
-        if open >= MAX_UPLOADS_PER_VISITOR || self.uploads.len()? >= MAX_OPEN_UPLOADS {
-            app::bail!(Error::Busy);
-        }
+        self.room_for_upload(&key, now)?;
         let parts = size.div_ceil(UPLOAD_PART);
         let upload = format!("up.{}", env::unique_id());
         self.uploads.insert(Upload {
@@ -1916,6 +1943,66 @@ impl SupportDesk {
             upload,
             part_bytes: UPLOAD_PART,
             parts,
+        })
+    }
+
+    /// A customer sends a file (up to 10 MiB) to one of their conversations in one request: the
+    /// call's byte body, which core takes from a public link's visitor from 1.0.3 on
+    /// ([Bodies from visitors](https://calimero-network.github.io/core/protocol/blobs/#bodies-from-visitors)).
+    /// Answers a finished upload, which `send` attaches as it does one sent in pieces
+    /// (`beginUpload`, `uploadPart`), the way a node that refuses the body still works. `mime`
+    /// is the file's type; empty, the request's content type.
+    #[app::public(rate = "600/min")]
+    #[app::accepts_body(visitors, max = "10MiB")]
+    pub fn upload_body(
+        &mut self,
+        id: String,
+        name: String,
+        mime: String,
+    ) -> app::Result<UploadStarted> {
+        let key = visitor()?;
+        let conv = self.own(&key, &id)?;
+        let file = files::body().ok_or(Error::NoBody)?;
+        let info = files::info(&file).ok_or_else(|| Error::UnknownBlob { id: file.id() })?;
+        if info.size == 0 || info.size > MAX_VISITOR_FILE {
+            app::bail!(Error::TooLarge {
+                message: format!(
+                    "a file from the widget is 1 byte to {} MiB",
+                    MAX_VISITOR_FILE >> 20
+                )
+            });
+        }
+        let now = env::time_now();
+        self.room_for_upload(&key, now)?;
+        // The widget names the type: mero-js sends every body as `application/octet-stream`.
+        let mime = mime_of(if mime.trim().is_empty() {
+            &info.content_type
+        } else {
+            &mime
+        });
+        let upload = format!("up.{}", env::unique_id());
+        self.uploads.insert(Upload {
+            id: upload.clone(),
+            visitor: key,
+            conv: conv.id,
+            name: file_name(&name)?,
+            mime,
+            size: info.size,
+            parts: 1,
+            received: 1,
+            at: now,
+        })?;
+        // One piece, the whole file; no digest, as nobody sends it again.
+        self.upload_parts.insert(UploadPart {
+            upload: upload.clone(),
+            k: 0,
+            file,
+            sha256: Vec::new(),
+        })?;
+        Ok(UploadStarted {
+            upload,
+            part_bytes: info.size,
+            parts: 1,
         })
     }
 
@@ -2468,6 +2555,31 @@ impl SupportDesk {
         Ok(out)
     }
 
+    /// Room for one more upload of visitor `key`: drops its uploads past their hour, then
+    /// refuses `Busy` while it holds `MAX_UPLOADS_PER_VISITOR` or the desk `MAX_OPEN_UPLOADS`.
+    fn room_for_upload(&mut self, key: &str, now: u64) -> app::Result<()> {
+        let mine = self
+            .uploads
+            .find(
+                "byVisitor",
+                &[key.to_key_part()],
+                FindOpts::default().limit(50),
+            )?
+            .items;
+        let mut open = 0;
+        for u in mine {
+            if now.saturating_sub(u.at) > UPLOAD_TTL_MS {
+                self.drop_upload(&u.id)?;
+            } else {
+                open += 1;
+            }
+        }
+        if open >= MAX_UPLOADS_PER_VISITOR || self.uploads.len()? >= MAX_OPEN_UPLOADS {
+            app::bail!(Error::Busy);
+        }
+        Ok(())
+    }
+
     fn drop_upload(&mut self, id: &str) -> app::Result<()> {
         let _ = self
             .upload_parts
@@ -2697,10 +2809,12 @@ impl SupportDesk {
         } else {
             clip(&body.replace('\n', " "), 140)
         };
+        let mut requester = String::new();
         let _ = self.conversations.update(&conv, |c| {
             c.messages += 1;
             seq = c.messages;
             c.updated_at = now;
+            requester.clone_from(&c.requester);
             if visible {
                 c.last_from = kind.to_owned();
                 c.preview = preview;
@@ -2727,6 +2841,11 @@ impl SupportDesk {
                 },
                 Audience::Org,
             )?;
+        }
+        // What the customer sees: a reply, and their own messages (for their other tabs). The
+        // greeting comes with their own `start`, a note never reaches them.
+        if kind == "agent" || kind == "customer" {
+            tell_customer(&requester, conv, "message")?;
         }
         Ok(seq)
     }

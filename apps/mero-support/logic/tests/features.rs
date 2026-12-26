@@ -686,3 +686,183 @@ fn a_visitor_sends_a_large_file_in_pieces_and_it_streams_back_whole() {
         )
         .unwrap();
 }
+
+/// The `Customer` events a visitor hears on its own stream (`events_for_visitor`), oldest first.
+fn heard(t: &TestApp, key: &str) -> Vec<String> {
+    t.events_for_visitor(key)
+        .into_iter()
+        .filter(|(name, _)| name == "Customer")
+        .map(|(_, d)| d["what"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The customer hears what changes in their conversation on their own event stream (core 1.0.3,
+/// `Audience::Visitors`): a reply, a status, an agent typing. Never a note, never another
+/// visitor's conversation, and no agent hears the customer's events; an agent-made ticket, which
+/// has no visitor, tells no one and still works.
+#[test]
+fn the_customer_hears_replies_status_and_typing_addressed_to_their_key() {
+    let mut t = desk();
+    t.as_("bob")
+        .call("setAvailable", json!({ "available": true }))
+        .unwrap();
+    let id = chat(&mut t, ALICE, "My backup failed");
+    let _eve = chat(&mut t, EVE, "Hello?");
+    // Their own messages reach the visitor's other tabs (the same key) too.
+    assert_eq!(heard(&t, ALICE), vec!["message"]);
+
+    t.as_("bob").call("typing", json!({ "id": id })).unwrap();
+    t.as_("bob")
+        .call("reply", json!({ "id": id, "body": "Internal: check logs", "note": true, "status": null, "attachments": [] }))
+        .unwrap();
+    t.as_("bob")
+        .call("reply", json!({ "id": id, "body": "Try again now", "note": false, "status": null, "attachments": [] }))
+        .unwrap();
+    t.as_("bob")
+        .call(
+            "update",
+            json!({ "id": id, "status": "solved", "priority": null, "assignee": null }),
+        )
+        .unwrap();
+    assert_eq!(
+        heard(&t, ALICE),
+        vec!["message", "typing", "message", "status"],
+        "no event for the note"
+    );
+    assert_eq!(
+        heard(&t, EVE),
+        vec!["message"],
+        "only their own conversation"
+    );
+    let customer_events = t
+        .events_for("bob")
+        .into_iter()
+        .filter(|(name, _)| name == "Customer")
+        .count();
+    assert_eq!(
+        customer_events, 0,
+        "agents never hear the customer's events"
+    );
+    // The event names the conversation, nothing about the agent.
+    let (_, data) = t.events_for_visitor(ALICE).last().unwrap().clone();
+    assert_eq!(data, json!({ "id": id, "what": "status" }));
+
+    let ticket = t
+        .as_("bob")
+        .call("createTicket", json!({ "subject": "Phone call", "body": "Called in", "name": "Pat", "email": "pat@x.io" }))
+        .unwrap();
+    t.as_("bob")
+        .call("reply", json!({ "id": ticket, "body": "Noted", "note": false, "status": null, "attachments": [] }))
+        .unwrap();
+    assert_eq!(heard(&t, ALICE).len(), 4);
+}
+
+/// A visitor sends a file as the call's byte body in one request (`uploadBody`, core 1.0.3's
+/// `accepts_body(visitors, max = "10MiB")`), and `send` attaches it as it does an upload sent
+/// in pieces; it streams back whole. Only the conversation's customer may, up to 10 MiB, and
+/// the pieces path still works beside it.
+#[test]
+fn a_visitor_sends_a_file_as_one_byte_body_and_send_attaches_it() {
+    let mut t = desk();
+    let id = chat(&mut t, ALICE, "Screenshot coming");
+    let file: Vec<u8> = (0..700 * 1024).map(|i| (i % 253) as u8).collect();
+    let args = json!({ "id": id, "name": "screen.png", "mime": "image/png" });
+
+    // Another visitor, an agent, and a body past the method's 10 MiB are refused.
+    assert_eq!(
+        code(
+            t.visitor(LINK, EVE)
+                .call_with_body("uploadBody", args.clone(), &file)
+        ),
+        "NoSuchConversation"
+    );
+    assert_eq!(
+        code(
+            t.as_("bob")
+                .call_with_body("uploadBody", args.clone(), &file)
+        ),
+        "Forbidden"
+    );
+    let big = vec![0u8; 10 * 1024 * 1024 + 1];
+    assert_eq!(
+        code(
+            t.visitor(LINK, ALICE)
+                .call_with_body("uploadBody", args.clone(), &big)
+        ),
+        "413 TOO_LARGE"
+    );
+    // A visitor's body reaches no other method.
+    assert_eq!(
+        code(t.visitor(LINK, ALICE).call_with_body(
+            "uploadFile",
+            json!({ "name": "a", "mime": "" }),
+            &file
+        )),
+        "403 FORBIDDEN"
+    );
+
+    let started = t
+        .visitor(LINK, ALICE)
+        .call_with_body("uploadBody", args, &file)
+        .unwrap();
+    let up = started["upload"].as_str().unwrap().to_owned();
+    assert_eq!(
+        (started["partBytes"].clone(), started["parts"].clone()),
+        (json!((700 * 1024).to_string()), json!("1"))
+    );
+    let seq = t
+        .visitor(LINK, ALICE)
+        .call(
+            "send",
+            json!({ "id": id, "body": "here", "attachments": [], "uploads": [up] }),
+        )
+        .unwrap();
+    let m = t
+        .as_("bob")
+        .view("conversation", json!({ "id": id }))
+        .unwrap()["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (
+            m["attachments"][0]["name"].clone(),
+            m["attachments"][0]["mime"].clone(),
+            m["attachments"][0]["size"].clone()
+        ),
+        (
+            json!("screen.png"),
+            json!("image/png"),
+            json!((700 * 1024).to_string())
+        )
+    );
+    t.as_("bob")
+        .view("attachment", json!({ "id": id, "seq": seq, "n": "1" }))
+        .unwrap();
+    assert_eq!(t.last_stream_bytes().unwrap(), file);
+    t.set_bytes_egress(true);
+    t.visitor(LINK, ALICE)
+        .view("myAttachment", json!({ "id": id, "seq": seq, "n": "1" }))
+        .unwrap();
+    assert_eq!(t.last_stream_bytes().unwrap(), file, "and to the customer");
+
+    // A body upload counts toward the visitor's three open uploads, as one in pieces does.
+    for _ in 0..3 {
+        t.visitor(LINK, ALICE)
+            .call_with_body(
+                "uploadBody",
+                json!({ "id": id, "name": "x", "mime": "" }),
+                b"hello",
+            )
+            .unwrap();
+    }
+    assert_eq!(
+        code(t.visitor(LINK, ALICE).call(
+            "beginUpload",
+            json!({ "id": id, "name": "x", "mime": "", "size": "10" })
+        )),
+        "Busy"
+    );
+}

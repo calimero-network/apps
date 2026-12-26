@@ -30,6 +30,10 @@
     "Article": {
       "id": "string"
     },
+    "Customer": {
+      "id": "string",
+      "what": "string"
+    },
     "Message": {
       "author": "string",
       "id": "string",
@@ -776,6 +780,33 @@
       "public": false,
       "returns": "ConversationView"
     },
+    "uploadBody": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A customer sends a file (up to 10 MiB) to one of their conversations in one request: the\ncall's byte body, which core takes from a public link's visitor from 1.0.3 on\n([Bodies from visitors](https://calimero-network.github.io/core/protocol/blobs/#bodies-from-visitors)).\nAnswers a finished upload, which `send` attaches as it does one sent in pieces\n(`beginUpload`, `uploadPart`), the way a node that refuses the body still works. `mime`\nis the file's type; empty, the request's content type.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "mime",
+          "string"
+        ]
+      ],
+      "public": true,
+      "rate": "600/min",
+      "returns": "UploadStarted",
+      "visitorBody": {
+        "maxBytes": "10485760"
+      }
+    },
     "uploadFile": {
       "acceptsBody": true,
       "allowSystem": false,
@@ -1510,5 +1541,5 @@
       "kind": "record"
     }
   },
-  "world": "calimero:app@1.1.0"
+  "world": "calimero:app@1.1.1"
 }

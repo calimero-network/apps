@@ -10,10 +10,11 @@
 //   request; agents sign in with a passkey (or sign up with an organization invite), visitors use
 //   `useVisitor` with a seed kept in this origin's storage.
 
-import { browserPasskey, passkeyConfirm } from "@calimero-network/mero-js";
+import { browserPasskey, passkeyConfirm, sseFrames } from "@calimero-network/mero-js";
 import { PACKAGE, connect, connectVisitor } from "./session";
 import { visitorCredential, ApiError } from "./visitor.js";
 import { b64ToBytes, b64url, fileToB64, fromHex, presenceHex, presenceValue, toHex } from "./util";
+import { VISITOR_BODY_BYTES, follow, linkBodiesRefused } from "./live";
 
 export { b64ToBytes, fileToB64, presenceValue };
 
@@ -27,6 +28,7 @@ let presenceSeq = 0;
 const nextSeq = () => (presenceSeq = Math.max(presenceSeq + 1, Date.now()));
 
 const DEVSERVER = import.meta.env.VITE_SUPPORT_BACKEND === "devserver";
+
 /** A mero-js error as the UI shows it: the app's error code, or `field message` for Invalid. */
 function messageOf(e) {
   // A passkey prompt's own failure (DOMException: NotAllowedError, SecurityError, ...).
@@ -49,7 +51,20 @@ async function meroClient() {
 
 // ---------------------------------------------------------------- visitors (the widget)
 
-/** The desk as a visitor through public link `token`: call, view, and file downloads. */
+/** One frame of the node's event stream as `{ name, data }`, whatever the frame's shape. */
+function eventOf(ev) {
+  const d = ev?.data && typeof ev.data === "object" ? ev.data : {};
+  return { name: d.event || d.name || ev?.kind, data: d.data ?? d.payload ?? d };
+}
+
+/**
+ * The desk as a visitor through public link `token`: call, view, file downloads, and what core
+ * 1.0.3 adds for visitors (live.ts): `body` (a call with a byte body), `events` (the events the
+ * desk addresses to this visitor) and `presence`. Where the node refuses those (`409
+ * FEATURE_NOT_ACTIVE` below cluster version 1.0.3, as the devserver does with
+ * `--no-visitor-features`, or `403 VISITOR_ONLY` for a release without the opt-in) the widget
+ * falls back.
+ */
 export async function visitorBackend(desk, token) {
   if (DEVSERVER) {
     const post = async (route, method, args) => {
@@ -76,19 +91,71 @@ export async function visitorBackend(desk, token) {
         if (!r.ok) throw new ApiError(r.status, await r.json().catch(() => null));
         return new Blob([await r.arrayBuffer()], { type: mime });
       },
+      /** A call with `file` as its byte body (`uploadBody`); answers its result. */
+      async body(method, args, file) {
+        const r = await fetch(`${location.origin}/apps/${encodeURIComponent(desk)}/methods/${method}`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${await visitorCredential(token)}`, "Content-Type": file.type || "application/octet-stream", "x-calimero-args": b64url(JSON.stringify(args)) },
+          body: file,
+        });
+        const out = await r.json().catch(() => null);
+        if (!r.ok) throw new ApiError(r.status, out);
+        return out.result;
+      },
+      // The devserver serves a visitor's events and presence as a node of cluster version 1.0.3
+      // does (or refuses them `409`, with `--no-visitor-features`).
+      events: (onFrame, onMode) => follow({ open: () => devStream(desk, token, "events"), onFrame: (ev) => onFrame(eventOf(ev)), onMode }),
+      presence: {
+        publish: async (state) => {
+          const r = await fetch(`${location.origin}/apps/${encodeURIComponent(desk)}/presence`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${await visitorCredential(token)}` },
+            body: JSON.stringify({ seq: nextSeq(), state: presenceHex(state) }),
+          });
+          if (!r.ok) throw new ApiError(r.status, await r.json().catch(() => null));
+        },
+        follow: (onFrame, onMode) => follow({ open: () => devStream(desk, token, "presence/stream"), onFrame: (ev) => onFrame(ev.kind, ev.data), onMode }),
+      },
     };
   }
   const client = await connectVisitor();
   let seed = store.get("mero.visitor.seed");
   if (!seed) { seed = toHex(crypto.getRandomValues(new Uint8Array(32))); store.set("mero.visitor.seed", seed); }
   await client.useVisitor({ link: token, seed: fromHex(seed) });
+  // A server-sent stream of the instance as this visitor: resolves once the node accepted it.
+  // mero-js's own `events` resolves only with the first frame, too late to know it is open.
+  const stream = async (route, signal) => {
+    const res = await client.transport.request("GET", `apps/${encodeURIComponent(desk)}/${route}`, { signal });
+    if (!res.body) throw new Error("the stream has no body");
+    return sseFrames(res.body);
+  };
   return {
     mode: "cluster",
     call: (method, args = {}) => wrap(client.apps.call({ app: desk, method, args }).then((r) => r.result)),
     view: (method, args = {}) => wrap(client.apps.view({ app: desk, method, args }).then((r) => r.result)),
     // A visitor gets file bytes only while the desk's owner has bytes egress on (else 404).
     file: (method, args, mime) => wrap(streamed(client, desk, method, args, mime)),
+    // A visitor's byte body: the method takes visitors' bodies, the release declares
+    // `visitors.bodies` and the link's owner set `maxBodyBytes` (core 1.0.3).
+    body: (method, args, file) => wrap(client.callWithBody(desk, method, args, file).then((r) => r.result ?? r)),
+    // The events the desk addresses to this visitor's key (`visitors.events`).
+    events: (onFrame, onMode) => follow({ open: (signal) => stream("events", signal), onFrame: (ev) => onFrame(eventOf(ev)), onMode }),
+    // Presence (`visitors.presence`): this visitor's entry, which agents see, and the agents'
+    // entries addressed to it.
+    presence: {
+      publish: (state) => wrap(client.apps.presencePublish({ app: desk, seq: nextSeq(), state: presenceHex(state) })),
+      follow: (onFrame, onMode) => follow({ open: (signal) => stream("presence/stream", signal), onFrame: (ev) => onFrame(ev.kind, ev.data), onMode }),
+    },
   };
+}
+
+/** A devserver stream as a visitor, once the devserver accepted it; rejects with its refusal. */
+async function devStream(desk, token, route) {
+  const r = await fetch(`${location.origin}/apps/${encodeURIComponent(desk)}/${route}`, {
+    headers: { Authorization: `Bearer ${await visitorCredential(token)}` },
+  });
+  if (!r.ok || !r.body) throw new ApiError(r.status, await r.json().catch(() => null));
+  return sseFrames(r.body);
 }
 
 async function streamed(client, app, method, args, mime) {
@@ -106,6 +173,12 @@ async function streamed(client, app, method, args, mime) {
  */
 export async function agentBackend() {
   return DEVSERVER ? devAgent() : clusterAgent();
+}
+
+/** A devserver refusal as the console's errors carry it: its message, `status` and `code`. */
+async function devRefusal(r) {
+  const out = await r.json().catch(() => null);
+  return Object.assign(new Error(out?.message || out?.error || String(r.status)), { status: r.status, code: out?.error });
 }
 
 function devAgent() {
@@ -157,13 +230,19 @@ function devAgent() {
     async orgNames() { return {}; },
     async setOrgName() {},
     presence: {
-      /** Publishes this device's state (any JSON, or null to leave); `again` re-sends the last one as a heartbeat. */
-      async publish(state, again = false) {
+      /**
+       * Publishes this device's state (any JSON, or null to leave); `again` re-sends the last one
+       * as a heartbeat. `to`: the visitor keys it is addressed to, as on a node of cluster
+       * version 1.0.3 (refused `409 FEATURE_NOT_ACTIVE` with `--no-visitor-features`, and the
+       * console then publishes without it).
+       */
+      async publish(state, again = false, to = []) {
         if (!again) nextSeq();
-        await fetch(`/apps/${encodeURIComponent(desk)}/presence`, {
+        const r = await fetch(`/apps/${encodeURIComponent(desk)}/presence`, {
           method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${account}` },
-          body: JSON.stringify({ seq: presenceSeq, state: presenceHex(state) }),
+          body: JSON.stringify({ seq: presenceSeq, state: presenceHex(state), ...(to.length ? { to } : {}) }),
         });
+        if (!r.ok) throw await devRefusal(r);
       },
       /** Follows who is present: `on(kind, data)` with "snapshot" (a list) or "presence" (one entry). */
       stream(on) {
@@ -181,11 +260,35 @@ function devAgent() {
       for (const n of ["Started", "Message", "Updated", "Rated", "Typing", "Article"]) es.addEventListener(n, (e) => on(n, JSON.parse(e.data)));
       return () => es.close();
     },
+    // As on a cluster (below): with `maxBodyBytes`, and without where the devserver stands in
+    // for a cluster below 1.0.3 (`--no-visitor-features`).
     async createPublicLink() {
-      const r = await fetch(`/apps/${encodeURIComponent(desk)}/public-links`, { method: "POST", headers: { Authorization: `Bearer ${account}`, "Content-Type": "application/json" }, body: "{}" });
-      const out = await r.json();
-      if (!r.ok) throw new Error(out.message || "refused");
-      return out.token;
+      const make = async (extra) => {
+        const r = await fetch(`/apps/${encodeURIComponent(desk)}/public-links`, {
+          method: "POST", headers: { Authorization: `Bearer ${account}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ label: "website", ratePerMinute: 120, ...extra }),
+        });
+        if (!r.ok) throw await devRefusal(r);
+        return (await r.json()).token;
+      };
+      try {
+        return await make({ maxBodyBytes: VISITOR_BODY_BYTES });
+      } catch (e) {
+        if (!linkBodiesRefused(e)) throw e;
+        return make({});
+      }
+    },
+    async publicLinks() {
+      const r = await fetch(`/apps/${encodeURIComponent(desk)}/public-links`, { headers: { Authorization: `Bearer ${account}` } });
+      if (!r.ok) throw await devRefusal(r);
+      return (await r.json()).items || [];
+    },
+    async allowLinkUploads(link) {
+      const r = await fetch(`/apps/${encodeURIComponent(desk)}/public-links/${encodeURIComponent(link)}`, {
+        method: "POST", headers: { Authorization: `Bearer ${account}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ maxBodyBytes: VISITOR_BODY_BYTES }),
+      });
+      if (!r.ok) throw await devRefusal(r);
     },
   };
 }
@@ -277,9 +380,12 @@ function clusterAgentOf(client, sessions) {
       await wrap(client.orgs.memberMetadata({ org, account: me, metadata }));
     },
     presence: {
-      async publish(state, again = false) {
+      // `to`: the visitor keys the entry is addressed to (the customer an agent answers), who
+      // then see it too; a node before cluster version 1.0.3 refuses it `409 FEATURE_NOT_ACTIVE`.
+      async publish(state, again = false, to = []) {
         if (!again) nextSeq();
-        await wrap(client.apps.presencePublish({ app: desk, seq: presenceSeq, state: presenceHex(state) }));
+        const args = { app: desk, seq: presenceSeq, state: presenceHex(state), ...(to.length ? { to } : {}) };
+        await wrap(client.apps.presencePublish(args));
       },
       stream(on) {
         const ctl = new AbortController();
@@ -320,10 +426,35 @@ function clusterAgentOf(client, sessions) {
     // The node asks the instance's manager to confirm with their passkey (412 CONFIRM_REQUIRED).
     // A console served as the package's frontend holds a package-bound session, which may not
     // make public links at all (403): there, use meroctl or a console on the cluster's origin.
+    //
+    // The link takes visitors' byte bodies up to `VISITOR_BODY_BYTES` (`maxBodyBytes`, core
+    // 1.0.3), so the widget sends a file in one request. A node before cluster version 1.0.3
+    // refuses that (`409 FEATURE_NOT_ACTIVE`; rc.47 does not know the field, `400`), before any
+    // passkey prompt; the link is then made without it, and the widget sends files in pieces.
     async createPublicLink() {
-      // The widget polls every 2 s while open; leave room above that per visitor.
-      const r = await wrap(client.apps.publicLinkCreate({ app: desk, label: "website", ratePerMinute: 120 }, { confirm: m.passkeyConfirm(m.browserPasskey()) }));
-      return r.token;
+      // The widget polls every 2 s while open where it cannot follow events; leave room above that.
+      const make = (extra) => wrap(client.apps.publicLinkCreate({ app: desk, label: "website", ratePerMinute: 120, ...extra }, { confirm: m.passkeyConfirm(m.browserPasskey()) }));
+      try {
+        return (await make({ maxBodyBytes: VISITOR_BODY_BYTES })).token;
+      } catch (e) {
+        if (!linkBodiesRefused(e)) throw e;
+        return (await make({})).token;
+      }
+    },
+    /** The desk's public links (`items`), for whoever may change its access; never their tokens. */
+    async publicLinks() {
+      const r = await wrap(client.apps.publicLinkList({ app: desk }));
+      return r.items || [];
+    },
+    // A link made before `maxBodyBytes` (or without it) takes the widget's files as one body
+    // from here on: `POST /apps/{app}/public-links/{link}` (`SetPublicLinkBodies`, core 1.0.3,
+    // https://calimero-network.github.io/core/protocol/blobs/#bodies-from-visitors). mero-js
+    // rc.47 has no method for the route, so it goes through its transport, which answers the
+    // node's `412 CONFIRM_REQUIRED` with the manager's passkey. Below cluster version 1.0.3 the
+    // node refuses it `409 FEATURE_NOT_ACTIVE` before the prompt; rc.47 has no such route (`405`).
+    async allowLinkUploads(link) {
+      const path = `apps/${encodeURIComponent(desk)}/public-links/${encodeURIComponent(link)}`;
+      await wrap(client.transport.json("POST", path, { body: { maxBodyBytes: VISITOR_BODY_BYTES }, passkey: m.browserPasskey() }));
     },
   };
 }

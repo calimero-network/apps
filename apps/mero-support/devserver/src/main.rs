@@ -10,11 +10,23 @@
 //!   base64url JSON), for a method marked `#[app::accepts_body]`;
 //! * a view that answers with `app::stream` comes back as its bytes (a node frames them; the
 //!   devserver sends them raw), to a visitor only while bytes egress is on (`--no-bytes-egress`);
-//! * `GET /apps/{app}/events`, a server-sent event stream of the app's events;
-//! * presence: `POST /apps/{app}/presence {seq, state}` and `GET /apps/{app}/presence/stream`,
-//!   kept in memory with the node's 7 s expiry, never in the app's log (visitors refused);
-//! * `POST /apps/{app}/public-links` (owner or admins), and visitors through them:
-//!   `Authorization: Bearer vis1.<token>.<key>.<at>.<signature>`, checked as a node checks it.
+//! * `GET /apps/{app}/events`, a server-sent event stream of the app's events: a member's, or
+//!   for a visitor the events addressed to its key and its own runs' `caller` events, as core
+//!   1.0.3 sends them ([Events addressed to visitors](https://calimero-network.github.io/core/protocol/reads/#events-addressed-to-visitors));
+//! * presence: `POST /apps/{app}/presence {seq, state, to?}`, `GET /apps/{app}/presence` and
+//!   `GET /apps/{app}/presence/stream`, kept in memory with the node's 7 s expiry, never in the
+//!   app's log; a visitor publishes `(visitor:<key>, link:<link>)`, which members see, and sees
+//!   only the members' entries addressed `to` its key
+//!   ([Visitors in presence](https://calimero-network.github.io/core/protocol/presence/#visitors));
+//! * `POST /apps/{app}/public-links` (owner or admins) with `maxBodyBytes`, `GET` their list and
+//!   `POST /apps/{app}/public-links/{link} {maxBodyBytes}` to change it, and visitors through
+//!   them: `Authorization: Bearer vis1.<token>.<key>.<at>.<signature>`, checked as a node checks
+//!   it; a visitor's byte body only through a link whose `maxBodyBytes` admits it
+//!   ([Bodies from visitors](https://calimero-network.github.io/core/protocol/blobs/#bodies-from-visitors)).
+//!
+//! It models a cluster on version 1.0.3 for visitors (the release opts in, as `logic/Cargo.toml`
+//! does); `--no-visitor-features` models one below it, refusing all of that `409
+//! FEATURE_NOT_ACTIVE`, so the widget's fallbacks can be tried too.
 //!
 //! It also serves `web/` (the agent console at `/console/`, the widget at `/widget/`) and, on a
 //! second port, a demo company website that embeds the widget from this origin, with a stand-in
@@ -30,6 +42,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -40,6 +53,26 @@ use sha2::{Digest, Sha256};
 
 /// A call's byte body, as a node takes it.
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
+
+/// The most a public link's `maxBodyBytes` may be (`system::MAX_PUBLIC_LINK_BODY_BYTES`).
+const MAX_PUBLIC_LINK_BODY_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The most visitor keys a member's presence entry is addressed to (`presence::MAX_ADDRESSED`).
+const MAX_ADDRESSED: usize = 16;
+
+/// Whether this stands in for a cluster whose version brings 1.0.3's visitor features
+/// (`visitorEvents`, `visitorPresence`, `visitorBodies`); off with `--no-visitor-features`.
+static VISITOR_FEATURES: AtomicBool = AtomicBool::new(true);
+
+fn visitor_features() -> bool {
+    VISITOR_FEATURES.load(Ordering::Relaxed)
+}
+
+/// `409 FEATURE_NOT_ACTIVE`, as a node below the cluster version that brings `feature`.
+fn not_active(feature: &str) -> (u16, Value) {
+    (409, json!({ "status": 409, "error": "FEATURE_NOT_ACTIVE",
+                  "message": format!("the cluster version does not bring {feature} yet") }))
+}
 
 struct Config {
     listen: String,
@@ -54,6 +87,7 @@ struct Config {
     site_dir: PathBuf,
     site_secret: String,
     bytes_egress: bool,
+    visitor_features: bool,
 }
 
 fn usage() -> ! {
@@ -61,12 +95,14 @@ fn usage() -> ! {
         "usage: devserver [--listen 127.0.0.1:7878] [--data .devserver] [--web ../app/dist-devserver] [--desk NAME]...\n\
          \x20                [--admins a,b] [--members c,d] [--guests e] [--component mero_support.wasm]\n\
          \x20                [--site-listen 127.0.0.1:8080] [--site-dir ../demo-site] [--site-secret S]\n\
-         \x20                [--no-bytes-egress]\n\
+         \x20                [--no-bytes-egress] [--no-visitor-features]\n\
          \n\
          Accounts: `owner` always; --admins and --members add agents. Agents name theirs in\n\
          `Authorization: Bearer <account>`; website visitors come through public links.\n\
          The demo website on --site-listen embeds the widget and signs its user with --site-secret\n\
-         (set the same secret as the desk's identity secret to see verified customers)."
+         (set the same secret as the desk's identity secret to see verified customers).\n\
+         --no-visitor-features stands in for a cluster below version 1.0.3: visitors' events,\n\
+         presence and byte bodies, presence `to` and links' `maxBodyBytes` are refused 409."
     );
     std::process::exit(2)
 }
@@ -86,6 +122,7 @@ fn parse_args() -> Config {
         site_dir: here.join("../demo-site"),
         site_secret: "demo-identity-secret-0123456789".into(),
         bytes_egress: true,
+        visitor_features: true,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -104,6 +141,7 @@ fn parse_args() -> Config {
             "--guests" => c.guests = list(val()),
             "--component" => c.component = Some(PathBuf::from(val())),
             "--no-bytes-egress" => c.bytes_egress = false,
+            "--no-visitor-features" => c.visitor_features = false,
             _ => usage(),
         }
     }
@@ -129,8 +167,12 @@ enum Op {
     Run { repo: String, account: String, method: String, args: Value, view: bool, body: Option<Vec<u8>>, reply: Sender<RunAnswer> },
     Events { repo: String, account: String, from: usize, reply: Sender<Vec<(String, Value)>> },
     Repos { reply: Sender<Vec<String>> },
-    CreateLink { repo: String, account: String, reply: Sender<Result<(String, String), (u16, Value)>> },
-    Links { repo: String, reply: Sender<Vec<String>> },
+    /// A new public link with `terms` (`{label, ratePerMinute, maxBodyBytes}`): its key and token.
+    CreateLink { repo: String, account: String, terms: Value, reply: Sender<Result<(String, String), (u16, Value)>> },
+    /// The links as `GET /apps/{app}/public-links` lists them (`items`).
+    Links { repo: String, account: String, reply: Sender<Result<Vec<Value>, (u16, Value)>> },
+    /// `POST /apps/{app}/public-links/{link} {maxBodyBytes}`.
+    SetLinkBodies { repo: String, account: String, link: String, max_body_bytes: u64, reply: Sender<Result<(), (u16, Value)>> },
     CreateRepo { name: String, reply: Sender<Result<(), String>> },
     Accounts { reply: Sender<Vec<(String, String)>> },
 }
@@ -141,8 +183,71 @@ struct Repo {
     app: TestApp,
     dir: PathBuf,
     index: u64,
-    /// The public links' keys (the node logs only these, never a token).
-    links: std::collections::HashSet<String>,
+    /// The public links by key (the node logs only the key, never a token).
+    links: HashMap<String, Link>,
+}
+
+/// A public link's terms, as a node keeps them (`LinkGrant`).
+#[derive(Clone, Debug, PartialEq)]
+struct Link {
+    label: Option<String>,
+    rate_per_minute: u32,
+    /// The largest byte body one visitor's call may send through it; 0: none.
+    max_body_bytes: u64,
+    created_by: String,
+    /// Unix seconds.
+    created_at: u64,
+}
+
+impl Link {
+    /// A link from its journal entry. An entry written before links had terms here has none:
+    /// it takes no bodies, as a link made before core 1.0.3 does on a node.
+    fn of_entry(e: &Value) -> Self {
+        Self {
+            label: e["label"].as_str().map(str::to_owned),
+            rate_per_minute: e["ratePerMinute"].as_u64().map_or(60, |r| r as u32),
+            max_body_bytes: e["maxBodyBytes"].as_u64().unwrap_or(0),
+            created_by: e["by"].as_str().unwrap_or("owner").to_owned(),
+            created_at: e["now"].as_u64().unwrap_or(0) / 1000,
+        }
+    }
+
+    /// As `GET /apps/{app}/public-links` shows it (`LinkView`): its key and terms, never a token.
+    fn view(&self, key: &str) -> Value {
+        json!({
+            "link": key, "label": self.label, "expiresAt": null, "expired": false,
+            "ratePerMinute": self.rate_per_minute, "maxBodyBytes": self.max_body_bytes,
+            "createdBy": self.created_by, "createdAt": self.created_at,
+        })
+    }
+}
+
+/// A link's `maxBodyBytes` as the routes take it: at most 16 MiB, and more than 0 only on a
+/// cluster that brings `visitorBodies`.
+fn link_body_terms(max_body_bytes: u64, features: bool) -> Result<u64, (u16, Value)> {
+    if max_body_bytes > MAX_PUBLIC_LINK_BODY_BYTES {
+        return Err((400, json!({ "status": 400, "error": "BAD_REQUEST", "message": "maxBodyBytes is at most 16777216 (16 MiB)" })));
+    }
+    if max_body_bytes > 0 && !features {
+        return Err(not_active("visitorBodies"));
+    }
+    Ok(max_body_bytes)
+}
+
+/// Whether a visitor's byte body of `len` bytes may come through `link`: `403 FORBIDDEN` for a
+/// link that takes none, `413` past its `maxBodyBytes`, as a node's `visitor_body_gate` answers.
+fn visitor_body_gate(link: Option<&Link>, len: usize, features: bool) -> Result<(), (u16, Value)> {
+    if !features {
+        return Err(not_active("visitorBodies"));
+    }
+    let max = link.map_or(0, |l| l.max_body_bytes);
+    if max == 0 {
+        return Err((403, json!({ "status": 403, "error": "FORBIDDEN", "message": "this public link takes no byte bodies (maxBodyBytes 0)" })));
+    }
+    if len as u64 > max {
+        return Err((413, json!({ "status": 413, "error": "TOO_LARGE", "message": format!("this public link takes byte bodies of at most {max} bytes") })));
+    }
+    Ok(())
 }
 
 impl Repo {
@@ -177,7 +282,7 @@ fn apps_thread(cfg_data: PathBuf, repos: Vec<String>, org: Org, accounts: Vec<(S
         let name = name.to_owned();
         let dir = cfg_data.join(&name);
         fs::create_dir_all(dir.join("blobs")).expect("data dir");
-        let mut repo = Repo { app: TestApp::new(&component, org.clone(), now_ms()), dir, index: 0, links: std::collections::HashSet::new() };
+        let mut repo = Repo { app: TestApp::new(&component, org.clone(), now_ms()), dir, index: 0, links: HashMap::new() };
         // The release declares bytes egress and the owner turned it on (or not: --no-bytes-egress).
         repo.app.set_bytes_egress(egress);
         let journal = repo.dir.join("journal.jsonl");
@@ -188,7 +293,12 @@ fn apps_thread(cfg_data: PathBuf, repos: Vec<String>, org: Org, accounts: Vec<(S
                 repo.app.set_time(e["now"].as_u64().unwrap_or(0));
                 match e["t"].as_str() {
                     Some("link") => {
-                        let _ = repo.links.insert(e["link"].as_str().unwrap_or_default().to_owned());
+                        let _ = repo.links.insert(e["link"].as_str().unwrap_or_default().to_owned(), Link::of_entry(&e));
+                    }
+                    Some("link-bodies") => {
+                        if let Some(l) = repo.links.get_mut(e["link"].as_str().unwrap_or_default()) {
+                            l.max_body_bytes = e["maxBodyBytes"].as_u64().unwrap_or(0);
+                        }
                     }
                     Some("call") => {
                         let (method, args) = (e["method"].as_str().unwrap_or(""), e["args"].clone());
@@ -196,7 +306,8 @@ fn apps_thread(cfg_data: PathBuf, repos: Vec<String>, org: Org, accounts: Vec<(S
                         // A call with a byte body names the body's file on disk by its hash.
                         let body = e["body"].as_str().and_then(|id| fs::read(repo.dir.join("blobs").join(id)).ok());
                         let _ = match (who, visitor_parts(who), body) {
-                            (_, _, Some(b)) => repo.app.as_(who).call_with_body(method, args, &b),
+                            (_, Some((link, key)), Some(b)) => repo.app.visitor(link, key).call_with_body(method, args, &b),
+                            (_, None, Some(b)) => repo.app.as_(who).call_with_body(method, args, &b),
                             (SYSTEM, _, None) => repo.app.system().call(method, args),
                             (_, Some((link, key)), None) => repo.app.visitor(link, key).call(method, args),
                             (who, None, None) => repo.app.as_(who).call(method, args),
@@ -237,9 +348,16 @@ fn apps_thread(cfg_data: PathBuf, repos: Vec<String>, org: Org, accounts: Vec<(S
                 r.app.set_time(now);
                 let visitor = visitor_parts(&account).map(|(l, k)| (l.to_owned(), k.to_owned()));
                 if let Some((link, _)) = &visitor {
-                    if !r.links.contains(link) {
+                    if !r.links.contains_key(link) {
                         let _ = reply.send(Err((401, json!({ "status": 401, "error": "UNAUTHENTICATED", "message": "no such public link" }))));
                         continue;
+                    }
+                    // A visitor's byte body: only through a link whose owner allowed it.
+                    if let Some(b) = &body {
+                        if let Err(refused) = visitor_body_gate(r.links.get(link), b.len(), visitor_features()) {
+                            let _ = reply.send(Err(refused));
+                            continue;
+                        }
                     }
                 }
                 let out = if view {
@@ -277,28 +395,75 @@ fn apps_thread(cfg_data: PathBuf, repos: Vec<String>, org: Org, accounts: Vec<(S
                 };
                 let _ = reply.send(out);
             }
-            Op::CreateLink { repo, account, reply } => {
+            Op::CreateLink { repo, account, terms, reply } => {
                 let Some(r) = apps.get_mut(&repo) else { let _ = reply.send(Err(missing())); continue };
                 // As on a node: whoever may change the instance's access (here: the owner and admins).
-                let manager = accounts.iter().any(|(a, role)| a == &account && (role == "owner" || role == "admin"));
-                if !manager {
+                if !manages(&accounts, &account) {
                     let _ = reply.send(Err((403, json!({ "status": 403, "error": "FORBIDDEN", "message": "only the owner or an admin makes public links" }))));
+                    continue;
+                }
+                let max_body_bytes = match link_body_terms(terms["maxBodyBytes"].as_u64().unwrap_or(0), visitor_features()) {
+                    Ok(n) => n,
+                    Err(refused) => { let _ = reply.send(Err(refused)); continue }
+                };
+                let rate = terms["ratePerMinute"].as_u64().unwrap_or(60);
+                if !(1..=600).contains(&rate) {
+                    let _ = reply.send(Err((400, json!({ "status": 400, "error": "BAD_REQUEST", "message": "ratePerMinute is 1 to 600" }))));
                     continue;
                 }
                 let token = new_token();
                 let link = public_link_key(&token);
-                let _ = r.links.insert(link.clone());
+                let entry = json!({ "t": "link", "link": link, "label": terms["label"].as_str(), "ratePerMinute": rate,
+                                    "maxBodyBytes": max_body_bytes, "by": account, "now": now_ms() });
+                let _ = r.links.insert(link.clone(), Link::of_entry(&entry));
                 r.index += 1;
-                r.journal(&json!({ "t": "link", "link": link, "now": now_ms() }));
+                r.journal(&entry);
                 let _ = reply.send(Ok((link, token)));
             }
-            Op::Links { repo, reply } => {
-                let mut links: Vec<String> = apps.get(&repo).map(|r| r.links.iter().cloned().collect()).unwrap_or_default();
-                links.sort();
-                let _ = reply.send(links);
+            Op::Links { repo, account, reply } => {
+                let Some(r) = apps.get(&repo) else { let _ = reply.send(Err(missing())); continue };
+                // A node lists them to whoever may change the instance's access; to anyone else
+                // the instance is not there.
+                if !manages(&accounts, &account) {
+                    let _ = reply.send(Err(missing()));
+                    continue;
+                }
+                let mut keys: Vec<&String> = r.links.keys().collect();
+                keys.sort();
+                let _ = reply.send(Ok(keys.into_iter().map(|k| r.links[k].view(k)).collect()));
+            }
+            Op::SetLinkBodies { repo, account, link, max_body_bytes, reply } => {
+                let Some(r) = apps.get_mut(&repo) else { let _ = reply.send(Err(missing())); continue };
+                let gone = (404, json!({ "status": 404, "error": "NOT_FOUND", "message": "this public link was revoked or never existed" }));
+                let out = if !r.links.contains_key(&link) {
+                    Err(gone)
+                } else if !manages(&accounts, &account) {
+                    Err((403, json!({ "status": 403, "error": "FORBIDDEN",
+                                      "message": "only whoever may change the instance's access sets what its public links take" })))
+                } else if max_body_bytes > MAX_PUBLIC_LINK_BODY_BYTES {
+                    link_body_terms(max_body_bytes, true).map(|_| ())
+                } else if !visitor_features() {
+                    // A node refuses the route below the version, whatever the amount.
+                    Err(not_active("visitorBodies"))
+                } else {
+                    if let Some(l) = r.links.get_mut(&link) {
+                        l.max_body_bytes = max_body_bytes;
+                    }
+                    r.index += 1;
+                    r.journal(&json!({ "t": "link-bodies", "link": link, "maxBodyBytes": max_body_bytes, "by": account, "now": now_ms() }));
+                    Ok(())
+                };
+                let _ = reply.send(out);
             }
             Op::Events { repo, account, from, reply } => {
-                let events = if visitor_parts(&account).is_some() { Vec::new() } else { apps.get(&repo).map(|r| r.app.events_for(&account)).unwrap_or_default() };
+                let events = apps
+                    .get(&repo)
+                    .map(|r| match visitor_parts(&account) {
+                        // A visitor hears what is addressed to its key and its own runs' `caller` events.
+                        Some((_, key)) => r.app.events_for_visitor(key),
+                        None => r.app.events_for(&account),
+                    })
+                    .unwrap_or_default();
                 let _ = reply.send(events.into_iter().skip(from).collect());
             }
             Op::Repos { reply } => {
@@ -331,6 +496,11 @@ fn apps_thread(cfg_data: PathBuf, repos: Vec<String>, org: Org, accounts: Vec<(S
             }
         }
     }
+}
+
+/// Whether `account` may change an instance's access: here, the owner and the admins.
+fn manages(accounts: &[(String, String)], account: &str) -> bool {
+    accounts.iter().any(|(a, role)| a == account && (role == "owner" || role == "admin"))
 }
 
 // ------------------------------------------------------------------------------- HTTP
@@ -469,7 +639,8 @@ fn account_of(req: &HttpRequest) -> Option<String> {
     })
 }
 
-/// A server-sent event stream: the app's events for the account, polled every 300 ms.
+/// A server-sent event stream: the app's events for the account (for a visitor, those addressed
+/// to its key), polled every 300 ms, each as a node frames it: `event: <name>`, `data: <JSON>`.
 fn stream_events(out: &mut TcpStream, tx: &Sender<Op>, repo: String, account: String) {
     let headers = vec![
         ("Content-Type".to_owned(), "text/event-stream".to_owned()),
@@ -507,44 +678,99 @@ fn stream_events(out: &mut TcpStream, tx: &Sender<Op>, repo: String, account: St
     }
 }
 
-/// Presence: (desk, account) -> (seq, state hex, last heard ms).
-type PresenceTable = HashMap<(String, String), (u64, Option<String>, u64)>;
+/// One author's presence entry, as a node keeps it (`presence::Slot`).
+#[derive(Clone, Debug)]
+struct Slot {
+    seq: u64,
+    /// Hex; `None`: retracted.
+    state: Option<String>,
+    /// Last heard, ms.
+    at: u64,
+    /// The visitor keys a member's entry is addressed to.
+    to: Vec<String>,
+    /// Its author is a public link's visitor.
+    visitor: bool,
+}
+
+/// Presence: (desk, account, device) -> its entry.
+type PresenceTable = HashMap<(String, String, String), Slot>;
 static PRESENCE: std::sync::LazyLock<std::sync::Mutex<PresenceTable>> = std::sync::LazyLock::new(Default::default);
 const PRESENCE_TTL_MS: u64 = 7_000;
 
-/// The present devices of `repo`, expired ones dropped.
-fn present(repo: &str) -> HashMap<String, String> {
+/// Whether a reader sees an entry: a member (`None`) every one, a visitor (its key) only the
+/// members' entries addressed to it (`presence::Slot::seen_by`).
+fn sees(viewer: Option<&str>, author_is_visitor: bool, to: &[String]) -> bool {
+    match viewer {
+        None => true,
+        Some(key) => !author_is_visitor && to.iter().any(|k| k == key),
+    }
+}
+
+/// The visitor keys an update addresses, checked as a node checks them: none from a visitor
+/// (`400`), at most [`MAX_ADDRESSED`] distinct keys of 64 lowercase hex (`400`), and only on a
+/// cluster that brings `visitorPresence` (`409`).
+fn addressed(visitor: bool, mut to: Vec<String>, features: bool) -> Result<Vec<String>, (u16, Value)> {
+    if to.is_empty() {
+        return Ok(to);
+    }
+    let bad = |m: String| (400, json!({ "status": 400, "error": "BAD_REQUEST", "message": m }));
+    if visitor {
+        return Err(bad("a visitor's presence is addressed to no one: members see it".into()));
+    }
+    to.sort_unstable();
+    to.dedup();
+    if to.len() > MAX_ADDRESSED || !to.iter().all(|k| k.len() == 64 && k.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) {
+        return Err(bad(format!("to is at most {MAX_ADDRESSED} visitor keys, each 64 lowercase hex")));
+    }
+    if !features {
+        return Err(not_active("visitorPresence"));
+    }
+    Ok(to)
+}
+
+/// The present entries of `repo` that `viewer` sees, expired ones dropped: (account, device) -> state.
+fn present(repo: &str, viewer: Option<&str>) -> HashMap<(String, String), String> {
     let mut table = PRESENCE.lock().expect("presence");
     let now = now_ms();
-    table.retain(|_, (_, _, last)| now.saturating_sub(*last) <= PRESENCE_TTL_MS);
-    table.iter().filter(|((r, _), _)| r == repo).filter_map(|((_, a), (_, st, _))| st.clone().map(|s| (a.clone(), s))).collect()
+    table.retain(|_, slot| now.saturating_sub(slot.at) <= PRESENCE_TTL_MS);
+    table
+        .iter()
+        .filter(|((r, _, _), slot)| r == repo && sees(viewer, slot.visitor, &slot.to))
+        .filter_map(|((_, a, d), slot)| slot.state.clone().map(|s| ((a.clone(), d.clone()), s)))
+        .collect()
+}
+
+/// A presence entry on the wire (`PresenceDiff`): `{account, device, state}`, `state: null` once gone.
+fn presence_entry(author: &(String, String), state: Option<&String>) -> Value {
+    json!({ "account": author.0, "device": author.1, "state": state })
 }
 
 /// `GET /apps/{app}/presence/stream`: a `snapshot`, then a `presence` event per change, as a
-/// node sends them (`{account, device, state}`, `state: null` once gone).
-fn stream_presence(out: &mut TcpStream, repo: String) {
+/// node sends them, each as `viewer` may see it: an entry that stops being addressed to a
+/// visitor reaches it as its author leaving.
+fn stream_presence(out: &mut TcpStream, repo: String, viewer: Option<String>) {
     let headers = vec![("Content-Type".to_owned(), "text/event-stream".to_owned()), ("Cache-Control".to_owned(), "no-cache".to_owned())];
     if write_head(out, 200, &headers, None).is_err() {
         return;
     }
-    let entry = |a: &str, s: Option<&String>| json!({ "account": a, "device": a, "state": s });
-    let mut seen = present(&repo);
-    let snapshot: Vec<Value> = seen.iter().map(|(a, s)| entry(a, Some(s))).collect();
+    let viewer = viewer.as_deref();
+    let mut seen = present(&repo, viewer);
+    let snapshot: Vec<Value> = seen.iter().map(|(a, s)| presence_entry(a, Some(s))).collect();
     if out.write_all(format!("event: snapshot\ndata: {}\n\n", json!(snapshot)).as_bytes()).and_then(|()| out.flush()).is_err() {
         return;
     }
     let mut idle = 0u32;
     loop {
         thread::sleep(Duration::from_millis(250));
-        let now = present(&repo);
+        let now = present(&repo, viewer);
         let mut buf = String::new();
         for (a, s) in &now {
             if seen.get(a) != Some(s) {
-                buf.push_str(&format!("event: presence\ndata: {}\n\n", entry(a, Some(s))));
+                buf.push_str(&format!("event: presence\ndata: {}\n\n", presence_entry(a, Some(s))));
             }
         }
         for a in seen.keys().filter(|a| !now.contains_key(*a)) {
-            buf.push_str(&format!("event: presence\ndata: {}\n\n", entry(a, None)));
+            buf.push_str(&format!("event: presence\ndata: {}\n\n", presence_entry(a, None)));
         }
         seen = now;
         idle = if buf.is_empty() { idle + 1 } else { 0 };
@@ -636,8 +862,17 @@ fn handle(mut stream: TcpStream, tx: Sender<Op>, web: PathBuf) {
         match check_visitor(cred) {
             Ok((link, key)) => {
                 let call = parts.len() == 3 && (parts[2] == "intents" || parts[2] == "views");
-                if !(parts.first() == Some(&"apps") && (call || (parts.len() == 4 && parts[2] == "methods"))) {
+                let body_call = parts.len() == 4 && parts[2] == "methods";
+                // Core 1.0.3's: the events addressed to it, and presence.
+                let live = (parts.len() == 3 && (parts[2] == "events" || parts[2] == "presence"))
+                    || (parts.len() == 4 && parts[2] == "presence" && parts[3] == "stream");
+                if !(parts.first() == Some(&"apps") && (call || body_call || live)) {
                     return send(&mut stream, error(403, "VISITOR_ONLY", "a visitor may only call an app's public methods"));
+                }
+                if live && !visitor_features() {
+                    let feature = if parts[2] == "events" { "visitorEvents" } else { "visitorPresence" };
+                    let (status, body) = not_active(feature);
+                    return send(&mut stream, json_response(status, &body));
                 }
                 format!("vis:{link}:{key}")
             }
@@ -646,19 +881,39 @@ fn handle(mut stream: TcpStream, tx: Sender<Op>, web: PathBuf) {
     } else {
         account
     };
-    if parts.len() == 3 && parts[0] == "apps" && parts[2] == "public-links" {
-        let (reply, rx) = mpsc::channel();
-        return send(&mut stream, if req.method == "POST" {
-            let _ = tx.send(Op::CreateLink { repo: parts[1].to_owned(), account, reply });
-            match rx.recv() {
-                Ok(Ok((link, token))) => json_response(200, &json!({ "link": link, "token": token })),
-                Ok(Err((status, body))) => json_response(status, &body),
-                Err(_) => error(503, "UNAVAILABLE", "server stopping"),
+    if parts.len() >= 3 && parts[0] == "apps" && parts[2] == "public-links" {
+        let terms = if req.body.is_empty() { Ok(json!({})) } else { serde_json::from_slice::<Value>(&req.body) };
+        let Ok(terms) = terms else {
+            return send(&mut stream, error(400, "BAD_REQUEST", "body is not JSON"));
+        };
+        let answer = |r: Result<Value, (u16, Value)>| match r {
+            Ok(v) => json_response(200, &v),
+            Err((status, body)) => json_response(status, &body),
+        };
+        let stopping = || (503, json!({ "status": 503, "error": "UNAVAILABLE", "message": "server stopping" }));
+        let repo = parts[1].to_owned();
+        return send(&mut stream, match (req.method.as_str(), parts.get(3)) {
+            ("POST", None) => {
+                let (reply, rx) = mpsc::channel();
+                let _ = tx.send(Op::CreateLink { repo, account, terms, reply });
+                answer(rx.recv().unwrap_or_else(|_| Err(stopping())).map(|(link, token)| json!({ "link": link, "token": token })))
             }
-        } else {
-            let (r2, rx2) = mpsc::channel();
-            let _ = tx.send(Op::Links { repo: parts[1].to_owned(), reply: r2 });
-            json_response(200, &json!({ "links": rx2.recv().unwrap_or_default() }))
+            ("GET", None) => {
+                let (reply, rx) = mpsc::channel();
+                let _ = tx.send(Op::Links { repo, account, reply });
+                answer(rx.recv().unwrap_or_else(|_| Err(stopping())).map(|items| json!({ "items": items, "next": null })))
+            }
+            // A link's allowance of visitors' byte bodies (`SetPublicLinkBodies`); a node asks
+            // for the manager's passkey first (`412`), the devserver has none to ask for.
+            ("POST", Some(link)) => {
+                let Some(max_body_bytes) = terms["maxBodyBytes"].as_u64() else {
+                    return send(&mut stream, error(400, "BAD_REQUEST", "maxBodyBytes is a number of bytes"));
+                };
+                let (reply, rx) = mpsc::channel();
+                let _ = tx.send(Op::SetLinkBodies { repo, account, link: (*link).to_owned(), max_body_bytes, reply });
+                answer(rx.recv().unwrap_or_else(|_| Err(stopping())).map(|()| json!({})))
+            }
+            _ => error(404, "NOT_FOUND", "unknown route"),
         });
     }
     if parts.len() < 3 || parts[0] != "apps" {
@@ -707,11 +962,9 @@ fn handle(mut stream: TcpStream, tx: Sender<Op>, web: PathBuf) {
         }
         ("GET", "events", None) => return stream_events(&mut stream, &tx, repo, account),
         // Presence, as a node keeps it: in memory, per (account, device), newest `seq` wins, gone
-        // 7 s after its last heartbeat. A development account has one device.
+        // 7 s after its last heartbeat. A development account has one device; a visitor is
+        // `(visitor:<key>, link:<link>)`.
         ("POST", "presence", None) => {
-            if visitor_parts(&account).is_some() {
-                return send(&mut stream, error(403, "VISITOR_ONLY", "a visitor may only call an app's public methods"));
-            }
             let Ok(v) = serde_json::from_slice::<Value>(&req.body) else {
                 return send(&mut stream, error(400, "BAD_REQUEST", "body is not JSON"));
             };
@@ -720,18 +973,34 @@ fn handle(mut stream: TcpStream, tx: Sender<Op>, web: PathBuf) {
             if state.as_ref().is_some_and(|s| s.len() > 8192 || s.len() % 2 == 1 || !s.bytes().all(|b| b.is_ascii_hexdigit())) {
                 return send(&mut stream, error(400, "BAD_STATE", "state is hex, at most 4 KiB of bytes"));
             }
+            let to: Vec<String> = match &v["to"] {
+                Value::Null => Vec::new(),
+                Value::Array(keys) if keys.iter().all(Value::is_string) => keys.iter().filter_map(|k| k.as_str().map(str::to_owned)).collect(),
+                _ => return send(&mut stream, error(400, "BAD_REQUEST", "to is a list of visitor keys")),
+            };
+            let (author, device, visitor) = match visitor_parts(&account) {
+                Some((link, key)) => (format!("visitor:{key}"), format!("link:{link}"), true),
+                None => (account.clone(), account.clone(), false),
+            };
+            let to = match addressed(visitor, to, visitor_features()) {
+                Ok(to) => to,
+                Err((status, body)) => return send(&mut stream, json_response(status, &body)),
+            };
             let mut table = PRESENCE.lock().expect("presence");
-            let entry = table.entry((repo, account)).or_insert((0, None, now_ms()));
-            if seq >= entry.0 {
-                *entry = (seq, state, now_ms());
+            let slot = table.entry((repo, author, device)).or_insert(Slot { seq: 0, state: None, at: now_ms(), to: Vec::new(), visitor });
+            if seq >= slot.seq {
+                *slot = Slot { seq, state, at: now_ms(), to, visitor };
             }
             json_response(200, &json!({}))
         }
+        ("GET", "presence", None) => {
+            let viewer = visitor_parts(&account).map(|(_, key)| key);
+            let list: Vec<Value> = present(&repo, viewer).iter().map(|(a, s)| presence_entry(a, Some(s))).collect();
+            json_response(200, &json!({ "present": list }))
+        }
         ("GET", "presence", Some(&"stream")) => {
-            if visitor_parts(&account).is_some() {
-                return send(&mut stream, error(403, "VISITOR_ONLY", "a visitor may only call an app's public methods"));
-            }
-            return stream_presence(&mut stream, repo);
+            let viewer = visitor_parts(&account).map(|(_, key)| key.to_owned());
+            return stream_presence(&mut stream, repo, viewer);
         }
         _ => error(404, "NOT_FOUND", "unknown route"),
     };
@@ -751,6 +1020,7 @@ fn main() {
                 .component
         }
     };
+    VISITOR_FEATURES.store(cfg.visitor_features, Ordering::Relaxed);
     let org = Org::new().admins(cfg.admins.clone()).members(cfg.members.clone()).guests(cfg.guests.clone());
     let mut accounts = vec![("owner".to_owned(), "owner".to_owned())];
     accounts.extend(cfg.admins.iter().map(|a| (a.clone(), "admin".to_owned())));
@@ -768,6 +1038,9 @@ fn main() {
 
     let listener = TcpListener::bind(&cfg.listen).unwrap_or_else(|e| panic!("listen on {}: {e}", cfg.listen));
     eprintln!("devserver on http://{}  desks: {}  console: http://{}/app  demo website: http://{}/  (not attested, not sealed: loopback only)", cfg.listen, cfg.repos.join(", "), cfg.listen, cfg.site_listen);
+    if !cfg.visitor_features {
+        eprintln!("visitors as below cluster version 1.0.3: no events, presence or byte bodies (--no-visitor-features)");
+    }
     for stream in listener.incoming().flatten() {
         let (tx, web) = (tx.clone(), cfg.web.clone());
         let _ = thread::spawn(move || handle(stream, tx, web));
@@ -936,4 +1209,60 @@ fn percent_decode(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY: &str = "aa00000000000000000000000000000000000000000000000000000000000001";
+    const OTHER: &str = "bb00000000000000000000000000000000000000000000000000000000000002";
+
+    #[test]
+    fn a_visitor_sees_only_members_entries_addressed_to_it() {
+        let to = vec![KEY.to_owned()];
+        assert!(sees(None, false, &[]), "a member sees an entry addressed to no one");
+        assert!(sees(None, true, &[]), "and a visitor's entry");
+        assert!(sees(Some(KEY), false, &to), "a visitor sees a member's entry addressed to it");
+        assert!(!sees(Some(OTHER), false, &to), "never one addressed to another visitor");
+        assert!(!sees(Some(KEY), false, &[]), "nor one addressed to no one");
+        assert!(!sees(Some(KEY), true, &to), "nor any visitor's entry");
+    }
+
+    #[test]
+    fn presence_to_is_checked_as_a_node_checks_it() {
+        assert_eq!(addressed(false, vec![], false).unwrap(), Vec::<String>::new(), "no `to` is the update an earlier node takes");
+        assert_eq!(addressed(false, vec![KEY.into(), KEY.into()], true).unwrap(), vec![KEY.to_owned()], "keys deduplicated");
+        assert_eq!(addressed(true, vec![KEY.into()], true).unwrap_err().0, 400, "a visitor addresses no one");
+        assert_eq!(addressed(false, vec!["AA".repeat(32)], true).unwrap_err().0, 400, "keys are lowercase hex");
+        let many: Vec<String> = (0..=MAX_ADDRESSED).map(|i| format!("{i:064x}")).collect();
+        assert_eq!(addressed(false, many, true).unwrap_err().0, 400, "at most 16 keys");
+        let (status, body) = addressed(false, vec![KEY.into()], false).unwrap_err();
+        assert_eq!((status, body["error"].as_str()), (409, Some("FEATURE_NOT_ACTIVE")), "below 1.0.3");
+    }
+
+    #[test]
+    fn a_link_takes_a_visitors_body_up_to_its_allowance() {
+        let mut link = Link::of_entry(&json!({ "t": "link", "link": "k", "now": 5000 }));
+        assert_eq!(link.max_body_bytes, 0, "a link journaled before it had terms takes no bodies");
+        assert_eq!(visitor_body_gate(Some(&link), 10, true).unwrap_err().1["error"], "FORBIDDEN");
+        link.max_body_bytes = 100;
+        assert!(visitor_body_gate(Some(&link), 100, true).is_ok());
+        assert_eq!(visitor_body_gate(Some(&link), 101, true).unwrap_err().0, 413);
+        assert_eq!(visitor_body_gate(Some(&link), 1, false).unwrap_err().0, 409, "below 1.0.3");
+    }
+
+    #[test]
+    fn link_terms_and_listing_are_the_nodes() {
+        assert_eq!(link_body_terms(0, false).unwrap(), 0, "a link without bodies is made on any cluster");
+        assert_eq!(link_body_terms(10 << 20, true).unwrap(), 10 << 20);
+        assert_eq!(link_body_terms(MAX_PUBLIC_LINK_BODY_BYTES + 1, true).unwrap_err().0, 400);
+        assert_eq!(link_body_terms(1, false).unwrap_err().0, 409);
+        let l = Link::of_entry(&json!({ "label": "website", "ratePerMinute": 120, "maxBodyBytes": 7, "by": "ada", "now": 9000 }));
+        let v = l.view("k");
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["createdAt", "createdBy", "expired", "expiresAt", "label", "link", "maxBodyBytes", "ratePerMinute"]);
+        assert_eq!((v["maxBodyBytes"].as_u64(), v["createdAt"].as_u64(), v["label"].as_str()), (Some(7), Some(9), Some("website")));
+    }
 }
