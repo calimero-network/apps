@@ -4,9 +4,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  VISITOR_BODY_BYTES,
   agentsTyping,
+  canAllowUploads,
   follow,
   linkBodiesRefused,
+  linkTakesUploads,
+  linkUploadsUnsupported,
+  sizeLabel,
   sendInPiecesInstead,
   unsupported,
   uploadAll,
@@ -70,6 +75,40 @@ function frames<T>() {
     drop: (e?: Error) => { end = e ?? "done"; poke(); },
   };
 }
+
+describe("an existing link's uploads", () => {
+  const link = (maxBodyBytes?: number, expired = false) => ({ link: "k1", label: "website", maxBodyBytes, expired });
+  it("tells a link that takes the widget's files as one body from one that does not", () => {
+    expect(linkTakesUploads(link(VISITOR_BODY_BYTES))).toBe(true);
+    expect(linkTakesUploads(link(16 * 1024 * 1024))).toBe(true);
+    expect(linkTakesUploads(link(0))).toBe(false);
+    // Made elsewhere with less than uploadBody takes: the widget's large files would be refused.
+    expect(linkTakesUploads(link(1024 * 1024))).toBe(false);
+  });
+  it("does not guess where the node's list says nothing (a cluster before core 1.0.3)", () => {
+    expect(linkTakesUploads(link(undefined))).toBeUndefined();
+    expect(canAllowUploads(link(undefined))).toBe(false);
+  });
+  it("offers uploads on a live link that takes less, never on an expired one or one that has them", () => {
+    expect(canAllowUploads(link(0))).toBe(true);
+    expect(canAllowUploads(link(1024))).toBe(true);
+    expect(canAllowUploads(link(0, true))).toBe(false);
+    expect(canAllowUploads(link(VISITOR_BODY_BYTES))).toBe(false);
+  });
+  it("says the cluster lacks it for 409 FEATURE_NOT_ACTIVE or a missing route, and a plain error otherwise", () => {
+    expect(linkUploadsUnsupported(refused(409, "FEATURE_NOT_ACTIVE"))).toBe(true);
+    expect(linkUploadsUnsupported(refused(405, "METHOD_NOT_ALLOWED"))).toBe(true);
+    for (const e of [refused(404, "NOT_FOUND"), refused(403, "FORBIDDEN"), refused(400, "BAD_REQUEST"), new Error("NotAllowedError"), null]) {
+      expect(linkUploadsUnsupported(e)).toBe(false);
+    }
+  });
+  it("names sizes as people read them", () => {
+    expect(sizeLabel(VISITOR_BODY_BYTES)).toBe("10 MiB");
+    expect(sizeLabel(1536 * 1024)).toBe("1.5 MiB");
+    expect(sizeLabel(512 * 1024)).toBe("512 KiB");
+    expect(sizeLabel(300)).toBe("300 B");
+  });
+});
 
 describe("follow", () => {
   it("hands frames on while open, and opens again after a drop", async () => {

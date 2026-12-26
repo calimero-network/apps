@@ -1,19 +1,28 @@
 /**
- * Settings: your name, the widget and how it goes on a website (public link, embed code, files
- * for customers), business hours, first-response targets, identity verification and saved
+ * Settings: your name, the widget and how it goes on a website (public links, embed code, file
+ * uploads on an existing link, files for customers), business hours, first-response targets, identity verification and saved
  * replies. Admins change the desk's; every agent changes their own name.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import styled from 'styled-components';
 import { useLocation } from 'react-router-dom';
 import { useToast } from '@calimero-network/mero-design';
 
 import { tokens as t } from '../../theme';
 import { useDesk } from '../../desk/DeskProvider';
-import { DAYS, OFFSETS, hhmm, minutesOf, offsetLabel } from '../../desk/format';
+import { DAYS, OFFSETS, hhmm, minutesOf, offsetLabel, short } from '../../desk/format';
 import { embedCode, widgetLoaderUrl, widgetUnframeable } from '../../desk/embed';
 import type { DeskSettings, Hours, Sla, WidgetConfig } from '../../desk/types';
 import type { Egress } from '../../shared/backend';
+import {
+  LINK_UPLOADS_UNSUPPORTED,
+  VISITOR_BODY_BYTES,
+  canAllowUploads,
+  linkTakesUploads,
+  linkUploadsUnsupported,
+  sizeLabel,
+  type PublicLink,
+} from '../../shared/live';
 import { IconChat, IconCheck, IconX } from '../../components/icons';
 import { Button, Input, Label, Page, Panel, Select, copyText } from '../../components/ui';
 import { Intro } from './KnowledgePage';
@@ -197,12 +206,14 @@ function EmbedSection({ disabled }: { disabled: boolean }) {
     try {
       const token = await be.createPublicLink();
       setCode(embedCode(widgetLoaderUrl(), be.desk, token));
+      setLinksVersion((v) => v + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
+  const [linksVersion, setLinksVersion] = useState(0);
   return (
     <Panel id="embed">
       <h3>Put the widget on your website</h3>
@@ -237,7 +248,90 @@ function EmbedSection({ disabled }: { disabled: boolean }) {
         </div>
       )}
       {error && <p className="err">{error}</p>}
+      {!disabled && <LinksList version={linksVersion} />}
     </Panel>
+  );
+}
+
+/**
+ * The desk's public links, and whether each takes the widget's files as one byte body. A link
+ * made before core 1.0.3, or without `maxBodyBytes`, takes them in pieces; "Allow file uploads"
+ * gives it the 10 MiB the widget sends (`POST /apps/{app}/public-links/{link}`,
+ * https://calimero-network.github.io/core/protocol/blobs/#bodies-from-visitors), so the website
+ * keeps its embed code. Only the instance's managers see the list.
+ */
+function LinksList({ version }: { version: number }) {
+  const { be } = useDesk();
+  const toast = useToast();
+  const [links, setLinks] = useState<PublicLink[] | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  // Per link: the cluster cannot do it yet, or the request failed.
+  const [notes, setNotes] = useState<Record<string, { unsupported: boolean; text: string }>>({});
+  const load = useCallback(
+    () =>
+      be.publicLinks().then(
+        (l) => { setLinks(l); setListError(null); },
+        (e: unknown) => setListError(e instanceof Error ? e.message : String(e)),
+      ),
+    [be],
+  );
+  useEffect(() => {
+    void load();
+  }, [load, version]);
+  const allow = async (link: string) => {
+    setBusy(link);
+    setNotes((n) => {
+      const next = { ...n };
+      delete next[link];
+      return next;
+    });
+    try {
+      await be.allowLinkUploads(link);
+      toast.show({ variant: 'success', description: `This link now takes files up to ${sizeLabel(VISITOR_BODY_BYTES)}` });
+      await load();
+    } catch (e) {
+      const unsupported = linkUploadsUnsupported(e);
+      setNotes((n) => ({ ...n, [link]: { unsupported, text: unsupported ? LINK_UPLOADS_UNSUPPORTED : e instanceof Error ? e.message : String(e) } }));
+    } finally {
+      setBusy(null);
+    }
+  };
+  if (listError) return <p className="muted links-note">Your public links could not be listed here ({listError}).</p>;
+  if (!links?.length) return null;
+  return (
+    <div className="links" data-testid="public-links">
+      <h4>Public links</h4>
+      {links.map((l) => {
+        const takes = linkTakesUploads(l);
+        const note = notes[l.link];
+        return (
+          <div className="link" key={l.link} data-testid="public-link" data-link={l.link}>
+            <div className="who">
+              <b>{l.label || 'Unnamed link'}</b>
+              <span className="key" title={l.link}>{short(l.link)}</span>
+              {l.createdAt ? <span className="muted">made {new Date(l.createdAt * 1000).toLocaleDateString()}</span> : null}
+              {l.expired && <span className="badge">Expired</span>}
+            </div>
+            {takes !== undefined && (
+              <span className={`badge${takes ? ' on' : ''}`} data-testid="link-uploads" data-uploads={takes ? 'yes' : 'no'}>
+                {takes
+                  ? `Takes files up to ${sizeLabel(l.maxBodyBytes ?? 0)}`
+                  : l.maxBodyBytes
+                    ? `Files up to ${sizeLabel(l.maxBodyBytes)}, larger ones in pieces`
+                    : 'Files in pieces'}
+              </span>
+            )}
+            {canAllowUploads(l) && (
+              <Button $small type="button" disabled={busy !== null} onClick={() => void allow(l.link)} data-testid="allow-uploads">
+                {busy === l.link ? 'Allowing…' : `Allow file uploads (up to ${sizeLabel(VISITOR_BODY_BYTES)})`}
+              </Button>
+            )}
+            {note && <p className={note.unsupported ? 'muted note' : 'err note'} data-testid="link-note">{note.text}</p>}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -524,6 +618,23 @@ const Layout = styled.div`
     margin: 6px 0 10px;
   }
   .embed { margin-top: 14px; }
+  .links { margin-top: 18px; display: flex; flex-direction: column; gap: 6px; }
+  .links h4 { font-size: 12.5px; font-weight: 650; color: ${t.color.text2}; margin: 0 0 2px; }
+  .links-note { margin-top: 14px; }
+  .link {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 8px 10px;
+    border: 1px solid ${t.color.border};
+    border-radius: 10px;
+    background: ${t.color.raised};
+    font-size: 13px;
+  }
+  .link .who { display: flex; align-items: baseline; gap: 8px; flex: 1 1 220px; min-width: 0; }
+  .link .key { font-family: ${t.font.mono}; font-size: 11.5px; color: ${t.color.text3}; }
+  .link .note { flex-basis: 100%; margin: 0; }
   .status .state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: ${t.color.text2}; }
   .status .state.on { color: ${t.color.done}; }
   .days { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }

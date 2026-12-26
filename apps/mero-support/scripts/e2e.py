@@ -1,11 +1,19 @@
 #!/usr/bin/env python3
 """End to end against a running devserver (or, with --cluster, against meroctl proxies):
-customers through a public link, agents as members, privacy and identity verification.
+customers through a public link, agents as members, privacy and identity verification, and what
+core 1.0.3 gives visitors as the devserver models it: the events addressed to them, presence both
+ways, and byte bodies through a link that takes them, an existing link included.
 
     scripts/e2e.py [http://127.0.0.1:7878] [desk]           (a desk with no conversations yet)
+
+With VISITOR_FEATURES=0, against a devserver run with --no-visitor-features (a cluster below
+1.0.3), the last part checks that each of those is refused 409 FEATURE_NOT_ACTIVE instead.
 """
 import json
+import os
 import sys
+import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -112,4 +120,99 @@ check(s["counts"]["solved"] == 1 and s["rated"] == 1 and s["ratedGood"] == 1, "r
 check(refused(lambda: bob.call("setIdentitySecret", secret="x" * 20), "Forbidden"), "only admins set the identity secret")
 
 feature_checks.run(ada, bob, lambda: Visitor(SERVER, DESK, token), check, refused)
+
+
+# -- core 1.0.3 for visitors, as the devserver models it (or refuses it, as below 1.0.3)
+def listen(gen):
+    """Collects what a stream yields, in a thread, until the stream ends."""
+    got, err = [], []
+
+    def run():
+        try:
+            for item in gen:
+                got.append(item)
+        except Exception as e:  # noqa: BLE001
+            err.append(e)
+
+    threading.Thread(target=run, daemon=True).start()
+    return got, err
+
+
+def wait_for(pred, secs=10):
+    end = time.time() + secs
+    while time.time() < end:
+        if pred():
+            return True
+        time.sleep(0.2)
+    return pred()
+
+
+MIB = 1024 * 1024
+links = ada.public_links()
+plain = next(lk for lk in links if lk["link"] == alice.link)
+check(plain["maxBodyBytes"] == 0 and "token" not in plain, "an admin lists the desk's links: one made without maxBodyBytes takes no bodies, and no token is shown")
+check(refused(bob.public_links, 404), "an agent who is not an admin does not see them")
+dana = Visitor(SERVER, DESK, token)
+did = dana.call("start", kind="chat", subject="", body="Can I send you a log?", name="Dana", email="")
+
+if os.environ.get("VISITOR_FEATURES", "1") == "0":
+    check(refused(lambda: dana.upload_body(did, "a.log", b"x" * 1000), "FEATURE_NOT_ACTIVE"), "below 1.0.3 a visitor's byte body is refused (409)")
+    check(refused(lambda: ada.create_link(label="w", maxBodyBytes=10 * MIB), "FEATURE_NOT_ACTIVE"), "below 1.0.3 a link with maxBodyBytes is refused (409)")
+    check(refused(lambda: ada.set_link_bodies(alice.link, 10 * MIB), "FEATURE_NOT_ACTIVE"), "and so is giving an existing link uploads (409)")
+    check(refused(lambda: next(dana.events(timeout=5)), "FEATURE_NOT_ACTIVE"), "a visitor's event stream is refused (409)")
+    check(refused(lambda: dana.presence_publish({"conv": did, "typing": True}), "FEATURE_NOT_ACTIVE"), "and its presence (409)")
+    check(refused(lambda: bob.presence_publish({"conv": did, "writing": "reply"}, to=[dana.key]), "FEATURE_NOT_ACTIVE"), "and an agent's presence addressed to it (409)")
+    seq = dana.send_file(did, "trace.bin", bytes(range(256)) * 2048)
+    check(dana.sent_as == "pieces", "so the customer's file goes in pieces")
+    print("all passed")
+    sys.exit(0)
+
+# An existing link gains uploads in place: the website keeps its embed code.
+check(refused(lambda: dana.upload_body(did, "a.log", b"x" * 1000), "FORBIDDEN"), "a visitor's byte body through that link is refused (403 FORBIDDEN)")
+check(refused(lambda: bob.set_link_bodies(alice.link, 10 * MIB), 403), "an agent who is not an admin cannot give a link uploads")
+check(refused(lambda: ada.set_link_bodies("ab" * 32, 10 * MIB), 404), "a link that does not exist: 404")
+check(refused(lambda: ada.set_link_bodies(alice.link, 16 * MIB + 1), 400), "at most 16 MiB")
+ada.set_link_bodies(alice.link, 10 * MIB)
+check(next(lk for lk in ada.public_links() if lk["link"] == alice.link)["maxBodyBytes"] == 10 * MIB, "an admin gives the existing link uploads up to 10 MiB")
+big = bytes(range(256)) * 4096 * 3  # 3 MiB
+seq = dana.send_file(did, "trace.bin", big, body="the trace")
+check(dana.sent_as == "body" and bob.file("attachment", id=did, seq=seq, n="1") == big, "now a 3 MiB file goes through it as one byte body, and streams back whole")
+small = Visitor(SERVER, DESK, ada.create_link(label="small", maxBodyBytes=1000))
+sid = small.call("start", kind="chat", subject="", body="hi", name="Sid", email="")
+check(refused(lambda: small.upload_body(sid, "b.bin", b"x" * 1001), 413), "past a link's own maxBodyBytes: 413")
+
+# Events addressed to the customer's key.
+fay, gil = Visitor(SERVER, DESK, token), Visitor(SERVER, DESK, token)
+fid = fay.call("start", kind="chat", subject="", body="My restore stopped at 80%", name="Fay", email="")
+gil.call("start", kind="chat", subject="", body="Hi", name="Gil", email="")
+heard, errs = listen(fay.events(timeout=20))
+gil_heard, _ = listen(gil.events(timeout=20))
+time.sleep(1)
+check(not errs, "a visitor opens its event stream")
+mine = lambda: [d.get("what") for n, d in heard if n == "Customer" and str(d.get("id")) == str(fid)]  # noqa: E731
+assignee = bob.view("conversation", id=fid)["conversation"]["assignee"] or "bob"
+agent = Agent(SERVER, DESK, assignee)
+agent.call("reply", id=fid, body="internal: check the logs", note=True, status=None)
+agent.call("reply", id=fid, body="Looking at it now", note=False, status=None)
+agent.call("update", id=fid, status="open", priority=None, assignee=None)
+check(wait_for(lambda: mine() == ["message", "status"]), f"the customer hears the reply and the status live, never the note: {mine()}")
+check(not any(n == "Customer" and str(d.get("id")) == str(fid) for n, d in gil_heard), "another visitor hears nothing of it")
+
+# Presence both ways: the customer is seen typing; the agent's reply in progress reaches that customer only.
+agents_see, _ = listen(bob.presence_stream(timeout=20))
+fay_sees, ferr = listen(fay.presence_stream(timeout=20))
+gil_sees, _ = listen(gil.presence_stream(timeout=20))
+time.sleep(1)
+check(not ferr, "a visitor opens the presence stream")
+fay.presence_publish({"conv": fid, "typing": True})
+entries = lambda got: [e for k, d in got for e in (d if isinstance(d, list) else [d]) if isinstance(e, dict)]  # noqa: E731
+check(wait_for(lambda: any(e.get("account") == f"visitor:{fay.key}" and e.get("state") for e in entries(agents_see))),
+      "agents see the customer's presence (visitor:<key>)")
+check(not any(e.get("account", "").startswith("visitor:") for e in entries(gil_sees)), "no visitor sees another visitor")
+bob.presence_publish({"conv": fid, "writing": "reply", "name": "Bob Stone"}, to=[fay.key])
+check(wait_for(lambda: any(e.get("account") == "bob" and e.get("state") for e in entries(fay_sees))), "an agent addresses their presence to the customer (to), who sees it")
+check(not any(e.get("account") == "bob" for e in entries(gil_sees)), "another visitor sees no agent")
+bob.presence_publish({"conv": fid, "writing": None})
+check(wait_for(lambda: any(e.get("account") == "bob" and e.get("state") is None for e in entries(fay_sees))), "an entry no longer addressed to the customer reaches it as the agent leaving")
+check(refused(lambda: gil.presence_publish({"conv": fid, "typing": True}, to=[fay.key]), 400), "a visitor addresses no one (400)")
 print("all passed")

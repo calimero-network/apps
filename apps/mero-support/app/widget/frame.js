@@ -6,8 +6,9 @@
 // Live updates: where the cluster lets a visitor hear the events the desk addresses to it and
 // take part in presence (core 1.0.3), the widget follows its event stream instead of polling,
 // says "typing" through presence and shows the agent's, and sends a large file as one byte body.
-// Where the node refuses (an rc.47 cluster, or the devserver), it polls, types through the
-// desk's `typing` call and sends files in pieces, as before (src/shared/live.ts).
+// Where the node refuses (an rc.47 cluster, or the devserver with `--no-visitor-features`), it
+// polls, types through the desk's `typing` call and sends files in pieces, as before
+// (src/shared/live.ts).
 
 import { visitorBackend, fileToB64, presenceValue } from "../src/shared/backend.js";
 import { MAX_FILE, planFiles, size } from "../src/shared/util";

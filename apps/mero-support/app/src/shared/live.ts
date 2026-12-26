@@ -42,6 +42,58 @@ export function linkBodiesRefused(e: unknown): boolean {
   return code === "FEATURE_NOT_ACTIVE" || status === 400 || status === 422;
 }
 
+/** A public link as the console lists it (`GET /apps/{app}/public-links`'s `items`): never its token. */
+export interface PublicLink {
+  link: string;
+  label?: string | null;
+  /** The largest byte body one visitor's call may send through it (0: none); absent before core 1.0.3. */
+  maxBodyBytes?: number;
+  expired?: boolean;
+  createdBy?: string;
+  /** Unix seconds. */
+  createdAt?: number;
+}
+
+/**
+ * Whether a link takes the widget's files as one byte body: `true` when its `maxBodyBytes` admits
+ * what `uploadBody` takes, `false` when it admits less (0 for a link made before), `undefined`
+ * where the node's list does not say (a cluster before core 1.0.3).
+ */
+export function linkTakesUploads(l: PublicLink): boolean | undefined {
+  if (typeof l.maxBodyBytes !== "number") return undefined;
+  return l.maxBodyBytes >= VISITOR_BODY_BYTES;
+}
+
+/**
+ * Whether the console offers to give an existing link uploads (`POST /apps/{app}/public-links/{link}
+ * { maxBodyBytes }`): a live link the list shows taking less than the widget sends.
+ * https://calimero-network.github.io/core/protocol/blobs/#bodies-from-visitors
+ */
+export function canAllowUploads(l: PublicLink): boolean {
+  return linkTakesUploads(l) === false && !l.expired;
+}
+
+/** What the console says when the cluster cannot change a link's allowance yet. */
+export const LINK_UPLOADS_UNSUPPORTED =
+  "This cluster doesn't support uploads on an existing link yet (it comes with core 1.0.3): the widget keeps sending files through this link in pieces.";
+
+/**
+ * Whether giving a link uploads was refused because the cluster does not have it, not this
+ * request: `409 FEATURE_NOT_ACTIVE` below cluster version 1.0.3, or a node with no such route
+ * (`405`, `501`). A `404` (the link is gone) or `403` (not a manager) is a plain error.
+ */
+export function linkUploadsUnsupported(e: unknown): boolean {
+  const { status, code } = (e ?? {}) as Refusal;
+  return code === "FEATURE_NOT_ACTIVE" || status === 405 || status === 501;
+}
+
+/** A byte count as people read it: `10 MiB`, `512 KiB`, `300 B`. */
+export function sizeLabel(n: number): string {
+  if (n >= 1024 * 1024) return `${+(n / (1024 * 1024)).toFixed(1)} MiB`;
+  if (n >= 1024) return `${+(n / 1024).toFixed(1)} KiB`;
+  return `${n} B`;
+}
+
 /** Whether a file the node refused as a body may still go in pieces: unsupported, or past the link's own limit. */
 export function sendInPiecesInstead(e: unknown): boolean {
   return unsupported(e) || (e as Refusal | null)?.status === 413;

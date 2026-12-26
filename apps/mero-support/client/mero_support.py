@@ -10,7 +10,10 @@ request itself (`Authorization: Bearer vis1...`), so it works through any proxy,
 From core 1.0.3 a visitor also hears the events the desk addresses to it (`events`), takes part in
 presence (`presence_publish`, `presence_stream`) and sends a file as one byte body
 (`upload_body`); `send_file` falls back to pieces where the node refuses that, as an rc.47 node does
-(https://calimero-network.github.io/core/protocol/organizations/#public-links).
+(https://calimero-network.github.io/core/protocol/organizations/#public-links). An agent who may
+change the desk's access lists its public links (`public_links`) and changes what an existing one
+takes (`set_link_bodies`; on a cluster that asks for a passkey, which `meroctl raw --dev-passkey`
+gives: see scripts/cluster_visitors.py).
 """
 
 from __future__ import annotations
@@ -36,8 +39,12 @@ class DeskError(Exception):
         super().__init__(f"{status} {self.code}: {(body or {}).get('message', '')}")
 
 
-def _post(url: str, body: dict, auth: str | None) -> dict:
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json"})
+def _post(url: str, body: dict | None, auth: str | None) -> dict:
+    """POSTs `body` as JSON (GETs when it is None) and answers the JSON reply."""
+    if body is None:
+        req = urllib.request.Request(url, method="GET")
+    else:
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json"})
     if auth:
         req.add_header("Authorization", auth)
     try:
@@ -173,6 +180,20 @@ class Agent(_Client):
         """Uploads a file for a reply: the byte body of `uploadFile` (`POST /apps/{app}/methods/
         uploadFile`, the args as base64url JSON in `x-calimero-args`). Answers its id."""
         return self._body_call("uploadFile", {"name": name, "mime": mime}, data, mime)["blob"]
+
+    def public_links(self) -> list[dict]:
+        """The desk's public links (`GET /apps/{app}/public-links`'s `items`: key, label,
+        `maxBodyBytes`, ...; never a token), for whoever may change its access."""
+        return _post(f"{self.base}/public-links", None, self.auth()).get("items", [])
+
+    def create_link(self, **terms) -> str:
+        """A new public link with `terms` (`label`, `ratePerMinute`, `maxBodyBytes`); answers its token."""
+        return _post(f"{self.base}/public-links", terms, self.auth())["token"]
+
+    def set_link_bodies(self, link: str, max_body_bytes: int) -> dict:
+        """Sets the largest byte body a visitor may send through existing link `link` (its key):
+        `POST /apps/{app}/public-links/{link}` (core 1.0.3; `409 FEATURE_NOT_ACTIVE` below it)."""
+        return _post(f"{self.base}/public-links/{link}", {"maxBodyBytes": max_body_bytes}, self.auth())
 
 
 class Visitor(_Client):

@@ -3,6 +3,7 @@
 // tells the React console what it answers.
 
 import type { CalimeroClient } from "@calimero-network/mero-js";
+import type { PublicLink } from "./live";
 
 export { b64ToBytes, fileToB64, presenceValue } from "./util";
 
@@ -49,6 +50,13 @@ export interface AgentBackend {
   };
   events(on: (name: string, data: Record<string, unknown>) => void, status: (live: boolean) => void): () => void;
   createPublicLink(): Promise<string>;
+  /** The desk's public links, for whoever may change its access (never their tokens). */
+  publicLinks(): Promise<PublicLink[]>;
+  /**
+   * Lets an existing link take the widget's files as one byte body (`maxBodyBytes` 10 MiB); a
+   * cluster below 1.0.3 refuses it `409 FEATURE_NOT_ACTIVE`.
+   */
+  allowLinkUploads(link: string): Promise<void>;
   /** Devserver only. */
   desks?: () => Promise<string[]>;
   accounts?: () => Promise<DevAccount[]>;

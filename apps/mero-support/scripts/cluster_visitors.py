@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """What core 1.0.3 gives the desk's customers, on a REAL cluster of core master or 1.0.3 (after
 scripts/cluster-up.sh): the events the desk addresses to a visitor, presence both ways, and a
-file as one byte body; and that a link without `maxBodyBytes` still takes files in pieces.
+file as one byte body; that a link without `maxBodyBytes` still takes files in pieces, and gains
+uploads in place once its manager sets them (`POST /apps/{app}/public-links/{link}`, with ada's
+development passkey through `meroctl raw`, as the links themselves are made).
 
     scripts/cluster_visitors.py APP_ID BODIES_TOKEN PLAIN_TOKEN
 
@@ -9,6 +11,9 @@ BODIES_TOKEN is a public link made with `maxBodyBytes` (10 MiB), PLAIN_TOKEN one
 ([cluster.md](../docs/cluster.md), "Visitors on core 1.0.3"). Agents go through their own
 `meroctl proxy` (bob :7972, cy :7973); visitors sign every request themselves.
 """
+import json
+import os
+import subprocess
 import sys
 import threading
 import time
@@ -20,6 +25,16 @@ from mero_support import Agent, DeskError, Visitor  # noqa: E402
 APP, BODIES, PLAIN = sys.argv[1], sys.argv[2], sys.argv[3]
 bob, cy = (Agent(f"http://127.0.0.1:{p}", APP) for p in (7972, 7973))
 VIA = "http://127.0.0.1:7973"
+# ada, the desk's owner, as cluster-up.sh signed her up: her meroctl home and development passkey.
+ADA = Path(os.environ.get("SUPPORT_CLUSTER", Path.home() / ".support-on-calimero-cluster")) / "ada"
+
+
+def as_ada(method, path, body=None):
+    """`meroctl raw` as ada, with her development passkey for a step-up; answers the JSON reply."""
+    cmd = ["meroctl", "--home", str(ADA), "raw", method, path] + ([json.dumps(body)] if body is not None else [])
+    cmd += ["--dev-passkey", str(ADA / "dev-passkey.json")]
+    out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    return json.loads(out or "{}")
 
 
 def check(cond, msg):
@@ -122,4 +137,13 @@ check(plain == "403 FORBIDDEN", f"a link without maxBodyBytes takes no body ({pl
 seq = dana.send_file(did, "trace.bin", big[: 1024 * 1024])
 check(dana.sent_as == "pieces" and bob.file("attachment", id=did, seq=seq, n="1") == big[: 1024 * 1024],
       "so the file goes in pieces, as before")
+
+# -- the same link gains uploads in place: the website keeps its embed code
+listed = lambda: {lk["link"]: lk for lk in as_ada("get", f"/apps/{APP}/public-links")["items"]}  # noqa: E731
+check(listed()[dana.link]["maxBodyBytes"] == 0, "the owner's list of links shows that one takes no bodies")
+as_ada("post", f"/apps/{APP}/public-links/{dana.link}", {"maxBodyBytes": 10 * 1024 * 1024})
+check(listed()[dana.link]["maxBodyBytes"] == 10 * 1024 * 1024, "the owner gives the existing link uploads (SetPublicLinkBodies, a passkey step-up)")
+seq = dana.send_file(did, "trace.bin", big)
+check(dana.sent_as == "body" and bob.file("attachment", id=did, seq=seq, n="1") == big,
+      "now the 3 MiB file goes through the same link as one byte body")
 print("\033[32mevery visitor check passed\033[0m")

@@ -61,8 +61,9 @@ function eventOf(ev) {
  * The desk as a visitor through public link `token`: call, view, file downloads, and what core
  * 1.0.3 adds for visitors (live.ts): `body` (a call with a byte body), `events` (the events the
  * desk addresses to this visitor) and `presence`. Where the node refuses those (`409
- * FEATURE_NOT_ACTIVE` below cluster version 1.0.3, `403 VISITOR_ONLY` for a release without the
- * opt-in, and the devserver, which refuses visitors' streams as rc.47 does) the widget falls back.
+ * FEATURE_NOT_ACTIVE` below cluster version 1.0.3, as the devserver does with
+ * `--no-visitor-features`, or `403 VISITOR_ONLY` for a release without the opt-in) the widget
+ * falls back.
  */
 export async function visitorBackend(desk, token) {
   if (DEVSERVER) {
@@ -101,7 +102,8 @@ export async function visitorBackend(desk, token) {
         if (!r.ok) throw new ApiError(r.status, out);
         return out.result;
       },
-      // The devserver refuses a visitor's event and presence streams, as a node before 1.0.3 does.
+      // The devserver serves a visitor's events and presence as a node of cluster version 1.0.3
+      // does (or refuses them `409`, with `--no-visitor-features`).
       events: (onFrame, onMode) => follow({ open: () => devStream(desk, token, "events"), onFrame: (ev) => onFrame(eventOf(ev)), onMode }),
       presence: {
         publish: async (state) => {
@@ -147,7 +149,7 @@ export async function visitorBackend(desk, token) {
   };
 }
 
-/** A devserver stream as a visitor: refused (`403 VISITOR_ONLY`), as a node before 1.0.3 does. */
+/** A devserver stream as a visitor, once the devserver accepted it; rejects with its refusal. */
 async function devStream(desk, token, route) {
   const r = await fetch(`${location.origin}/apps/${encodeURIComponent(desk)}/${route}`, {
     headers: { Authorization: `Bearer ${await visitorCredential(token)}` },
@@ -171,6 +173,12 @@ async function streamed(client, app, method, args, mime) {
  */
 export async function agentBackend() {
   return DEVSERVER ? devAgent() : clusterAgent();
+}
+
+/** A devserver refusal as the console's errors carry it: its message, `status` and `code`. */
+async function devRefusal(r) {
+  const out = await r.json().catch(() => null);
+  return Object.assign(new Error(out?.message || out?.error || String(r.status)), { status: r.status, code: out?.error });
 }
 
 function devAgent() {
@@ -224,16 +232,17 @@ function devAgent() {
     presence: {
       /**
        * Publishes this device's state (any JSON, or null to leave); `again` re-sends the last one
-       * as a heartbeat. The devserver takes no `to` (as a node before 1.0.3): it refuses it `409
-       * FEATURE_NOT_ACTIVE`, and the console publishes without it.
+       * as a heartbeat. `to`: the visitor keys it is addressed to, as on a node of cluster
+       * version 1.0.3 (refused `409 FEATURE_NOT_ACTIVE` with `--no-visitor-features`, and the
+       * console then publishes without it).
        */
       async publish(state, again = false, to = []) {
-        if (to.length) throw Object.assign(new Error("FEATURE_NOT_ACTIVE"), { status: 409, code: "FEATURE_NOT_ACTIVE" });
         if (!again) nextSeq();
-        await fetch(`/apps/${encodeURIComponent(desk)}/presence`, {
+        const r = await fetch(`/apps/${encodeURIComponent(desk)}/presence`, {
           method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${account}` },
-          body: JSON.stringify({ seq: presenceSeq, state: presenceHex(state) }),
+          body: JSON.stringify({ seq: presenceSeq, state: presenceHex(state), ...(to.length ? { to } : {}) }),
         });
+        if (!r.ok) throw await devRefusal(r);
       },
       /** Follows who is present: `on(kind, data)` with "snapshot" (a list) or "presence" (one entry). */
       stream(on) {
@@ -251,11 +260,35 @@ function devAgent() {
       for (const n of ["Started", "Message", "Updated", "Rated", "Typing", "Article"]) es.addEventListener(n, (e) => on(n, JSON.parse(e.data)));
       return () => es.close();
     },
+    // As on a cluster (below): with `maxBodyBytes`, and without where the devserver stands in
+    // for a cluster below 1.0.3 (`--no-visitor-features`).
     async createPublicLink() {
-      const r = await fetch(`/apps/${encodeURIComponent(desk)}/public-links`, { method: "POST", headers: { Authorization: `Bearer ${account}`, "Content-Type": "application/json" }, body: "{}" });
-      const out = await r.json();
-      if (!r.ok) throw new Error(out.message || "refused");
-      return out.token;
+      const make = async (extra) => {
+        const r = await fetch(`/apps/${encodeURIComponent(desk)}/public-links`, {
+          method: "POST", headers: { Authorization: `Bearer ${account}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ label: "website", ratePerMinute: 120, ...extra }),
+        });
+        if (!r.ok) throw await devRefusal(r);
+        return (await r.json()).token;
+      };
+      try {
+        return await make({ maxBodyBytes: VISITOR_BODY_BYTES });
+      } catch (e) {
+        if (!linkBodiesRefused(e)) throw e;
+        return make({});
+      }
+    },
+    async publicLinks() {
+      const r = await fetch(`/apps/${encodeURIComponent(desk)}/public-links`, { headers: { Authorization: `Bearer ${account}` } });
+      if (!r.ok) throw await devRefusal(r);
+      return (await r.json()).items || [];
+    },
+    async allowLinkUploads(link) {
+      const r = await fetch(`/apps/${encodeURIComponent(desk)}/public-links/${encodeURIComponent(link)}`, {
+        method: "POST", headers: { Authorization: `Bearer ${account}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ maxBodyBytes: VISITOR_BODY_BYTES }),
+      });
+      if (!r.ok) throw await devRefusal(r);
     },
   };
 }
@@ -407,6 +440,21 @@ function clusterAgentOf(client, sessions) {
         if (!linkBodiesRefused(e)) throw e;
         return (await make({})).token;
       }
+    },
+    /** The desk's public links (`items`), for whoever may change its access; never their tokens. */
+    async publicLinks() {
+      const r = await wrap(client.apps.publicLinkList({ app: desk }));
+      return r.items || [];
+    },
+    // A link made before `maxBodyBytes` (or without it) takes the widget's files as one body
+    // from here on: `POST /apps/{app}/public-links/{link}` (`SetPublicLinkBodies`, core 1.0.3,
+    // https://calimero-network.github.io/core/protocol/blobs/#bodies-from-visitors). mero-js
+    // rc.47 has no method for the route, so it goes through its transport, which answers the
+    // node's `412 CONFIRM_REQUIRED` with the manager's passkey. Below cluster version 1.0.3 the
+    // node refuses it `409 FEATURE_NOT_ACTIVE` before the prompt; rc.47 has no such route (`405`).
+    async allowLinkUploads(link) {
+      const path = `apps/${encodeURIComponent(desk)}/public-links/${encodeURIComponent(link)}`;
+      await wrap(client.transport.json("POST", path, { body: { maxBodyBytes: VISITOR_BODY_BYTES }, passkey: m.browserPasskey() }));
     },
   };
 }

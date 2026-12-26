@@ -121,6 +121,9 @@ python3 scripts/cluster_visitors.py "$APP" "$BODIES" "$PLAIN"
   ok  over the method's 10 MiB: 413 (413)
   ok  a link without maxBodyBytes takes no body (403 FORBIDDEN)
   ok  so the file goes in pieces, as before
+  ok  the owner's list of links shows that one takes no bodies
+  ok  the owner gives the existing link uploads (SetPublicLinkBodies, a passkey step-up)
+  ok  now the 3 MiB file goes through the same link as one byte body
 every visitor check passed
 ```
 
@@ -138,11 +141,18 @@ The fallbacks, for a cluster below 1.0.3 or a link or release without the opt-in
 | The widget's presence | Typing goes through `typing(id)` as before; an agent's typing reaches it through `myConversation`'s `agentTyping`. |
 | `to` on an agent's presence (`409` below 1.0.3; an rc.47 node ignores it) | The console addresses no one and keeps calling `typing` until it sees the customer's own presence entry. |
 | `maxBodyBytes` on a new link (`409` below 1.0.3, `400` on rc.47) | The console makes the link without it. |
+| "Allow file uploads" on an existing link (`POST /apps/{app}/public-links/{link}`: `409` below 1.0.3, `405` on rc.47) | Settings says the cluster doesn't support it yet; the link keeps taking files in pieces. A `404` (link revoked) or `403` (not a manager) shows as a plain error. |
 | The widget's byte body (`403`, `409`, `413`, `404`) | The file goes in pieces (`beginUpload`, `uploadPart`). |
 
-The devserver models a node before 1.0.3 for visitors (it refuses their events and presence), so
-`scripts/browser-test.cjs` checks the widget on its polling fallback; its harness does take a
-visitor's byte body.
+The devserver models a cluster on version 1.0.3 for visitors: a visitor's `/events` carries the
+events addressed to its key, presence goes both ways (`to` included), and a visitor's byte body
+goes through a link whose `maxBodyBytes` admits it, so `scripts/browser-test.cjs` checks the
+widget's live path. Run with `--no-visitor-features` it refuses all of that `409
+FEATURE_NOT_ACTIVE`, as below 1.0.3; `test-all.sh` runs `e2e.py` against both.
+
+The script above needs ada's development passkey for the last part (`meroctl raw`, as the links
+are made); `SUPPORT_CLUSTER` names another cluster directory than
+`~/.support-on-calimero-cluster`.
 
 ## 2. The console and the widget in a browser
 
