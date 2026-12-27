@@ -251,7 +251,10 @@ fn an_app_disconnected_before_the_feed_kept_which_are_off_stays_so() {
     let auto = |t: &mut TestApp, app: &str| call(t, "autoConnectCode", json!({ "appKey": app }));
     assert_eq!(auto(&mut t, "chat"), Value::Null);
     assert_eq!(view(&mut t, "appsTurnedOff", json!({})), json!(["chat"]));
-    assert!(auto(&mut t, "docs").is_string(), "one that never sent connects");
+    assert!(
+        auto(&mut t, "docs").is_string(),
+        "one that never sent connects"
+    );
     let new = code(&mut t, "chat");
     assert_eq!(auto(&mut t, "chat"), json!(new));
 }
