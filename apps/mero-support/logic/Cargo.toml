@@ -46,6 +46,15 @@ min-runtime-version = "1.0.0-rc.47"
 # The built frontend the bundle carries (the agent console; the widget's files too): the
 # cluster serves it from the package's own origin. Build it first: `pnpm -F mero-support build`.
 frontend-dir = "../app/dist"
+# The widget's pages other websites may frame (`frontend.embed`, signed into the manifest by
+# `meroctl app pack`): `widget/frame.html`, the messenger, and `widget/widget.js`, its loader, both
+# real files of the build (never client routes, which the node answers with the entry). From
+# cluster version 1.0.13 the node serves them on the desk's own route, `/app/{desk}/widget/…`, with
+# `frame-ancestors 'self'` and the websites the desk's owner lists in Settings, while the
+# organization allows embedding; the frame's other files load from the release by redirect
+# (https://calimero-network.github.io/core/build/guides/frontends/#pages-other-websites-may-frame).
+# A meroctl or node from before ignores the key, and the widget keeps its own host (README).
+frontend-embed = ["widget/*"]
 
 # Customers download the files agents attach as streamed views, which a node serves to a caller
 # outside the organization (a website visitor) only while the release declares bytes egress and

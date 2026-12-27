@@ -172,10 +172,11 @@ node scripts/cluster-browser-test.cjs          # NODE_PATH holding playwright; S
    the embed code it makes loads the widget from there (below).
 2. **Serves the widget on `http://localhost:5173`.** That is one of the dev cluster's
    `--origins`, so the node answers the widget's CORS requests. On a real deployment it is your
-   support subdomain, registered with `meroctl package origins add`. A served frontend carries
-   `frame-ancestors 'self'`, so another site cannot frame it: a console the node serves names the
-   widget's host in `VITE_SUPPORT_WIDGET_ORIGIN` at build time, and without one its Settings say
-   that the embed code made there will not open on a website.
+   support subdomain, registered with `meroctl package origins add`. Below cluster version 1.0.13
+   a served frontend carries `frame-ancestors 'self'` on every route, so another site cannot frame
+   it: a console the node serves names the widget's host in `VITE_SUPPORT_WIDGET_ORIGIN` at build
+   time, and without one its Settings say that the embed code made there will not open on a
+   website. From 1.0.13 that host is the fallback only ([below](#websites-that-show-the-widget-core-1013)).
 3. **Serves the console on `http://localhost:3000` too,** for passkeys (see the findings below), with
    `vite preview`: the console's routes are paths (`/app/inbox/open`), so every route must answer
    the entry page, as the node does for a package.
@@ -223,6 +224,29 @@ all passed
   another browser, signs up there and names herself in the organization.
 - `docs/screens/onboarding.png`, `onboarding-create.png` and `empty-desk.png` are this run's
   screenshots (`SCALE=2`).
+
+## Websites that show the widget (core 1.0.13)
+
+The release marks the widget's pages (`frontend-embed = ["widget/*"]` in `logic/Cargo.toml`), and
+the desk's owner or an admin lists the websites that show it in Settings (`PUT
+/apps/{app}/embed-sites`, a passkey step-up; mero-js rc.47 has no method for the route, so the
+console sends it through the client's transport, as it does `POST /apps/{app}/public-links/{link}`).
+From cluster version 1.0.13, with the organization's `allowEmbedding` on, the node serves
+`widget/frame.html` and `widget/widget.js` on the desk's route,
+`http://{label}.localhost:2501/app/{desk}/widget/…`, with `frame-ancestors 'self'` and those
+websites, and the desk's well-known file (`/app/{desk}/.well-known/calimero.json`) names them
+(`embedSites`); the embed code Settings make on the console the node serves then loads the
+widget from there, and the frame answers only the listed website that frames it
+([Pages other websites may frame](https://calimero-network.github.io/core/build/guides/frontends/#pages-other-websites-may-frame)).
+The browser on a real cluster can only check this once the cluster runs core with
+[core#6299](https://github.com/calimero-network/core/pull/6299) at cluster version 1.0.13; until
+then `scripts/browser-test.cjs` checks it against the devserver, which models it.
+
+| Where the cluster stops | What the desk does |
+| --- | --- |
+| `PUT /apps/{app}/embed-sites` refused `409 FEATURE_NOT_ACTIVE` (below 1.0.13), or no such route (`404`, `405`: rc.47) | Settings say the cluster needs to be newer; the embed code loads the widget from its own host (`VITE_SUPPORT_WIDGET_ORIGIN`), whose frame trusts the website the loader names, as before. |
+| No website listed, or the organization's `allowEmbedding` off | The same embed code as before; Settings say which. |
+| An installed release from a `meroctl` or node before `frontend.embed` | The node records the release without the mark, frames nothing from it, and the widget keeps its own host. A release that marks pages installs only on a cluster at 1.0.13 (`409 FEATURE_NOT_ACTIVE` on a node that knows the field below it). |
 
 ## Moving to 1.0.0-rc.47
 
@@ -273,7 +297,7 @@ Bugs the runs found and fixed:
 | **Visitors get no live updates** (#24). | Open. A visitor may add a live-view watch, but the stream that delivers it (`GET /apps/{app}/events`) refuses visitors. | The widget polls. Agents follow each other through presence (who has a conversation open, who is writing a note), with no log writes. |
 | **No visitor uploads** (#25). | Open. Confidential Blob (mdma) does not help: the node's rule is the same there ("Only a person or an API key can send a body"). | Files up to 10 MB go in pieces of 256 KiB, one call each, written as files by the desk and streamed back as one. |
 | **No caller names** (#27). | Open in the SDK. Mero Chat's convention fills the gap: the organization's member metadata `{ name }`. | The console writes an agent's name there at sign-up, reads everyone's from there, and copies it into the desk for customers. |
-| **No "any word" search** (#26), **frontends cannot be framed** (#28). | Search left core altogether, which supersedes #26; #28 is open. | The desk's own index; a separately hosted widget. |
+| **No "any word" search** (#26), **frontends cannot be framed** (#28). | Search left core altogether, which supersedes #26; #28 is fixed on core master for cluster version 1.0.13 ([core#6288](https://github.com/calimero-network/core/pull/6288), with [core#6299](https://github.com/calimero-network/core/pull/6299) open). | The desk's own index; the widget framed from the package where the cluster is at 1.0.13 and the desk lists websites, else a separately hosted widget. |
 | A cluster account is an opaque id. | | Agents set a display name; customers never see an account id. |
 
 Visitors' `vis1` credentials, from the Python client's pure-Python Ed25519 and from mero-js in

@@ -24,13 +24,26 @@
 //!   it; a visitor's byte body only through a link whose `maxBodyBytes` admits it
 //!   ([Bodies from visitors](https://calimero-network.github.io/core/protocol/blobs/#bodies-from-visitors)).
 //!
-//! It models a cluster on version 1.0.3 for visitors (the release opts in, as `logic/Cargo.toml`
-//! does); `--no-visitor-features` models one below it, refusing all of that `409
-//! FEATURE_NOT_ACTIVE`, so the widget's fallbacks can be tried too.
+//! * the websites that show the widget from the desk's package (cluster version 1.0.13): `GET` and
+//!   `PUT /apps/{app}/embed-sites {sites}` (owner or admins), checked as a node checks the list,
+//!   the desk's well-known file `GET /app/{desk}/.well-known/calimero.json` with `app` and
+//!   `embedSites`, and the pages the release marks (`frontend-embed`, `widget/*`) on the desk's
+//!   route, `/app/{desk}/widget/…`, under the node's content security policy with
+//!   `frame-ancestors 'self'` and those websites
+//!   ([Pages other websites may frame](https://calimero-network.github.io/core/build/guides/frontends/#pages-other-websites-may-frame)).
+//!   Unlike a node it also takes a loopback website over plain HTTP (`http://127.0.0.1:PORT`), its
+//!   demo website's.
 //!
-//! It also serves `web/` (the agent console at `/console/`, the widget at `/widget/`) and, on a
-//! second port, a demo company website that embeds the widget from this origin, with a stand-in
-//! for the company's backend that signs its signed-in user for identity verification.
+//! It models a cluster on version 1.0.13: for visitors (the release opts in, as `logic/Cargo.toml`
+//! does) and for framing. `--no-embed-sites` models one below 1.0.13 (the list refused `409
+//! FEATURE_NOT_ACTIVE`, nothing framed on the desk's route); `--no-visitor-features` one below
+//! 1.0.3, refusing visitors' features `409` too, so the widget's fallbacks can be tried.
+//! `--no-embedding` stands in for an organization that switched embedding off.
+//!
+//! It also serves `web/` (the agent console at `/app`, the widget at `/widget/`, the fallback's
+//! own host) and, on a second port, a demo company website that embeds the widget from this
+//! origin, with a stand-in for the company's backend that signs its signed-in user for identity
+//! verification.
 //!
 //! What it is not: no attestation, no sealed channel, no replication, no passkeys. An agent names
 //! their account in `Authorization: Bearer <account>`. Never expose it beyond loopback.
@@ -68,6 +81,81 @@ fn visitor_features() -> bool {
     VISITOR_FEATURES.load(Ordering::Relaxed)
 }
 
+/// Whether this stands in for a cluster whose version brings `embedPages` and `embedSites`
+/// (1.0.13); off with `--no-embed-sites` or `--no-visitor-features`.
+static EMBED_SITES: AtomicBool = AtomicBool::new(true);
+
+/// Whether the desks' organization allows embedding (`allowEmbedding`); off with `--no-embedding`.
+static ALLOW_EMBEDDING: AtomicBool = AtomicBool::new(true);
+
+fn embed_sites_active() -> bool {
+    EMBED_SITES.load(Ordering::Relaxed)
+}
+
+/// The pages the release marks for framing (`frontend-embed` in `logic/Cargo.toml`), each a
+/// folder followed by `*` or a file, as `meroctl app pack` signs them.
+const EMBED_PAGES: &[&str] = &["widget/*"];
+
+/// The most websites a desk lists (`system::MAX_EMBED_SITES`).
+const MAX_EMBED_SITES: usize = 16;
+
+/// Whether `site` may be one of a desk's websites: `https://` and a lowercase DNS name of two
+/// labels or more, its leftmost optionally `*`, no port or path, a top-level label that is not a
+/// number (`calimero_bundle::is_connect_origin`), or here also a loopback website over plain HTTP
+/// (`http://127.0.0.1:PORT`, `http://localhost:PORT`), the demo website's.
+fn embed_site_ok(site: &str) -> bool {
+    if let Some(port) = site.strip_prefix("http://127.0.0.1:").or_else(|| site.strip_prefix("http://localhost:")) {
+        return !port.is_empty() && port.len() <= 5 && port.bytes().all(|b| b.is_ascii_digit());
+    }
+    let Some(host) = site.strip_prefix("https://") else { return false };
+    if site.len() > 8 + 2 + 253 {
+        return false;
+    }
+    let host = host.strip_prefix("*.").unwrap_or(host);
+    let labels: Vec<&str> = host.split('.').collect();
+    labels.len() >= 2
+        && !labels.last().is_some_and(|t| t.bytes().all(|b| b.is_ascii_digit()))
+        && labels.iter().all(|l| {
+            !l.is_empty()
+                && l.len() <= 63
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+/// Why `sites` cannot be a desk's websites, as a node answers it (`400 TOO_MANY_EMBED_SITES`,
+/// `400 BAD_EMBED_SITE`), or `None`.
+fn embed_sites_refusal(sites: &[String]) -> Option<(u16, Value)> {
+    let bad = |code: &str, m: String| Some((400, json!({ "status": 400, "error": code, "message": m })));
+    if sites.len() > MAX_EMBED_SITES {
+        return bad("TOO_MANY_EMBED_SITES", format!("an instance names at most {MAX_EMBED_SITES} websites that may frame its pages"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let site = sites.iter().find(|s| !embed_site_ok(s) || !seen.insert(s.as_str()))?;
+    bad("BAD_EMBED_SITE", format!("{site} is not a website that may frame a page: name each once, as https:// and a DNS name (its leftmost label may be *), with no port or path"))
+}
+
+/// Whether the release's pattern `pattern` marks frontend file `file` (`app_host::embed_matches`).
+fn embed_matches(pattern: &str, file: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(folder) => file.starts_with(folder),
+        None => pattern == file,
+    }
+}
+
+/// The node's content security policy for a page framed by `framers` besides its own origin
+/// (`app_host::page_csp`, with no attestation mirror or other API origin: the devserver is both).
+fn page_csp(framers: &[String]) -> String {
+    let mut csp = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'".to_owned();
+    for site in framers.iter().filter(|s| embed_site_ok(s)) {
+        csp.push(' ');
+        csp.push_str(site);
+    }
+    csp.push_str("; connect-src 'self'");
+    csp
+}
+
 /// `409 FEATURE_NOT_ACTIVE`, as a node below the cluster version that brings `feature`.
 fn not_active(feature: &str) -> (u16, Value) {
     (409, json!({ "status": 409, "error": "FEATURE_NOT_ACTIVE",
@@ -88,6 +176,8 @@ struct Config {
     site_secret: String,
     bytes_egress: bool,
     visitor_features: bool,
+    embed_sites: bool,
+    allow_embedding: bool,
 }
 
 fn usage() -> ! {
@@ -95,14 +185,18 @@ fn usage() -> ! {
         "usage: devserver [--listen 127.0.0.1:7878] [--data .devserver] [--web ../app/dist-devserver] [--desk NAME]...\n\
          \x20                [--admins a,b] [--members c,d] [--guests e] [--component mero_support.wasm]\n\
          \x20                [--site-listen 127.0.0.1:8080] [--site-dir ../demo-site] [--site-secret S]\n\
-         \x20                [--no-bytes-egress] [--no-visitor-features]\n\
+         \x20                [--no-bytes-egress] [--no-visitor-features] [--no-embed-sites] [--no-embedding]\n\
          \n\
          Accounts: `owner` always; --admins and --members add agents. Agents name theirs in\n\
          `Authorization: Bearer <account>`; website visitors come through public links.\n\
          The demo website on --site-listen embeds the widget and signs its user with --site-secret\n\
          (set the same secret as the desk's identity secret to see verified customers).\n\
          --no-visitor-features stands in for a cluster below version 1.0.3: visitors' events,\n\
-         presence and byte bodies, presence `to` and links' `maxBodyBytes` are refused 409."
+         presence and byte bodies, presence `to` and links' `maxBodyBytes` are refused 409, and\n\
+         nothing is framed from the desk's route (it implies --no-embed-sites).\n\
+         --no-embed-sites stands in for a cluster below version 1.0.13: the desk's websites\n\
+         (`/apps/{{app}}/embed-sites`) are refused 409 and the widget keeps its own host.\n\
+         --no-embedding: the organization switched embedding off (`allowEmbedding: false`)."
     );
     std::process::exit(2)
 }
@@ -123,6 +217,8 @@ fn parse_args() -> Config {
         site_secret: "demo-identity-secret-0123456789".into(),
         bytes_egress: true,
         visitor_features: true,
+        embed_sites: true,
+        allow_embedding: true,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -142,6 +238,8 @@ fn parse_args() -> Config {
             "--component" => c.component = Some(PathBuf::from(val())),
             "--no-bytes-egress" => c.bytes_egress = false,
             "--no-visitor-features" => c.visitor_features = false,
+            "--no-embed-sites" => c.embed_sites = false,
+            "--no-embedding" => c.allow_embedding = false,
             _ => usage(),
         }
     }
@@ -173,6 +271,12 @@ enum Op {
     Links { repo: String, account: String, reply: Sender<Result<Vec<Value>, (u16, Value)>> },
     /// `POST /apps/{app}/public-links/{link} {maxBodyBytes}`.
     SetLinkBodies { repo: String, account: String, link: String, max_body_bytes: u64, reply: Sender<Result<(), (u16, Value)>> },
+    /// `GET /apps/{app}/embed-sites`: the desk's websites, for its managers.
+    EmbedSites { repo: String, account: String, reply: Sender<Result<Vec<String>, (u16, Value)>> },
+    /// `PUT /apps/{app}/embed-sites {sites}`.
+    SetEmbedSites { repo: String, account: String, sites: Vec<String>, reply: Sender<Result<Vec<String>, (u16, Value)>> },
+    /// The websites that may frame the desk's marked pages now (`None`: the desk does not exist).
+    Framers { repo: String, reply: Sender<Option<Vec<String>>> },
     CreateRepo { name: String, reply: Sender<Result<(), String>> },
     Accounts { reply: Sender<Vec<(String, String)>> },
 }
@@ -185,6 +289,8 @@ struct Repo {
     index: u64,
     /// The public links by key (the node logs only the key, never a token).
     links: HashMap<String, Link>,
+    /// The websites its owner or an admin listed to show the widget (`AppRecord::embed_sites`).
+    embed_sites: Vec<String>,
 }
 
 /// A public link's terms, as a node keeps them (`LinkGrant`).
@@ -282,7 +388,7 @@ fn apps_thread(cfg_data: PathBuf, repos: Vec<String>, org: Org, accounts: Vec<(S
         let name = name.to_owned();
         let dir = cfg_data.join(&name);
         fs::create_dir_all(dir.join("blobs")).expect("data dir");
-        let mut repo = Repo { app: TestApp::new(&component, org.clone(), now_ms()), dir, index: 0, links: HashMap::new() };
+        let mut repo = Repo { app: TestApp::new(&component, org.clone(), now_ms()), dir, index: 0, links: HashMap::new(), embed_sites: Vec::new() };
         // The release declares bytes egress and the owner turned it on (or not: --no-bytes-egress).
         repo.app.set_bytes_egress(egress);
         let journal = repo.dir.join("journal.jsonl");
@@ -294,6 +400,9 @@ fn apps_thread(cfg_data: PathBuf, repos: Vec<String>, org: Org, accounts: Vec<(S
                 match e["t"].as_str() {
                     Some("link") => {
                         let _ = repo.links.insert(e["link"].as_str().unwrap_or_default().to_owned(), Link::of_entry(&e));
+                    }
+                    Some("embed-sites") => {
+                        repo.embed_sites = serde_json::from_value(e["sites"].clone()).unwrap_or_default();
                     }
                     Some("link-bodies") => {
                         if let Some(l) = repo.links.get_mut(e["link"].as_str().unwrap_or_default()) {
@@ -455,6 +564,34 @@ fn apps_thread(cfg_data: PathBuf, repos: Vec<String>, org: Org, accounts: Vec<(S
                 };
                 let _ = reply.send(out);
             }
+            Op::EmbedSites { repo, account, reply } => {
+                let Some(r) = apps.get(&repo) else { let _ = reply.send(Err(missing())); continue };
+                let _ = reply.send(if manages(&accounts, &account) { Ok(r.embed_sites.clone()) } else { Err(not_manager()) });
+            }
+            Op::SetEmbedSites { repo, account, sites, reply } => {
+                let Some(r) = apps.get_mut(&repo) else { let _ = reply.send(Err(missing())); continue };
+                // As a node judges it: the manager, then the list, then the cluster version
+                // (all before the passkey step-up, which the devserver has none of).
+                let out = if !manages(&accounts, &account) {
+                    Err(not_manager())
+                } else if let Some(refused) = embed_sites_refusal(&sites) {
+                    Err(refused)
+                } else if !embed_sites_active() {
+                    Err(not_active("embedSites"))
+                } else {
+                    r.embed_sites.clone_from(&sites);
+                    r.index += 1;
+                    r.journal(&json!({ "t": "embed-sites", "sites": sites, "by": account, "now": now_ms() }));
+                    Ok(sites)
+                };
+                let _ = reply.send(out);
+            }
+            Op::Framers { repo, reply } => {
+                // All three agree: the release marks pages (`EMBED_PAGES`), the desk lists websites, the
+                // organization allows embedding; and the cluster frames at all.
+                let on = embed_sites_active() && ALLOW_EMBEDDING.load(Ordering::Relaxed) && !EMBED_PAGES.is_empty();
+                let _ = reply.send(apps.get(&repo).map(|r| if on { r.embed_sites.clone() } else { Vec::new() }));
+            }
             Op::Events { repo, account, from, reply } => {
                 let events = apps
                     .get(&repo)
@@ -496,6 +633,12 @@ fn apps_thread(cfg_data: PathBuf, repos: Vec<String>, org: Org, accounts: Vec<(S
             }
         }
     }
+}
+
+/// `403`: a member who does not manage the instance (a node hides it, `404`, from anyone else).
+fn not_manager() -> (u16, Value) {
+    (403, json!({ "status": 403, "error": "FORBIDDEN",
+                  "message": "only the instance's owner or an admin of its organization names the websites that may frame its pages" }))
 }
 
 /// Whether `account` may change an instance's access: here, the owner and the admins.
@@ -807,6 +950,15 @@ fn handle(mut stream: TcpStream, tx: Sender<Op>, web: PathBuf) {
     let path = req.url.split('?').next().unwrap_or("").to_owned();
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
 
+    // The desk's route of the package's host: its well-known file, and the pages the release
+    // marks, served there under the node's policy for its listed websites.
+    if req.method == "GET" && parts.len() >= 3 && parts[0] == "app" && (parts[2] == "widget" || parts[2] == ".well-known") {
+        let (reply, rx) = mpsc::channel();
+        let _ = tx.send(Op::Framers { repo: parts[1].to_owned(), reply });
+        if let Ok(Some(framers)) = rx.recv() {
+            return send(&mut stream, desk_route(&web, parts[1], &parts[2..], &framers));
+        }
+    }
     // The web UI.
     if req.method == "GET" && (parts.is_empty() || (parts[0] != "apps" && parts[0] != "dev")) {
         return send(&mut stream, static_file(&web, &parts));
@@ -881,6 +1033,28 @@ fn handle(mut stream: TcpStream, tx: Sender<Op>, web: PathBuf) {
     } else {
         account
     };
+    if parts.len() == 3 && parts[0] == "apps" && parts[2] == "embed-sites" {
+        let (reply, rx) = mpsc::channel();
+        let repo = parts[1].to_owned();
+        match req.method.as_str() {
+            "GET" => {
+                let _ = tx.send(Op::EmbedSites { repo, account, reply });
+            }
+            "PUT" => {
+                let sites = serde_json::from_slice::<Value>(&req.body).ok().and_then(|v| serde_json::from_value::<Vec<String>>(v["sites"].clone()).ok());
+                let Some(sites) = sites else {
+                    return send(&mut stream, error(400, "BAD_REQUEST", "the body is { sites: [origin, ...] }"));
+                };
+                let _ = tx.send(Op::SetEmbedSites { repo, account, sites, reply });
+            }
+            _ => return send(&mut stream, error(405, "METHOD_NOT_ALLOWED", "GET or PUT")),
+        }
+        return send(&mut stream, match rx.recv() {
+            Ok(Ok(sites)) => json_response(200, &json!({ "sites": sites, "allowEmbedding": ALLOW_EMBEDDING.load(Ordering::Relaxed) })),
+            Ok(Err((status, body))) => json_response(status, &body),
+            Err(_) => error(503, "UNAVAILABLE", "server stopping"),
+        });
+    }
     if parts.len() >= 3 && parts[0] == "apps" && parts[2] == "public-links" {
         let terms = if req.body.is_empty() { Ok(json!({})) } else { serde_json::from_slice::<Value>(&req.body) };
         let Ok(terms) = terms else {
@@ -1021,6 +1195,9 @@ fn main() {
         }
     };
     VISITOR_FEATURES.store(cfg.visitor_features, Ordering::Relaxed);
+    // A cluster below 1.0.3 is below 1.0.13 too.
+    EMBED_SITES.store(cfg.embed_sites && cfg.visitor_features, Ordering::Relaxed);
+    ALLOW_EMBEDDING.store(cfg.allow_embedding, Ordering::Relaxed);
     let org = Org::new().admins(cfg.admins.clone()).members(cfg.members.clone()).guests(cfg.guests.clone());
     let mut accounts = vec![("owner".to_owned(), "owner".to_owned())];
     accounts.extend(cfg.admins.iter().map(|a| (a.clone(), "admin".to_owned())));
@@ -1040,6 +1217,9 @@ fn main() {
     eprintln!("devserver on http://{}  desks: {}  console: http://{}/app  demo website: http://{}/  (not attested, not sealed: loopback only)", cfg.listen, cfg.repos.join(", "), cfg.listen, cfg.site_listen);
     if !cfg.visitor_features {
         eprintln!("visitors as below cluster version 1.0.3: no events, presence or byte bodies (--no-visitor-features)");
+    }
+    if !embed_sites_active() {
+        eprintln!("as below cluster version 1.0.13: no websites for the desk, nothing framed from its route (--no-embed-sites)");
     }
     for stream in listener.incoming().flatten() {
         let (tx, web) = (tx.clone(), cfg.web.clone());
@@ -1130,6 +1310,33 @@ fn static_file(root: &Path, parts: &[&str]) -> HttpResponse {
         Ok(bytes) => HttpResponse::new(200, content_type(&file), bytes).with_header("Cache-Control", "no-cache"),
         Err(_) => error(404, "NOT_FOUND", "no such file"),
     }
+}
+
+/// What the desk's route answers (`/app/{desk}/{rest}`): its well-known file, with `app` and the
+/// websites that may frame its pages (`embedSites`, left out while none may); and a file of the
+/// frontend under the node's policy, with `framers` in its `frame-ancestors` when the release
+/// marks it (`EMBED_PAGES`), never cached. A node redirects every other file, and a marked one while no
+/// website may frame it, to the release's route, which carries `frame-ancestors 'self'`: the
+/// devserver serves the same bytes here with that policy, since its own `/widget/` stands in for
+/// the widget's separate host, which any website frames.
+fn desk_route(web: &Path, desk: &str, rest: &[&str], framers: &[String]) -> HttpResponse {
+    if rest == [".well-known", "calimero.json"] {
+        let mut body = json!({ "package": "com.calimero.mero-support", "app": desk, "versions": [], "api": [] });
+        if !framers.is_empty() {
+            body["embedSites"] = json!(framers);
+        }
+        return json_response(200, &body).with_header("Cache-Control", "no-cache");
+    }
+    let marked = EMBED_PAGES.iter().any(|p| embed_matches(p, &rest.join("/")));
+    let resp = static_file(web, rest);
+    if resp.status != 200 {
+        return resp;
+    }
+    let framers: &[String] = if marked { framers } else { &[] };
+    let content_type = resp.headers[0].1.clone();
+    HttpResponse::new(200, &content_type, resp.body)
+        .with_header("Content-Security-Policy", &page_csp(framers))
+        .with_header("Cache-Control", "no-cache")
 }
 
 /// A demo company website on its own origin: its pages embed the widget from the desk's
@@ -1250,6 +1457,63 @@ mod tests {
         assert!(visitor_body_gate(Some(&link), 100, true).is_ok());
         assert_eq!(visitor_body_gate(Some(&link), 101, true).unwrap_err().0, 413);
         assert_eq!(visitor_body_gate(Some(&link), 1, false).unwrap_err().0, 409, "below 1.0.3");
+    }
+
+    #[test]
+    fn a_desks_websites_are_checked_as_a_node_checks_them() {
+        let code = |list: &[&str]| embed_sites_refusal(&list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>()).map(|(_, b)| b["error"].clone());
+        assert_eq!(code(&["https://shop.example.com", "https://*.example.com"]), None);
+        assert_eq!(code(&[]), None, "an empty list turns framing off");
+        // core: the refusals of `embed_sites_refusal` (crates/control-plane/src/system/tests/apps.rs).
+        for bad in ["*", "https://*", "http://shop.example.com", "https://shop.example.com:8443", "https://shop.example.com/page", "https://Shop.example.com", "https://10.0.0.1"] {
+            assert_eq!(code(&[bad]), Some(json!("BAD_EMBED_SITE")), "{bad}");
+        }
+        assert_eq!(code(&["https://a.example.com", "https://a.example.com"]), Some(json!("BAD_EMBED_SITE")), "none twice");
+        let many: Vec<String> = (0..=MAX_EMBED_SITES).map(|i| format!("https://s{i}.example.com")).collect();
+        assert_eq!(embed_sites_refusal(&many).map(|(_, b)| b["error"].clone()), Some(json!("TOO_MANY_EMBED_SITES")));
+        assert_eq!(embed_sites_refusal(&many[..MAX_EMBED_SITES]), None);
+        // The devserver's own: its demo website, on loopback over plain HTTP.
+        assert_eq!(code(&["http://127.0.0.1:8080", "http://localhost:5173"]), None);
+        assert_eq!(code(&["http://127.0.0.1:8080/x"]), Some(json!("BAD_EMBED_SITE")));
+    }
+
+    #[test]
+    fn the_desks_route_frames_only_the_marked_pages_for_its_websites() {
+        let web = std::env::temp_dir().join(format!("mero-support-devserver-web-{}", std::process::id()));
+        fs::create_dir_all(web.join("widget")).unwrap();
+        fs::create_dir_all(web.join("assets")).unwrap();
+        fs::write(web.join("widget/frame.html"), "<!doctype html>").unwrap();
+        fs::write(web.join("assets/frame.js"), "export {}").unwrap();
+        let sites = vec!["https://shop.example.com".to_owned(), "http://127.0.0.1:8080".to_owned()];
+        let csp = |r: &HttpResponse| r.headers.iter().find(|(k, _)| k == "Content-Security-Policy").map(|(_, v)| v.clone()).unwrap_or_default();
+
+        let frame = desk_route(&web, "acme", &["widget", "frame.html"], &sites);
+        assert_eq!(frame.status, 200);
+        assert!(csp(&frame).contains("frame-ancestors 'self' https://shop.example.com http://127.0.0.1:8080;"), "{}", csp(&frame));
+        assert!(csp(&frame).contains("script-src 'self' 'wasm-unsafe-eval'"), "the node's policy, not a looser one");
+        // A file the release does not mark, and a marked one while no website may frame it.
+        let asset = desk_route(&web, "acme", &["assets", "frame.js"], &sites);
+        assert!(csp(&asset).contains("frame-ancestors 'self';"), "{}", csp(&asset));
+        let unlisted = desk_route(&web, "acme", &["widget", "frame.html"], &[]);
+        assert!(csp(&unlisted).contains("frame-ancestors 'self';"), "{}", csp(&unlisted));
+
+        let known = |framers: &[String]| -> Value {
+            serde_json::from_slice(&desk_route(&web, "acme", &[".well-known", "calimero.json"], framers).body).unwrap()
+        };
+        assert_eq!((known(&sites)["app"].clone(), known(&sites)["embedSites"].clone()), (json!("acme"), json!(sites)));
+        assert!(known(&[]).get("embedSites").is_none(), "left out while none may frame it");
+        let _ = fs::remove_dir_all(&web);
+    }
+
+    #[test]
+    fn the_marked_pages_are_the_releases() {
+        // `EMBED_PAGES` stands in for what `meroctl app pack` signs from logic/Cargo.toml.
+        let manifest = include_str!("../../logic/Cargo.toml");
+        let line = manifest.lines().find(|l| l.starts_with("frontend-embed")).expect("logic/Cargo.toml marks the widget's pages");
+        let marked: Vec<String> = line.split('"').skip(1).step_by(2).map(str::to_owned).collect();
+        assert_eq!(marked, EMBED_PAGES);
+        assert!(EMBED_PAGES.iter().any(|p| embed_matches(p, "widget/frame.html")) && EMBED_PAGES.iter().any(|p| embed_matches(p, "widget/widget.js")));
+        assert!(!EMBED_PAGES.iter().any(|p| embed_matches(p, "index.html")), "never the console");
     }
 
     #[test]

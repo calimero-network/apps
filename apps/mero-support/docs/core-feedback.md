@@ -15,7 +15,7 @@ from the git project, so they are numbered from 19. They were found on `merod` 1
 | 25 | Visitors cannot upload files | **Fixed on core master** (`b98af2aa3`), shipping in 1.0.3: `#[app::accepts_body(visitors, max = ..)]` through a link with `maxBodyBytes`. The desk's `uploadBody` takes up to 10 MiB in one body, and falls back to pieces of 256 KiB below 1.0.3 or through a link without it |
 | 26 | No "any of these words" search | **Superseded**: core removed full-text search (moved to Confidential Docs) |
 | 27 | An app cannot learn a caller's name | **Open** in the SDK. The desk follows Mero Chat: names in the organization's member metadata `{ name }`, read by the console |
-| 28 | A package's frontend can never be embedded | **Open** (`frame-ancestors 'self'` is fixed) |
+| 28 | A package's frontend can never be embedded | **Fixed on core master** ([core#6288](https://github.com/calimero-network/core/pull/6288), the release's `frontend.embed`), with the owner's websites still open ([core#6299](https://github.com/calimero-network/core/pull/6299), `PUT /apps/{app}/embed-sites`): cluster version 1.0.13. The desk marks `widget/*` and lists websites in Settings; below 1.0.13 its widget keeps a host of its own |
 | 29 | A served frontend can never make a public link | **Fixed** (`createPublicLink` on the consent page) |
 
 ---

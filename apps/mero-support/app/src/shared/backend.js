@@ -290,6 +290,21 @@ function devAgent() {
       });
       if (!r.ok) throw await devRefusal(r);
     },
+    // As on a cluster (below); the devserver asks for no passkey, and refuses the list `409`
+    // where it stands in for a cluster below 1.0.13 (`--no-embed-sites`).
+    async embedSites() {
+      const r = await fetch(`/apps/${encodeURIComponent(desk)}/embed-sites`, { headers: { Authorization: `Bearer ${account}` } });
+      if (!r.ok) throw await devRefusal(r);
+      return r.json();
+    },
+    async setEmbedSites(sites) {
+      const r = await fetch(`/apps/${encodeURIComponent(desk)}/embed-sites`, {
+        method: "PUT", headers: { Authorization: `Bearer ${account}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ sites }),
+      });
+      if (!r.ok) throw await devRefusal(r);
+      return r.json();
+    },
   };
 }
 
@@ -456,5 +471,16 @@ function clusterAgentOf(client, sessions) {
       const path = `apps/${encodeURIComponent(desk)}/public-links/${encodeURIComponent(link)}`;
       await wrap(client.transport.json("POST", path, { body: { maxBodyBytes: VISITOR_BODY_BYTES }, passkey: m.browserPasskey() }));
     },
+    // The websites that show the widget from the desk's package, and the organization's
+    // `allowEmbedding`: `GET` and `PUT /apps/{app}/embed-sites` (cluster version 1.0.13,
+    // https://calimero-network.github.io/core/build/guides/frontends/#pages-other-websites-may-frame).
+    // mero-js rc.47 has no method for the route, so it goes through its transport, as
+    // `allowLinkUploads` does; `PUT` is answered `412 CONFIRM_REQUIRED` and the transport steps
+    // up with the manager's passkey. The node judges the list (`400 BAD_EMBED_SITE`,
+    // `TOO_MANY_EMBED_SITES`) and its version (`409 FEATURE_NOT_ACTIVE`) before the prompt; a
+    // node without the route answers `404` or `405`.
+    embedSites: () => wrap(client.transport.json("GET", `apps/${encodeURIComponent(desk)}/embed-sites`)),
+    setEmbedSites: (sites) =>
+      wrap(client.transport.json("PUT", `apps/${encodeURIComponent(desk)}/embed-sites`, { body: { sites }, passkey: m.browserPasskey() })),
   };
 }

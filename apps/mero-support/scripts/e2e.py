@@ -6,8 +6,13 @@ ways, and byte bodies through a link that takes them, an existing link included.
 
     scripts/e2e.py [http://127.0.0.1:7878] [desk]           (a desk with no conversations yet)
 
+Then the websites that show the widget from the desk's package (cluster version 1.0.13): the list
+checked as a node checks it, the desk's well-known file, and the widget's frame on the desk's route
+with `frame-ancestors` for those websites.
+
 With VISITOR_FEATURES=0, against a devserver run with --no-visitor-features (a cluster below
-1.0.3), the last part checks that each of those is refused 409 FEATURE_NOT_ACTIVE instead.
+1.0.3, so below 1.0.13 too), the last parts check that each of those is refused 409
+FEATURE_NOT_ACTIVE instead.
 """
 import json
 import os
@@ -146,6 +151,50 @@ def wait_for(pred, secs=10):
         time.sleep(0.2)
     return pred()
 
+
+# -- the websites that show the widget from the desk's package (cluster version 1.0.13), as the
+# devserver models them, or refuses them below it (--no-visitor-features implies that too)
+def page(path):
+    """GET `path` of the server: the answer's content security policy and its JSON, if any."""
+    with urllib.request.urlopen(SERVER + path, timeout=30) as r:
+        body = r.read()
+        csp = r.headers.get("Content-Security-Policy") or ""
+    try:
+        return csp, json.loads(body)
+    except ValueError:
+        return csp, None
+
+
+def ancestors(csp):
+    return next((d.strip() for d in csp.split(";") if d.strip().startswith("frame-ancestors")), "")
+
+
+site_origin = SITE.rstrip("/")
+check(refused(lambda: bob.set_embed_sites(["https://shop.example.com"]), 403), "an agent who is not an admin cannot name the desk's websites")
+if os.environ.get("VISITOR_FEATURES", "1") == "0":
+    check(refused(lambda: ada.set_embed_sites([site_origin]), "FEATURE_NOT_ACTIVE"), "below 1.0.13 the desk's websites are refused (409)")
+    check(ada.embed_sites() == {"sites": [], "allowEmbedding": True}, "and read back as none")
+    check("embedSites" not in page(f"/app/{DESK}/.well-known/calimero.json")[1], "the desk's well-known file names no website")
+    check(ancestors(page(f"/app/{DESK}/widget/frame.html")[0]) == "frame-ancestors 'self'", "no website frames the package's widget")
+else:
+    for bad, code in [("*", "BAD_EMBED_SITE"), ("http://shop.example.com", "BAD_EMBED_SITE"), ("https://shop.example.com:8443", "BAD_EMBED_SITE"),
+                      ("https://shop.example.com/page", "BAD_EMBED_SITE")]:
+        check(refused(lambda: ada.set_embed_sites([bad]), code), f"{bad} is refused ({code})")
+    check(refused(lambda: ada.set_embed_sites([f"https://s{i}.example.com" for i in range(17)]), "TOO_MANY_EMBED_SITES"), "at most 16 websites")
+    check(refused(lambda: ada.set_embed_sites(["https://a.example.com", "https://a.example.com"]), "BAD_EMBED_SITE"), "none twice")
+    sites = [site_origin, "https://*.acme.example"]
+    check(ada.set_embed_sites(sites)["sites"] == sites and ada.embed_sites() == {"sites": sites, "allowEmbedding": True},
+          "an admin names the desk's websites (the demo website's loopback origin, a wildcard)")
+    check(page(f"/app/{DESK}/.well-known/calimero.json")[1].get("embedSites") == sites and
+          page(f"/app/{DESK}/.well-known/calimero.json")[1].get("app") == DESK, "the desk's well-known file lists them, with the desk")
+    csp = page(f"/app/{DESK}/widget/frame.html")[0]
+    check(ancestors(csp) == f"frame-ancestors 'self' {site_origin} https://*.acme.example" and "script-src 'self'" in csp,
+          "the package's widget frame is served on the desk's route for those websites, under the node's policy")
+    check(ancestors(page(f"/app/{DESK}/widget/widget.js")[0]) == ancestors(csp), "its loader too: the release marks widget/*")
+    check(not page("/widget/frame.html")[0], "the widget's own host (the fallback) is unchanged")
+    ada.set_embed_sites([])
+    check("embedSites" not in page(f"/app/{DESK}/.well-known/calimero.json")[1] and ancestors(page(f"/app/{DESK}/widget/frame.html")[0]) == "frame-ancestors 'self'",
+          "an empty list: no website frames it")
 
 MIB = 1024 * 1024
 links = ada.public_links()

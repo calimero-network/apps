@@ -27,6 +27,16 @@ async function signIn(page, account) {
   const f = await (await site.waitForSelector('#mero-support', { state: 'attached' })).evaluateHandle(el => el.shadowRoot.querySelector('iframe'));
   const fr = await (await f.asElement()).contentFrame();
   await fr.waitForSelector('[data-go="new-chat"]', { timeout: 15000 });
+  // The frame is the page the signed release marks, on the desk's route (cluster version 1.0.13),
+  // framed because seed_demo.py listed this website; it names no website in its URL, and its
+  // "ready" (the launcher takes the desk's color) went to the parent it pinned from the node's list.
+  const framed = new URL(fr.url());
+  if (framed.origin !== 'http://127.0.0.1:7878' || framed.pathname !== '/app/acme/widget/frame.html' || framed.searchParams.has('host')) {
+    throw new Error('the widget is not the package\'s frame on the desk\'s route: ' + fr.url());
+  }
+  if (await fr.evaluate(() => document.documentElement.dataset.frame) !== 'package') throw new Error('the frame does not pin its parent to the desk\'s websites');
+  await site.waitForFunction(() => getComputedStyle(document.getElementById('mero-support').shadowRoot.querySelector('.launcher')).backgroundColor === 'rgb(255, 90, 31)', null, { timeout: 15000 });
+  console.log('  ok  the widget\'s frame comes from the desk\'s route of the package, for the website the desk lists, and answers it');
   await site.screenshot({ path: SHOTS + '/2_widget_home.png' });
   // The help center: search as you type, read an article, say it helped.
   await fr.fill('#kbq', 'missing');
@@ -149,8 +159,12 @@ async function signIn(page, account) {
   const adm = await (await b.newContext({ viewport: { width: 1400, height: 860 } })).newPage(); watch(adm, 'ada');
   await signIn(adm, 'ada');
   await adm.goto('http://127.0.0.1:7878/app/settings'); await adm.waitForSelector('#mk:not([disabled])');
+  await adm.waitForSelector('[data-testid="embed-mode"][data-mode="package"]', { timeout: 15000 });
+  if ((await adm.inputValue('textarea[name="sites"]')).trim() !== 'http://127.0.0.1:8080') throw new Error('Settings do not list the desk\'s website');
   await adm.click('#mk');
   await adm.waitForSelector('[data-testid="embed"] pre', { timeout: 15000 });
+  if (!(await adm.textContent('[data-testid="embed"] pre')).includes('src="http://127.0.0.1:7878/app/acme/widget/widget.js"')) throw new Error('the embed code does not load the package\'s widget');
+  console.log('  ok  Settings list the website that shows the widget, and the embed code loads it from the desk\'s route');
   await fr.fill('#text', 'One more thing'); await fr.click('#send button');
   await adm.waitForTimeout(2500);
   if (!(await adm.$('[data-testid="embed"] pre'))) throw new Error('a live refresh redrew Settings and took the embed code away');
@@ -166,6 +180,15 @@ async function signIn(page, account) {
   if (await adm.$(`[data-link="${old}"] [data-testid="allow-uploads"]`)) throw new Error('the link still offers uploads');
   await adm.close();
   console.log('  ok  an admin sees which links take uploads, and gives an old link uploads in place');
+  // A website the desk does not list: the node's policy keeps the frame off it.
+  const other = await (await b.newContext()).newPage();
+  const refusedFrame = new Promise((res) => other.on('console', (m) => /frame-ancestors/.test(m.text()) && res(m.text())));
+  await other.goto('http://localhost:8080/');
+  await other.waitForFunction(() => window.MeroSupport, null, { timeout: 15000 });
+  const why = await Promise.race([refusedFrame, new Promise((res) => setTimeout(() => res(null), 10000))]);
+  if (!why) throw new Error('an unlisted website framed the package\'s widget');
+  await other.close();
+  console.log('  ok  a website the desk does not list cannot frame it (frame-ancestors)');
   // Mobile widget.
   const phone = await (await b.newContext({ ...require(process.env.PLAYWRIGHT || 'playwright').devices['iPhone 13'] })).newPage(); watch(phone, 'phone');
   await phone.goto('http://127.0.0.1:8080/'); await phone.waitForFunction(() => window.MeroSupport, null, { timeout: 15000 });

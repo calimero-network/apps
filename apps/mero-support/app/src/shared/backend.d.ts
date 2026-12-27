@@ -4,6 +4,7 @@
 
 import type { CalimeroClient } from "@calimero-network/mero-js";
 import type { PublicLink } from "./live";
+import type { EmbedSites } from "./embedSites";
 
 export { b64ToBytes, fileToB64, presenceValue } from "./util";
 
@@ -57,6 +58,13 @@ export interface AgentBackend {
    * cluster below 1.0.3 refuses it `409 FEATURE_NOT_ACTIVE`.
    */
   allowLinkUploads(link: string): Promise<void>;
+  /** The websites that show the widget from the desk's package, and the organization's switch (`GET /apps/{app}/embed-sites`). */
+  embedSites(): Promise<EmbedSites>;
+  /**
+   * Replaces that list (`PUT /apps/{app}/embed-sites`, with the manager's passkey); a cluster
+   * below 1.0.13 refuses it `409 FEATURE_NOT_ACTIVE`.
+   */
+  setEmbedSites(sites: string[]): Promise<EmbedSites>;
   /** Devserver only. */
   desks?: () => Promise<string[]>;
   accounts?: () => Promise<DevAccount[]>;
