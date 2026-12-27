@@ -12,13 +12,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { APP, type SessionDeps } from "./session";
 import { getActive } from "./lib/workspaceStore";
 
-vi.mock("./pages/landing/LandingPage", () => ({
-  default: ({ onConnect }: { onConnect?: () => void }) => (
-    <button type="button" onClick={onConnect}>
-      Landing sign in
-    </button>
-  ),
-}));
 
 // By glob: the test project leaves App.tsx out, with the generated landing page it imports.
 const pages = import.meta.glob<{ App: ComponentType<{ deps: SessionDeps }> }>("./App.tsx");
@@ -99,7 +92,7 @@ describe("a place a Hyperfeed row opens", () => {
 
   it("is opened after a sign-in too", async () => {
     await open("?open=forms-2&item=f0a1:aa11", false);
-    fireEvent.click(await screen.findByText("Landing sign in", {}, SLOW));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }, SLOW));
     fireEvent.click(await screen.findByTestId("signin-passkey", {}, SLOW));
     expect(await screen.findByRole("dialog", { name: "response from Ada Lovelace" }, SLOW)).toBeTruthy();
   });

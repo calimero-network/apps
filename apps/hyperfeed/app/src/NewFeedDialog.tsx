@@ -7,7 +7,7 @@ import { PACKAGE, useSessionApi } from "./session";
 
 const LABELS = {
   title: "New feed",
-  subtitle: "A feed is an app only you write to. It lives in an organization of its own.",
+  subtitle: "Only you can open your feed. Its organization can hold your other apps too.",
   nameLabel: "Feed name",
   namePlaceholder: "e.g. My feed",
   selfLabel: "Your name in this feed",
@@ -36,7 +36,7 @@ export function NewFeedDialog() {
       defaultSelfName={lastUsedName()}
       open={open}
       onClose={closeNewFeed}
-      onCreated={(made) => void finishNewFeed(live, made)}
+      onCreated={(made) => void finishNewFeed(live, made, passkey())}
       labels={LABELS}
     />
   );

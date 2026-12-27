@@ -5,9 +5,9 @@ import styles from "./InviteModal.module.css";
 /**
  * What a signed-out visitor sees when they open an invitation link: the
  * invitation itself, as the whole page, with the passkey sign-in on it. No
- * landing hero behind it and no extra click: joining is what they came for.
+ * front door behind it and no extra click: joining is what they came for.
  *
- * "Not now" goes on to the ordinary landing page and keeps the token, so
+ * "Not now" goes on to the front door and keeps the token, so
  * signing in later from there still offers the invitation.
  */
 export default function InvitationPage({ onNotNow }: { onNotNow: () => void }) {

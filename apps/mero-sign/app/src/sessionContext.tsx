@@ -1,3 +1,4 @@
+import { signInAsked } from '@calimero-apps/passkey';
 import {
   createContext,
   useCallback,
@@ -58,7 +59,7 @@ export function SessionProvider({
 }) {
   const api = useSession(deps);
   const source = useMemo(() => appSource(deps.env, PACKAGE_NAME), [deps.env]);
-  const [signInOpen, setSignInOpen] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(signInAsked);
   const openSignIn = useCallback(() => setSignInOpen(true), []);
   const closeSignIn = useCallback(() => setSignInOpen(false), []);
 

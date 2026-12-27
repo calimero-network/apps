@@ -37,9 +37,9 @@ class ApprovalsModelTest {
     )
 
     @Test fun `items keep this app's upgrades and actionable releases`() {
-        val items = ApprovalsModel.items(pending("org1"), "org1", Tracker.PACKAGE_NAME, "Calimero Issues")
+        val items = ApprovalsModel.items(pending("org1"), "org1", Tracker.PACKAGE_NAME, "Hyperfeed Issues")
         assertEquals(listOf("upgrade:app-1:1.2.0", "release:org1:2.3.110"), items.map { it.id })
-        assertEquals("Calimero Issues 1.2.0 is available", items[0].title)
+        assertEquals("Hyperfeed Issues 1.2.0 is available", items[0].title)
         assertEquals(upgradeConsent("app-1", "1.2.0", "mero-issues://consent"), items[0].request("mero-issues://consent"))
         assertTrue(ApprovalsModel.items(pending(null, actionable = false), null, Tracker.PACKAGE_NAME, "x").isEmpty())
     }
@@ -51,7 +51,7 @@ class ApprovalsModelTest {
             val model =
                 ApprovalsModel(
                     Tracker.PACKAGE_NAME,
-                    "Calimero Issues",
+                    "Hyperfeed Issues",
                     fetch = { org -> if (org == null) throw NotFound("no account report") else pending(org) },
                     consent = { build, confirm ->
                         requested += build("mero-issues://consent")

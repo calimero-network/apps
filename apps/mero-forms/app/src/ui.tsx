@@ -25,7 +25,7 @@ export function Avatar({
         height: size,
         fontSize: Math.round(size * 0.4),
         background: avatarColour(account),
-        color: "#131215",
+        color: "#0e1222",
       }}
     >
       {initials(account, name, spaceName)}

@@ -91,12 +91,12 @@ struct WorkspacePicker: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)
         } else if !model.hasRelay {
-            title("Welcome to Calimero Chat", sub: "You're not connected to your cluster. Sign in again, or join a workspace from an invitation link.")
+            title("Welcome to Hyperfeed Chat", sub: "You're not connected to your cluster. Sign in again, or join a workspace from an invitation link.")
             Button("Join with an invitation") { go(.join(prefill: "")) }
                 .buttonStyle(InkButtonStyle())
             footer
         } else if model.workspaces.isEmpty {
-            title("Welcome to Calimero Chat", sub: "No servers found for your account yet. Create one to get started.")
+            title("Welcome to Hyperfeed Chat", sub: "No servers found for your account yet. Create one to get started.")
             Button("Create workspace") { go(.create) }
                 .buttonStyle(InkButtonStyle())
                 .accessibilityIdentifier("createWorkspaceButton")
@@ -241,7 +241,7 @@ struct WorkspacePicker: View {
     // MARK: Join
 
     @ViewBuilder private var joinStep: some View {
-        title("Join a workspace", sub: "Paste the invitation link someone shared from Calimero Chat on the web, desktop or a phone.")
+        title("Join a workspace", sub: "Paste the invitation link someone shared from Hyperfeed Chat on the web, desktop or a phone.")
         Theme.label("Invitation link", size: 10.9, opacity: 35).padding(.bottom, 8)
         TextField("https://links.calimero.network/…", text: $text, axis: .vertical)
             .lineLimit(2...5)

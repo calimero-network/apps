@@ -23,25 +23,11 @@ describe('the route table', () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
-  // Somebody typed `/landing` and got an infinite redirect. It is a real route
-  // now, and it renders the landing page rather than redirecting to `/`.
-  it('has a real `/landing`, reachable signed out', () => {
-    const landing = ROUTES.find((r) => r.path === '/landing');
-    expect(landing).toBeDefined();
-    expect(landing?.screen).toBe('landing');
-    expect(landing?.publicScreen).toBe(true);
-  });
-
-  it('keeps the three landing paths public', () => {
-    for (const path of ['/', '/landing', '/docs', '/preview']) {
-      expect(ROUTES.find((r) => r.path === path)?.publicScreen).toBe(true);
-    }
-  });
-
   it('gates the app screens without making them unreachable by URL', () => {
-    // `publicScreen: false` means the connect prompt RENDERS in place of the
+    // `publicScreen: false` means the front door RENDERS in place of the
     // page — the URL is kept, so signing in lands you where you meant to go.
     for (const path of [
+      '/',
       '/workspaces',
       '/workspaces/:workspaceId',
       '/agreements',

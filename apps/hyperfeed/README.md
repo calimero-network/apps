@@ -9,15 +9,37 @@ each app, and talk to it about any of it.
 > (`calimero-sdk`, a `calimero:app` WebAssembly component on the node's wasmtime runtime), is
 > developed against `merod local`, and the frontend reaches it through mero-js's `CalimeroClient`:
 > the local nodes in development, Calimero Cloud in production. No agent ships with it: the agent
-> kit (an MCP server) is built separately against the [API](#api-for-agents) below. `/demo` shows
-> the whole loop with no cluster. See [What changed in the port](#what-changed-in-the-port).
+> kit (an MCP server) is built separately against the [API](#api-for-agents) below. The site's `/demo`
+> shows the whole loop with no cluster. See [What changed in the port](#what-changed-in-the-port).
 
 | | |
 | --- | --- |
 | Package | `com.calimero.hyperfeed` |
 | Contract | [`logic/src/lib.rs`](logic/src/lib.rs) and its modules; [`logic/res/abi.json`](logic/res/abi.json) is its ABI, committed and checked in CI |
 | Tests | [`logic/tests/harness.rs`](logic/tests/harness.rs): every method on core's real wasmtime engine (`TestApp`), v1's `TestHost` tests one for one (`tests/harness/`); [`logic/scenarios/`](logic/scenarios): `feed.json` (v1's merobox workflow) and `access.json` (who may write what), run by `cargo test` and as real accounts on `merod local` in CI |
-| Frontend | [`app/`](app): Vite, React and mero-js `CalimeroClient` through [`@calimero-apps/connect`](../../packages/connect). `/` (feed), `/chat` and `/settings` run against your cluster; `/demo` runs the same pages in memory. Settings has a section per path: `/settings/controls`, `/settings/rules` (the language your agents answer in, English by default, your general rules, which every agent keeps, and rules for one agent only), `/settings/agents`, `/settings/lenses`, `/settings/alerts` (`/controls` lands on the first). Controls lists the core apps (Chat, Calendar, Sheets, Issues, Docs, CRM, Sign, Pass): those you reach are set app by app. The apps grid in the top bar, beside the bell, is a launcher for every app Hyperfeed supports: each opens in a new tab and signs in on its own. The bell in the top bar counts what needs you, whatever the feed shows, with the lenses and rules your agent proposed in Settings, and lists it one line each: a click opens it in place on the feed, with its buttons, a question or approval from a chat included. **The feed is where you act; Chat is the history.** What you ask your agent, from the top of the feed or on a row (with images, picked, pasted or dropped, as in Chat), opens in place: your agent's steps as it works, with Stop, then its answer as markdown, with cards for the PRs and runs it links to and Merge on them. A task post opens its chain in place too, and Team does the same under its ask box: what you ask, a card you Discuss, your agent's chains and the bell's row. A long answer shows its first lines on the row, the rest behind More. Every conversation offers Open chat, or Continue in chat once it runs long, for its whole thread |
+| Frontend | [`app/`](app): Vite, React and mero-js `CalimeroClient` through [`@calimero-apps/connect`](../../packages/connect). `/` (feed), `/chat` and `/settings` run against your cluster; signed out, it is the one sign-in for Hyperfeed and its apps ([Signing in](#signing-in)). Settings has a section per path: `/settings/controls`, `/settings/rules` (the language your agents answer in, English by default, your general rules, which every agent keeps, and rules for one agent only), `/settings/agents`, `/settings/lenses`, `/settings/alerts` (`/controls` lands on the first). Controls lists the core apps (Chat, Calendar, Sheets, Issues, Docs, CRM, Sign, Pass): those you reach are set app by app. The apps grid in the top bar, beside the bell, is a launcher for every app Hyperfeed supports: each opens in a new tab and signs in on its own. The bell in the top bar counts what needs you, whatever the feed shows, with the lenses and rules your agent proposed in Settings, and lists it one line each: a click opens it in place on the feed, with its buttons, a question or approval from a chat included. **The feed is where you act; Chat is the history.** What you ask your agent, from the top of the feed or on a row (with images, picked, pasted or dropped, as in Chat), opens in place: your agent's steps as it works, with Stop, then its answer as markdown, with cards for the PRs and runs it links to and Merge on them. A task post opens its chain in place too, and Team does the same under its ask box: what you ask, a card you Discuss, your agent's chains and the bell's row. A long answer shows its first lines on the row, the rest behind More. Every conversation offers Open chat, or Continue in chat once it runs long, for its whole thread |
+
+| Site | [`landing/`](landing): the landing page, the docs and `/demo` (the app's own screens in memory), at [hyperfeed.me](https://hyperfeed.me), a Vercel project of its own. It signs nobody in: "Open your feed" links to the app |
+
+## Signing in
+
+Chat, CRM, Calendar, Docs, Sheets, Issues, Design, Sign, Forms and Pass have no landing page and no
+login page of their own. Signed out, each sends its tab to the Hyperfeed app on the same cluster
+(`HyperfeedDoor` in [`packages/passkey`](../../packages/passkey)), which must be deployed there.
+
+1. The app works out Hyperfeed's address from its own, and adds `#open=<package>&at=<path>`.
+2. Hyperfeed takes that off the address, keeps it in the tab for ten minutes ([`openApp.ts`](app/src/openApp.ts))
+   and shows its sign-in.
+3. Signed in, it goes back to that app and page with `#sign-in`, and the app asks for the passkey.
+
+It opens only the apps it connects to, and only on the address the cluster serves them from. Signing
+out of an app goes to Hyperfeed and stays there. An invitation is still accepted in the app it is
+for, and an app with no Hyperfeed beside it (a bare local node) shows a small sign-in of its own.
+
+| Build setting | |
+| --- | --- |
+| `VITE_HYPERFEED_APP_URL` | Site: where "Open your feed" goes. Default: `https://app.hyperfeed.me/` |
+| `VITE_HYPERFEED_SITE_URL` | App: the site, linked from the sign-in. Default: `https://hyperfeed.me/` |
 
 ## Why it needs a contract of its own
 
@@ -107,8 +129,11 @@ pending ──approve──▶ approved ──complete(done)──▶ done ─�
    └──decline──▶ declined                         └──decline──▶ declined
 ```
 
-Approving does not perform anything. The agent watches the feed for `ActionChanged`, signs the
-warrant for the real call, and reports the result with `completeAction`.
+`resolveAction` itself performs nothing. A draft written for you to send is sent by the open page, as
+you, through `callApp`, which then reports with `completeAction` (`send` in
+[`useFeed.ts`](app/src/useFeed.ts)). Any other approved action waits for an agent, which watches the
+feed for `ActionChanged`, makes the call, and reports the result the same way. No agent does that on a
+1.0 cluster today: [mero-bot](#with-mero-bot) is not ported.
 
 ## Notifications: the collector and lenses
 
@@ -186,26 +211,34 @@ time or a cancellation, bookings through your links), Docs (comments on document
 commented on), Sheets (mentions, replies in your comment threads, alerts that name you), Design (comments
 and replies on your boards), Sign (documents to sign, and yours once everyone has), Forms (new
 responses, for the team) and Pass (devices asking to open a vault, your role; never anything about a
-secret) can be connected, in **Settings → Connected apps**.
+secret) connect by themselves; **Settings → Connected apps** lists them.
 
-- **Connecting.** Connect opens the app's own page. The two pages find each other by origin
-  ([`feedLink.ts`](../../packages/connect/src/feedLink.ts)), you confirm there, and the app calls
-  `connectFeed` on every channel, project, pipeline or other instance you have in the feed's organization. No link carries the
-  feed, so nobody can send you one that points your alerts at theirs. `connectCode` is what the feed
-  knows a genuine app by; an app without it is told `feedClosed` and nothing is kept.
+- **Adding.** Add apps puts the ones you pick in the feed's organization, all with one approval on the
+  node's page ([`addApps.ts`](app/src/addApps.ts); it needs a node that knows
+  [`addApps`](https://calimero-network.github.io/core/protocol/consent-page/#moderation-and-settings)).
+  Each app then lists that organization by itself. The people you later invite to those apps cannot
+  open your feed: it is on a closed team of its own.
+- **Connecting.** Nobody does it by hand. When Hyperfeed opens an app, from the launcher, from Settings or
+  after signing you in for it, it says which feed is open here, and the app calls `connectFeed` on every
+  channel, project, pipeline or other instance you have in the feed's organization, and on each one you get
+  later ([`feedLink.ts`](../../packages/connect/src/feedLink.ts)). The app believes only a page it finds by
+  origin, or the answer to a sign-in its own tab asked for, so nobody can send you a link that points your
+  alerts at their feed. `autoConnectCode` is what the feed knows a genuine app by; an app without it is told
+  `feedClosed` and nothing is kept.
 - **Sending.** The app's contract calls the feed's `postFromApp` ([`feed-link`](../../packages/feed-link)).
   It knows accounts, not names, so the row carries `from_id` and this app names it from the organization.
 - **Answering.** `callApp` calls the app as you. The node allows it only once you approved this feed
   for that channel, board or pipeline with your passkey, asked for the first time you answer there.
   Calendar, Sign, Forms and Pass have nothing to answer with: you do that in the app.
-- **Stopping.** Disconnect here, or in the app's settings. A link also lapses after 30 days in which
+- **Turning off.** Turn an app off here or in its settings, and it stays off on every device until you turn it
+  on here (`appsTurnedOff`). A link also lapses after 30 days in which
   you did not use the app.
 - **The collector** leaves the events a connected app tells of (`events` in [`connected.ts`](app/src/connected.ts))
   to the app, so none shows twice.
 
 **Limits.** Apps reach only a feed in their own organization, so add one there (Settings → Connected
 apps → Add a feed to another organization): it needs the right to add apps there, and only you can
-open it. One you join later connects when you next open its app.
+open it. An app you never opened from Hyperfeed sends nothing yet.
 
 [`feed.spec.ts`](../../e2e/cross-app/feed.spec.ts) runs all of it in a browser on `merod local`. It
 does not cover the node's approval page a Cloud session is sent to.
@@ -253,13 +286,14 @@ A cluster must have Confidential Inference installed before anyone can create a 
 
 ## With mero-bot
 
-mero-bot is for your own computer: it reaches files, a shell and git. Everywhere else Hyperfeed's own
-recommendations do the reading, above.
+> **mero-bot does not work with this Hyperfeed yet.** Its latest release, 0.5.0, speaks the v1 node's
+> API (contexts), and this feed is an app on a 1.0 cluster, so it cannot find or open the feed. What
+> follows, "Running mero-bot" included, is what it did on v1 and what a port has to keep. Until then
+> Hyperfeed's own [recommendations](#recommendations) do the reading, and you send the answers.
 
-
-[mero-bot](https://github.com/calimero-network/mero-bot) is a terminal agent that drives your node
-through mero-mcp. Run it on the machine with the node and it plugs into your feed by itself. It finds
-the feed context, then:
+[mero-bot](https://github.com/calimero-network/mero-bot) is a terminal agent for your own computer: it
+reaches files, a shell and git, and drives your node through mero-mcp. On v1 it runs on the machine
+with the node, finds the feed context, then:
 
 - **Gates and logs every call.** Each call it makes through mero-mcp is checked against your rules
   here. Allowed writes are logged when they finish. Guarded ones become a proposal you approve or
@@ -378,7 +412,7 @@ inside a struct argument or a result keep the contract's snake_case (`{ input: {
 is `422 APP_ERROR` with `{ code: "Invalid" | "Forbidden", fields: { message } }`, `message` being
 the contract's sentence (`not allowed: your agent is off in crm`). Every event goes to everyone the
 feed reaches. Every write must come from the feed's owner, or from an agent account the owner
-added (`addAgentAccount`) and invited into the feed's organization, which makes only the agent's
+added (`addAgentAccount`) and put on the feed's team, which makes only the agent's
 side and speaks only as the name it was added under; anyone else is `Forbidden`.
 
 **The agent's methods**
@@ -657,8 +691,8 @@ pnpm -F hyperfeed lint typecheck test build
 
 `pnpm dev:local hyperfeed` needs `merod` at the root `Cargo.toml`'s `component-core-tag` (see
 [docs/COMPONENT-APPS.md](../../docs/COMPONENT-APPS.md)). Sign up in the browser with a passkey,
-then "Create my feed" makes the feed: an app instance in an organization of its own. `/demo` needs
-nothing. The production frontend is the one packed into the bundle (`frontend-dir`), which the
+then "Create my feed" makes the feed: an app instance in a new organization, on a closed team that holds only you. `pnpm -F hyperfeed-landing dev`
+runs the site and `/demo`, which need nothing. The production frontend is the one packed into the bundle (`frontend-dir`), which the
 cluster serves from the package's own origin; its build needs `VITE_CALIMERO_CLUSTER` and
 `VITE_CALIMERO_MIN_RELEASE` (`app/.env.example`).
 
@@ -677,12 +711,12 @@ component SDK. What a client sees differently:
 | Errors | a string (`FunctionCallError`) | `{ code: "Invalid" \| "Forbidden", fields: { message } }`, the same message; owner/agent refusals are `Forbidden` |
 | Events | the same 22 events and fields | unchanged; sent to everyone the feed reaches (`Audience::All`), guests included |
 | Owner | the context's creator, stored | the app's owner (`env::app_owner()`); `settings.owner` is that account |
-| Who may write | the owner's node identity (any device), agent accounts added | the owner (any device or API key), agent accounts added and invited into the feed's organization; org members and guests not added are `Forbidden`, outsiders `404`, anonymous `401` |
+| Who may write | the owner's node identity (any device), agent accounts added | the owner (any device or API key), agent accounts added and put on the feed's team; anyone else the feed reaches is `Forbidden`, outsiders `404`, anonymous `401` |
 | Time | `env::time_now()` in ns, divided | ms, the log entry's time |
 | Ids | random bytes from the host | `env::random_bytes`, seeded per logged run |
 | Storage | 42 `UnorderedMap`s of mergeable records with last-writer-wins merges | 42 `UnorderedMap<String, _>` of plain records (one leader orders every write, so the merge rules are gone); whole-map reads page through 1,000 rows at a time. Every list inside a stored record is bounded and checked where it is written; a row's history keeps its first step and its latest 63 (v1 trimmed it this way only when merging copies, so a history could grow without bound on one node) |
 | Images | node blobs per context | the feed app's files: sent as the `image` call's byte body, read back with the `imageBytes` stream view; messages name them by id |
-| A feed | a context in a namespace of its own | an app instance in an organization of its own (`createOrg`, `createApp`); renaming sets its metadata's `name` |
+| A feed | a context in a namespace of its own | an app instance on a closed team of its own, in an organization your other apps may share (`createOrg`, `teamCreate`, `createApp`); renaming sets its metadata's `name` |
 | Notification keys | `<context>:<previous root>><root>:<index>` | `<app>:<event id>`, the id the cluster's log gave the event (stable across devices) |
 | The collector | subscribed to every context on the node | follows `client.events` of every other app the account reaches, from where it left off (the first time, from the app's current log index) |
 | Other apps (lens reads, answers, drafts) | `execute` with v1 names | `view`/`call` with the method and top-level argument names in camelCase; lenses keep v1 names |
@@ -696,7 +730,7 @@ client (`src/generated/` again, now core's `meroctl app codegen` from `res/abi.j
 `src/client.test.ts` checks it against the ABI), mero-react's provider and
 login popup (now a passkey sign-in), Calimero Desktop's session hand-off, the node-admin calls
 (namespaces, contexts, registry installs), and the Playwright suites (`e2e/` drove merod 0.x;
-`tests/` drove the landing and `/demo`, both still covered by vitest).
+`tests/` drove the landing and `/demo`, now `landing/`'s vitest).
 
 ## Using the feed
 

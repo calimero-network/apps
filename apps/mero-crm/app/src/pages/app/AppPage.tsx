@@ -264,8 +264,6 @@ export default function AppPage(): React.ReactElement | null {
       <FeedConnect
         {...feedApp}
         target={target}
-        appName="CRM"
-        noun={["pipeline", "pipelines"]}
         env={import.meta.env}
       />
       <FormsConnect />

@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { setOrgName } from "@calimero-apps/names";
-import { appSource, describeError, targetKey, type AppSource, type Target } from "@calimero-apps/connect";
+import { appSource, describeError, finishAppOrg, targetKey, type AppSource, type Target } from "@calimero-apps/connect";
 import { createFeed } from "./feeds";
 import { PACKAGE, useSessionApi, type Session } from "./session";
 
@@ -104,10 +104,14 @@ export const closeNewFeed = () => setCreation({ open: false });
 export async function finishNewFeed(
   session: Extract<Session, { status: "signed-in" }>,
   { orgId, name, selfName }: { orgId: string; name: string; selfName: string },
+  passkey: Parameters<typeof finishAppOrg>[3],
 ): Promise<void> {
   setCreation({ open: false, busy: true, failed: null });
   try {
     const { client, accountId } = session;
+    // Hyperfeed's own team, which the node's page makes with the organization and `merod local` does not:
+    // without one the organization takes no other apps (`addApps`).
+    await finishAppOrg(client, orgId, feedSource(), passkey);
     openFeed(await createFeed(client, feedSource(), name, orgId));
     // Best effort: the feed exists either way.
     await setOrgName(client, orgId, accountId, selfName).catch(() => {});

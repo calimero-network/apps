@@ -1,6 +1,6 @@
 {
-  "name": "Calimero Pass",
-  "short_name": "Calimero Pass",
+  "name": "Hyperfeed Pass",
+  "short_name": "Hyperfeed Pass",
   "description": "A peer-to-peer secret manager: keep credentials in a vault on your own nodes and share them with namespace members.",
   "icons": [
     {
@@ -16,7 +16,7 @@
       "purpose": "any maskable"
     }
   ],
-  "theme_color": "#f6f6f2",
+  "theme_color": "#f6f7fb",
   "background_color": "#090b10",
   "display": "standalone",
   "id": "/",

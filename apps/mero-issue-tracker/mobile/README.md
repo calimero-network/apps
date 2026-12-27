@@ -1,6 +1,6 @@
-# Calimero Issues: native mobile apps
+# Hyperfeed Issues: native mobile apps
 
-Native iOS (SwiftUI) and Android (Jetpack Compose) clients for Calimero Issues, next to the web
+Native iOS (SwiftUI) and Android (Jetpack Compose) clients for Hyperfeed Issues, next to the web
 frontend (`../app`) and the contract (`../logic`, package `com.calimero.mero-issue-tracker`). The two
 apps have the same screens, in the same order, with the same copy, icons (SF Symbols / Material
 Symbols, mapped one to one) and flows.

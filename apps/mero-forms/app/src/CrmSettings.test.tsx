@@ -38,7 +38,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("choosing a pipeline on Calimero CRM's own page", () => {
+describe("choosing a pipeline on Hyperfeed CRM's own page", () => {
   it("offers this workspace to that page only, and sends new responses there from then on", async () => {
     const popup = { postMessage: vi.fn() };
     const opened = vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);

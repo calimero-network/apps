@@ -1,11 +1,11 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Routes, Route, Navigate, useLocation, useMatch, useNavigate } from "react-router-dom";
-import { FeedConnect, FeedConnectSignIn, useFeedConnectPending, useFeedSync } from "@calimero-apps/passkey";
+import { Routes, Route, Navigate, useLocation, useMatch } from "react-router-dom";
+import { FeedConnect, useFeedSync, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
 import "@calimero-apps/passkey/passkey.css";
+import { PACKAGE } from "./api/calendar";
 import { useFeedApp } from "./api/feed";
 import { useSessionApi, useSignedIn } from "./api/sessionContext";
 import { deferInvite, inviteDeferred, joinedAtSignUpPending, pendingInvite } from "./api/teams";
-import LandingPage from "./pages/landing/LandingPage";
 import TeamsPage from "./pages/teams/TeamsPage";
 import TeamCalendarsPage from "./pages/teams/TeamCalendarsPage";
 import CalendarPage from "./pages/calendar";
@@ -15,7 +15,6 @@ import ConsentReturn from "./components/common/consent-return/ConsentReturn";
 import OpenPlace from "./components/common/open-place/OpenPlace";
 import InvitationPrompt from "./components/common/invitation-prompt/InvitationPrompt";
 import SignInModal from "./components/common/modals/sign-in-modal/SignInModal";
-import SignInPanel from "./components/common/modals/sign-in-modal/SignInPanel";
 import InvitationPage from "./components/common/invitation-page/InvitationPage";
 
 /** Where a signed-out visitor was going when the guard sent them to the front door. */
@@ -26,9 +25,6 @@ type FromState = { from?: string; resume?: boolean } | null;
  * `<Navigate>`, which then wins over InvitationPrompt's move to the joined team.
  */
 const RESUME = { resume: true };
-
-/** Every path the shared landing page serves. See src/pages/landing. */
-const LANDING_PATHS = ["/", "/docs", "/preview"];
 
 /** The session while it connects; nothing to redirect on yet. */
 function useConnecting(): boolean {
@@ -51,19 +47,17 @@ function RequireAuth({ children }: { children: ReactNode }) {
 /**
  * The front door. A signed-in visitor goes on to their teams (resuming the
  * team and calendar open last, utils/lastVisit), or to the page the route
- * guard sent them here from. Signed out, the landing page's call to action
- * opens the passkey sign-in.
+ * guard sent them here from. Signed out, Hyperfeed signs them in, or the
+ * passkey sign-in here where they came for it.
  *
  * Signed out with an invitation waiting, the invitation IS the page: no hero
  * behind it, no popup, no extra click. "Not now" comes back to the ordinary
  * page, keeping the token for a later sign-in.
  */
-function FrontDoor({ bounce }: { bounce: boolean }) {
+function FrontDoor() {
   const { api } = useSessionApi();
-  const navigate = useNavigate();
   const from = (useLocation().state as FromState)?.from;
-  const [signingIn, setSigningIn] = useState(false);
-  const [connectingFeed, notNow] = useFeedConnectPending();
+  const [signingIn, setSigningIn] = useState(signInAsked);
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   const signedIn = api.session.status === "signed-in";
   // Joined at sign-up: InvitationPrompt is opening what the link named. Held
@@ -71,8 +65,8 @@ function FrontDoor({ bounce }: { bounce: boolean }) {
   const joining = useRef(false);
   if (joinedAtSignUpPending()) joining.current = true;
   if (useConnecting()) return null;
-  if (bounce && signedIn && joining.current) return null;
-  if (bounce && signedIn) {
+  if (signedIn && joining.current) return null;
+  if (signedIn) {
     // With an invitation waiting, the page asked for comes AFTER joining
     // (InvitationPrompt goes there): opened before, it is not yours to read yet.
     return from && pendingInvite() === null ? (
@@ -91,19 +85,18 @@ function FrontDoor({ bounce }: { bounce: boolean }) {
       />
     );
   }
-  if (!signedIn && connectingFeed) {
-    return (
-      <FeedConnectSignIn appName="Calendar" onNotNow={notNow}>
-        <SignInPanel invited={false} />
-      </FeedConnectSignIn>
-    );
-  }
   return (
     <>
-      <LandingPage
-        onConnect={() => setSigningIn(true)}
-        isAuthenticated={signedIn}
-        onOpenApp={() => navigate("/teams")}
+      <HyperfeedDoor
+        name="Calendar"
+        package={PACKAGE}
+        status={api.session.status}
+        target={api.session.status === "signed-out" ? api.session.target : null}
+        client={api.session.status === "signed-out" ? api.session.client : null}
+        signingIn={signingIn}
+        onSignIn={() => setSigningIn(true)}
+        at={from}
+        env={import.meta.env}
       />
       {signingIn && !signedIn && <SignInModal onClose={() => setSigningIn(false)} />}
     </>
@@ -120,8 +113,6 @@ function FeedLink() {
     <FeedConnect
       {...feedApp}
       target={target}
-      appName="Calendar"
-      noun={["calendar", "calendars"]}
       env={import.meta.env}
     />
   );
@@ -144,11 +135,7 @@ export default function App() {
       <SignedInFeedLink />
       <OpenPlace>
         <Routes>
-          {LANDING_PATHS.map((landingPath) => (
-            // Only `/` bounces a signed-in visitor into the app: `/docs` and
-            // `/preview` are reference pages.
-            <Route key={landingPath} path={landingPath} element={<FrontDoor bounce={landingPath === "/"} />} />
-          ))}
+          <Route path="/" element={<FrontDoor />} />
           <Route path="/login" element={<Navigate to="/" replace />} />
           {/* A booking link's guest: no session, the link's API key is the whole
               credential. Outside RequireAuth on purpose. */}

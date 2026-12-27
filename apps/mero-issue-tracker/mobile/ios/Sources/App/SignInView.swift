@@ -40,7 +40,7 @@ private struct SignInForm: View {
             VStack(spacing: 28) {
                 VStack(spacing: 18) {
                     BrandMark(size: 76)
-                    Text("Calimero Issues").font(Theme.heading(28)).foregroundStyle(Theme.ink)
+                    Text("Hyperfeed Issues").font(Theme.heading(28)).foregroundStyle(Theme.ink)
                     Text("A private, real-time issue board for a small engineering team. Create, triage and discuss issues together.")
                         .font(.brand(16)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
                 }

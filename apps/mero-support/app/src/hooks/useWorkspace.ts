@@ -1,6 +1,6 @@
 /**
  * The active help desk's organization and desk (an app instance in it), and
- * the agents in the organization: Calimero CRM's workspace hook, with its
+ * the agents in the organization: Hyperfeed CRM's workspace hook, with its
  * pipelines as desks.
  *
  * The account's orgs come from `/me`, an org's desks from `listApps` (this

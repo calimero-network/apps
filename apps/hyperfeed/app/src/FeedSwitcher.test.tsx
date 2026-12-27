@@ -59,6 +59,7 @@ const client = withRoutes({
     made.push(`app ${name} in ${options.org}`);
     return "feed-dddd-4444";
   }),
+  listAppTeams: vi.fn(async () => ({ mode: "standalone", appTeams: [] })),
   view: vi.fn(async (app: string, method: string) => {
     expect(method).toBe("feed");
     return { index: 1, result: pages[app] ?? { counts: { all: 0, archived: 0 }, items: [] } };

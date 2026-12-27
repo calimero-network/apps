@@ -53,7 +53,7 @@ object DocsTheme {
     val hairline: Dp = 0.75.dp
     val cardShape = RoundedCornerShape(14.dp)
 
-    /** Headings: the system face, semibold (the Calimero Docs web app ships no Power Grotesk; it sets Inter). */
+    /** Headings: the system face, semibold (the Hyperfeed Docs web app ships no Power Grotesk; it sets Inter). */
     fun heading(size: Int) = TextStyle(fontFamily = Brand.sans, fontSize = size.sp, fontWeight = FontWeight.SemiBold, color = ink)
 
     fun body(

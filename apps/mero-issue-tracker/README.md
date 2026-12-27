@@ -40,7 +40,7 @@ apps are built, run and tested in this repo.
 | **member names** | org member metadata `{ name }` (Members -> Set my alias) |
 | **roles** | the org's: owner and admins hold every capability; members get the workspace default (add projects, invite), which admins change per member |
 
-### Calimero Issues's app team
+### Hyperfeed Issues's app team
 
 An organization can hold several apps, each with its own **app team**
 (core#4890; see Calimero Home's README). This app reaches its organization
@@ -52,13 +52,13 @@ only through `@calimero-apps/connect`'s org-app module
   on it, invites name it (`appInvite`), and the member list is its people
   (`appPeople`).
 - Once an admin keeps the org's apps apart in Calimero Home (`shared`), an
-  invite gives Calimero Issues only (the dialog says so), the member list shows its
-  people, and **Remove** takes someone out of Calimero Issues (its team), never out of
+  invite gives Hyperfeed Issues only (the dialog says so), the member list shows its
+  people, and **Remove** takes someone out of Hyperfeed Issues (its team), never out of
   the organization. **Leave workspace** (Members page, anyone but the owner)
-  leaves Calimero Issues only, and offers to leave the organization too when it was
+  leaves Hyperfeed Issues only, and offers to leave the organization too when it was
   your last app there. In standalone and legacy orgs Remove and Leave are out
   of the org, as before.
-- Adding Calimero Issues to an organization whose apps have teams makes its team
+- Adding Hyperfeed Issues to an organization whose apps have teams makes its team
   first: owners and admins only (anyone else is told so), open in an open org
   and closed in one that keeps its apps apart.
 - An organization from before app teams stays **legacy** (organization
@@ -134,7 +134,7 @@ are `setLink` / `getProject`. What a client sees differently from v1:
 | an omitted `Option` argument | `null` | `null` (still optional); unknown keys and wrong types are `BadArgs` | the generated dispatcher |
 | the bundle | `services/issue-tracker.wasm`, a context created with `serviceName` | one `app.wasm`; instances created from the package | a component bundle is one app |
 
-The frontend changed with it, and keeps its screens: the landing page, the
+The frontend changed with it, and keeps its screens: the
 list, the board, the routed issue detail, filters, search, My Issues, the
 members table with roles and permissions, aliases, the prompt, the
 light/dark theme. Behind them:
@@ -153,8 +153,8 @@ light/dark theme. Behind them:
   mero-issue-tracker codegen` after a contract change, and CI fails when it is
   stale), `src/tracker.ts` (its answers mapped onto the shapes the screens
   render: the ABI names its records without their shapes, so the generated
-  types are `unknown`), a passkey sign-in dialog as the landing page's
-  connect action, and the invitation prompt after sign-in;
+  types are `unknown`), a passkey sign-in dialog where someone
+  signs in here, and the invitation prompt after sign-in;
 - **URLs**: the app still lives at `/issue-tracker` (`/issue-tracker/board`,
   `/issue-tracker/issues/:id`, `/issue-tracker/members`, `/issue-tracker/trust`, `/issue-tracker/updates`); an invitation is
   `/?invite=<token>`.

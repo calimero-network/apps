@@ -1,4 +1,4 @@
-// Calimero Pass's vault types on Calimero 1.0 (the component ABI, `logic/res/abi.json`), in step with the
+// Hyperfeed Pass's vault types on Calimero 1.0 (the component ABI, `logic/res/abi.json`), in step with the
 // web app's `app/src/lib/meroPass.ts` / `vaultApi.ts` and iOS `Records.swift`. The calls and the
 // answer types are the generated [PassClient] (`scripts/mobile-codegen.sh` at the repo root); the
 // contract's state types below them are kept by hand.

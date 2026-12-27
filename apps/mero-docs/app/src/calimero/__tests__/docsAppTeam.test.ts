@@ -84,6 +84,37 @@ describe('a new workspace gets Docs\' own app team', () => {
   });
 });
 
+describe('an organization Docs was added to from Hyperfeed', () => {
+  /** `Acme` holds Docs' team, made on the node's consent page, and nothing of Docs' yet. */
+  async function added() {
+    const { cluster, admin } = docs();
+    const { orgId } = await cluster.client.orgs.create({ name: 'Acme' });
+    await cluster.client.orgs.appTeamsScope({ org: orgId, apps: [{ package: PKG }] });
+    return { cluster, admin, orgId };
+  }
+
+  it('is a workspace before it holds a registry, and says it is empty', async () => {
+    const { admin, orgId } = await added();
+    expect(await admin.listNamespaces()).toEqual([
+      { namespaceId: orgId, name: 'Acme', role: 'owner', memberCount: 1, empty: true },
+    ]);
+  });
+
+  it('holds a registry like any other once its owner opens it', async () => {
+    const { admin, orgId } = await added();
+    const { contextId } = await admin.createContext({ groupId: orgId, name: 'Registry' });
+    expect(await admin.listGroupContexts(orgId)).toEqual([{ contextId }]);
+    expect((await admin.listNamespaces(true))[0]).not.toHaveProperty('empty');
+  });
+
+  it('one that holds only another app is still not listed', async () => {
+    const { cluster, admin } = docs();
+    const { orgId } = await cluster.client.orgs.create({ name: 'Chat only' });
+    await cluster.client.orgs.appTeamsScope({ org: orgId, apps: [{ package: 'com.calimero.chat' }] });
+    expect(await admin.listNamespaces()).toEqual([]);
+  });
+});
+
 describe('invites name Docs\' team', () => {
   it('standalone: the workspace invite names it', async () => {
     const { cluster, admin, org } = await workspace();
@@ -210,7 +241,7 @@ describe('adding Docs to an organization whose apps have teams', () => {
   it('a member is told only owners and admins can add it', async () => {
     const { cluster, admin } = docs();
     const org = cluster.addOrg({ mode: 'standalone', role: 'member' });
-    await expect(admin.createContext({ groupId: org, name: 'Registry' })).rejects.toThrow(/owners and admins can add Calimero Docs/);
+    await expect(admin.createContext({ groupId: org, name: 'Registry' })).rejects.toThrow(/owners and admins can add Hyperfeed Docs/);
     expect(cluster.callsOf('createApp')).toEqual([]);
   });
 });

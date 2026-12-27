@@ -1,14 +1,14 @@
 import Foundation
 import MeroKit
 
-/// One app instance of Calimero Sign the account reaches: an agreement (in a
-/// workspace organization) or the account's signature library (in none).
+/// One app instance of Hyperfeed Sign the account reaches: an agreement or the
+/// account's signature library.
 public struct SignInstance: Hashable, Sendable {
     public let appId: String
     public let name: String
     /// The account that created it.
     public let owner: String
-    /// The organization it is in; `nil` for an instance the account owns outright.
+    /// The organization it is in.
     public let org: String?
 
     public init(appId: String, name: String, owner: String, org: String?) {
@@ -19,7 +19,7 @@ public struct SignInstance: Hashable, Sendable {
     }
 }
 
-/// What Calimero Sign needs beyond ``MeroInstanceBackend``'s screens, from the signed-in
+/// What Hyperfeed Sign needs beyond ``MeroInstanceBackend``'s screens, from the signed-in
 /// ``CalimeroClient``, the same calls the web makes (`app/src/lib/agreements.ts`):
 ///
 /// - files: a document's PDF and every signed version, the signature images
@@ -27,7 +27,7 @@ public struct SignInstance: Hashable, Sendable {
 ///   answers the 64-hex id the contract stores; read back with its
 ///   `fileContent` stream view);
 /// - this app's instances (`GET /apps?package=`) and creating the library
-///   (`POST /apps`, in no org);
+///   (`POST /apps`, with no grants);
 /// - member names (the org's member metadata).
 ///
 /// The app uses ``ClientSignAdmin``; tests use a fake.
@@ -37,10 +37,11 @@ public protocol SignAdmin: Sendable {
     func uploadBlob(_ data: Data, contentType: String, contextId: String) async throws -> String
     /// A file's bytes, streamed by the instance that holds it (`fileContent`).
     func getBlob(_ blobId: String, contextId: String) async throws -> Data
-    /// Calimero Sign's instances the account reaches.
+    /// Hyperfeed Sign's instances the account reaches.
     func instances() async throws -> [SignInstance]
-    /// Create an instance of Calimero Sign named `name`, in `org` (or the account's own, in none). Returns its app id.
-    func createInstance(name: String, org: String?) async throws -> String
+    /// Create an instance of Hyperfeed Sign named `name` in `org` that only the account reaches. Without
+    /// `org` the node uses the account's only organization, or makes one. Returns its app id.
+    func createPrivateInstance(name: String, org: String?) async throws -> String
     /// The name a member set for themselves in an organization (its member metadata).
     func memberName(namespaceId: String, account: String) async throws -> String?
 }
@@ -94,11 +95,12 @@ public struct ClientSignAdmin: SignAdmin {
         return apps.map { SignInstance(appId: $0.appId, name: $0.name, owner: $0.owner, org: $0.org) }
     }
 
-    public func createInstance(name: String, org: String?) async throws -> String {
+    public func createPrivateInstance(name: String, org: String?) async throws -> String {
         let client = try signedIn()
         let bundle: String? = isBundle ? applicationId : nil
         let package: String? = isBundle ? nil : applicationId
-        return try await client.apps.create(name: name, bundle: bundle, package: package, org: org).appId
+        // No grant: nobody else in the organization reaches it.
+        return try await client.apps.create(name: name, bundle: bundle, package: package, org: org, grants: []).appId
     }
 
     public func memberName(namespaceId: String, account: String) async throws -> String? {

@@ -1294,6 +1294,8 @@ pub struct Hyperfeed {
     connections: Map<Connection>,
     /// The code each kind of app connects with, by app key.
     connect_codes: Map<ConnectCode>,
+    /// The kinds of app you turned off, by app key, and when.
+    apps_off: Map<u64>,
     /// Whether the model works for this feed, under `main`. See [`ai`].
     ai: Map<AiState>,
     /// The chains it is working on, by chain id.
@@ -3281,10 +3283,19 @@ impl Hyperfeed {
 
     // ── connected apps ───────────────────────────────────────────────────────
 
-    /// The code an app of this kind connects with: the same one until you disconnect it. Yours only.
+    /// Connect an app of this kind yourself, one you turned off as well: the code it
+    /// connects with, the same one until you disconnect it. Yours only.
     pub fn connect_code(&mut self, app_key: String) -> app::Result<String> {
         self.require_owner()?;
+        self.apps_off.remove(&app_key)?;
         self.code_for(app_key, now_ms())
+    }
+
+    /// The code for an app that connects by itself as you open it; `null` for one you
+    /// turned off. Yours only.
+    pub fn auto_connect_code(&mut self, app_key: String) -> app::Result<Option<String>> {
+        self.require_owner()?;
+        self.code_unless_off(app_key, now_ms())
     }
 
     /// An app introduces itself with your code, and may send you things from then on.
@@ -3320,10 +3331,14 @@ impl Hyperfeed {
         Ok(())
     }
 
-    /// A connected app stops sending: you disconnected the feed there.
+    /// A connected app stops sending. `off`: because you turned Hyperfeed off there,
+    /// which holds for every instance of it.
     #[app::allow(app = "*")]
-    pub fn leave_feed(&mut self) -> app::Result<()> {
-        if self.connections.remove(&connections::sender()?)?.is_some() {
+    pub fn leave_feed(&mut self, off: Option<bool>) -> app::Result<()> {
+        if let Some(gone) = self.connections.remove(&connections::sender()?)? {
+            if off == Some(true) {
+                self.turn_off(gone.app, now_ms())?;
+            }
             emit(Ev::SettingsChanged)?;
         }
         Ok(())
@@ -3333,9 +3348,16 @@ impl Hyperfeed {
     /// many are left: call again until it is 0.
     pub fn disconnect_app(&mut self, app_key: String) -> app::Result<u32> {
         self.require_owner()?;
-        let left = self.disconnect(&app_key)?;
+        let left = self.disconnect(&app_key, now_ms())?;
         emit(Ev::SettingsChanged)?;
         Ok(left)
+    }
+
+    /// The kinds of app you turned off, by app key: they connect only once you do it yourself.
+    #[app::view]
+    pub fn apps_turned_off(&self) -> app::Result<Vec<String>> {
+        self.require_owner()?;
+        Ok(self.apps_off.entries()?.map(|(key, _)| key).collect())
     }
 
     /// The app instances connected to this feed.

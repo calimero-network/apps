@@ -76,7 +76,7 @@ struct SignInView: View {
             Spacer()
             VStack(spacing: 18) {
                 BrandMark(size: 76)
-                Text("Calimero Sheets").font(Theme.heading(28)).foregroundStyle(Theme.ink)
+                Text("Hyperfeed Sheets").font(Theme.heading(28)).foregroundStyle(Theme.ink)
                 Text("Collaborative spreadsheets for your team. Open your team\u{2019}s sheets, read the numbers and charts, and update a value on the go.")
                     .font(.brand(16)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
             }

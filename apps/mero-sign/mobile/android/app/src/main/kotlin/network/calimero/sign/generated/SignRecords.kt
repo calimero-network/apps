@@ -1,4 +1,4 @@
-// The contract, as Calimero Sign's component ABI (`logic/res/abi.json`) declares it: methods,
+// The contract, as Hyperfeed Sign's component ABI (`logic/res/abi.json`) declares it: methods,
 // arguments and answer fields in camelCase, every u64 a decimal string in arguments (answers may
 // carry either), accounts as account-id strings, blob ids as 64 lowercase hex digits, timestamps in
 // milliseconds, and a refusal as `422 APP_ERROR {code, fields}` (`NotFound`, `Forbidden`, `Invalid`,

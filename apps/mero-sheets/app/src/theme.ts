@@ -8,9 +8,6 @@ import { useCallback, useSyncExternalStore } from 'react';
  * that flip automatically when the `data-theme` attribute changes. Every app
  * surface imports `C` from here.
  *
- * NOTE: the landing page keeps its own hard-coded light palette and is NOT
- * themed (by product decision) — it never reads these vars.
- *
  * `onAccent` is the text/icon colour that sits ON the accent fill (buttons,
  * avatars): the glass on-ink, which flips with the theme like the fill does.
  */
@@ -43,7 +40,7 @@ export const LEGACY_THEME_KEY = 'app:theme';
 
 /** The browser chrome colour (PWA title bar, mobile address bar) per theme:
  *  the glass ground. */
-const THEME_COLOR: Record<ThemeMode, string> = { light: '#f6f6f2', dark: '#131215' };
+const THEME_COLOR: Record<ThemeMode, string> = { light: '#f6f7fb', dark: '#0b0e18' };
 
 /** Light first: only a saved "dark" opens dark (the fleet's glass look opens
  *  light for everyone; the toggle and a saved choice still win). A choice made

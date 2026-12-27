@@ -67,8 +67,8 @@ public final class MemoryPrivateContextCache: PrivateContextCache, @unchecked Se
 ///
 /// Exactly the web's `ensurePrivateLibrary` (`app/src/lib/agreements.ts`): an
 /// app instance named ``SignConstants/libraryName`` that the account owns
-/// outside any organization, `setup(isPrivate: true, contextName: "default")`
-/// once. A candidate is confirmed with the contract's `isDefaultPrivateContext`;
+/// in one of its organizations and only the account reaches,
+/// `setup(isPrivate: true, contextName: "default")` once. A candidate is confirmed with the contract's `isDefaultPrivateContext`;
 /// one whose setup never ran is set up now. So a phone and a browser on the
 /// same account share one library.
 public actor PrivateStore {
@@ -88,10 +88,10 @@ public actor PrivateStore {
         SignClient.make(contract: backend.contract, contextId: contextId)
     }
 
-    /// The account's library instances: named the library, owned by the account, in no organization.
+    /// The account's library instances: named the library, owned by the account, in whichever organization.
     private func candidates() async throws -> [String] {
         try await admin.instances()
-            .filter { $0.name == SignConstants.libraryName && $0.org == nil && SignIds.same($0.owner, backend.account) }
+            .filter { $0.name == SignConstants.libraryName && SignIds.same($0.owner, backend.account) }
             .map(\.appId)
     }
 
@@ -129,11 +129,21 @@ public actor PrivateStore {
         if let existing {
             appId = existing
         } else {
-            appId = try await admin.createInstance(name: SignConstants.libraryName, org: nil)
+            appId = try await admin.createPrivateInstance(name: SignConstants.libraryName, org: libraryOrg())
         }
         try await client(appId).setup(isPrivate: true, contextName: SignConstants.privateContextName)
         remember(appId)
         return appId
+    }
+
+    /// Where a new library goes: every instance is in an organization, and the
+    /// node asks which one of an account in several. The first that holds an
+    /// agreement, else the account's first; nil in none.
+    private func libraryOrg() async throws -> String? {
+        let inUse = Set(try await admin.instances().compactMap(\.org))
+        let orgs = try await backend.listOrganizations()
+            .sorted { ($0.name ?? "").localizedCaseInsensitiveCompare($1.name ?? "") == .orderedAscending }
+        return (orgs.first { inUse.contains($0.id) } ?? orgs.first)?.id
     }
 
     private func isPrivate(_ contextId: String) async -> Bool {

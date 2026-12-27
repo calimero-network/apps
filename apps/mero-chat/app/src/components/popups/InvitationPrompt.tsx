@@ -19,7 +19,7 @@ import { log } from "../../utils/logger";
 
 const LABELS = {
   title: "You're invited to a workspace",
-  body: "Join it to see its channels and message its members in Calimero Chat.",
+  body: "Join it to see its channels and message its members in Hyperfeed Chat.",
   join: "Join workspace",
 };
 
@@ -91,7 +91,7 @@ export default function InvitationPrompt({ enabled }: Props) {
       onClose={dismiss}
       token={invite.token}
       org={invite.org ?? undefined}
-      appName="Calimero Chat"
+      appName="Hyperfeed Chat"
       labels={LABELS}
       onError={(e) => {
         if (isSpentInvite(e)) dropInvite();

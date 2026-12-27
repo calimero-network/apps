@@ -6,7 +6,7 @@ import { useSignedIn } from '../sessionContext';
 import { describeError } from '../utils/errors';
 import { Button, Panel, Row } from './ui';
 
-/** The Calimero Forms workspaces that add deals to this pipeline, and how to stop one. Nothing when there is none. */
+/** The Hyperfeed Forms workspaces that add deals to this pipeline, and how to stop one. Nothing when there is none. */
 export default function ConnectedForms({
   pipeline,
   data,
@@ -33,7 +33,7 @@ export default function ConnectedForms({
   if (all.length === 0) return null;
   return (
     <Panel data-testid="connected-forms">
-      <h3>Calimero Forms</h3>
+      <h3>Hyperfeed Forms</h3>
       <p className="help">Responses to these workspaces&apos; forms become contacts and deals in this pipeline.</p>
       {all.map((f) => (
         <Row key={f.app} data-testid="connected-form">

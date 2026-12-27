@@ -1,25 +1,19 @@
 import { type ReactNode } from 'react';
-import { Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 
 import { useCalimero } from './calimero';
 import FeedLink from './components/FeedLink';
 import InvitationPrompt from './components/InvitationPrompt';
 import { useAutoLock, useAutoLockMinutes } from './hooks/useDeviceLock';
-import LandingPage from './pages/landing/LandingPage';
+import FrontDoor from './pages/FrontDoor';
 import TeamsPage from './pages/teams/TeamsPage';
 import TeamPage from './pages/team/TeamPage';
 import SecurityPage from './pages/security/SecurityPage';
 import SharePage from './pages/share/SharePage';
 import VaultPage from './pages/vault/VaultPage';
 
-/**
- * Every path the shared landing page serves.
- *
- * ⚠️ `/landing` IS ONE OF THEM, and its absence was a real bug. The word is the
- * obvious guess for a marketing page — the user typed it — and it used to match
- * no route at all.
- */
-const LANDING_PATHS = ['/', '/landing', '/docs', '/preview'];
+/** Where someone signed out was going when the guard sent them to the front door. */
+type FromState = { from?: string } | null;
 
 /** The mark the way into the app carries: resume where you were. */
 const RESUME = { resume: true } as const;
@@ -29,7 +23,7 @@ const RESUME = { resume: true } as const;
  *
  * ⚠️ THIS IS THE STEP THAT CARRIES YOU INTO THE APP: a passkey sign-in on the
  * landing page flips `isAuthenticated`, and without this the router would
- * render the landing page again.
+ * render the front door again.
  *
  * `replace`, always: a redirect that pushes leaves the guarded path in history,
  * so Back returns to it and is immediately redirected forward again — a trap
@@ -42,8 +36,9 @@ const RESUME = { resume: true } as const;
  */
 function RedirectIfAuthed({ children }: { children: ReactNode }) {
   const { isAuthenticated, isLoading } = useCalimero();
+  const from = (useLocation().state as FromState)?.from;
   if (isLoading) return null; // the auth probe is still in flight
-  if (isAuthenticated) return <Navigate to="/teams" replace state={RESUME} />;
+  if (isAuthenticated) return from ? <Navigate to={from} replace /> : <Navigate to="/teams" replace state={RESUME} />;
   return <>{children}</>;
 }
 
@@ -58,12 +53,12 @@ function RedirectIfAuthed({ children }: { children: ReactNode }) {
  * "Signed in", Log out — around no data, for nobody.
  *
  * "Signed in" is the Calimero session's `isAuthenticated`, the same answer the
- * landing redirect and the catch-all use; there is no second flag to drift.
+ * front-door redirect and the catch-all use; there is no second flag to drift.
  *
  * ⚠️ `isLoading` FIRST. On a cold load the session starts connecting, then
  * restores the stored session. Redirecting before
  * that settles would throw a signed-in visitor opening `/vault/<id>` (or
- * reloading it) onto the landing page — and from there, signed in, to
+ * reloading it) onto the front door — and from there, signed in, to
  * `/teams`, losing the deep link. So: nothing until it is known.
  *
  * `replace`, for the reason `RedirectIfAuthed` gives: a pushed redirect leaves
@@ -71,8 +66,9 @@ function RedirectIfAuthed({ children }: { children: ReactNode }) {
  */
 function RequireAuth({ children }: { children: ReactNode }) {
   const { isAuthenticated, isLoading } = useCalimero();
+  const { pathname, search } = useLocation();
   if (isLoading) return null; // restoring a stored session; don't bounce it
-  if (!isAuthenticated) return <Navigate to="/" replace />;
+  if (!isAuthenticated) return <Navigate to="/" replace state={{ from: pathname + search } satisfies FromState} />;
   return <>{children}</>;
 }
 
@@ -104,7 +100,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
  * So the catch-all is TERMINAL by construction: it renders no UI of its own and
  * navigates exactly once, with `replace`, to a path that has a real route and
  * whose own guard cannot send it back here: `/teams` for a signed-in visitor
- * (its guard lets them through), `/` for a signed-out one (the landing page).
+ * (its guard lets them through), `/` for a signed-out one (the front door).
  * Neither can return to a `*` match, and `/` ↔ `/teams` only redirect on
  * OPPOSITE answers to the same question, so there is no cycle to enter.
  */
@@ -141,25 +137,7 @@ export default function App() {
       <InvitationPrompt>
         <FeedLink>
           <Routes>
-            {/* The landing page is four URLs so they can be shared and opened cold.
-              Only `/` and `/landing` bounce a signed-in visitor into the app —
-              `/docs` and `/preview` are reference pages, and somebody signed in
-              is exactly who wants to read them. */}
-            {LANDING_PATHS.map((path) => (
-              <Route
-                key={path}
-                path={path}
-                element={
-                  path === '/' || path === '/landing' ? (
-                    <RedirectIfAuthed>
-                      <LandingPage />
-                    </RedirectIfAuthed>
-                  ) : (
-                    <LandingPage />
-                  )
-                }
-              />
-            ))}
+            <Route path="/" element={<RedirectIfAuthed><FrontDoor /></RedirectIfAuthed>} />
 
             {/* The /login PAGE is gone — its whole content was a button the visitor
               had already pressed to get there. The path stays as a redirect so a

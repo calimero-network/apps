@@ -1,7 +1,7 @@
 // MeroSign Theme Configuration
 export const lightTheme = {
   colors: {
-    primary: '#2B6BE4',
+    primary: '#3e63f5',
     background: '#FFFFFF', // Light background
     surface: '#F8F9FA', // Light surface
     text: '#0E1011', // Dark text
@@ -13,7 +13,7 @@ export const lightTheme = {
   },
   gradients: {
     primary: '#F8F9FA',
-    accent: '#2B6BE4',
+    accent: '#3e63f5',
     surface: '#FFFFFF',
   },
   shadows: {
@@ -26,7 +26,7 @@ export const lightTheme = {
 
 export const darkTheme = {
   colors: {
-    primary: '#2B6BE4',
+    primary: '#3e63f5',
     background: '#0E1011', // Dark background
     surface: '#1A1D1F', // Dark surface
     text: '#E8E4E1', // Light text
@@ -38,7 +38,7 @@ export const darkTheme = {
   },
   gradients: {
     primary: '#0E1011',
-    accent: '#2B6BE4',
+    accent: '#3e63f5',
     surface: '#1A1D1F',
   },
   shadows: {

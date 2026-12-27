@@ -23,6 +23,7 @@ import type { CalimeroClient, ReportedApp } from "@calimero-network/mero-js";
 
 import type { KeyValueStorage } from "./client";
 import type { ClientRoutes } from "./routes";
+import { onHyperfeed } from "./hyperfeedHost";
 import { pageOffer, sessionStore, type AppSource } from "./target";
 
 /** The tab's note of a release it moved to, read on the page it lands on. */
@@ -39,7 +40,7 @@ const RELEASE_SEGMENT = /^\d+\.\d+\.\d+[0-9A-Za-z.+-]*$/;
 
 /**
  * The release whose frontend this page is: the first path segment of a page
- * a node serves from its app host (`/{version}/…`). `null` anywhere else
+ * a node serves from its app host or Hyperfeed's own address (`/{version}/…`). `null` anywhere else
  * (development, a static host), where no instance is ever moved.
  */
 export function servedRelease(href: string): string | null {
@@ -50,7 +51,7 @@ export function servedRelease(href: string): string | null {
     return null;
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-  if (!APP_HOST.test(url.hostname)) return null;
+  if (!APP_HOST.test(url.hostname) && !onHyperfeed(url)) return null;
   const segment = url.pathname.split("/")[1] ?? "";
   let version: string;
   try {
