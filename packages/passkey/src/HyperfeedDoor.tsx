@@ -4,38 +4,58 @@
  * page on the same cluster, which signs them in and sends them back here at
  * the passkey prompt ({@link withSignIn}).
  *
- * The small page is for where the tab stays: opened to sign in here, or
- * served from an address with no Hyperfeed beside it (a bare local node).
+ * The small page is for where the tab stays: opened to sign in here, on a
+ * cluster with no Hyperfeed, back from one that did not sign them in, or after
+ * a sign-out the node did not confirm.
  */
 import { useEffect, useId, useRef, useState } from "react";
-import { appOrigins, devOrigins, FEED_PACKAGE, sessionStore, type Target } from "@calimero-apps/connect";
+import { appOrigins, devOrigins, FEED_PACKAGE, type Target } from "@calimero-apps/connect";
 
 import { signInAsked } from "./askSignIn";
 import { pendingNativeSignIn } from "./native";
 import type { AccountPageClient } from "./accountPage";
-import { askToBeOpened } from "./openApps";
+import { SIGN_OUT_FAILED, signOutAgain, takeSignedOut } from "./leaving";
+import { askNode, askToBeOpened } from "./openApps";
 import type { Session } from "./session";
 
-const LEFT = "calimero-passkey:signed-out";
 /** The release a cluster serves a page under: the way back opens whichever is newest. */
 const RELEASE = /^\/\d+\.\d+\.\d+[^/]*(?=\/)/;
 
 type Env = { VITE_CALIMERO_APP_ORIGINS?: unknown } | undefined;
 const dev = (env: object | undefined) => devOrigins((env as Env)?.VITE_CALIMERO_APP_ORIGINS);
 
-/** Someone signed out here on purpose: Hyperfeed opens as itself, and does not send them back to sign in. */
-export function noteSignedOut(): void {
+/** Hyperfeed was asked from here a moment ago and did not send them back signed in: one too old to, say. */
+const SENT = "calimero-passkey:sent-to-hyperfeed";
+/** As long as Hyperfeed keeps what it was asked to open. */
+const SENT_LASTS_MS = 10 * 60_000;
+
+function sentBefore(): boolean {
   try {
-    sessionStore()?.setItem(LEFT, "1");
+    return Date.now() - Number(localStorage.getItem(SENT) ?? 0) < SENT_LASTS_MS;
   } catch {
-    // No storage: they are sent back to the prompt, and can close it.
+    return false;
   }
 }
 
-function takeSignedOut(): boolean {
-  const left = sessionStore()?.getItem(LEFT) === "1";
-  sessionStore()?.removeItem(LEFT);
-  return left;
+function noteSent(now: number | null): void {
+  try {
+    if (now === null) localStorage.removeItem(SENT);
+    else localStorage.setItem(SENT, String(now));
+  } catch {
+    // No storage: they are sent there each time.
+  }
+}
+
+/**
+ * Whether the cluster has Hyperfeed, on `origin`. Someone signed out may not
+ * read what is installed, but the node takes a sign-in request only for a
+ * package it has, on a page it serves that package on. Nothing opens it: it
+ * lapses.
+ */
+async function servesHyperfeed(client: AccountPageClient | null, target: Target, origin: string): Promise<boolean> {
+  // A development page finds Hyperfeed by the address it was given.
+  if (target.kind !== "cloud") return true;
+  return (await askNode(client, { package: FEED_PACKAGE, returnTo: `${origin}/`, mode: "signIn" })) !== null;
 }
 
 /** Hyperfeed's page beside this one, asked to open `pkg` at `at` once signed in; `null` where this page has none beside it. */
@@ -101,21 +121,50 @@ export function HyperfeedDoor({
   const [stay, setStay] = useState(() => signingIn || signInAsked() || pendingNativeSignIn() !== null);
   if (signingIn && !stay) setStay(true);
   const back = at ?? `${window.location.pathname}${window.location.search}`;
+  // `null` until the cluster was asked; `false` hides the way there.
+  const [served, setServed] = useState<boolean | null>(null);
+  const [leftOpen, setLeftOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
   const url = (own = false, request?: string | null) => target && hyperfeedDoor(target, pkg, own ? null : back, env, undefined, request);
   const going = !stay && status === "signed-out" && Boolean(url());
   const gone = useRef(false);
   useEffect(() => {
+    if (status === "signed-in") noteSent(null);
+  }, [status]);
+  useEffect(() => {
     if (!going || gone.current) return;
     gone.current = true;
-    void open(takeSignedOut());
+    void arrive();
   });
-  /** To Hyperfeed: with a request of this app's own to be opened, unless they signed out here. */
+
+  async function arrive(): Promise<void> {
+    const left = takeSignedOut();
+    if (left && !(await left.ended)) {
+      setLeftOpen(true);
+      return setStay(true);
+    }
+    if (!left && sentBefore()) return setStay(true);
+    await open(left !== null);
+  }
+  /** To Hyperfeed, where the cluster has it: with a request of this app's own to be opened, unless they signed out here. */
   async function open(own: boolean): Promise<void> {
+    if (!(await servesHyperfeed(client, target!, new URL(url(true)!).origin))) {
+      setServed(false);
+      return setStay(true);
+    }
     const request = own || !client || target?.kind !== "cloud" ? null : await askToBeOpened(client, pkg, pageAt(back));
+    if (!own) noteSent(Date.now());
     go(url(own, request)!);
   }
+  async function retry(): Promise<void> {
+    setBusy(true);
+    const ended = await signOutAgain();
+    takeSignedOut();
+    setBusy(false);
+    if (ended) setLeftOpen(false);
+  }
   if (going || status === "connecting" || status === "signed-in") return null;
-  const door = url();
+  const door = served !== false && url();
   return (
     <main className="cp-consent cp-consent--page" data-testid="hyperfeed-door" aria-labelledby={titleId}>
       <div className="cp-consent__card">
@@ -125,6 +174,14 @@ export function HyperfeedDoor({
         <p className="cp-consent__text">
           {door ? `${name} is part of Hyperfeed. Sign in there, and it opens from there.` : `Sign in with your passkey to open ${name}.`}
         </p>
+        {leftOpen && (
+          <p className="cp-consent__text" role="alert">
+            {SIGN_OUT_FAILED}{" "}
+            <button type="button" className="cp-consent__secondary" disabled={busy} onClick={() => void retry()}>
+              {busy ? "Signing out…" : "Sign out again"}
+            </button>
+          </p>
+        )}
         <div className="cp-consent__actions">
           <button type="button" className={door ? "cp-consent__secondary" : "cp-consent__primary"} onClick={onSignIn}>
             Sign in

@@ -355,6 +355,36 @@ describe("SessionStore", () => {
     expect(b.session?.refreshToken).toBe("swap-1");
   });
 
+  it("does not store again the session a refresh under way at the sign-out brings", async () => {
+    const storage = new MemoryStorage();
+    const store = new SessionStore("kv-store", LOCAL, storage);
+    let answer!: () => void;
+    const client = {
+      session: SESSION as typeof SESSION | undefined,
+      transport: {
+        useSession: (s: typeof SESSION) => void (client.session = s),
+        refresh: () =>
+          new Promise<typeof SESSION>((done) => {
+            answer = () => {
+              const next = { ...SESSION, refreshToken: "late" };
+              client.transport.useSession(next);
+              done(next);
+            };
+          }),
+      },
+    };
+    store.keep(client);
+    store.save(SESSION);
+    const swap = client.transport.refresh();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    store.clear();
+    answer();
+    await swap;
+    expect(store.load()).toBeNull();
+    client.transport.useSession(SESSION);
+    expect(store.load()).toEqual(SESSION);
+  });
+
   it("restores a stored session onto the client", () => {
     const storage = new MemoryStorage();
     const store = new SessionStore("kv-store", LOCAL, storage);

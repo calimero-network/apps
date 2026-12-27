@@ -40,8 +40,20 @@ describe("Settings → Connected apps", () => {
     const a = apps({ off: ["chat"] });
     render(<ConnectedAppsSection apps={a} />);
     const chat = within(screen.getByTestId("connected-chat"));
-    expect(chat.getByText("Turned off. Nothing in Chat reaches this feed.")).toBeTruthy();
+    expect(chat.getByText("Turned off for this feed. Nothing in Chat reaches it.")).toBeTruthy();
     fireEvent.click(chat.getByRole("button", { name: "Turn on" }));
+    expect(a.connect).toHaveBeenCalledWith("chat");
+    expect(a.openApp).not.toHaveBeenCalled();
+  });
+
+  it("asks before it connects an app to a feed others read", () => {
+    const a = apps({ open: true });
+    render(<ConnectedAppsSection apps={a} />);
+    const chat = within(screen.getByTestId("connected-chat"));
+    fireEvent.click(chat.getByRole("button", { name: "Connect" }));
+    expect(chat.getByText(/will read what Chat sends to it, private messages too/)).toBeTruthy();
+    expect(a.connect).not.toHaveBeenCalled();
+    fireEvent.click(chat.getByRole("button", { name: "Connect Chat" }));
     expect(a.connect).toHaveBeenCalledWith("chat");
     expect(a.openApp).not.toHaveBeenCalled();
   });

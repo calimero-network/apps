@@ -93,7 +93,29 @@ impl Hyperfeed {
         if self.apps_off.get(&app_key)?.is_some() {
             return Ok(None);
         }
+        if self.connect_codes.get(&app_key)?.is_none() && self.sent_before(&app_key)? {
+            self.turn_off(app_key, now)?;
+            return Ok(None);
+        }
         self.code_for(app_key, now).map(Some)
+    }
+
+    /// Whether an instance of this kind once sent here. With no code left you disconnected it
+    /// before the feed kept [`Hyperfeed::apps_off`]: that counts as turned off.
+    fn sent_before(&self, app_key: &str) -> app::Result<bool> {
+        for entry in self.notifications.iter() {
+            let (id, n) = entry?;
+            // Only `post_from_app` keys a row by the app it came from.
+            if n.app == app_key
+                && !n.source_context.is_empty()
+                && id
+                    .strip_prefix(n.source_context.as_str())
+                    .is_some_and(|rest| rest.starts_with(':'))
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// `app_key` stays off until you connect it yourself: no page connects it by

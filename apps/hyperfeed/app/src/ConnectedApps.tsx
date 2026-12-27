@@ -16,6 +16,7 @@ import { addApps, addedApps } from "./addApps";
 import { appLook } from "./apps";
 import { CONNECTABLE } from "./connected";
 import { createFeed } from "./feeds";
+import { openToOthers } from "./feedOffer";
 import { HyperfeedClient, type ConnectionView } from "./generated/client";
 import { feedSource, openFeed, signedIn } from "./newFeed";
 import { useSessionApi } from "./session";
@@ -34,11 +35,12 @@ export interface ConnectedApps {
   off: readonly string[];
   /**
    * Opens one of Hyperfeed's apps, which connects itself to this feed unless you
-   * turned it off; `false` for an app that is not here. Called from a click: a
-   * browser opens windows only then.
+   * turned it off; `false` for an app that is not here, and in a feed others
+   * read, where an app connects only once you say so ({@link connect}). Called
+   * from a click: a browser opens windows only then.
    */
   openApp: (app: string) => boolean;
-  /** Connects an app you turned off, by opening it. */
+  /** Connects an app you turned off, or one to a feed others read, by opening it. */
   connect: (app: string) => void;
   /** The app being connected. */
   connecting: string | null;
@@ -80,7 +82,8 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
     let on = true;
     void (async () => {
       if (!feed) return;
-      const [all, turnedOff] = await Promise.all([feed.connections(), feed.appsTurnedOff()]);
+      // A feed on an older release has no list of them, and connects nothing by itself.
+      const [all, turnedOff] = await Promise.all([feed.connections(), feed.appsTurnedOff().catch(() => [])]);
       if (!on) return;
       setConnections(all);
       setOff(turnedOff);
@@ -101,7 +104,7 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
       const meta = (app.metadata ?? null) as { name?: unknown } | null;
       const name = (typeof meta?.name === "string" && meta.name) || app.name || "";
       const orgName = org ? await client.orgs.get({ org }).then((o) => o.name, () => "") : "";
-      const open = app.grants.some((g) => g.kind === "org");
+      const open = openToOthers(app);
       if (on) {
         setPlace({ org, orgName, name, open });
         setAdded(addedApps(org));
@@ -166,9 +169,10 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
   const openApp = useCallback(
     (key: string) => {
       const app = connectKey(key);
+      if (place?.open) return false;
       return openWith(app, (f) => f.autoConnectCode({ appKey: app }));
     },
-    [openWith],
+    [openWith, place],
   );
 
   const disconnect = useCallback(
@@ -179,7 +183,7 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
         // A hundred at a time, the most one call may tell.
         while ((await feed.disconnectApp({ appKey: app })) > 0);
         setConnections(await feed.connections());
-        setOff(await feed.appsTurnedOff());
+        setOff(await feed.appsTurnedOff().catch(() => []));
       } catch (e) {
         setError(describeError(e));
       }
@@ -284,6 +288,7 @@ function AddApps({ apps }: { apps: ConnectedApps }) {
 /** Settings → Connected apps: which apps send this feed what needs you. */
 export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [sharing, setSharing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
     <div className="controls">
@@ -292,7 +297,10 @@ export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
       <section className="panel wide" aria-labelledby="h-connected">
         <h2 id="h-connected">Connected apps</h2>
         <p className="muted">
-          An app connects by itself the first time you open it from Hyperfeed. From then on what needs you in it also comes
+          {apps.open
+            ? "Others can read this feed, so an app connects to it only when you say so."
+            : "An app connects by itself the first time you open it from Hyperfeed."}{" "}
+          From then on what needs you in it also comes
           here, with its page closed too, and you answer it from the feed. The first time you answer in a channel or board, you
           allow it with your passkey.
         </p>
@@ -325,8 +333,10 @@ export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
                         ? `Connecting in the ${name} tab that just opened…`
                         : !apps.pages[pkg]
                           ? "Not on this cluster"
-                          : isOff
-                            ? `Turned off. Nothing in ${name} reaches this feed.`
+                          : sharing === app
+                            ? `Everyone who can open this feed will read what ${name} sends to it, private messages too.`
+                            : isOff
+                            ? `Turned off for this feed. Nothing in ${name} reaches it.`
                             : sends}
                   </span>
                 </div>
@@ -350,6 +360,22 @@ export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
                       Cancel
                     </button>
                   </div>
+                ) : sharing === app ? (
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="primary small"
+                      onClick={() => {
+                        setSharing(null);
+                        apps.connect(app);
+                      }}
+                    >
+                      Connect {name}
+                    </button>
+                    <button type="button" className="ghost small" onClick={() => setSharing(null)}>
+                      Cancel
+                    </button>
+                  </div>
                 ) : (
                   <div className="row">
                     {mine.length > 0 && (
@@ -363,9 +389,9 @@ export function ConnectedAppsSection({ apps }: { apps: ConnectedApps }) {
                         className={isOff ? "ghost small" : "primary small"}
                         disabled={!apps.pages[pkg] || apps.connections === null}
                         title={`Opens ${name} in a new tab`}
-                        onClick={() => (isOff ? apps.connect(app) : apps.openApp(app))}
+                        onClick={() => (apps.open ? setSharing(app) : isOff ? apps.connect(app) : apps.openApp(app))}
                       >
-                        {isOff ? "Turn on" : "Open"}
+                        {isOff ? "Turn on" : apps.open ? "Connect" : "Open"}
                       </button>
                     )}
                   </div>

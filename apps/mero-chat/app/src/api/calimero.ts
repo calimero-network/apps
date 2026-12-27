@@ -48,7 +48,7 @@ import {
   signInHere,
   signUpFlowHere,
   resumeSignUpHere,
-  noteSignedOut,
+  leave,
   signsUpOnNode,
   signUpHere,
   type CeremonyFailure,
@@ -443,13 +443,8 @@ export function cancelSignUp(): void {
 }
 
 export async function signOut(): Promise<void> {
-  noteSignedOut();
-  try {
-    await client?.signOut();
-  } catch {
-    // Already expired or unreachable: forgetting it here is what matters.
-  }
-  sessions?.clear();
+  // A sign-out the node did not confirm is said on the page this leads to.
+  if (client) await leave(client, () => sessions?.clear()).ended;
   setContextId("");
   set({ status: client ? "signed-out" : "connecting", accountId: null, failure: null });
 }

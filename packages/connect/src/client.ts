@@ -153,32 +153,60 @@ export class SessionStore {
     if (!transport || typeof transport.refresh !== "function") return;
     const use = transport.useSession.bind(transport);
     const refresh = transport.refresh.bind(transport);
+    let swapping = false;
     transport.useSession = (session) => {
       use(session);
+      // Signed out meanwhile, here or in another tab: the swapped session is not kept.
+      if (swapping && this.stored() === null) return;
       this.save(session);
     };
     const swap = async (): Promise<CalimeroSession> => {
-      const held = client.session;
-      const kept = this.load();
-      if (held && kept && kept.accountId === held.accountId) {
-        const lasts = kept.expiresAt - Date.now() / 1000 > LEFT_SECS;
-        if (kept.refreshToken !== held.refreshToken || (lasts && kept.expiresAt > held.expiresAt)) {
-          use(kept);
-          if (lasts) return kept;
-        }
+      const taken = this.adopt(client, use);
+      if (taken) return taken;
+      swapping = true;
+      try {
+        return await refresh();
+      } finally {
+        swapping = false;
       }
-      return refresh();
     };
     let pending: Promise<CalimeroSession> | undefined;
     transport.refresh = () => {
       if (pending) return pending;
-      const locks = globalThis.navigator?.locks;
-      const mine: Promise<CalimeroSession> = locks ? locks.request(this.key, swap) : swap();
+      const mine = this.inTurn(swap);
       pending = mine;
       const done = () => void (pending = undefined);
       mine.then(done, done);
       return mine;
     };
+  }
+
+  private stored(): string | null {
+    try {
+      return this.storage?.getItem(this.key) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Runs `swap` while no other tab of this app swaps the session's token. */
+  inTurn<T>(swap: () => Promise<T>): Promise<T> {
+    const locks = globalThis.navigator?.locks;
+    return locks ? (locks.request(this.key, swap) as Promise<T>) : swap();
+  }
+
+  /** Gives `client` the session another tab swapped its token for; answers it while it still lasts. */
+  adopt(
+    client: Pick<CalimeroClient, "session"> & Partial<Pick<CalimeroClient, "useSession">>,
+    use: (session: CalimeroSession) => void = (s) => client.useSession?.(s),
+  ): CalimeroSession | null {
+    const held = client.session;
+    const kept = this.load();
+    if (!held || !kept || kept.accountId !== held.accountId) return null;
+    const lasts = kept.expiresAt - Date.now() / 1000 > LEFT_SECS;
+    if (kept.refreshToken === held.refreshToken && !(lasts && kept.expiresAt > held.expiresAt)) return null;
+    use(kept);
+    return lasts ? kept : null;
   }
 
   /** Puts a stored session on `client`; `true` when there was one. */

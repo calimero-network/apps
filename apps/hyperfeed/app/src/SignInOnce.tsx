@@ -6,7 +6,8 @@ import { asksEachApp, setAsksEachApp } from "./openable";
 
 /** Whether signing in to Hyperfeed signs this browser in to its other apps too. */
 export function SignInOnce() {
-  const session = useContext(SessionContext)?.session;
+  const api = useContext(SessionContext);
+  const session = api?.session;
   const [once, setOnce] = useState(() => !asksEachApp());
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -19,7 +20,7 @@ export function SignInOnce() {
     setError(null);
     setNote(null);
     try {
-      if (!on) await stopOpening(client);
+      if (!on) await stopOpening(client, api?.store);
       setAsksEachApp(!on);
       setOnce(on);
       setNote(
@@ -42,7 +43,7 @@ export function SignInOnce() {
       </label>
       <p className="muted">
         Pass always asks for your passkey, and so does every change that needs it, such as a new organization or an invite. Signing
-        out of one app signs this browser out of all of them.
+        out of Hyperfeed, or of an app it opened, signs this browser out of all of those. Pass stays open until you sign out of it.
       </p>
       {note && <p role="status">{note}</p>}
       {error && (

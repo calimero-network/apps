@@ -8,7 +8,7 @@
  * ({@link openAsked}) and sends the tab back with a session only that app can
  * read. Whatever a node or an account cannot do ends in the app's own prompt.
  */
-import type { FeedOffer } from "@calimero-apps/connect";
+import type { FeedOffer, SessionStore } from "@calimero-apps/connect";
 import { CalimeroError, fromB64url, type CalimeroClient, type PasskeyProvider } from "@calimero-network/mero-js";
 
 import { FEED_PARAM, keepAccountPageAsk, type AccountPageClient } from "./accountPage";
@@ -62,6 +62,21 @@ export async function signInOpening(
   return { accountId: session.accountId };
 }
 
+/** A request on the node's account page, which nothing opens here; `null` where the node refuses it, or hangs. */
+export async function askNode(
+  client: AccountPageClient | null,
+  request: Parameters<NonNullable<AccountPageClient["openAccountPage"]>>[0],
+): Promise<{ requestId: string } | null> {
+  try {
+    const asking = client?.openAccountPage?.(request, { navigate: () => {} });
+    // A node that hangs must not keep the person on an empty page.
+    const made = await Promise.race([asking, new Promise<undefined>((late) => setTimeout(late, ASK_TIMEOUT_MS))]);
+    return made ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * From an app opened signed out: a request for Hyperfeed to open it, answered
  * at `returnTo` with a session sealed to this tab. `null` where this node has
@@ -71,11 +86,9 @@ export async function askToBeOpened(client: AccountPageClient, pkg: string, retu
   const { hash } = returnTo;
   const page = new URL(returnTo);
   page.hash = "";
+  const made = await askNode(client, { package: pkg, returnTo: page.href, mode: "signIn" });
+  if (!made) return null;
   try {
-    const asking = client.openAccountPage?.({ package: pkg, returnTo: page.href, mode: "signIn" }, { navigate: () => {} });
-    // A node that hangs must not keep the person on an empty page.
-    const made = await Promise.race([asking, new Promise<undefined>((late) => setTimeout(late, ASK_TIMEOUT_MS))]);
-    if (!made) return null;
     keepAccountPageAsk({
       requestId: made.requestId,
       hash,
@@ -114,15 +127,19 @@ export async function openAsked(client: CalimeroClient, request: string, origin:
 }
 
 /** This session opens no app from now on: the next sign-in may approve them again. */
-export async function stopOpening(client: CalimeroClient): Promise<void> {
-  const { session } = client;
+export async function stopOpening(client: CalimeroClient, sessions: SessionStore | null = null): Promise<void> {
   const holder = client.transport.holder;
-  if (!session || !holder) return;
-  const { refreshToken } = session;
-  const body = {
-    refreshToken,
-    holderProof: await holder.prove(refreshToken),
-    opens: [] as string[],
+  if (!client.session || !holder) return;
+  const swap = async () => {
+    // Another tab may have swapped the token this one holds: a token used twice ends the session.
+    if (sessions) sessions.adopt(client);
+    const { refreshToken } = client.session!;
+    const body = {
+      refreshToken,
+      holderProof: await holder.prove(refreshToken),
+      opens: [] as string[],
+    };
+    client.useSession(await client.auth.refresh(body as Parameters<typeof client.auth.refresh>[0]));
   };
-  client.useSession(await client.auth.refresh(body as Parameters<typeof client.auth.refresh>[0]));
+  await (sessions ? sessions.inTurn(swap) : swap());
 }

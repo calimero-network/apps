@@ -28,7 +28,7 @@ import { watchUpgrades } from "./upgrade";
 import { bindNodeShield } from "./NodeShield";
 import { passkeyAppName, passkeyCluster, passkeyName } from "./passkeyName";
 import { signsUpOnNode } from "./accountPage";
-import { noteSignedOut } from "./HyperfeedDoor";
+import { leave, SIGN_OUT_FAILED } from "./leaving";
 import {
   describeCeremonyFailure,
   knownAccountHere,
@@ -547,21 +547,17 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
   const signOut = useCallback(async () => {
     if (session.status !== "signed-in") return;
     const { client, target } = session;
-    store?.clear();
-    noteSignedOut();
     // The next person on this browser is not asked to join.
     invites?.signedOut();
     setFailure(null);
     setSession({ status: "signed-out", client, target });
-    const logout = client.signOut().catch(() => {
-      // Already expired or unreachable: forgetting it here is what matters.
+    const { done, ended } = leave(client, () => store?.clear());
+    loggingOut.current = done;
+    void done.then(() => {
+      if (loggingOut.current === done) loggingOut.current = null;
     });
-    loggingOut.current = logout;
-    try {
-      await logout;
-    } finally {
-      if (loggingOut.current === logout) loggingOut.current = null;
-    }
+    // Said where the app's own sign-in shows; the door says it too.
+    if (!(await ended)) setFailure({ error: new Error(SIGN_OUT_FAILED), during: "sign-out" });
   }, [session, store, invites]);
 
   // A dismissed prompt is a quiet cancel, except a sign-up's approval: the

@@ -235,3 +235,23 @@ fn an_app_you_turned_off_does_not_connect_by_itself() {
         assert_eq!(auto(&mut t), json!(new));
     }
 }
+
+/// Before the feed kept which apps are off, disconnecting one only withdrew its code: a kind of
+/// app that sent here and has no code left stays disconnected too.
+#[test]
+fn an_app_disconnected_before_the_feed_kept_which_are_off_stays_so() {
+    let mut t = app();
+    // The row such an app left behind, under the key its messages had.
+    let mut left = note("m1");
+    left["input"]["key"] = json!(format!("{CHAT}:m1"));
+    left["input"]["app"] = json!("chat");
+    left["input"]["source_context"] = json!(CHAT);
+    left["input"]["chain"] = json!("");
+    let _ = call(&mut t, "recordNotification", left);
+    let auto = |t: &mut TestApp, app: &str| call(t, "autoConnectCode", json!({ "appKey": app }));
+    assert_eq!(auto(&mut t, "chat"), Value::Null);
+    assert_eq!(view(&mut t, "appsTurnedOff", json!({})), json!(["chat"]));
+    assert!(auto(&mut t, "docs").is_string(), "one that never sent connects");
+    let new = code(&mut t, "chat");
+    assert_eq!(auto(&mut t, "chat"), json!(new));
+}

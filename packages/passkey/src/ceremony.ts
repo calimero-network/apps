@@ -328,7 +328,7 @@ async function nameJoinedOrg(
 /** A failed sign-in or sign-up, kept to be described when shown (the policy may be read after it). */
 export interface CeremonyFailure {
   error: unknown;
-  during: "sign-in" | "sign-up";
+  during: "sign-in" | "sign-up" | "sign-out";
 }
 
 /** A cancelled prompt with no credential chosen: what a browser with no passkey for the cluster answers. */
