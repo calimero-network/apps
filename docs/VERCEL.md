@@ -23,8 +23,8 @@ dashboard has to know is the Root Directory. `scripts/check-vercel-output.sh`
 actually writes, and that the SPA rewrite is present.
 
 **Hyperfeed's site** (`hyperfeed.me`) is the one project that is not an app: Root Directory
-`apps/hyperfeed/landing`, everything else as above. It is the landing page, the
-docs and the demo; the Hyperfeed app itself is served by Calimero Cloud. Set
+`apps/hyperfeed/landing`, everything else as above. It is the landing page, a
+page for each app (`/apps/<name>`), the docs and the demo; the Hyperfeed app itself is served by Calimero Cloud. Set
 `VITE_HYPERFEED_APP_URL` only to send "Open your feed" somewhere other than
 production's address.
 

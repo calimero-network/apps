@@ -12,5 +12,5 @@
     "sourceMap": false,
     "noEmit": true
   },
-  "include": ["src", "vite.config.ts", "../app/src/vite-env.d.ts"]
+  "include": ["src", "vite.config.ts", "pageHeads.ts", "../app/src/vite-env.d.ts"]
 }

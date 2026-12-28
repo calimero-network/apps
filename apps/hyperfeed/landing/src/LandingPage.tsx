@@ -8,7 +8,8 @@ import designPoster from "./media/design-poster.jpg";
 import sheetsClip from "./media/sheets.webm";
 import sheetsPoster from "./media/sheets-poster.jpg";
 import { APP_URL } from "./appUrl";
-import { LandingShell } from "./chrome";
+import { APPS } from "./apps.data";
+import { Icon, LandingShell } from "./chrome";
 import { appLook } from "../../app/src/apps";
 import { BrandMark } from "../../app/src/brand";
 
@@ -31,17 +32,6 @@ export default function LandingPage() {
       <Questions />
       <Closing />
     </LandingShell>
-  );
-}
-
-/** An app's own icon, as the feed shows it. */
-function Icon({ app, children }: { app: string; children?: ReactNode }) {
-  const look = appLook(app);
-  return (
-    <span className="hl-ic" aria-hidden="true">
-      {look.icon ? <img src={look.icon} alt="" /> : null}
-      {children}
-    </span>
   );
 }
 
@@ -711,8 +701,6 @@ function YourAi() {
   );
 }
 
-const APPS = ["chat", "crm", "calendar", "docs", "sheets", "issues", "design", "sign", "forms", "pass"];
-
 /** Clips of the real apps, two people in each (e2e/cross-app/landing-media.record.ts). */
 const CLIPS = [
   { app: "chat", src: chatClip, poster: chatPoster, text: "Settle it in a channel, a thread or a direct message." },
@@ -728,11 +716,11 @@ function Apps() {
         <p className="hl-lead">One account opens your feed and every app. What happens in them reaches your feed.</p>
       </div>
       <div className="hl-apps hl-glass">
-        {APPS.map((app) => (
-          <div key={app} className="hl-app-tile">
-            <Icon app={app} />
-            {appLook(app).name}
-          </div>
+        {APPS.map(({ slug, name }) => (
+          <Link key={slug} to={`/apps/${slug}`} className="hl-app-tile">
+            <Icon app={slug} />
+            {name}
+          </Link>
         ))}
       </div>
       <div className="hl-clips">

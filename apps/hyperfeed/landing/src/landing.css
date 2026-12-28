@@ -1850,3 +1850,101 @@
   font-size: 15px;
   line-height: 1.5;
 }
+
+/* The apps' own pages */
+.hl a.hl-app-tile {
+  color: inherit;
+}
+.hl-app-cards {
+  list-style: none;
+  margin: 48px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+.hl a.hl-app-card {
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 20px;
+  border-radius: 22px;
+  color: var(--ink);
+}
+.hl a.hl-app-card:hover {
+  text-decoration: none;
+  border-color: var(--line-strong);
+}
+.hl-app-card > span:last-child {
+  display: grid;
+  gap: 4px;
+  line-height: 1.45;
+}
+.hl-app-card .hl-ic {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+}
+.hl-app-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 650;
+  font-size: 17px;
+}
+.hl-app-name .hl-ic {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+}
+.hl-shot {
+  padding: 10px;
+  border-radius: 24px;
+}
+.hl-shot img,
+.hl-shot video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 16px;
+  background: var(--sunken);
+}
+.hl-app-features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+}
+.hl-app-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 48px;
+}
+.hl-app-two h2 {
+  margin-bottom: 20px;
+}
+.hl-closing > .hl-ic {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+}
+/* A section that is its own wrap keeps the wrap's sides. */
+.hl-wrap.hl-section {
+  padding-left: clamp(16px, 4vw, 40px);
+  padding-right: clamp(16px, 4vw, 40px);
+}
+.hl-app-two .hl-doc-steps {
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+.hl-app-two .hl-doc-steps li {
+  align-items: center;
+}
+.hl-app-two .hl-ticks li {
+  align-items: flex-start;
+}

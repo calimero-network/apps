@@ -2,9 +2,21 @@ import { type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTheme } from "../../app/src/theme";
 import { APP_URL } from "./appUrl";
+import { appLook } from "../../app/src/apps";
 import { BrandLockup } from "../../app/src/brand";
 
 export const GITHUB = "https://github.com/calimero-network/apps/tree/main/apps/hyperfeed";
+
+/** An app's own icon, as the feed shows it. */
+export function Icon({ app, children }: { app: string; children?: ReactNode }) {
+  const look = appLook(app);
+  return (
+    <span className="hl-ic" aria-hidden="true">
+      {look.icon ? <img src={look.icon} alt="" /> : null}
+      {children}
+    </span>
+  );
+}
 
 /** The connect dialog every "Open your feed" button opens. */
 function ThemeButton() {
@@ -26,7 +38,7 @@ function ThemeButton() {
 }
 
 /** A page of the site: the header, the content and the footer. */
-export function LandingShell({ page, children }: { page: "home" | "docs"; children: ReactNode }) {
+export function LandingShell({ page, children }: { page: "home" | "apps" | "docs"; children: ReactNode }) {
   return (
     <div className="hl">
       <header className="hl-header">
@@ -45,6 +57,9 @@ export function LandingShell({ page, children }: { page: "home" | "docs"; childr
               <a className="hl-link" href={page === "home" ? "#private" : `/#private`}>
                 Privacy
               </a>
+              <Link className="hl-link" to="/apps" aria-current={page === "apps" ? "page" : undefined}>
+                Apps
+              </Link>
               <Link className="hl-link" to="/docs" aria-current={page === "docs" ? "page" : undefined}>
                 Docs
               </Link>
@@ -69,6 +84,7 @@ export function LandingShell({ page, children }: { page: "home" | "docs"; childr
           </span>
           <span className="hl-muted">Open source, Apache-2.0</span>
           <span className="hl-footer-links">
+            <Link to="/apps">Apps</Link>
             <Link to="/docs">Docs</Link>
             <Link to="/demo">Demo</Link>
             <a href={GITHUB} target="_blank" rel="noreferrer">
