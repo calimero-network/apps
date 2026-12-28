@@ -486,7 +486,7 @@ test("docs", async ({ browser }) => {
   }
   await sleep(1500);
   // Without the strip under the document.
-  await still(page, "docs", 768);
+  await still(page, "docs", 744);
 });
 
 test("sign", async ({ browser }) => {
