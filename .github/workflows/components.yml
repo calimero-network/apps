@@ -262,12 +262,21 @@ jobs:
       - name: Pack a dev-signed bundle (never publishable)
         run: |
           wasm=$(ls "$LOGIC"/res/*.wasm)
-          # `frontend-connect` only applies to a served page, so a crate that
-          # declares it packs a placeholder one: its origins are still checked.
+          # `frontend-connect` and `frontend-embed` only apply to a served page, so a
+          # crate that declares either packs a placeholder one: its origins are still
+          # checked, and each page `frontend-embed` marks gets a file to match.
           page=(--no-frontend)
-          if grep -q '^frontend-connect' "$LOGIC/Cargo.toml"; then
+          if grep -qE '^frontend-(connect|embed)' "$LOGIC/Cargo.toml"; then
             mkdir -p "$RUNNER_TEMP/page"
             echo '<!doctype html><title>dev</title>' > "$RUNNER_TEMP/page/index.html"
+            python3 - "$LOGIC/Cargo.toml" "$RUNNER_TEMP/page" <<'PY'
+          import pathlib, sys, tomllib
+          meta = tomllib.loads(pathlib.Path(sys.argv[1]).read_text())["package"]["metadata"]["calimero"]
+          for pattern in meta.get("frontend-embed", []):
+              f = pathlib.Path(sys.argv[2], pattern.replace("*", "index.html"))
+              f.parent.mkdir(parents=True, exist_ok=True)
+              f.write_text("<!doctype html><title>dev</title>")
+          PY
             page=(--frontend "$RUNNER_TEMP/page")
           fi
           meroctl app pack "$LOGIC" "${page[@]}" --wasm "$wasm" --app-version 0.0.0 --out "dist/${{ matrix.app }}-dev.mpk"
