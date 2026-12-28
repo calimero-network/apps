@@ -116,7 +116,7 @@ export const EditorStatusBar: React.FC<EditorStatusBarProps> = ({
 
         <div className="security-badge">
           <Shield className="w-3 h-3" />
-          <span>E2E Encrypted</span>
+          <span>Encrypted</span>
         </div>
       </div>
     </div>
