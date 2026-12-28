@@ -26,11 +26,6 @@ vi.mock('./calimero', async (importOriginal) => ({
   }),
 }));
 
-// The landing page is 1100 lines of marketing template with its own animation
-// and IntersectionObserver; this suite is about ROUTING, so stand it in.
-vi.mock('./pages/landing/LandingPage', () => ({
-  default: () => <div data-testid="landing" />,
-}));
 
 import App from './App';
 import { destinationFor } from './lib/redeemFlow';
@@ -95,7 +90,7 @@ describe('every path the app can be opened at settles', () => {
     // A settled path must be one the app actually serves. An unknown path that
     // stayed unknown is the blank page all over again.
     expect(
-      ['/', '/landing', '/docs', '/preview', '/teams'].includes(settled) ||
+      ['/', '/teams'].includes(settled) ||
         settled.startsWith('/teams/') ||
         settled.startsWith('/vault/'),
     ).toBe(true);
@@ -105,9 +100,9 @@ describe('every path the app can be opened at settles', () => {
     session.isAuthenticated = true;
     const settled = settleAt(path);
     expect(settled).not.toBe('');
-    // Signed in, nothing may settle on the marketing page: that is the loop
+    // Signed in, nothing may settle on the front door: that is the loop
     // where login succeeds and returns you to where login started.
-    expect(['/', '/landing'].includes(settled)).toBe(false);
+    expect(settled === '/').toBe(false);
   });
 
   it('a redirect is TERMINAL — its target is not itself a redirect', () => {
@@ -123,16 +118,6 @@ describe('every path the app can be opened at settles', () => {
   it('an unknown path signed out lands on the front door, not on itself', () => {
     expect(settleAt('/nope')).toBe('/');
     expect(settleAt('/~&~&~&')).toBe('/');
-    expect(screen.queryByTestId('landing')).toBeNull(); // unmounted by settleAt
-  });
-
-  it('/landing is a real route rather than a fall-through', () => {
-    // The specific path the user typed. Signed out it must render the landing
-    // page AT `/landing` — not redirect, which would make the URL a lie — and
-    // signed in it must go into the app.
-    expect(settleAt('/landing')).toBe('/landing');
-    session.isAuthenticated = true;
-    expect(settleAt('/landing')).toBe('/teams');
   });
 
   it('renders nothing at all while the auth probe is in flight', () => {
@@ -157,7 +142,7 @@ describe('every path the app can be opened at settles', () => {
   it.each(['/teams', '/teams/ns-1', '/vault/ctx-1', '/security'])(
     'while the session is restored, %s stays put and renders nothing',
     (path) => {
-      // Bouncing here would throw a signed-in deep link onto the landing page
+      // Bouncing here would throw a signed-in deep link onto the front door
       // before the session finished restoring.
       session.isLoading = true;
       const { container, unmount } = render(
@@ -182,14 +167,12 @@ describe('every path the app can be opened at settles', () => {
     },
   );
 
-  it('/share and the reference pages stay public', () => {
-    for (const path of ['/share', '/docs', '/preview']) {
-      expect(settleAt(path)).toBe(path);
-    }
+  it('/share stays public', () => {
+    expect(settleAt('/share')).toBe('/share');
   });
 
   // Resuming where you were (`lib/lastVisit`) happens only on the way IN: the
-  // landing redirect marks its navigation, and a plain `/teams` — the rail,
+  // front door marks its navigation, and a plain `/teams` — the rail,
   // the brand, a "Vaults" back link — carries no mark and stays the list.
   it('only the way into the app asks the teams screen to resume', () => {
     session.isAuthenticated = true;
@@ -209,7 +192,6 @@ describe('every path the app can be opened at settles', () => {
       return state;
     };
     expect(stateAt('/')).toEqual({ resume: true });
-    expect(stateAt('/landing')).toEqual({ resume: true });
     expect(stateAt('/teams')).toBeNull();
   });
 

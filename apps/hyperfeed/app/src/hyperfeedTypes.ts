@@ -209,7 +209,7 @@ export interface NotificationInput {
 }
 
 /**
- * What you let one agent reach on its computer, beyond your Calimero apps:
+ * What you let one agent reach on its computer, beyond your Hyperfeed apps:
  * these folders, a shell, the web. Yours to set (`set_access`); the agent's
  * runtime enforces it before any tool runs, and an agent with none set keeps
  * its runtime's default.

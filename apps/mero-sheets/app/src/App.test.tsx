@@ -17,7 +17,7 @@ function hold(legacy: string) {
   migrateLegacyInvite();
 }
 
-// The landing page is generated and tested on its own; here it is the door.
+// The front door is generated and tested on its own; here it is the door.
 // The shared dialog is mero-react's to test: here only what the app hands it and does after.
 vi.mock('@calimero-network/mero-react', async (importOriginal) => {
   const { createElement } = await import('react');
@@ -39,7 +39,7 @@ vi.mock('@calimero-network/mero-react', async (importOriginal) => {
             createElement('pre', { 'data-testid': 'create-release' }, JSON.stringify(p.release)),
             createElement(
               'button',
-              { 'data-testid': 'create-done', onClick: () => p.onCreated({ orgId: 'org-new', name: 'Calimero Sheets', selfName: 'Alice' }) },
+              { 'data-testid': 'create-done', onClick: () => p.onCreated({ orgId: 'org-new', name: 'Hyperfeed Sheets', selfName: 'Alice' }) },
               'done',
             ),
           )
@@ -94,13 +94,6 @@ vi.mock('@calimero-network/mero-react', async (importOriginal) => {
   };
 });
 
-vi.mock('./pages/landing/LandingPage', () => ({
-  default: ({ onConnect }: { onConnect?: () => void }) => (
-    <button type="button" onClick={onConnect}>
-      Connect
-    </button>
-  ),
-}));
 
 // The recalc engine is a wasm module; the screens fall back to the node's
 // computed values and plain cell order when it is not there.
@@ -228,10 +221,10 @@ function remember() {
 }
 
 describe('App', () => {
-  it('signs in with a passkey from the landing page and lists the workspace’s spreadsheets', async () => {
+  it('signs in with a passkey from the front door and lists the workspace’s spreadsheets', async () => {
     const client = fakeClient();
     render(<App deps={deps(client)} />);
-    fireEvent.click(await screen.findByText('Connect'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
     fireEvent.click(await screen.findByTestId('signin-passkey'));
     await screen.findByText('Q3 Budget');
     expect(client.signIn).toHaveBeenCalled();
@@ -294,7 +287,7 @@ describe('App', () => {
       const client = fakeClient(OVERWORLD, { foreign: [BLOCKS], sheets: [] });
       render(<App deps={deps(client)} />);
       const name = await screen.findByTestId('field-name');
-      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Calimero Sheets');
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Hyperfeed Sheets');
       expect(screen.queryByTestId('connect-org-ow')).toBeNull();
       fireEvent.change(name, { target: { value: 'Forecast' } });
       await waitFor(() => expect((screen.getByTestId('action-init_project') as HTMLButtonElement).disabled).toBe(false));
@@ -336,7 +329,7 @@ describe('App', () => {
     hold(JSON.stringify({ token: 'tok-1', sheet: 'sheet-1' }));
     const client = fakeClient();
     render(<App deps={deps(client)} />);
-    expect((await screen.findByTestId('accept-token')).textContent).toMatch(/^tok-1 Calimero Sheets undefined$/);
+    expect((await screen.findByTestId('accept-token')).textContent).toMatch(/^tok-1 Hyperfeed Sheets undefined$/);
     fireEvent.click(screen.getByTestId('accept-join'));
     await waitFor(() => expect(client.view).toHaveBeenCalledWith('sheet-1', 'listSheets', {}));
     expect(invites.token()).toBeNull();
@@ -395,14 +388,14 @@ describe('App', () => {
     expect(client.setMemberMetadata).not.toHaveBeenCalled();
   });
 
-  it('signed out with a pending invite, shows the invitation page instead of the landing page', async () => {
+  it('signed out with a pending invite, shows the invitation page instead of the front door', async () => {
     hold(JSON.stringify({ token: 'tok-1', sheet: null }));
     render(<App deps={deps(fakeClient())} />);
     const page = await screen.findByTestId('invitation-page');
     expect(page.textContent).toContain("You're invited");
     expect(page.textContent).toContain("You've been invited to join the workspace");
     expect(screen.getByTestId('signin-passkey')).toBeTruthy();
-    expect(screen.queryByText('Connect')).toBeNull();
+    expect(screen.queryByTestId('hyperfeed-door')).toBeNull();
   });
 
   it('signing in on the invitation page goes straight to the join prompt, then into the workspace', async () => {
@@ -432,11 +425,11 @@ describe('App', () => {
     expect(invites.token()).toBeNull();
   });
 
-  it('"Not now" on the invitation page shows the landing page and keeps the token', async () => {
+  it('"Not now" on the invitation page shows the front door and keeps the token', async () => {
     hold(JSON.stringify({ token: 'tok-1', sheet: null }));
     render(<App deps={deps(fakeClient())} />);
     fireEvent.click(await screen.findByTestId('invitation-not-now'));
-    await screen.findByText('Connect');
+    await screen.findByTestId('hyperfeed-door');
     expect(screen.queryByTestId('invitation-page')).toBeNull();
     expect(invites.token()).not.toBeNull();
   });
@@ -445,7 +438,7 @@ describe('App', () => {
     remember();
     hold(JSON.stringify({ token: 'tok-1', sheet: null, org: 'org-1' }));
     render(<App deps={deps(fakeClient())} />);
-    expect((await screen.findByTestId('accept-token')).textContent).toBe('tok-1 Calimero Sheets org-1');
+    expect((await screen.findByTestId('accept-token')).textContent).toBe('tok-1 Hyperfeed Sheets org-1');
   });
 
   it('a member who continues drops the invite and opens the workspace', async () => {
@@ -501,7 +494,7 @@ describe('App', () => {
     fireEvent.click(await screen.findByText('Q3 Budget'));
     fireEvent.click(await screen.findByLabelText('Invite collaborators'));
     const shown = JSON.parse((await screen.findByTestId('invite-dialog')).textContent ?? '');
-    expect(shown).toMatchObject({ org: 'org-1', teams: ['team-1'], appName: 'Calimero Sheets', uses: 1 });
+    expect(shown).toMatchObject({ org: 'org-1', teams: ['team-1'], appName: 'Hyperfeed Sheets', uses: 1 });
     expect(shown.note).toBeUndefined();
     expect(screen.getByTestId('invite-extra').querySelector('svg')).not.toBeNull();
     expect(new URL(shown.linkBase).searchParams.get('sheet')).toBe('sheet-1');
@@ -515,7 +508,7 @@ describe('App', () => {
     fireEvent.click(await screen.findByText('Q3 Budget'));
     fireEvent.click(await screen.findByLabelText('Invite collaborators'));
     const shown = JSON.parse((await screen.findByTestId('invite-dialog')).textContent ?? '');
-    expect(shown.note).toBe("Invites to Calimero Sheets only: this organization's other apps are managed in Calimero Home.");
+    expect(shown.note).toBe("Invites to Hyperfeed Sheets only: this organization's other apps are managed in Calimero Home.");
   });
 
   it('an org with app teams but none for this app: Invite says so and opens no dialog', async () => {
@@ -534,7 +527,7 @@ describe('App', () => {
 function hyperfeedOpened() {
   const origin = 'http://feed.test';
   vi.stubEnv('VITE_CALIMERO_APP_ORIGINS', JSON.stringify({ 'com.calimero.hyperfeed': origin }));
-  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', name: 'My feed' };
+  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', account: ME };
   const opener = {
     postMessage: vi.fn(
       ({ type }: { type: string }) =>
@@ -551,22 +544,23 @@ describe('Hyperfeed', () => {
     vi.unstubAllEnvs();
     Object.defineProperty(window, 'opener', { configurable: true, value: null });
     sessionStorage.clear();
+    localStorage.clear();
   });
 
-  it('signs in and connects the spreadsheets of the feed’s organization on one page', async () => {
+  it('connects the spreadsheets of the feed’s organization by itself when Hyperfeed opened the tab', async () => {
+    remember();
     hyperfeedOpened();
     const client = fakeClient([{ orgId: 'org-1', name: 'Team', role: 'owner' }], {
       sheets: [BUDGET, { ...BUDGET, appId: 'sheet-2', org: 'org-2', name: 'Elsewhere' }],
     });
     render(<App deps={deps(client)} />);
-    expect(await screen.findByRole('heading', { name: 'Connect Sheets to Hyperfeed' })).toBeTruthy();
-    expect(screen.queryByText('Connect')).toBeNull();
-    fireEvent.click(await screen.findByTestId('signin-passkey'));
-    fireEvent.click(await screen.findByTestId('feed-connect-confirm'));
-    await screen.findByText(/1 spreadsheet connected/);
-    expect(client.call.mock.calls.filter(([, method]) => method === 'connectFeed')).toEqual([
+    await waitFor(
+      () =>
+        expect(client.call.mock.calls.filter(([, method]) => method === 'connectFeed')).toEqual([
       ['sheet-1', 'connectFeed', { feed: 'feed-1', code: 'code', name: 'Q3 Budget', team: null }],
-    ]);
+    ]),
+      { timeout: 5_000 },
+    );
   });
 
   it('connects a new spreadsheet to the feed the others use, and disconnects them all', async () => {
@@ -582,7 +576,7 @@ describe('Hyperfeed', () => {
     const calls = (name: string) => client.call.mock.calls.filter(([, method]) => method === name).map(([app]) => app);
     render(<App deps={deps(client)} />);
     await waitFor(() => expect(calls('connectFeed')).toEqual(['sheet-2']));
-    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
     await waitFor(() => expect(screen.queryByTestId('feed-setting')).toBeNull());
     expect(calls('disconnectFeed').sort()).toEqual(['sheet-1', 'sheet-2']);
   });
@@ -626,7 +620,7 @@ describe('a place Hyperfeed opens', () => {
 
   it('does so after signing in too', async () => {
     render(<App deps={deps(openedAt('sheet-2', 'sheet-b:2:1'))} />);
-    fireEvent.click(await screen.findByText('Connect'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
     fireEvent.click(await screen.findByTestId('signin-passkey'));
     expect(await screen.findByText('Is this right?', {}, BOOT)).toBeTruthy();
   }, 20_000);

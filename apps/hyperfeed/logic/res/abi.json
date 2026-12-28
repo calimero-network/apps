@@ -548,6 +548,15 @@
       "public": false,
       "returns": "RuleView"
     },
+    "appsTurnedOff": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The kinds of app you turned off, by app key: they connect only once you do it yourself.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<string>"
+    },
     "archive": {
       "allowSystem": false,
       "confirm": false,
@@ -579,6 +588,20 @@
       ],
       "public": false,
       "returns": "AiView"
+    },
+    "autoConnectCode": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The code for an app that connects by itself as you open it; `null` for one you\nturned off. Yours only.",
+      "kind": "call",
+      "params": [
+        [
+          "appKey",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "option<string>"
     },
     "autoruns": {
       "allowSystem": false,
@@ -814,7 +837,7 @@
     "connectCode": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "The code an app of this kind connects with: the same one until you disconnect it. Yours only.",
+      "doc": "Connect an app of this kind yourself, one you turned off as well: the code it\nconnects with, the same one until you disconnect it. Yours only.",
       "kind": "call",
       "params": [
         [
@@ -1058,9 +1081,14 @@
       ],
       "allowSystem": false,
       "confirm": false,
-      "doc": "A connected app stops sending: you disconnected the feed there.",
+      "doc": "A connected app stops sending. `off`: because you turned Hyperfeed off there,\nwhich holds for every instance of it.",
       "kind": "call",
-      "params": [],
+      "params": [
+        [
+          "off",
+          "option<bool>"
+        ]
+      ],
       "public": false,
       "returns": null
     },
@@ -1880,6 +1908,7 @@
       "aiJobs": "unorderedMap",
       "aiRequests": "unorderedMap",
       "answers": "unorderedMap",
+      "appsOff": "unorderedMap",
       "archived": "unorderedMap",
       "asks": "unorderedMap",
       "assignments": "unorderedMap",

@@ -244,8 +244,6 @@ export default function AppPage(): React.ReactElement | null {
       <FeedConnect
         {...feedApp}
         target={target}
-        appName="Issues"
-        noun={["project", "projects"]}
         env={import.meta.env}
       />
       <CreateWorkspaceDialog

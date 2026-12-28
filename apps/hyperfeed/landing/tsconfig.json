@@ -1,0 +1,16 @@
+{
+  "// note": "Not a composite project: it type-checks the app's screens as this site imports them.",
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"],
+    "noUncheckedIndexedAccess": false,
+    "noUnusedLocals": false,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "emitDeclarationOnly": false,
+    "sourceMap": false,
+    "noEmit": true
+  },
+  "include": ["src", "vite.config.ts", "../app/src/vite-env.d.ts"]
+}

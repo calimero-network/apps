@@ -11,6 +11,8 @@
 packages:
   - "apps/*/app"
   - "apps/*/extension"
+  # A site of its own, on Vercel: the app is served by Calimero Cloud.
+  - "apps/*/landing"
   # The conformance app's 0.x rig page (mero-react), kept beside its 1.0
   # successor in apps/conformance/app until the 1.0 job replaces it.
   - "apps/conformance/v0/app"

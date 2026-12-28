@@ -1,4 +1,4 @@
-// Calimero Design: moving around the board never moves what is on it.
+// Hyperfeed Design: moving around the board never moves what is on it.
 import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import { LOCAL_NODES, signUp } from "../../packages/merod-local/src/cluster.ts";
 
 import { browse } from "./browsing.ts";
-import { call, passkeyOf, signIn } from "./connect.ts";
+import { call, passkeyOf, signInThroughHyperfeed } from "./connect.ts";
 import { SEED, type Seed } from "./global-setup.ts";
 import { ORIGINS } from "./origins.ts";
 
@@ -22,9 +22,7 @@ test("a drag that pans the board leaves the shape under it where it was", async 
     (await call<{ x: number; y: number }[]>(sam, app, "getElements", {})).map(({ x, y }) => ({ x, y }));
 
   const { page } = await browse(browser, await passkeyOf(sam));
-  await page.goto(ORIGINS.design);
-  await signIn(page);
-  await page.getByTestId("signin-passkey").waitFor({ state: "hidden" });
+  await signInThroughHyperfeed(page, ORIGINS.design);
   await page.goto(`${ORIGINS.design}/boards/${app}`);
   const canvas = page.getByTestId("fabric-canvas");
   await canvas.waitFor();

@@ -46,11 +46,13 @@ type Textish = {
   selection: { from: number };
 };
 
-/** True when the @ being typed starts a word, so an email address stays text. */
-export function opensDocPicker(tr: Textish): boolean {
+/** True when the trigger being typed starts a word, so an email address or a time stays text. */
+export function startsWord(tr: Textish): boolean {
   const at = tr.selection.from;
   return WORD_START.test(tr.doc.textBetween(Math.max(0, at - 1), at));
 }
+
+export const opensDocPicker = startsWord;
 
 type PickerSource = {
   ws: string;

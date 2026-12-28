@@ -7,7 +7,7 @@
    main.tsx. glass.css switches every `--glass-*` token under that marker, so
    the dark block below only restates what glass does not own. */
 :root {
-  --glass-tint: #2b6be4;
+  --glass-tint: #3e63f5;
 
   --bg: var(--glass-ground);
   --surface: var(--glass-surface);
@@ -764,7 +764,7 @@ select {
 }
 dialog.dialog[open] { animation: dialog-rise 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .dialog::backdrop {
-  background: color-mix(in srgb, var(--glass-ground, #f6f6f2) 38%, rgba(19, 18, 21, 0.32));
+  background: color-mix(in srgb, var(--glass-ground, #f6f7fb) 38%, rgba(19, 18, 21, 0.32));
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }

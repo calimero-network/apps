@@ -31,8 +31,8 @@ import androidx.compose.ui.unit.dp
 import network.calimero.calendar.R
 
 /**
- * The Calimero brand book: paper, ink and one blue, flat cards with a 1px line, 8dp controls and
- * 14dp cards, Inter Tight for what is read and JetBrains Mono for codes. The same values as the
+ * Hyperfeed's look: a cool ground, ink and Hyperfeed's blue, cards with a 1px line, 12dp controls
+ * and 16dp cards, Figtree for what is read and JetBrains Mono for codes. The same values as the
  * web app, light and dark.
  */
 object Brand {
@@ -46,74 +46,74 @@ object Brand {
     ) = Color(if (this.dark) dark else light)
 
     /** The page. */
-    val paper: Color get() = pick(0xFFF6F6F2, 0xFF131215)
+    val paper: Color get() = pick(0xFFF6F7FB, 0xFF0B0E18)
 
     /** Sunken: a well, a neutral tag, a header cell. */
-    val surface: Color get() = pick(0xFFECECE6, 0xFF1C1B1F)
+    val surface: Color get() = pick(0xFFECEEF5, 0xFF111626)
 
     /** Cards, fields and everything raised. */
-    val card: Color get() = pick(0xFFFFFFFF, 0xFF242328)
+    val card: Color get() = pick(0xFFFFFFFF, 0xFF161B2B)
 
     /** The 1px line around a card. */
-    val line: Color get() = pick(0xFFD8D8D0, 0xFF3A393E)
+    val line: Color get() = pick(0xFFDFE2EC, 0xFF2A3046)
 
     /** Headings and names. */
-    val ink: Color get() = pick(0xFF131215, 0xFFFCFCFC)
+    val ink: Color get() = pick(0xFF0E1222, 0xFFECEEF5)
 
     /** Running text. */
-    val body: Color get() = pick(0xFF3D3D38, 0xFFB2B2B2)
+    val body: Color get() = pick(0xFF3C4256, 0xFFC7CCD9)
 
     /** Second-rank text and icons. */
-    val muted: Color get() = pick(0xFF6A6A64, 0xFF9A9A9A)
+    val muted: Color get() = pick(0xFF666C80, 0xFF9097AB)
 
     /** Text on an ink fill. */
-    val onInk: Color get() = pick(0xFFFFFFFF, 0xFF131215)
+    val onInk: Color get() = pick(0xFFFFFFFF, 0xFF0B0E18)
 
     /** The one fill for a main action. White sits on it. */
-    val accent: Color get() = pick(0xFF2B6BE4, 0xFF2B6BE4)
+    val accent: Color get() = pick(0xFF3E63F5, 0xFF4A6CFF)
 
     /** Text and icons on `accent`. */
     val onAccent: Color get() = pick(0xFFFFFFFF, 0xFFFFFFFF)
 
     /** Links, selected icons, and text on `accentSoft`. */
-    val accentText: Color get() = pick(0xFF2462D4, 0xFF4D9BFF)
+    val accentText: Color get() = pick(0xFF3451D1, 0xFF9AAFFF)
 
     /** A tint behind something selected or new. */
-    val accentSoft: Color get() = pick(0xFFE1EAFB, 0xFF17223A)
+    val accentSoft: Color get() = pick(0xFFE3E9FF, 0xFF1C2650)
 
     /** Done, signed, won. */
-    val success: Color get() = pick(0xFF1C6A43, 0xFF62C792)
+    val success: Color get() = pick(0xFF0B6B43, 0xFF7FE0B0)
 
     /** Behind `success`. */
-    val successSoft: Color get() = pick(0xFFE0EFE6, 0xFF14301F)
+    val successSoft: Color get() = pick(0xFFD6F7E6, 0xFF0E3324)
 
     /** Waiting, at risk. */
-    val warning: Color get() = pick(0xFF7C5100, 0xFFE3AC45)
+    val warning: Color get() = pick(0xFF6B4E00, 0xFFF5DC8A)
 
     /** Behind `warning`. */
-    val warningSoft: Color get() = pick(0xFFF6EEDA, 0xFF33290F)
+    val warningSoft: Color get() = pick(0xFFFEF0B8, 0xFF3A300F)
 
     /** Errors, overdue, destructive actions. */
-    val danger: Color get() = pick(0xFFA1301C, 0xFFFF8A73)
+    val danger: Color get() = pick(0xFFA2194B, 0xFFF78BB0)
 
     /** Behind `danger`. */
-    val dangerSoft: Color get() = pick(0xFFF9E4E0, 0xFF3A1A14)
+    val dangerSoft: Color get() = pick(0xFFFFE4EA, 0xFF3D0F1E)
 
     /** Avatars and tiles, white on all of them. */
-    val tones = listOf(0xFF2B6BE4, 0xFF1D4EA8, 0xFF3D3D38, 0xFF6A6A64, 0xFF123272, 0xFF5B6B8C).map { Color(it) }
+    val tones = listOf(0xFF3E63F5, 0xFF3451D1, 0xFF7C4DE8, 0xFF3C4256, 0xFF263FAE, 0xFFC2307F).map { Color(it) }
 
     /** The tone of a name or an id: always the same one for the same text, and the same one on iOS. */
     fun tone(seed: String): Color = tones[(seed.hashCode().toLong().let { if (it < 0) -it else it } % tones.size).toInt()]
 
-    val controlShape = RoundedCornerShape(8.dp)
-    val cardShape = RoundedCornerShape(14.dp)
+    val controlShape = RoundedCornerShape(12.dp)
+    val cardShape = RoundedCornerShape(16.dp)
 
     private val weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
 
     private fun variable(file: Int) =
         FontFamily(weights.map { Font(file, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight))) })
 
-    val sans = variable(R.font.inter_tight)
+    val sans = variable(R.font.figtree)
     val mono = variable(R.font.jetbrains_mono)
 
     val shapes =

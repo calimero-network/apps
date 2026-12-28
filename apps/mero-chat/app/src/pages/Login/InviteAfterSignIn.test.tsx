@@ -42,7 +42,7 @@ const h = vi.hoisted(() => {
 
 vi.mock("../../api/calimero", () => ({
   LISTING: {
-    name: "Calimero Chat",
+    name: "Hyperfeed Chat",
     description: "",
     package: "p",
     dir: "mero-chat",
@@ -120,13 +120,6 @@ vi.mock("@calimero-network/mero-design", () => ({
     <input {...props} />
   ),
 }));
-vi.mock("../landing/LandingPage", () => ({
-  default: ({ onConnect }: { onConnect?: () => void }) => (
-    <button type="button" onClick={onConnect}>
-      Landing sign in
-    </button>
-  ),
-}));
 
 import InvitationPrompt from "../../components/popups/InvitationPrompt";
 import { useCalimero } from "../../api/calimero";
@@ -148,7 +141,7 @@ function Harness() {
 /** The picker in any of its screens. */
 function picker() {
   return (
-    screen.queryByText("Welcome to Calimero Chat") ??
+    screen.queryByText("Welcome to Hyperfeed Chat") ??
     screen.queryByText("Create workspace") ??
     screen.queryByText("Select workspace")
   );
@@ -200,14 +193,14 @@ describe("an invitation link, then signing in with an account that has no worksp
     await screen.findByRole("button", { name: /join workspace/i });
     expect(picker()).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(await screen.findByText("Welcome to Calimero Chat")).toBeInTheDocument();
+    expect(await screen.findByText("Welcome to Hyperfeed Chat")).toBeInTheDocument();
     expect(localStorage.getItem(INVITATION_STORAGE_KEY)).toBeNull();
   });
 
   it("without an invitation, the picker offers Create workspace", async () => {
     h.set({ status: "signed-in", accountId: "acct-me" });
     render(<Harness />);
-    expect(await screen.findByText("Welcome to Calimero Chat")).toBeInTheDocument();
+    expect(await screen.findByText("Welcome to Hyperfeed Chat")).toBeInTheDocument();
   });
 });
 

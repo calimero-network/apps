@@ -59,6 +59,7 @@ import {
   listChannels,
   listChatApps,
   memberName,
+  awaitsGeneral,
   chatOrgs,
   otherChatOrgs,
   pendingChannel,
@@ -224,6 +225,11 @@ export class GroupApiDataSource implements GroupApi {
     } catch (error) {
       return catchError("listGroups", error);
     }
+  }
+
+  /** Whether the workspace needs its #general made ({@link awaitsGeneral}). */
+  awaitsGeneral(groupId: string): Promise<boolean> {
+    return awaitsGeneral(groupId);
   }
 
   /**

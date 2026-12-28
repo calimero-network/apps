@@ -39,7 +39,7 @@ export function signOut(logout: () => void): void {
 
 /** `signOut`, then back to the front door. The app routes would show the
  *  connect screen anyway once the session is gone; going to `/` explicitly
- *  lands on the landing page, which is what logging out should look like. */
+ *  lands on the front door, which is what logging out should look like. */
 export function useSignOut(): () => void {
   const { logout } = useCalimero();
   const navigate = useNavigate();

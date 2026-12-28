@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import { createInviteStore } from "@calimero-apps/connect";
 import {
   passkeyDeps,
   usePasskeySession,
@@ -6,6 +7,8 @@ import {
   type SessionApi,
   type SessionDeps,
 } from "@calimero-apps/passkey";
+
+import { openable } from "./openable";
 
 export { describeTarget, type Session, type SessionApi, type SessionDeps } from "@calimero-apps/passkey";
 
@@ -26,9 +29,19 @@ export const LISTING: ListingProps = {
   dev: import.meta.env.DEV,
 };
 
+/**
+ * The sign-up invite Calimero sent someone (`https://app.hyperfeed.me/?invite=`), which an invite-only cluster asks of a
+ * new account. Taken off the address as the module loads, before the router reads it.
+ */
+export const invites = createInviteStore(APP);
+if (typeof window !== "undefined") invites.capture(window.location);
+
+/** It joined nothing: the store drops it, spent. */
+const signedUp = () => {};
+
 /** The shared passkey session (`@calimero-apps/passkey`) for this app. */
 export function useSession(deps: SessionDeps = defaultDeps): SessionApi {
-  return usePasskeySession(APP, deps, { package: PACKAGE });
+  return usePasskeySession(APP, deps, { package: PACKAGE, opens: openable, invites, onJoinedAtSignUp: signedUp });
 }
 
 /** The session for every screen: provided once in `main.tsx`. */

@@ -52,18 +52,10 @@ github = "https://github.com/calimero-network/apps"
 # `component-min-runtime-version` in the root Cargo.toml: a node compares it
 # with its own release.
 min-runtime-version = "1.0.0-rc.47"
-# Doubles as the registered login callback origin, compared by exact origin:
-# without it a hosted login dies on "Login callback destination is not allowed".
-# Hyperfeed's own domain, served by the `hyperfeed` Vercel project (Root
-# Directory `apps/hyperfeed/app`); www.hyperfeed.me should redirect here, since
-# only this exact origin is a registered callback. Calimero Desktop and the
-# node's sign-in page trust Hyperfeed with full access at this origin
-# (`TRUSTED_APPS` in tauri-app and auth-frontend): change them together.
-frontend = "https://hyperfeed.me"
-# Also trusted for the login callback, never opened: www (should redirect here,
-# but a login started there must still land), and the vercel.app origin
-# Hyperfeed was served at before, for nodes still opening a bundle that names it.
-frontend-aliases = ["https://www.hyperfeed.me", "https://hyperfeed-two.vercel.app"]
+# The listing's link, and an origin the node may send a person back to from its
+# consent page. Hyperfeed itself is served from the bundle below, at this
+# address; `hyperfeed.me` is only its site (`apps/hyperfeed/landing`).
+frontend = "https://app.hyperfeed.me"
 # The built frontend `cargo mero bundle` packs, so the node serves it from the app's own origin.
 frontend-dir = "../app/dist"
 # Shown to an agent by mero-mcp the first time it meets this app: how to report,

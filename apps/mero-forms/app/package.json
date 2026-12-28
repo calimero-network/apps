@@ -2,7 +2,7 @@
   "name": "mero-forms",
   "private": true,
   "version": "0.1.0",
-  "description": "Calimero Forms — build forms, collect responses, send them to Calimero CRM, on Calimero (component SDK, CalimeroClient)",
+  "description": "Hyperfeed Forms — build forms, collect responses, send them to Hyperfeed CRM, on Calimero (component SDK, CalimeroClient)",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -293,7 +293,7 @@ export default function Toolbar({
     try {
       parsed = JSON.parse(text);
     } catch {
-      showToast(`“${file.name}” is not a Calimero Design project file`, "error");
+      showToast(`“${file.name}” is not a Hyperfeed Design project file`, "error");
       return;
     }
     if (!validateSnapshot(parsed)) {

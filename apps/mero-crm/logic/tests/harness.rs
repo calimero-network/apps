@@ -1167,7 +1167,7 @@ fn what_is_given_to_someone_and_notes_on_their_deals_reach_their_feed() {
 
 fn from_form(id: &str, stage: &str, name: &str, email: &str) -> Value {
     json!({ "lead": {
-        "id": id, "stageId": stage, "title": format!("{name} · Acme"), "source": "Calimero Forms · Contact",
+        "id": id, "stageId": stage, "title": format!("{name} · Acme"), "source": "Hyperfeed Forms · Contact",
         "name": name, "email": email, "phone": "", "organization": "Acme", "note": "Message: hello",
     } })
 }
@@ -1227,7 +1227,7 @@ fn a_connected_form_makes_one_deal_per_response() {
     assert_eq!(error, "");
     let got = get_deal(&mut t, &deal);
     assert_eq!(got["deal"]["title"], "Ada · Acme");
-    assert_eq!(got["deal"]["source"], "Calimero Forms · Contact");
+    assert_eq!(got["deal"]["source"], "Hyperfeed Forms · Contact");
     assert_eq!(got["contact"]["email"], "ada@acme.com");
     assert_eq!(got["notes"][0]["body"], "Message: hello");
     assert_eq!(got["activities"][0]["subject"], "Call back");

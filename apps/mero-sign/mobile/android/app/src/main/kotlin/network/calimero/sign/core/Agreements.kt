@@ -44,7 +44,7 @@ class AgreementDirectory(
     /** The account's workspaces (organizations of this app), by name. */
     suspend fun workspaces(): List<Organization> = backend.listOrganizations().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { nameOf(it) })
 
-    /** The agreements in a workspace: Calimero Sign's app instances in that organization, by name. */
+    /** The agreements in a workspace: Hyperfeed Sign's app instances in that organization but a signature library, by name. */
     suspend fun agreements(workspace: Organization): List<AgreementRef> = refs(workspace, admin.instances())
 
     /** Every agreement in every workspace. */
@@ -59,7 +59,7 @@ class AgreementDirectory(
         instances: List<SignInstance>,
     ): List<AgreementRef> =
         instances
-            .filter { it.org == workspace.id }
+            .filter { it.org == workspace.id && it.name != SignConstants.LIBRARY_NAME }
             .map { AgreementRef(workspace.id, nameOf(workspace), it.appId, agreementName(it.name, it.appId), it.appId) }
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
 

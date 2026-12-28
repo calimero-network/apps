@@ -24,7 +24,7 @@ type Naming = { org: string; route: string };
  * about the invitation instead of the route:
  *
  *  - signed out: "You're invited", with the same passkey sign-in and sign-up
- *    as the landing page's popup. "Not now" shows the app as usual and keeps
+ *    as the front door's popup. "Not now" shows the app as usual and keeps
  *    the token, so signing in later still asks.
  *  - signed in: the shared join dialog straight away. The org invite is
  *    redeemed only on the click, as v1 joined only on the click, and joining

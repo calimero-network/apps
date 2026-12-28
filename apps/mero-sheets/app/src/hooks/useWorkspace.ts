@@ -14,7 +14,7 @@
  *    you still reach it (see `lib/lastWorkspace`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { openAtPending, otherOrgs, takeOpenAt, targetKey, type OtherOrg } from '@calimero-apps/connect';
+import { openAtPending, orgsWithApp, otherOrgs, takeOpenAt, targetKey, type OtherOrg } from '@calimero-apps/connect';
 import { useInstanceRelease } from '@calimero-apps/passkey';
 import { describeError } from '../utils/errors';
 import { APP_DISPLAY_NAME } from '../config';
@@ -106,6 +106,8 @@ export function useWorkspace(): UseWorkspaceReturn {
 
   const [orgs, setOrgs] = useState<WorkspaceOrg[]>([]);
   const [instances, setInstances] = useState<AppInfo[]>([]);
+  /** The orgs Sheets was added to (from Hyperfeed, say), spreadsheets in them or not. */
+  const [mine, setMine] = useState<string[]>([]);
   const [listed, setListed] = useState(false);
   const [listing, setListing] = useState(false);
   const [listError, setListError] = useState<Error | null>(null);
@@ -123,7 +125,12 @@ export function useWorkspace(): UseWorkspaceReturn {
   const refresh = useCallback(async () => {
     setListing(true);
     try {
-      const [o, apps] = await Promise.all([listOrgs(client), listInstances(client, source)]);
+      const [o, apps, held] = await Promise.all([
+        listOrgs(client),
+        listInstances(client, source),
+        orgsWithApp(client, source, { marked: true }),
+      ]);
+      setMine(held.map((h) => h.orgId));
       setOrgs(o);
       setInstances(apps);
       setListError(null);
@@ -141,11 +148,12 @@ export function useWorkspace(): UseWorkspaceReturn {
   }, [refresh]);
 
   // The workspace: the one just joined, else the one open last, else the first
-  // org holding a spreadsheet. Never an org that holds none (one made for
-  // another app): with no workspace, creating a spreadsheet creates one, and
+  // org holding a spreadsheet, else one Sheets was added to. Never an org made
+  // for another app alone: with no workspace, creating a spreadsheet creates one, and
   // another org is used only when chosen under "Connect to an existing
   // organization" (or an invite just joined it).
-  const withSheets = orgs.filter((o) => instances.some((a) => a.org === o.orgId)).map((o) => o.orgId);
+  const holds = orgs.filter((o) => instances.some((a) => a.org === o.orgId)).map((o) => o.orgId);
+  const withSheets = [...holds, ...mine.filter((id) => !holds.includes(id) && orgs.some((o) => o.orgId === id))];
   const joinedListed = joinedNsId && orgs.some((o) => o.orgId === joinedNsId) && !withSheets.includes(joinedNsId);
   const pickedNsId = pickNamespace(
     joinedListed ? [...withSheets, joinedNsId] : withSheets,

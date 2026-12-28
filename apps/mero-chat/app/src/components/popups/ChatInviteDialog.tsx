@@ -6,8 +6,8 @@ import { passkey, useCalimero } from "../../api/calimero";
 import { chatPackage, chatTeamId, getOrgRecord } from "../../api/platform";
 import { getMessengerDisplayName } from "../../utils/messengerName";
 
-const APP_NAME = "Calimero Chat";
-const LABELS = { title: "Invite to workspace", subtitle: "Choose what the people you invite can do in Calimero Chat." };
+const APP_NAME = "Hyperfeed Chat";
+const LABELS = { title: "Invite to workspace", subtitle: "Choose what the people you invite can do in Hyperfeed Chat." };
 
 /**
  * The shared invite dialog for a workspace, naming Chat's app team where it

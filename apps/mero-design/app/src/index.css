@@ -5,10 +5,10 @@
 }
 
 :root {
-  /* The app's own names on the brand book's values (@calimero-apps/glass/calimero.css).
+  /* The app's own names on Hyperfeed's values (@calimero-apps/glass/hyperfeed.css).
      The board itself (the Fabric canvas, its white and its dot grid) is content and is
      not touched. */
-  --glass-tint: #2b6be4;
+  --glass-tint: #3e63f5;
 
   --color-bg: var(--glass-surface-solid);
   --color-surface: var(--glass-sunken);
@@ -17,8 +17,8 @@
   --color-text-secondary: var(--glass-ink-2);
   /* The editor's own blue: the on-canvas text editor's outline and the
      presentation player read it, and both are part of the board, not the chrome. */
-  --color-accent: #2b6be4;
-  --color-accent-hover: #2760cd;
+  --color-accent: #3e63f5;
+  --color-accent-hover: #3451d1;
   --color-danger: var(--glass-bad-ink);
   --radius: var(--glass-radius-control);
   --font: var(--glass-font);
@@ -27,11 +27,11 @@
      canvas paints the same colours itself; see FabricCanvas `boardDisplayColor`. */
   --md-board: #ffffff;
   /* The illustrations' fills (components/Artwork). */
-  --md-art-a: #e1eafb;
-  --md-art-b: #c3d6f8;
-  --md-art-c: #ecece6;
-  --md-art-d: #2b6be4;
-  --md-mark-ink: #2462d4;
+  --md-art-a: #e3e9ff;
+  --md-art-b: #cdd8ff;
+  --md-art-c: #eceef5;
+  --md-art-d: #3e63f5;
+  --md-mark-ink: #3451d1;
   --md-lift: var(--glass-shadow-float);
 }
 
@@ -39,11 +39,11 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --md-board: #141925;
-  --md-art-a: #17223a;
+  --md-art-a: #1c2650;
   --md-art-b: #22355e;
-  --md-art-c: #1c1b1f;
-  --md-art-d: #4d9bff;
-  --md-mark-ink: #4d9bff;
+  --md-art-c: #111626;
+  --md-art-d: #9aafff;
+  --md-mark-ink: #9aafff;
   --md-lift: var(--glass-shadow-float);
 }
 

@@ -48,7 +48,7 @@ export function captureInvite(loc: Pick<Location, "href"> = window.location): vo
   if (invites.capture(loc, { basename: nodeBasename() })) dropDeferral();
 }
 
-/** The landing page's own paths: a link to one of them names no destination. */
+/** The front door's own paths: a link to one of them names no destination. */
 const FRONT_DOOR = new Set(["/", "/docs", "/preview", "/login"]);
 
 /**
@@ -117,7 +117,7 @@ export function takeJoinedAtSignUp(): string | null {
 const DEFERRED = `${APP_NAME}:invite-deferred`;
 
 /**
- * "Not now" on the invitation page: show the ordinary landing page for the
+ * "Not now" on the invitation page: show the front door for the
  * rest of this tab, and KEEP the token, so signing in later still offers it.
  */
 export function deferInvite(storage: Pick<Storage, "setItem"> = sessionStorage): void {

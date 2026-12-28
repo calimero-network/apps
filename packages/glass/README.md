@@ -8,9 +8,15 @@ landing pages (`scripts/landing/template`) use.
 - One near-black ink for primary controls, pill-shaped buttons, Figtree throughout (self-hosted, never fetched from Google).
 - The blue, violet and pink brand gradient for marks and for anything an assistant prepared.
 
-The Calimero productivity apps (Chat, Issues, CRM, Calendar, Docs, Sheets, Design, Forms, Sign and
-Pass) import `calimero.css` instead: the same tokens and classes with the values of the Calimero
-brand book. See [The Calimero brand book](#the-calimero-brand-book).
+Hyperfeed's ten apps (Chat, CRM, Calendar, Docs, Sheets, Issues, Design, Sign, Forms and Pass) import
+`hyperfeed.css` instead: `glass.css` with Hyperfeed's own fields for all of them and its blue on the
+main action, so they read as one product. Their icons come from `scripts/brand-icons.mjs` (one square
+in Hyperfeed's gradient, one white mark per app), and the iOS and Android apps get the same colours,
+corners, face and icon from `scripts/brand-mobile.mjs`: a `Brand.swift` and a `Brand.kt` per app.
+Change a value there and run it again; CI fails when an app's copy differs.
+
+Calimero Support, which is Calimero's own, imports `calimero.css`: the same tokens and classes with the
+values of the Calimero brand book. See [The Calimero brand book](#the-calimero-brand-book).
 
 It is plain CSS because the apps style four different ways (styled-components, CSS modules,
 Tailwind, plain CSS) and all of them can import a stylesheet. Every name is a `--glass-*` custom
@@ -43,13 +49,10 @@ app follow brand book v1.5:
 - Inter Tight for text and JetBrains Mono (`--glass-mono`) for eyebrows and code. The book's headline
   face, Power Grotesk, is commercial and this repository is public, so headlines are Inter Tight too.
 - The app's icon comes from `scripts/brand-icons.mjs`: one blue square, one white mark per app.
-- The iOS and Android apps get the same colours, corners, fonts and icon from
-  `scripts/brand-mobile.mjs`: a `Brand.swift` and a `Brand.kt` per app, light and dark. Change a value
-  there and run it again; CI fails when an app's copy differs.
 - The app's landing page takes the same values through `BRANDED` in `scripts/landing/generate.mjs`.
 
 An app that reads the tokens needs no other change. The step about a tint does not apply: these apps
-have none. Hyperfeed and every other app stay on `glass.css`, whose values did not change.
+have none. Every other app stays on `glass.css` or `hyperfeed.css`.
 
 ## The rules
 

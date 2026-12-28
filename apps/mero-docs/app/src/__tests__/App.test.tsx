@@ -40,14 +40,6 @@ function hold(legacy: string) {
   migrateLegacyInvite();
 }
 
-// The landing page is generated and tested on its own; here it is the door.
-vi.mock('@/pages/landing/LandingPage', () => ({
-  default: ({ onConnect }: { onConnect?: () => void }) => (
-    <button type="button" onClick={onConnect}>
-      Open sign-in
-    </button>
-  ),
-}));
 
 beforeAll(() => {
   window.scrollTo = vi.fn() as never;
@@ -198,7 +190,7 @@ describe('App on Calimero 1.0', () => {
   it('signs in with a passkey and opens the workspace with its folders', async () => {
     const client = fakeClient();
     render(<App deps={deps(client)} />);
-    fireEvent.click(await screen.findByText('Open sign-in'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
     fireEvent.click(await screen.findByTestId('signin-passkey'));
     await waitFor(() => expect(client.signIn).toHaveBeenCalled(), BOOT);
     expect((await screen.findAllByText('Engineering', {}, BOOT)).length).toBeGreaterThan(0);
@@ -288,7 +280,7 @@ describe('App on Calimero 1.0', () => {
       Object.assign(new Error(message), { name: 'NotAllowedError' });
     async function startSignUp(d: SessionDeps) {
       render(<App deps={d} />);
-      fireEvent.click(await screen.findByText('Open sign-in'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
       fireEvent.click(await screen.findByTestId('signup-passkey'));
       fireEvent.click(await screen.findByTestId('signup-create'));
     }
@@ -363,17 +355,17 @@ describe('App on Calimero 1.0', () => {
   describe('an invitation link opened while signed out', () => {
     const invite = JSON.stringify({ token: 'inv_abc', kind: 'namespace', targetId: 'org-2', workspaceId: 'org-2', targetName: 'Beta' });
 
-    it('shows the invitation as the page, not the landing hero', async () => {
+    it('shows the invitation as the page, not the front door', async () => {
       hold(invite);
       render(<App deps={deps(fakeClient())} />);
       expect(await screen.findByTestId('invitation-page', {}, BOOT)).toBeTruthy();
       expect(screen.getByText("You're invited")).toBeTruthy();
       expect(screen.getByTestId('signin-desc').textContent).toContain(
-        "You've been invited to join a workspace “Beta” in Calimero Docs.",
+        "You've been invited to join a workspace “Beta” in Hyperfeed Docs.",
       );
       expect(screen.getByTestId('signin-passkey')).toBeTruthy();
       expect(screen.getByTestId('signup-passkey')).toBeTruthy();
-      expect(screen.queryByText('Open sign-in')).toBeNull();
+      expect(screen.queryByTestId('hyperfeed-door')).toBeNull();
     });
 
     it('signing in goes straight to the join prompt, then into the workspace', async () => {
@@ -386,11 +378,11 @@ describe('App on Calimero 1.0', () => {
       await waitFor(() => expect(window.location.pathname).toBe('/app/org-1'), BOOT);
     });
 
-    it('Not now shows the landing page and keeps the token', async () => {
+    it('Not now shows the front door and keeps the token', async () => {
       hold(invite);
       render(<App deps={deps(fakeClient())} />);
       fireEvent.click(await screen.findByTestId('invitation-not-now', {}, BOOT));
-      fireEvent.click(await screen.findByText('Open sign-in'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
       expect((await screen.findByTestId('signin-desc')).textContent).toContain("You've been invited");
       expect(invites.token()).not.toBeNull();
     });
@@ -414,7 +406,7 @@ describe('App on Calimero 1.0', () => {
       };
       const first = fakeClient();
       render(<App deps={signInWith(first)} />);
-      fireEvent.click(await screen.findByText('Open sign-in'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
       fireEvent.click(await screen.findByTestId('signin-passkey'));
       await waitFor(() => expect(first.signIn).toHaveBeenCalled(), BOOT);
       expect(pk.get.mock.calls[0]?.[2]).toBeUndefined();
@@ -423,7 +415,7 @@ describe('App on Calimero 1.0', () => {
 
       const second = fakeClient();
       render(<App deps={signInWith(second)} />);
-      fireEvent.click(await screen.findByText('Open sign-in', {}, BOOT));
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }, BOOT));
       fireEvent.click(await screen.findByTestId('signin-passkey'));
       await waitFor(() => expect(pk.get).toHaveBeenCalledTimes(2), BOOT);
       expect(pk.get.mock.calls[1]?.[2]).toEqual(['cred-here']);
@@ -431,7 +423,7 @@ describe('App on Calimero 1.0', () => {
 
     it('says which passkeys work here', async () => {
       render(<App deps={deps(fakeClient())} />);
-      fireEvent.click(await screen.findByText('Open sign-in'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
       expect(await screen.findByText(SIGN_IN_HINT)).toBeTruthy();
     });
 
@@ -511,7 +503,7 @@ describe('the release the workspace runs (useInstanceRelease)', () => {
 function hyperfeedOpened() {
   const origin = 'http://feed.test';
   vi.stubEnv('VITE_CALIMERO_APP_ORIGINS', JSON.stringify({ 'com.calimero.hyperfeed': origin }));
-  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', name: 'My feed' };
+  const offer = { type: 'calimero:feed-offer', feed: 'feed-1', code: 'code', org: 'org-1', account: ME };
   const opener = {
     postMessage: vi.fn(
       ({ type }: { type: string }) =>
@@ -528,9 +520,11 @@ describe('Hyperfeed', () => {
     vi.unstubAllEnvs();
     Object.defineProperty(window, 'opener', { configurable: true, value: null });
     sessionStorage.clear();
+    localStorage.clear();
   });
 
-  it('signs in and connects the folders you can write in, on one page, and not the registry', async () => {
+  it('connects the folders you can write in by itself when Hyperfeed opened the tab, and not the registry', async () => {
+    remember();
     hyperfeedOpened();
     const client = Object.assign(
       fakeClient(),
@@ -548,15 +542,13 @@ describe('Hyperfeed', () => {
       },
     } as never);
     render(<App deps={deps(client)} />);
-    expect(await screen.findByRole('heading', { name: 'Connect Docs to Hyperfeed' }, BOOT)).toBeTruthy();
-    expect(screen.queryByText('Open sign-in')).toBeNull();
-    fireEvent.click(await screen.findByTestId('signin-passkey', {}, BOOT));
-    expect((await screen.findByTestId('feed-connect', {}, BOOT)).textContent).toContain('Docs');
-    fireEvent.click(await screen.findByTestId('feed-connect-confirm', {}, BOOT));
-    await screen.findByText(/1 folder connected/, {}, BOOT);
-    expect(client.call.mock.calls.filter(([, method]) => method === 'connectFeed')).toEqual([
+    await waitFor(
+      () =>
+        expect(client.call.mock.calls.filter(([, method]) => method === 'connectFeed')).toEqual([
       ['docs-eng', 'connectFeed', { feed: 'feed-1', code: 'code', name: 'Engineering', team: 'eng' }],
-    ]);
+    ]),
+      BOOT,
+    );
   });
 
   it('disconnects every folder from the workspace settings', async () => {
@@ -568,7 +560,7 @@ describe('Hyperfeed', () => {
     );
     window.history.replaceState(null, '', '/app/org-1/settings');
     render(<App deps={deps(client)} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }, BOOT));
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }, BOOT));
     await waitFor(() => expect(screen.queryByTestId('feed-setting')).toBeNull(), BOOT);
     expect(client.call.mock.calls.filter(([, method]) => method === 'disconnectFeed').map(([app]) => app)).toEqual(['docs-eng']);
   });
@@ -616,7 +608,7 @@ describe('a place Hyperfeed opens', () => {
     const client = openedAt('?open=docs-eng&item=doc-1');
     withComment(client);
     render(<App deps={deps(client)} />);
-    fireEvent.click(await screen.findByText('Open sign-in'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
     fireEvent.click(await screen.findByTestId('signin-passkey'));
     await landed();
   }, 45_000);

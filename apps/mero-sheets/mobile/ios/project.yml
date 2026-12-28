@@ -1,4 +1,4 @@
-# XcodeGen spec for the native iOS Calimero Sheets.
+# XcodeGen spec for the native iOS Hyperfeed Sheets.
 #
 #   brew install xcodegen
 #   xcodegen generate          # writes MeroSheets.xcodeproj (not committed)
@@ -44,9 +44,9 @@ targets:
     info:
       path: Sources/Generated-Info.plist
       properties:
-        CFBundleDisplayName: Calimero Sheets
-        # Inter Tight and JetBrains Mono (SIL Open Font License, Resources/Fonts/OFL.txt).
-        UIAppFonts: [InterTight.ttf, JetBrainsMono.ttf]
+        CFBundleDisplayName: Hyperfeed Sheets
+        # Figtree and JetBrains Mono (SIL Open Font License, Resources/Fonts/OFL.txt).
+        UIAppFonts: [Figtree.ttf, JetBrainsMono.ttf]
         UILaunchScreen:
           UIColorName: LaunchBackground
         CFBundleURLTypes:

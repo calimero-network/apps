@@ -1289,6 +1289,7 @@ fn nobody_who_left_and_no_closed_feed_is_asked_to_sign() {
         (bye[0].0.as_str(), bye[0].1.as_str()),
         ("feed-bob", "leaveFeed")
     );
+    assert_eq!(bye[0].2, json!({ "off": true }));
     let _ = upload(&mut t, "owner");
     assert!(notes(&mut t).is_empty());
 }

@@ -1,6 +1,6 @@
-# Calimero Sign — native mobile apps
+# Hyperfeed Sign — native mobile apps
 
-Native iOS and Android clients for Calimero Sign, next to the web frontend (`../app`) and the
+Native iOS and Android clients for Hyperfeed Sign, next to the web frontend (`../app`) and the
 contract (`../logic`, package `com.calimero.mero-sign`). Both apps have the same screens, copy,
 flows and (mapped) icons. Their job is the recipient's: **review and sign the agreements you were
 sent.** Uploading documents, placing fields and the semantic search stay on the web.
@@ -18,11 +18,11 @@ Neither app runs a node. Both sign in with a **passkey** on the workspace's clus
 account), over the sealed channel to an attested node, and lay things out exactly as the web app
 does (`app/src/lib/agreements.ts`, web port #726):
 
-| Calimero Sign | Calimero 1.0 |
+| Hyperfeed Sign | Calimero 1.0 |
 | --- | --- |
 | workspace | organization |
 | agreement | app instance in the organization, `setup(isPrivate: false, contextName)` |
-| signature library | an app instance named `mero-sign:library` the account owns in no organization, `setup(isPrivate: true, contextName: "default")` |
+| signature library | an app instance named `mero-sign:library` the account owns in one of its organizations and only it reaches (`grants: []`), `setup(isPrivate: true, contextName: "default")` |
 | invitation | org invite token |
 
 So a phone and a browser on the same account see the same agreements and share one library.
@@ -40,7 +40,7 @@ So a phone and a browser on the same account see the same agreements and share o
 - **Files** go through the signed-in client: `callWithBody(app, "addFile", bytes)` answers the hex id
   the contract stores, and `viewStream(app, "fileContent", {blobId})` reads the bytes back.
 - **Invitations**: the SDK's `OrgInvitation` links
-  (`links.calimero.network/com.calimero.mero-sign/join?invitation=…`, plus Calimero Sign's
+  (`links.calimero.network/com.calimero.mero-sign/join?invitation=…`, plus Hyperfeed Sign's
   `workspaceName`), the web app's own `?invite=inv_…&agreement=<app id>` links (pasted), and a bare
   `inv_…` token. Redeeming answers the workspace.
 - **Approvals**: when a node release or an app upgrade waits for the account (or a workspace it

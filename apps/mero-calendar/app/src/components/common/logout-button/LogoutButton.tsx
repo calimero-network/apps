@@ -8,7 +8,7 @@ import { clearLastVisit } from "../../../utils/lastVisit";
 
 /**
  * Ends the session: signs out on the cluster, forgets the stored session, and
- * returns to the landing page. It also forgets the team and calendar open last
+ * returns to the front door. It also forgets the team and calendar open last
  * (utils/lastVisit), so the next person at this browser does not land in them.
  *
  * Before it, on a team's screens, "Manage people in Calimero Home"

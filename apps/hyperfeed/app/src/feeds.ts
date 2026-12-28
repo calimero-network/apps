@@ -1,15 +1,15 @@
 import { timeLabel } from "./format";
 
 import type { AppInfo } from "@calimero-network/mero-js";
-import { appTarget, listAppInfos, type AppSource, type ClientRoutes } from "@calimero-apps/connect";
+import { appTarget, appTeamOf, listAppInfos, type AppSource, type ClientRoutes } from "@calimero-apps/connect";
 
 /**
  * Your feeds on the cluster, told apart: by name, and by how much each holds
  * and when it last moved, so an old or empty one can be found and deleted.
  *
- * A feed is an app instance of Hyperfeed (v1's context), in an organization of
- * its own (v1's namespace): you own it, and the cloud agents you let work it
- * are invited into that organization.
+ * A feed is an app instance of Hyperfeed (v1's context), in an organization
+ * whose other apps and people it may share: you own it, and only you reach it
+ * and the cloud agents you add to its team.
  */
 
 /** What the switcher says about one feed. */
@@ -79,20 +79,32 @@ export async function listFeeds(client: ClientRoutes<{ apps: "list" }>, source: 
 }
 
 /**
- * Make a feed named `name` in `org`: one the node approved for it, where whoever is
- * invited (your cloud agents) reaches it; or, with `onlyMine`, one your team
- * already works in, where nobody else does. Answers its app id.
+ * Make a feed named `name` in `org`, and answer its app id. It is on a team of
+ * its own, closed, that holds only you: the organization is where your other
+ * apps are too, so people join it who must not read your feed. A cloud agent
+ * is added to that team. Without Hyperfeed's own team there, where a team
+ * could not be made, it is yours alone.
  */
 export async function createFeed(
-  client: ClientRoutes<{ apps: "create" }>,
+  client: ClientRoutes<{ apps: "create"; orgs: "appTeamList" | "teamCreate" }>,
   source: AppSource,
   name: string,
   org: string,
-  { onlyMine = false }: { onlyMine?: boolean } = {},
 ): Promise<string> {
   const problem = nameProblem(name);
   if (problem) throw new Error(problem);
-  return (await client.apps.create({ name: name.trim(), ...appTarget(source), org, ...(onlyMine ? { grants: [] } : {}) })).appId;
+  const own = typeof source === "string" ? null : (await appTeamOf(client, org, source.package))?.team;
+  const team = own
+    ? (await client.orgs.teamCreate({ org, name: `Feed: ${name.trim()}`.slice(0, NAME_MAX), join: "invite", parent: own.teamId })).teamId
+    : null;
+  return (
+    await client.apps.create({
+      name: name.trim(),
+      ...appTarget(source),
+      org,
+      grants: team ? [{ kind: "team", team }] : [],
+    })
+  ).appId;
 }
 
 /**

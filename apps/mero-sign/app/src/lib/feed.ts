@@ -8,7 +8,7 @@ import type { FeedMethods, FeedSource } from '@calimero-apps/connect';
 
 import { MeroSignClient } from '../generated/client';
 import type { SignedIn } from '../sessionContext';
-import { displayName, listInstances } from './agreements';
+import { agreementInstances, displayName } from './agreements';
 
 export function feedApp({ client, source, after }: SignedIn) {
   const agreement = (app: string) => new MeroSignClient(client, app, { after });
@@ -17,10 +17,8 @@ export function feedApp({ client, source, after }: SignedIn) {
     connectFeed: (app, args) => agreement(app).connectFeed(args),
     disconnectFeed: (app) => agreement(app).disconnectFeed(),
   };
-  // The private signature library is in no workspace, so it is never one of these.
   const sources = async (org: string): Promise<FeedSource[]> =>
-    (await listInstances(client, source))
-      .filter((a) => a.org === org)
+    (await agreementInstances(client, source, org))
       .map((a) => ({ appId: a.appId, name: displayName([a.name], a.appId, 'Agreement') }));
   return { client, methods, sources };
 }
