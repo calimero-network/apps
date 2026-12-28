@@ -4,7 +4,7 @@
 //
 //   node scripts/cluster-browser-test.cjs [STATE_DIR]      (default ~/.support-on-calimero-cluster)
 //
-// Sam signs up on the landing page with a passkey (Chromium's virtual authenticator), creates
+// Sam signs up at the front door with a passkey (Chromium's virtual authenticator), creates
 // the help desk from the welcome panel (an organization and its desk "Support"), and gets the
 // empty desk's checklist; makes a public link and embed code in Settings (a passkey step-up);
 // a visitor on another origin pastes that code and chats; Sam answers from the live inbox.
@@ -100,18 +100,17 @@ async function installPackage({ cdp, authenticatorId }) {
 (async () => {
   const b = await chromium.launch();
 
-  // ---- Sam: the landing page, a passkey sign-up, the welcome panel
+  // ---- Sam: the front door, a passkey sign-up, the welcome panel
   const sam = await device(b, 'sam');
   const con = sam.page;
   await con.goto(`${CONSOLE}/`);
-  await con.getByRole('button', { name: 'Sign in' }).first().click();
   // This cluster has no Hyperfeed, so its front door signs people in here.
   await con.getByTestId('hyperfeed-door').getByRole('button', { name: 'Sign in' }).click();
   await signUp(con);
   await con.waitForURL(/\/app$/, { timeout: 60000 });
   await con.getByTestId('ns-create-btn').waitFor({ timeout: 60000 });
   await con.getByTestId('welcome-steps').waitFor();
-  ok('a new agent signs up on the landing page with a passkey (attested, sealed: mero-js) and gets the welcome panel');
+  ok('a new agent signs up at the front door with a passkey (attested, sealed: mero-js) and gets the welcome panel');
   await con.waitForTimeout(600);
   await con.screenshot({ path: `${SHOTS}/onboarding.png` });
 

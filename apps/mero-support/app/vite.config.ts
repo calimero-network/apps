@@ -14,7 +14,7 @@ export default defineConfig({
   // ceremonies from.
   server: { port: 5173, strictPort: true },
   build: {
-    // Two pages: the entry (landing and the agent console, a React app) and the widget's
+    // Two pages: the entry (the agent console, a React app) and the widget's
     // frame. The widget's loader, `public/widget/widget.js`, is copied as it is: websites name
     // it; so is `public/console/`, which sends the old console's links to the new one.
     rollupOptions: {

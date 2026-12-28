@@ -139,6 +139,3 @@ export const HYPERFEED_APPS: readonly { app: string; package: string }[] = CORE_
   app: appKeyForPackage(pkg, ""),
   package: pkg,
 }));
-
-/** Where an app opens on its page, for one whose front page is not the way in: Support's is what a website's visitors read about it. */
-export const OPENS_AT: Readonly<Record<string, string>> = { support: "app" };

@@ -1,6 +1,6 @@
 /**
  * The console's entry, loaded when first opened (App.tsx): with it come mero-design's toasts,
- * which only the console shows, so the landing page's first load does not carry mero-design.
+ * which only the console shows, so the front door's first load does not carry mero-design.
  */
 import React from 'react';
 import { ToastProvider } from '@calimero-network/mero-design';

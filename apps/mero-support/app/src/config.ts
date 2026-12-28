@@ -9,8 +9,8 @@ export const APP_PACKAGE = 'com.calimero.mero-support';
 export const APP_NAME = 'mero-support';
 /** Where the agent console lives inside the router. */
 export const APP_ROUTE = '/app';
-/** Where someone signed out goes: Hyperfeed's front door. The landing page keeps `/`. */
-export const SIGN_IN_ROUTE = '/login';
+/** Where someone signed out goes: Hyperfeed's front door. What Support is, is told at hyperfeed.me/apps/support. */
+export const SIGN_IN_ROUTE = '/';
 export const PRODUCT_NAME = 'Hyperfeed Support';
 export const APP_DESCRIPTION =
   'A confidential help desk for your website: live chat, tickets and a help center your host never reads';

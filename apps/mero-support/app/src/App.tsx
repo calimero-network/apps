@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { HyperfeedDoor, signInAsked } from '@calimero-apps/passkey';
 import '@calimero-apps/passkey/passkey.css';
 import { nodeBasename } from '@calimero-apps/node-served';
@@ -14,10 +14,9 @@ import { DEV_SESSION_EVENT, readDevSession } from './devSession';
 import { SessionProvider, useSessionApi } from './sessionContext';
 import type { SessionDeps } from './session';
 
-// Loaded when first shown, so the first load carries only what its page draws: a visitor on the
-// landing page does not download the console, and an agent opening the inbox does not download
-// the landing page, reports, the knowledge base or settings. The inbox comes with the console.
-const LandingPage = lazy(() => import('./pages/landing/LandingPage'));
+// Loaded when first shown, so the first load carries only what its page draws: someone signing in
+// does not download the console, and an agent opening the inbox does not download reports, the
+// knowledge base or settings. The inbox comes with the console.
 const AppPage = lazy(() => import('./pages/app/console').then((m) => ({ default: m.ClusterConsole })));
 const DevAppPage = lazy(() => import('./pages/app/console').then((m) => ({ default: m.DevConsole })));
 const InboxPage = lazy(() => import('./pages/app/InboxPage'));
@@ -25,9 +24,6 @@ const KnowledgePage = lazy(() => import('./pages/app/KnowledgePage'));
 const ReportsPage = lazy(() => import('./pages/app/ReportsPage'));
 const SettingsPage = lazy(() => import('./pages/app/SettingsPage'));
 const MembersPage = lazy(() => import('./pages/app/MembersPage'));
-
-/** Every path the shared landing page serves. See src/pages/landing. */
-const LANDING_PATHS = ['/', '/docs', '/preview'];
 
 /** The console's pages, the same on a cluster and on the devserver. */
 const consolePages = (
@@ -91,19 +87,6 @@ function RedirectIfAuthed({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-/** The landing page, which needs no Hyperfeed; its sign-in is the front door. */
-function Landing() {
-  const { api } = useSessionApi();
-  const navigate = useNavigate();
-  return (
-    <LandingPage
-      onConnect={() => navigate(SIGN_IN_ROUTE)}
-      isAuthenticated={api.session.status === 'signed-in'}
-      onOpenApp={() => navigate(APP_ROUTE)}
-    />
-  );
-}
-
 /** Signed out: Hyperfeed's front door, or the passkey sign-in where they came to sign in here. */
 function FrontDoor() {
   const { api } = useSessionApi();
@@ -139,22 +122,8 @@ function ClusterApp({ deps }: { deps?: SessionDeps }) {
           <InvitationHost>
             <Suspense fallback={null}>
               <Routes>
-                {LANDING_PATHS.map((p) => (
-                  <Route
-                    key={p}
-                    path={p}
-                    element={
-                      p === '/' ? (
-                        <RedirectIfAuthed>
-                          <Landing />
-                        </RedirectIfAuthed>
-                      ) : (
-                        <Landing />
-                      )
-                    }
-                  />
-                ))}
                 <Route path={SIGN_IN_ROUTE} element={<RedirectIfAuthed><FrontDoor /></RedirectIfAuthed>} />
+                <Route path="/login" element={<Navigate to={SIGN_IN_ROUTE} replace />} />
                 <Route path={`${APP_ROUTE}/console`} element={<ConsoleRedirect />} />
                 <Route
                   path={APP_ROUTE}
@@ -192,19 +161,14 @@ function useDevSignedIn(): boolean {
   return useSyncExternalStore(subscribeDev, devSignedIn);
 }
 
-function DevLanding() {
-  const signedIn = useDevSignedIn();
-  const navigate = useNavigate();
-  const [signingIn, setSigningIn] = useState(false);
-  return (
-    <>
-      <LandingPage
-        onConnect={() => setSigningIn(true)}
-        isAuthenticated={signedIn}
-        onOpenApp={() => navigate(APP_ROUTE)}
-      />
-      {signingIn && <DevSignInModal onClose={() => setSigningIn(false)} />}
-    </>
+function DevFrontDoor() {
+  const [signingIn, setSigningIn] = useState(true);
+  return signingIn ? (
+    <DevSignInModal onClose={() => setSigningIn(false)} />
+  ) : (
+    <button type="button" onClick={() => setSigningIn(true)}>
+      Sign in
+    </button>
   );
 }
 
@@ -219,9 +183,7 @@ function DevApp() {
       <BrowserRouter basename={basename()}>
         <Suspense fallback={null}>
           <Routes>
-            <Route path="/" element={signedIn ? <Navigate to={APP_ROUTE} replace /> : <DevLanding />} />
-            <Route path="/docs" element={<DevLanding />} />
-            <Route path="/preview" element={<DevLanding />} />
+            <Route path="/" element={signedIn ? <Navigate to={APP_ROUTE} replace /> : <DevFrontDoor />} />
             <Route path="/login" element={<Navigate to="/" replace />} />
             <Route path={`${APP_ROUTE}/console`} element={<ConsoleRedirect />} />
             <Route
