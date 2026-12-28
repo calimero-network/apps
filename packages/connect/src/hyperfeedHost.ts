@@ -21,6 +21,7 @@ export const HYPERFEED_NAMES: Readonly<Record<string, string>> = {
   "com.calimero.mero-sign": "sign",
   "com.calimero.mero-forms": "forms",
   "com.calimero.mero-pass": "pass",
+  "com.calimero.mero-support": "support",
 };
 
 /** `https://{name}.hyperfeed.me`, or `null` for a package that is none of Hyperfeed's. */

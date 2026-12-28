@@ -28,6 +28,7 @@ const KNOWN: Record<string, Omit<AppLook, "key">> = {
   docs: { name: "Docs", letters: "Do", color: "#344054" },
   "drive-docs": { name: "Docs", letters: "Do", color: "#344054" },
   forms: { name: "Forms", letters: "Fm", color: "#4b4fb8" },
+  support: { name: "Support", letters: "Su", color: "#1f6f8b" },
   updates: { name: "Updates", letters: "Up", color: "#9e2a5c" },
   vote: { name: "Vote", letters: "Vo", color: "#4b4fb8" },
   pass: { name: "Pass", letters: "Pa", color: "#101318" },
@@ -93,6 +94,7 @@ export const CORE_PACKAGES = [
   "com.calimero.mero-pass",
   "com.calimero.mero-forms",
   "com.calimero.mero-design",
+  "com.calimero.mero-support",
 ];
 
 /** Dark enough for white text (4.5:1) and told apart by lightness as well as hue. */
@@ -131,3 +133,12 @@ export function appKeyForPackage(pkg: string | undefined, applicationId: string)
     .slice(0, 40);
   return key || `app-${applicationId.slice(0, 8).toLowerCase()}`;
 }
+
+/** Hyperfeed's own apps, each with the key its rows, icon and policy are filed under. */
+export const HYPERFEED_APPS: readonly { app: string; package: string }[] = CORE_PACKAGES.map((pkg) => ({
+  app: appKeyForPackage(pkg, ""),
+  package: pkg,
+}));
+
+/** Where an app opens on its page, for one whose front page is not the way in: Support's is what a website's visitors read about it. */
+export const OPENS_AT: Readonly<Record<string, string>> = { support: "app" };

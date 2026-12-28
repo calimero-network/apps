@@ -105,6 +105,8 @@ async function installPackage({ cdp, authenticatorId }) {
   const con = sam.page;
   await con.goto(`${CONSOLE}/`);
   await con.getByRole('button', { name: 'Sign in' }).first().click();
+  // This cluster has no Hyperfeed, so its front door signs people in here.
+  await con.getByTestId('hyperfeed-door').getByRole('button', { name: 'Sign in' }).click();
   await signUp(con);
   await con.waitForURL(/\/app$/, { timeout: 60000 });
   await con.getByTestId('ns-create-btn').waitFor({ timeout: 60000 });

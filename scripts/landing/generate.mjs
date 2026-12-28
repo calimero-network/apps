@@ -565,10 +565,11 @@ function renderOverview(o) {
 }
 
 /**
- * The apps that are Calimero's own: their pages follow the brand book, which has
- * one blue, so they take no tint. Hyperfeed's ten apps have no page here.
+ * The apps that are Calimero's own, none today: their pages follow the brand book,
+ * which has one blue, so they take no tint. Of Hyperfeed's apps only Support has a
+ * page here, for the companies that put its widget on their website.
  */
-const BRANDED = new Set(['mero-support']);
+const BRANDED = new Set([]);
 
 /**
  * The light behind each app's glass, taken from the app's own icon so the page
@@ -587,6 +588,7 @@ const TINTS = {
   'mero-pixart': '#e879f9',
   'mero-standup': '#f59e0b',
   'mero-stream': '#22d3ee',
+  'mero-support': '#3e63f5',
   'mero-updates': '#3b82f6',
   'mero-vote': '#22c55e',
   merraria: '#84cc16',

@@ -1,6 +1,6 @@
 [package]
 name = "mero-support"
-description = "Mero Support: a confidential help desk (live chat, tickets, help center) on the component SDK"
+description = "Hyperfeed Support: a confidential help desk (live chat, tickets, help center) on the component SDK"
 # NOT the release version: the release workflow takes the next appVersion from
 # the registry and passes it to `meroctl app pack --app-version`.
 version = "0.0.1"
@@ -32,7 +32,7 @@ serde_json = "1"
 
 [package.metadata.calimero]
 package = "com.calimero.mero-support"
-name = "Mero Support"
+name = "Hyperfeed Support"
 description = "A confidential help desk for your website: live chat, tickets and a help center, inside attested nodes so the host never reads your customers' messages."
 author = "Calimero"
 # The slug IS the package id: deep links resolve by `Application.package`.

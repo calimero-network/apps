@@ -18,6 +18,7 @@ export const LAUNCHER_APPS: { key: string; installs: string[] }[] = [
   { key: "pass", installs: ["pass"] },
   { key: "forms", installs: ["forms"] },
   { key: "design", installs: ["design"] },
+  { key: "support", installs: ["support"] },
   { key: "updates", installs: ["updates"] },
   { key: "vote", installs: ["vote"] },
   { key: "forum", installs: ["forum"] },
@@ -27,10 +28,11 @@ export const LAUNCHER_APPS: { key: string; installs: string[] }[] = [
 /**
  * The launcher's two groups: the apps you have, and the rest it supports.
  * With no word from the node yet (or in the demo) every app counts as yours,
- * so the launcher never hides one behind an Add it may not need.
+ * so the launcher never hides one behind an Add it may not need; but not one
+ * with no page off a cluster (Support), which the demo could not open.
  */
 export function launcherGroups(installed: string[] | null): { yours: string[]; more: string[] } {
-  const apps = LAUNCHER_APPS.filter((a) => FRONTENDS[a.key]);
+  const apps = LAUNCHER_APPS.filter((a) => installed || FRONTENDS[a.key]);
   if (!installed) return { yours: apps.map((a) => a.key), more: [] };
   const on = (a: (typeof apps)[number]) => a.installs.some((k) => installed.includes(k));
   return { yours: apps.filter(on).map((a) => a.key), more: apps.filter((a) => !on(a)).map((a) => a.key) };

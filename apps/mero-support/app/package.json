@@ -2,7 +2,7 @@
   "name": "mero-support",
   "private": true,
   "version": "0.1.0",
-  "description": "Mero Support's frontend: the agent console (a React app the cluster serves from the package) and the website widget",
+  "description": "Hyperfeed Support's frontend: the agent console (a React app the cluster serves from the package) and the website widget",
   "type": "module",
   "scripts": {
     "dev": "vite",

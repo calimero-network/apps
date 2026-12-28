@@ -8,14 +8,14 @@ landing pages (`scripts/landing/template`) use.
 - One near-black ink for primary controls, pill-shaped buttons, Figtree throughout (self-hosted, never fetched from Google).
 - The blue, violet and pink brand gradient for marks and for anything an assistant prepared.
 
-Hyperfeed's ten apps (Chat, CRM, Calendar, Docs, Sheets, Issues, Design, Sign, Forms and Pass) import
+Hyperfeed's apps (Chat, CRM, Calendar, Docs, Sheets, Issues, Design, Sign, Forms, Pass and Support) import
 `hyperfeed.css` instead: `glass.css` with Hyperfeed's own fields for all of them and its blue on the
 main action, so they read as one product. Their icons come from `scripts/brand-icons.mjs` (one square
 in Hyperfeed's gradient, one white mark per app), and the iOS and Android apps get the same colours,
 corners, face and icon from `scripts/brand-mobile.mjs`: a `Brand.swift` and a `Brand.kt` per app.
 Change a value there and run it again; CI fails when an app's copy differs.
 
-Calimero Support, which is Calimero's own, imports `calimero.css`: the same tokens and classes with the
+An app of Calimero's own (none today) imports `calimero.css`: the same tokens and classes with the
 values of the Calimero brand book. See [The Calimero brand book](#the-calimero-brand-book).
 
 It is plain CSS because the apps style four different ways (styled-components, CSS modules,

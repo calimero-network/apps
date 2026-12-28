@@ -32,6 +32,24 @@ describe("an app that sent someone here to sign in", () => {
     expect(askedApp()).toBeNull();
   });
 
+  it("may be one that sends the feed nothing, which is then told of no feed", async () => {
+    const pkg = "com.calimero.mero-support";
+    vi.stubEnv("VITE_CALIMERO_APP_ORIGINS", JSON.stringify({ [pkg]: "http://localhost:5185" }));
+    window.history.replaceState(null, "", `/#${new URLSearchParams({ open: pkg, at: "/app", request: "1.a" })}`);
+    captureOpenAsk();
+    const ask = askedApp()!;
+    expect(ask).toMatchObject({ key: "support", name: "Support" });
+    const get = vi.fn();
+    const signedIn = {
+      ...client,
+      apps: { get },
+      session: { refreshToken: "r", accountId: "me" },
+      transport: { holder: { prove: async () => ({}) }, refresh: async () => ({ refreshToken: "r" }), json: async () => ({ redirect: "http://localhost:5185/app#state=1.a&box=b" }) },
+    } as unknown as CalimeroClient;
+    expect(await appPage(signedIn, TARGET, ask, "feed-1")).toBe("http://localhost:5185/app#state=1.a&box=b");
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it("opens at the page asked for, at its passkey prompt", async () => {
     vi.stubEnv("VITE_CALIMERO_APP_ORIGINS", JSON.stringify({ [CRM]: "http://localhost:5180" }));
     const to = (at: string) => appPage(client, TARGET, { package: CRM, key: "crm", name: "CRM", at, request: null });

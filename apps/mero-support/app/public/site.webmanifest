@@ -1,10 +1,10 @@
 {
-  "name": "Calimero Support",
-  "short_name": "Calimero Support",
+  "name": "Hyperfeed Support",
+  "short_name": "Hyperfeed Support",
   "description": "A confidential help desk for your website: live chat, tickets and a help center your host never reads.",
   "display": "standalone",
-  "background_color": "#f6f6f2",
-  "theme_color": "#f6f6f2",
+  "background_color": "#f6f7fb",
+  "theme_color": "#f6f7fb",
   "icons": [
     {
       "src": "./icon-192.png",

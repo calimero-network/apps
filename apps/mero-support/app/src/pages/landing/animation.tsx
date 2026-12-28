@@ -1,5 +1,5 @@
 /**
- * Calimero Support: a minimal mock of the console itself.
+ * Hyperfeed Support: a minimal mock of the console itself.
  *
  * HAND-OWNED: `pnpm landing:generate` wires this in but never rewrites it.
  *

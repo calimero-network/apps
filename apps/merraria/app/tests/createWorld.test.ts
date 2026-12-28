@@ -1,7 +1,7 @@
 // The create-world dialog's seed field: shown with the launcher's default, checked, and handed on.
 
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ReactElement } from "react";
+import { act, type ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { mountCreateWorld } from "../src/ui/createWorld";
@@ -21,18 +21,16 @@ vi.mock("@calimero-apps/connect", async (importOriginal) => ({
 }));
 
 const props = () => seen.props as Props;
-const flush = () => new Promise((r) => setTimeout(r, 0));
-const typeSeed = async (value: string) => {
-  props().fields.props.children[1]!.props.onChange({ target: { value } });
-  await flush();
-};
+// `act` waits for React to draw: a timer can fire before it does on a busy machine.
+vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+const typeSeed = (value: string) =>
+  act(async () => props().fields.props.children[1]!.props.onChange({ target: { value } }));
 
 describe("the seed field", () => {
   let onCreated: ReturnType<typeof vi.fn<(c: unknown, seed: number) => void>>;
   beforeEach(async () => {
     onCreated = vi.fn<(c: unknown, seed: number) => void>();
-    mountCreateWorld({} as never, {} as never, { package: "p" }, 1337, onCreated);
-    await flush();
+    await act(async () => void mountCreateWorld({} as never, {} as never, { package: "p" }, 1337, onCreated));
   });
 
   it("starts at the launcher's default seed", () => {

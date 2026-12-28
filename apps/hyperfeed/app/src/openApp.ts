@@ -10,7 +10,7 @@
 import { devOrigins, findPage, sessionStore, type Target } from "@calimero-apps/connect";
 import type { CalimeroClient } from "@calimero-network/mero-js";
 import { openAsked, withSignIn } from "@calimero-apps/passkey";
-import { appLook } from "./apps";
+import { appLook, HYPERFEED_APPS } from "./apps";
 import { CONNECTABLE } from "./connected";
 import { offerOf } from "./feedOffer";
 
@@ -44,7 +44,7 @@ captureOpenAsk();
 export function askedApp(): AskedApp | null {
   try {
     const kept = JSON.parse(sessionStore()?.getItem(KEY) ?? "null") as { package?: unknown; at?: unknown; request?: unknown; when?: unknown } | null;
-    const known = CONNECTABLE.find((c) => c.package === kept?.package);
+    const known = HYPERFEED_APPS.find((a) => a.package === kept?.package);
     if (!known || typeof kept?.at !== "string" || typeof kept.when !== "number" || Date.now() - kept.when > LASTS_MS) return null;
     return { package: known.package, key: known.app, name: appLook(known.app).name, at: kept.at, request: typeof kept.request === "string" ? kept.request : null };
   } catch {
@@ -64,7 +64,9 @@ export function dropAskedApp(): void {
 export async function appPage(client: CalimeroClient, target: Target, ask: AskedApp, feed: string | null = null): Promise<string | null> {
   const page = await findPage(client, target, ask.package, devOrigins(import.meta.env.VITE_CALIMERO_APP_ORIGINS));
   if (!page) return null;
-  const offer = ask.request && feed ? await offerOf(client, feed, ask.key) : null;
+  // Only an app that sends to a feed is told of one.
+  const sends = CONNECTABLE.some((c) => c.package === ask.package);
+  const offer = ask.request && feed && sends ? await offerOf(client, feed, ask.key) : null;
   const opened = ask.request ? await openAsked(client, ask.request, new URL(page).origin, offer) : null;
   if (opened) return opened;
   const at = URL.canParse(ask.at.replace(/^[/\\]+/, ""), page) ? new URL(ask.at.replace(/^[/\\]+/, ""), page) : null;

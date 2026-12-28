@@ -492,8 +492,8 @@ export const APPS = {
   },
 
   'mero-support': {
-    displayName: 'Calimero Support',
-    // A component app (Calimero 1.0): sign-in is the app's own passkey modal,
+    displayName: 'Hyperfeed Support',
+    // A component app (Calimero 1.0): sign-in is Hyperfeed's front door,
     // handed to the landing page as `onConnect`; there is no mero-react popup.
     ownConnect: true,
     // No Playwright: the console's suite is vitest, and the devserver is driven by hand.
