@@ -63,11 +63,13 @@
   <footer>© Acme Backups (a demo company)</footer>
 
   <script>
-    // The embed: one script tag from the support origin, with the desk and its public link.
+    // The embed: one script tag from the support origin, with the desk and its public link. From
+    // the desk's route of the package's host when this website is one of the desk's (scripts/
+    // seed_demo.py lists it), else from the widget's own host.
     fetch("/embed.json").then((r) => r.json()).then((e) => {
-      if (!e.desk || !e.link) { document.querySelector(".demo-note").innerHTML += "<br><b>No public link yet: run scripts/seed-demo.sh.</b>"; return; }
+      if (!e.desk || !e.link) { document.querySelector(".demo-note").innerHTML += "<br><b>No public link yet: run scripts/seed_demo.py.</b>"; return; }
       const s = document.createElement("script");
-      s.src = e.server + "/widget/widget.js";
+      s.src = e.server + (e.frame === "package" ? "/app/" + encodeURIComponent(e.desk) : "") + "/widget/widget.js";
       s.async = true;
       s.setAttribute("data-desk", e.desk);
       s.setAttribute("data-link", e.link);

@@ -53,6 +53,8 @@ function desk(allow: (link: string, links: PublicLink[]) => Promise<void>) {
     createPublicLink: async () => '',
     publicLinks: async () => links.map((l) => ({ ...l })),
     allowLinkUploads,
+    embedSites: async () => ({ sites: [], allowEmbedding: true }),
+    setEmbedSites: async (sites: string[]) => ({ sites, allowEmbedding: true }),
   } as unknown as AgentBackend;
   render(
     <MemoryRouter>
