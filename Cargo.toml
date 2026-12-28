@@ -190,7 +190,8 @@ component-min-runtime-version = "1.0.0-rc.47"
 # release's meroctl and merod (scripts/core-tag.py). Its frontend takes mero-js and
 # mero-react from a catalog of that release in pnpm-workspace.yaml.
 [workspace.metadata.mero-apps.component-core-ahead]
-# Visitor events, presence and byte bodies (cluster version 1.0.3).
+# Visitor events, presence and byte bodies (cluster version 1.0.3), and pages its
+# instances let listed websites frame (1.0.13).
 mero-support = "1.0.0-rc.48"
 
 # ── profiles MUST live here ──────────────────────────────────────────────────

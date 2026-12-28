@@ -11,7 +11,7 @@ import { useToast } from '@calimero-network/mero-design';
 import { tokens as t } from '../../theme';
 import { useDesk } from '../../desk/DeskProvider';
 import { DAYS, OFFSETS, hhmm, minutesOf, offsetLabel, short } from '../../desk/format';
-import { embedCode, widgetLoaderUrl, widgetUnframeable } from '../../desk/embed';
+import { embedCode, onPackageHost, packageLoaderUrl, widgetLoaderUrl, widgetUnframeable } from '../../desk/embed';
 import type { DeskSettings, Hours, Sla, WidgetConfig } from '../../desk/types';
 import type { Egress } from '../../shared/backend';
 import {
@@ -23,6 +23,15 @@ import {
   sizeLabel,
   type PublicLink,
 } from '../../shared/live';
+import {
+  EMBEDDING_OFF,
+  EMBED_SITES_UNSUPPORTED,
+  embedSitesProblem,
+  embedSitesUnsupported,
+  framesFromPackage,
+  sitesOf,
+  type EmbedSites,
+} from '../../shared/embedSites';
 import { IconChat, IconCheck, IconX } from '../../components/icons';
 import { Button, Input, Label, Page, Panel, Select, copyText } from '../../components/ui';
 import { Intro } from './KnowledgePage';
@@ -197,15 +206,28 @@ function WidgetSection({ widget, disabled, act }: { widget: WidgetConfig; disabl
 function EmbedSection({ disabled }: { disabled: boolean }) {
   const { be } = useDesk();
   const toast = useToast();
-  const [code, setCode] = useState<string | null>(null);
+  // The token is shown once: kept, so the code follows the list of websites below.
+  const [token, setToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The desk's websites (`GET /apps/{app}/embed-sites`), for its managers; `null` until read.
+  const [sites, setSites] = useState<EmbedSites | null>(null);
+  const [sitesError, setSitesError] = useState<{ unsupported: boolean; text: string } | null>(null);
+  useEffect(() => {
+    if (disabled) return;
+    be.embedSites().then(
+      (s) => { setSites(s); setSitesError(null); },
+      (e: unknown) =>
+        setSitesError({ unsupported: embedSitesUnsupported(e), text: embedSitesUnsupported(e) ? EMBED_SITES_UNSUPPORTED : e instanceof Error ? e.message : String(e) }),
+    );
+  }, [be, disabled]);
+  const fromPackage = framesFromPackage(onPackageHost(), sites);
+  const code = token ? embedCode(fromPackage ? packageLoaderUrl(be.desk) : widgetLoaderUrl(), be.desk, token) : null;
   const make = async () => {
     setBusy(true);
     setError(null);
     try {
-      const token = await be.createPublicLink();
-      setCode(embedCode(widgetLoaderUrl(), be.desk, token));
+      setToken(await be.createPublicLink());
       setLinksVersion((v) => v + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -221,10 +243,18 @@ function EmbedSection({ disabled }: { disabled: boolean }) {
         Visitors reach this desk through a public link: anyone holding it may call the desk's customer methods, nothing
         else, and each visitor only ever sees their own conversations.
       </p>
-      {widgetUnframeable() && (
+      {!disabled && (
+        <p className="muted mode" data-testid="embed-mode" data-mode={fromPackage ? 'package' : 'host'}>
+          {fromPackage
+            ? "Websites load the widget from this desk's signed package; the node lets only the websites listed below show it."
+            : 'Websites load the widget from its own host, as before. List your websites below to serve it from the desk’s signed package instead.'}
+        </p>
+      )}
+      {!fromPackage && widgetUnframeable() && (
         <p className="err" data-testid="embed-unframeable">
-          This console is served by the node, whose pages no other website may frame, so a widget loaded from here will not
-          open on your site. Use the embed code from a console on your support host.
+          This console is served by the node, whose pages no other website may frame until you list your websites below,
+          so a widget loaded from here will not open on your site yet. Until then, use the embed code from a console on your
+          support host.
         </p>
       )}
       <div className="inline">
@@ -248,8 +278,79 @@ function EmbedSection({ disabled }: { disabled: boolean }) {
         </div>
       )}
       {error && <p className="err">{error}</p>}
+      {!disabled && <SitesField sites={sites} error={sitesError} onSaved={setSites} />}
       {!disabled && <LinksList version={linksVersion} />}
     </Panel>
+  );
+}
+
+/**
+ * "Websites that show the widget": the desk's list (`PUT /apps/{app}/embed-sites`, with the
+ * manager's passkey), the owner's half of framing the widget from the desk's signed package
+ * (https://calimero-network.github.io/core/build/guides/frontends/#pages-other-websites-may-frame).
+ * Checked here as the node checks it (shared/embedSites.ts), and the node's answer counts:
+ * `409 FEATURE_NOT_ACTIVE` below cluster version 1.0.13 says the cluster needs to be newer.
+ */
+function SitesField({
+  sites,
+  error,
+  onSaved,
+}: {
+  sites: EmbedSites | null;
+  error: { unsupported: boolean; text: string } | null;
+  onSaved: (s: EmbedSites) => void;
+}) {
+  const { be } = useDesk();
+  const toast = useToast();
+  const [text, setText] = useState('');
+  useEffect(() => setText(sites ? sites.sites.join('\n') : ''), [sites]);
+  const [note, setNote] = useState<{ unsupported: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async (e: React.SyntheticEvent) => {
+    e.preventDefault();
+    setNote(null);
+    const list = sitesOf(text);
+    // The devserver's demo website is on loopback, over plain HTTP; a node takes https only.
+    const problem = embedSitesProblem(list, { loopback: be.mode === 'devserver' });
+    if (problem) return setNote({ unsupported: false, text: problem.message });
+    setBusy(true);
+    try {
+      onSaved(await be.setEmbedSites(list));
+      toast.show({ variant: 'success', description: list.length ? 'Saved: these websites show the widget' : 'Saved: no website shows the widget from the package' });
+    } catch (err) {
+      const unsupported = embedSitesUnsupported(err);
+      setNote({ unsupported, text: unsupported ? EMBED_SITES_UNSUPPORTED : err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (error) return <p className={error.unsupported ? 'muted links-note' : 'err'} data-testid="sites-note">{error.text}</p>;
+  if (!sites) return null;
+  return (
+    <form className="sites" data-testid="embed-sites" onSubmit={(e) => void save(e)}>
+      <h4>Websites that show the widget</h4>
+      <p className="help">
+        One per line: <code>https://shop.example.com</code>, or <code>https://*.example.com</code> for every subdomain
+        (at most 16). Only these websites may show the widget from the desk's signed package, and it talks only to them.
+        Saving asks for your passkey; an empty list turns it off.
+      </p>
+      {!sites.allowEmbedding && <p className="err" data-testid="embedding-off">{EMBEDDING_OFF}</p>}
+      <textarea
+        name="sites"
+        aria-label="Websites that show the widget"
+        rows={Math.max(2, Math.min(6, text.split('\n').length + 1))}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="https://shop.example.com"
+        spellCheck={false}
+      />
+      <div className="inline">
+        <Button type="submit" $small disabled={busy} data-testid="save-sites">
+          {busy ? 'Saving…' : 'Save websites'}
+        </Button>
+      </div>
+      {note && <p className={note.unsupported ? 'muted note' : 'err note'} data-testid="sites-note">{note.text}</p>}
+    </form>
   );
 }
 
@@ -618,6 +719,21 @@ const Layout = styled.div`
     margin: 6px 0 10px;
   }
   .embed { margin-top: 14px; }
+  .mode { margin: 0 0 10px; }
+  .sites { margin-top: 18px; display: flex; flex-direction: column; gap: 6px; }
+  .sites h4 { font-size: 12.5px; font-weight: 650; color: ${t.color.text2}; margin: 0; }
+  .sites .help { margin: 0; }
+  .sites .note { margin: 0; }
+  .sites textarea {
+    font-family: ${t.font.mono};
+    font-size: 12px;
+    color: ${t.color.text};
+    background: ${t.color.raised};
+    border: 1px solid ${t.color.borderStrong};
+    border-radius: 8px;
+    padding: 8px 10px;
+    resize: vertical;
+  }
   .links { margin-top: 18px; display: flex; flex-direction: column; gap: 6px; }
   .links h4 { font-size: 12.5px; font-weight: 650; color: ${t.color.text2}; margin: 0 0 2px; }
   .links-note { margin-top: 14px; }

@@ -5,6 +5,7 @@ the widget's look, identity verification, an available agent, and customers in e
     scripts/seed_demo.py [http://127.0.0.1:7878] [desk]
 """
 import json
+import os
 import sys
 import urllib.request
 from pathlib import Path
@@ -15,6 +16,7 @@ from mero_support import Agent, DeskError, Visitor  # noqa: E402
 SERVER = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:7878"
 DESK = sys.argv[2] if len(sys.argv) > 2 else "acme"
 SITE_SECRET = "demo-identity-secret-0123456789"  # the devserver's --site-secret default
+SITE = os.environ.get("SITE", "http://127.0.0.1:8080")  # the demo website (--site-listen)
 
 
 def post(path, body, account=None):
@@ -32,7 +34,18 @@ except DeskError as e:
     if e.status != 409:
         raise
     link = ada.create_link(label="website", ratePerMinute=300)
-post("/dev/embed", {"desk": DESK, "link": link})
+# The demo website shows the widget from the desk's package (cluster version 1.0.13): its origin is
+# one of the desk's websites, and it loads the loader from the desk's route. Below 1.0.13
+# (--no-embed-sites, --no-visitor-features) that is refused `409` and it loads the widget from its
+# own host, /widget/, as before.
+try:
+    ada.set_embed_sites([SITE])
+    frame = "package"
+except DeskError as e:
+    if e.status != 409:
+        raise
+    frame = "host"
+post("/dev/embed", {"desk": DESK, "link": link, "frame": frame})
 ada.call("setWidget", config={"title": "Acme Support", "greeting": "Hi there 👋 Ask us anything about your backups.",
                               "color": "#ff5a1f", "offlineMessage": "We're offline. Leave a message and we'll email you.", "requireEmail": False})
 ada.call("setIdentitySecret", secret=SITE_SECRET)

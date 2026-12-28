@@ -39,12 +39,12 @@ class DeskError(Exception):
         super().__init__(f"{status} {self.code}: {(body or {}).get('message', '')}")
 
 
-def _post(url: str, body: dict | None, auth: str | None) -> dict:
-    """POSTs `body` as JSON (GETs when it is None) and answers the JSON reply."""
+def _post(url: str, body: dict | None, auth: str | None, method: str = "POST") -> dict:
+    """POSTs `body` as JSON (or `method`; GETs when it is None) and answers the JSON reply."""
     if body is None:
         req = urllib.request.Request(url, method="GET")
     else:
-        req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json"})
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), method=method, headers={"Content-Type": "application/json"})
     if auth:
         req.add_header("Authorization", auth)
     try:
@@ -194,6 +194,16 @@ class Agent(_Client):
         """Sets the largest byte body a visitor may send through existing link `link` (its key):
         `POST /apps/{app}/public-links/{link}` (cluster version 1.0.3; `409 FEATURE_NOT_ACTIVE` below it)."""
         return _post(f"{self.base}/public-links/{link}", {"maxBodyBytes": max_body_bytes}, self.auth())
+
+    def embed_sites(self) -> dict:
+        """The websites that show the widget from the desk's package, and the organization's
+        switch: `GET /apps/{app}/embed-sites` answers `{sites, allowEmbedding}`."""
+        return _post(f"{self.base}/embed-sites", None, self.auth())
+
+    def set_embed_sites(self, sites: list[str]) -> dict:
+        """Replaces that list: `PUT /apps/{app}/embed-sites {sites}` (cluster version 1.0.13;
+        `409 FEATURE_NOT_ACTIVE` below it). A node asks for the manager's passkey (`412`) first."""
+        return _post(f"{self.base}/embed-sites", {"sites": sites}, self.auth(), method="PUT")
 
 
 class Visitor(_Client):

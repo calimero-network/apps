@@ -1,7 +1,16 @@
 // The messenger, inside the support origin's iframe. It talks to the desk as an anonymous
 // visitor through the site's public link (shared/backend.js: the devserver, or a cluster through
 // mero-js), and to the host page only through postMessage: "ready", "unread" and "close" out;
-// "open", "closed" and "identify" in.
+// "hello", "open", "closed" and "identify" in.
+//
+// Where it is served from decides whom it trusts (shared/embedSites.ts). On the desk's own route
+// of the package's host, `/app/{desk}/widget/frame.html` (cluster version 1.0.13, the page the
+// signed release marks), it answers only its own parent, only on a website the desk lists, which
+// it reads from the node (`/app/{desk}/.well-known/calimero.json`'s `embedSites`), and posts to
+// that origin alone; the loader's "hello" is the first message that names it. Anywhere else (the
+// widget's own host, the fallback below 1.0.13) it trusts the website the loader names in `host`,
+// as before:
+// https://calimero-network.github.io/core/build/guides/frontends/#pages-other-websites-may-frame
 //
 // Live updates: where the cluster lets a visitor hear the events the desk addresses to it and
 // take part in presence (cluster version 1.0.3), the widget follows its event stream instead of polling,
@@ -13,14 +22,27 @@
 import { visitorBackend, fileToB64, presenceValue } from "../src/shared/backend.js";
 import { MAX_FILE, planFiles, size } from "../src/shared/util";
 import { agentsTyping, uploadAll, visitorPresence } from "../src/shared/live";
+import { hostPin, listedSites, packageFrameDesk, parentPin } from "../src/shared/embedSites";
 
 const q = new URLSearchParams(location.search);
-const desk = q.get("desk"), link = q.get("link"), host = q.get("host");
+// On the package's route the desk is the route's; the query's `host` is never read there.
+const routeDesk = packageFrameDesk(location.pathname);
+const desk = routeDesk ?? q.get("desk"), link = q.get("link");
+const pin = routeDesk ? parentPin(listedSites(routeDesk), window.parent) : hostPin(q.get("host"), window.parent);
+document.documentElement.dataset.frame = routeDesk ? "package" : "host"; // for tests: which frame this is
 const app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const time = (ms) => new Date(Number(ms)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-const toParent = (msg) => { if (window.parent !== window && host) window.parent.postMessage(msg, host); };
 const framed = window.parent !== window;
+// What waits for the parent's origin: the frame posts only once a message of the parent's was
+// accepted (pin), and then only to its origin. The newest of each kind is enough.
+const waiting = new Map();
+const toParent = (msg) => {
+  if (!framed) return;
+  const target = pin.target();
+  if (target) window.parent.postMessage(msg, target);
+  else waiting.set(msg.type, msg);
+};
 
 let api = null;
 let info = null;           // widgetInfo
@@ -477,8 +499,10 @@ document.addEventListener("click", async (e) => {
 });
 
 window.addEventListener("message", async (e) => {
-  if (e.source !== window.parent || (host && e.origin !== host) || !e.data) return;
+  if (!e.data || !(await pin.accept(e))) return;
   const m = e.data;
+  for (const msg of waiting.values()) toParent(msg);
+  waiting.clear();
   if (m.type === "open") {
     isOpen = true;
     if (view.name === "home") renderHome();
