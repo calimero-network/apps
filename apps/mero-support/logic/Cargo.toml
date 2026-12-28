@@ -15,17 +15,19 @@ publish = false
 # website's server computes, on the host.
 crate-type = ["cdylib", "rlib"]
 
-# Core at `component-core-tag` (root Cargo.toml); scripts/check-component-pins.py asserts it.
+# Core 1.0.0-rc.48, ahead of `component-core-tag` (root Cargo.toml, `component-core-ahead`), for
+# the visitor events, presence and byte bodies active from cluster version 1.0.3;
+# scripts/check-component-pins.py asserts it.
 [dependencies]
-calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
+calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.48" }
 serde = { version = "1", features = ["derive"] }
 hmac = "0.12"
 sha2 = "0.10"
 base64 = "0.22"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47", features = ["testing"] }
-calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.47" }
+calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.48", features = ["testing"] }
+calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.48" }
 serde_json = "1"
 
 [package.metadata.calimero]
@@ -39,8 +41,8 @@ icon = "../app/public/icon-512.png"
 category = "productivity"
 tags = ["support", "help-desk", "chat", "tickets", "knowledge-base"]
 github = "https://github.com/calimero-network/apps"
-# `component-min-runtime-version` in the root Cargo.toml.
-min-runtime-version = "1.0.0-rc.47"
+# Its `component-core-ahead` release (root Cargo.toml): rc.47 refuses its `calimero:app` 1.1.1 imports.
+min-runtime-version = "1.0.0-rc.48"
 # The built frontend the bundle carries (the agent console; the widget's files too): the
 # cluster serves it from the package's own origin. Build it first: `pnpm -F mero-support build`.
 frontend-dir = "../app/dist"
@@ -50,6 +52,16 @@ frontend-dir = "../app/dist"
 # the desk's owner switches it on (`meroctl app egress APP on`; off on every new desk).
 [package.metadata.calimero.bytes]
 egress = true
+
+# What the desk's public-link visitors (the customers) may do beyond its public methods, from core
+# 1.0.3 on: publish "is typing" and see the agent's presence addressed to them, hear the events
+# the desk addresses to their key, and send a file as one byte body (`uploadBody`, through a link
+# whose owner set `maxBodyBytes`). Below cluster version 1.0.3 the node refuses them and the
+# widget falls back to polling, typing through calls and uploads in pieces.
+[package.metadata.calimero.visitors]
+presence = true
+events = true
+bodies = true
 
 # Standalone: excluded from the root workspace (root Cargo.toml), its own Cargo.lock.
 [workspace]

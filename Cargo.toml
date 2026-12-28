@@ -188,8 +188,10 @@ component-min-runtime-version = "1.0.0-rc.47"
 # rest: app directory -> core release. Such an app pins that tag (and the same
 # min-runtime-version), and CI and release build, test and pack it with that
 # release's meroctl and merod (scripts/core-tag.py). Its frontend takes mero-js and
-# mero-react from a catalog of that release in pnpm-workspace.yaml. None today.
+# mero-react from a catalog of that release in pnpm-workspace.yaml.
 [workspace.metadata.mero-apps.component-core-ahead]
+# Visitor events, presence and byte bodies (cluster version 1.0.3).
+mero-support = "1.0.0-rc.48"
 
 # ── profiles MUST live here ──────────────────────────────────────────────────
 #

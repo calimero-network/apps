@@ -14,6 +14,8 @@ async function signIn(page, account) {
 (async () => {
   const b = await chromium.launch();
   const errs = [];
+  // The devserver serves a visitor's events and presence as a node of cluster version 1.0.3
+  // does, so the widget follows them live and no request of it is refused.
   const watch = (p, who) => { p.on('pageerror', e => errs.push(who + ' ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push(who + ' ' + m.text())); p.on('dialog', d => { errs.push(who + ' DIALOG ' + d.message()); d.accept(); }); };
   // The customer on the company's website (another origin).
   const site = await (await b.newContext({ viewport: { width: 1280, height: 860 } })).newPage(); watch(site, 'site');
@@ -52,12 +54,16 @@ async function signIn(page, account) {
   await fr.click('#send button');
   await fr.waitForSelector('.atts .att.img img[src^="blob:"]', { timeout: 15000 });
   console.log('  ok  the customer attaches a screenshot, shown inline');
-  // A file over what fits in one call goes in pieces (600 KB: three of 256 KB).
+  // A file over what fits in one call: one byte body (uploadBody) through the demo's link, made
+  // with maxBodyBytes (seed_demo.py), else in pieces (600 KB: three of 256 KB).
   const LOG = Buffer.alloc(600 * 1024, 'log line\n');
   await fr.setInputFiles('#file', { name: 'app.log', mimeType: 'text/plain', buffer: LOG });
   await fr.click('#send button');
   await fr.waitForSelector('.att:has-text("app.log")', { timeout: 30000 });
-  console.log('  ok  a 600 KB file goes in pieces and shows in the conversation');
+  if (await fr.evaluate(() => document.body.dataset.upload) !== 'body') throw new Error('the 600 KB file did not go as one byte body');
+  if (await fr.evaluate(() => document.body.dataset.events) !== 'live') throw new Error('the widget does not follow its events');
+  if (await fr.evaluate(() => document.body.dataset.presence) !== 'live') throw new Error('the widget does not follow its presence');
+  console.log('  ok  a 600 KB file goes as one byte body and shows in the conversation; the widget follows its events and presence');
   await site.screenshot({ path: SHOTS + '/3_widget_sent.png' });
   // The agent in the console.
   const con = await (await b.newContext({ viewport: { width: 1400, height: 860 } })).newPage(); watch(con, 'console');
@@ -93,8 +99,8 @@ async function signIn(page, account) {
   console.log('  ok  the agent sees the customer typing');
   await fr.fill('#text', '');
   await con.type('#reply', 'Hi! Personal keeps 30 days of versions, so 3 months back is only on Team (90 days). Want me to upgrade you for a month free?', { delay: 2 });
-  await fr.waitForSelector('#typing:not([hidden])', { timeout: 10000 });
-  console.log('  ok  the customer sees the agent typing');
+  await fr.waitForSelector('#typing:not([hidden])[data-via="presence"]', { timeout: 10000 });
+  console.log('  ok  the customer sees the agent typing, through the presence the agent addressed to them');
   await con.click('.sugg button:has-text("Send the article")');
   await con.setInputFiles('[data-testid="attach"]', { name: 'plans.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 plans and retention') });
   await con.waitForSelector('[data-testid="compose"] .files .chip');
@@ -104,7 +110,7 @@ async function signIn(page, account) {
   await con.click('[data-tab="note"]'); await con.fill('#reply', 'Offered a free month of Team; check with billing'); await con.click('[data-testid="send"]');
   await con.waitForTimeout(800);
   await con.screenshot({ path: SHOTS + '/4_console_thread.png' });
-  // The reply reaches the widget by polling; the note never does.
+  // The reply reaches the widget on its event stream; the note never does.
   await fr.waitForSelector('.m.agent', { timeout: 10000 });
   const widgetText = await fr.textContent('.msgs');
   if (!widgetText.includes('Team (90 days)')) throw new Error('the reply did not reach the widget');
@@ -148,8 +154,18 @@ async function signIn(page, account) {
   await fr.fill('#text', 'One more thing'); await fr.click('#send button');
   await adm.waitForTimeout(2500);
   if (!(await adm.$('[data-testid="embed"] pre'))) throw new Error('a live refresh redrew Settings and took the embed code away');
-  await adm.close();
   console.log('  ok  the embed code stays on screen while customers write (Settings is not redrawn live)');
+  // A link made before uploads (no maxBodyBytes) gains them in place, from the list of links.
+  const old = await adm.evaluate(async () => {
+    const r = await fetch('/apps/acme/public-links', { method: 'POST', headers: { Authorization: 'Bearer ada', 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'old site' }) });
+    return (await r.json()).link;
+  });
+  await adm.reload(); await adm.waitForSelector(`[data-link="${old}"] [data-uploads="no"]`, { timeout: 15000 });
+  await adm.click(`[data-link="${old}"] [data-testid="allow-uploads"]`);
+  await adm.waitForSelector(`[data-link="${old}"] [data-uploads="yes"]`, { timeout: 15000 });
+  if (await adm.$(`[data-link="${old}"] [data-testid="allow-uploads"]`)) throw new Error('the link still offers uploads');
+  await adm.close();
+  console.log('  ok  an admin sees which links take uploads, and gives an old link uploads in place');
   // Mobile widget.
   const phone = await (await b.newContext({ ...require(process.env.PLAYWRIGHT || 'playwright').devices['iPhone 13'] })).newPage(); watch(phone, 'phone');
   await phone.goto('http://127.0.0.1:8080/'); await phone.waitForFunction(() => window.MeroSupport, null, { timeout: 15000 });

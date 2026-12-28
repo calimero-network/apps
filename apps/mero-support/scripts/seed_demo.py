@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "client"))
-from mero_support import Agent, Visitor  # noqa: E402
+from mero_support import Agent, DeskError, Visitor  # noqa: E402
 
 SERVER = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:7878"
 DESK = sys.argv[2] if len(sys.argv) > 2 else "acme"
@@ -24,7 +24,14 @@ def post(path, body, account=None):
 
 
 ada, bob, cy = (Agent(SERVER, DESK, a) for a in ("ada", "bob", "cy"))
-link = post(f"/apps/{DESK}/public-links", {}, "ada")["token"]
+# The widget sends a file up to 10 MiB as one byte body through a link that takes them; a
+# devserver standing in for a cluster below 1.0.3 (--no-visitor-features) refuses that `409`.
+try:
+    link = ada.create_link(label="website", ratePerMinute=300, maxBodyBytes=10 * 1024 * 1024)
+except DeskError as e:
+    if e.status != 409:
+        raise
+    link = ada.create_link(label="website", ratePerMinute=300)
 post("/dev/embed", {"desk": DESK, "link": link})
 ada.call("setWidget", config={"title": "Acme Support", "greeting": "Hi there 👋 Ask us anything about your backups.",
                               "color": "#ff5a1f", "offlineMessage": "We're offline. Leave a message and we'll email you.", "requireEmail": False})

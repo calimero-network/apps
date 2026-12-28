@@ -11,8 +11,8 @@ from the git project, so they are numbered from 19. They were found on `merod` 1
 | 21 | Passkeys fail on a `merod local` package frontend in Chromium | **Open**. `--rp-id desk.localhost --apps-domain desk.localhost` would suit the browser, but then `meroctl login --dev-passkey` fails with `400 BAD_REGISTRATION: origin does not match` |
 | 22 | A served frontend answers a directory path with the entry page | **Fixed** |
 | 23 | `meroctl local up` cannot set `--origins` | **Fixed** (`--origins`, `--rp-id`, `--apps-domain`) |
-| 24 | Visitors get no live updates | **Open**: a visitor may add a live-view watch, but `GET /apps/{app}/events` refuses visitors. The desk polls for customers, and uses presence between agents |
-| 25 | Visitors cannot upload files | **Open**: a byte body from a visitor is `403`, in Confidential Blob too. The desk sends files up to 10 MB in pieces of 256 KiB (one call each) |
+| 24 | Visitors get no live updates | **Fixed on core master** (`b98af2aa3`), shipping in 1.0.3 (cluster version 1.0.3): `Audience::Visitors(keys)`, visitors on `/events` and in presence where the release opts in, a member's presence addressed with `to`. The desk uses them, and polls below 1.0.3 |
+| 25 | Visitors cannot upload files | **Fixed on core master** (`b98af2aa3`), shipping in 1.0.3: `#[app::accepts_body(visitors, max = ..)]` through a link with `maxBodyBytes`. The desk's `uploadBody` takes up to 10 MiB in one body, and falls back to pieces of 256 KiB below 1.0.3 or through a link without it |
 | 26 | No "any of these words" search | **Superseded**: core removed full-text search (moved to Confidential Docs) |
 | 27 | An app cannot learn a caller's name | **Open** in the SDK. The desk follows Mero Chat: names in the organization's member metadata `{ name }`, read by the console |
 | 28 | A package's frontend can never be embedded | **Open** (`frame-ancestors 'self'` is fixed) |
