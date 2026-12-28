@@ -166,7 +166,7 @@ export function HyperfeedDoor({
   if (going || status === "connecting" || status === "signed-in") return null;
   const door = served !== false && url();
   return (
-    <main className="cp-consent cp-consent--page" data-testid="hyperfeed-door" aria-labelledby={titleId}>
+    <main className={`cp-consent cp-consent--page${signingIn ? " cp-consent--behind" : ""}`} data-testid="hyperfeed-door" aria-labelledby={titleId}>
       <div className="cp-consent__card">
         <h1 id={titleId} className="cp-consent__title">
           {name}

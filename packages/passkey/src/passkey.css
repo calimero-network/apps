@@ -512,6 +512,10 @@
 .cp-consent--page {
   background: var(--_sunken);
 }
+/* The app's own sign-in dialog is open over this page. */
+.cp-consent--behind {
+  z-index: 0;
+}
 .cp-consent__signin {
   padding-top: 12px;
   border-top: 1px solid var(--_line);

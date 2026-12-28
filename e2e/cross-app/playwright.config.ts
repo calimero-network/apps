@@ -5,6 +5,7 @@
 //
 // feed.spec.ts connects Chat, Issues, CRM and Calendar to a person's Hyperfeed feed;
 // feed-apps.spec.ts the other productivity apps, and a form to a CRM pipeline.
+// sign-in.spec.ts opens each Hyperfeed app at its own sign-in.
 // design-pan.spec.ts pans a Hyperfeed Design board over a shape.
 //
 // Dev servers, one per app, each on its own origin (origins.ts), all
@@ -73,5 +74,6 @@ export default defineConfig({
     devServer("mero-sign", ORIGINS.sign),
     devServer("mero-forms", ORIGINS.forms),
     devServer("mero-pass", ORIGINS.pass),
+    devServer("mero-support", ORIGINS.support),
   ],
 });
