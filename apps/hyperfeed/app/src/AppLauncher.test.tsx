@@ -16,6 +16,12 @@ describe("launcherGroups", () => {
     expect(yours).toContain("stream");
     expect(more).toEqual([]);
   });
+
+  it("lists Support, which has no page off a cluster, once the node says what is installed", () => {
+    expect(launcherGroups(["support"]).yours).toEqual(["support"]);
+    expect(launcherGroups([]).more).toContain("support");
+    expect(launcherGroups(null).yours).not.toContain("support");
+  });
 });
 
 describe("AppLauncher", () => {

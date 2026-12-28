@@ -1,5 +1,4 @@
-// The mark of each of Hyperfeed's apps, and of Support, which is Calimero's own: a 2px line icon (Lucide, ISC
-// licence) on a 24-unit square. The web icons (brand-icons.mjs) and the phone
+// The mark of each of Hyperfeed's apps: a 2px line icon (Lucide, ISC licence) on a 24-unit square. The web icons (brand-icons.mjs) and the phone
 // icons (brand-mobile.mjs) are both drawn from these.
 /** Hyperfeed's gradient, as its own mark has it. */
 const GRADIENT = [
@@ -44,10 +43,10 @@ export const MARKS = {
     '<circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 4.24 4.24"/><path d="m14.83 9.17 4.24-4.24"/><path d="m14.83 14.83 4.24 4.24"/><path d="m9.17 14.83-4.24 4.24"/><circle cx="12" cy="12" r="4"/>',
 };
 
-/** The app icon as an SVG; `radius` rounds its corners. Hyperfeed's gradient, or Calimero's blue for Support. */
+/** The app icon as an SVG; `radius` rounds its corners. Hyperfeed's gradient. */
 export const svg = (app, radius) =>
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' +
-  (app === 'support' ? '' : `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">${GRADIENT.map(([at, c]) => `<stop offset="${at}" stop-color="${c}"/>`).join('')}</linearGradient></defs>`) +
-  `<rect width="512" height="512"${radius ? ` rx="${radius}"` : ''} fill="${app === 'support' ? '#2b6be4' : 'url(#g)'}"/>` +
+  `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">${GRADIENT.map(([at, c]) => `<stop offset="${at}" stop-color="${c}"/>`).join('')}</linearGradient></defs>` +
+  `<rect width="512" height="512"${radius ? ` rx="${radius}"` : ''} fill="url(#g)"/>` +
   '<g transform="translate(112 112) scale(12)" fill="none" stroke="#ffffff" stroke-width="2" ' +
   `stroke-linecap="round" stroke-linejoin="round">${MARKS[app]}</g></svg>\n`;

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { SIGN_IN_ROUTE } from '../config';
 import { useSessionApi } from '../sessionContext';
 import { clearPersistedSelection } from '../hooks/workspacePersistence';
 
@@ -19,6 +20,6 @@ export function useSignOut(): () => void {
   const navigate = useNavigate();
   return useCallback(() => {
     signOut(() => void api.signOut());
-    navigate('/', { replace: true });
+    navigate(SIGN_IN_ROUTE, { replace: true });
   }, [api, navigate]);
 }

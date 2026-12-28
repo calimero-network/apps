@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The icons of Hyperfeed's apps: a square in Hyperfeed's gradient with one white
-// mark at about 56% of its width (Support's is Calimero's blue). The mark is
+// mark at about 56% of its width. The mark is
 // a 2px line icon (Lucide, ISC licence), so the apps read as one set and still
 // tell apart. Writes, for each app, every icon file its app/public already has,
 // and the copy Hyperfeed's launcher shows.

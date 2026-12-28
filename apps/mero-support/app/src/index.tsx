@@ -1,5 +1,5 @@
 // The fleet's shared light-glass look; first, so the app's own CSS maps onto it.
-import '@calimero-apps/glass/calimero.css';
+import '@calimero-apps/glass/hyperfeed.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@calimero-network/mero-design/styles.css';

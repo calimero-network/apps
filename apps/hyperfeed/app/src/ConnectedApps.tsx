@@ -13,7 +13,7 @@ import {
 import { ConnectExistingOrg } from "@calimero-apps/passkey";
 import { Badge } from "./FeedView";
 import { addApps, addedApps } from "./addApps";
-import { appLook } from "./apps";
+import { appLook, HYPERFEED_APPS, OPENS_AT } from "./apps";
 import { CONNECTABLE } from "./connected";
 import { createFeed } from "./feeds";
 import { openToOthers } from "./feedOffer";
@@ -37,7 +37,8 @@ export interface ConnectedApps {
    * Opens one of Hyperfeed's apps, which connects itself to this feed unless you
    * turned it off; `false` for an app that is not here, and in a feed others
    * read, where an app connects only once you say so ({@link connect}). Called
-   * from a click: a browser opens windows only then.
+   * from a click: a browser opens windows only then. One that sends no feed
+   * anything (Support) only opens.
    */
   openApp: (app: string) => boolean;
   /** Connects an app you turned off, or one to a feed others read, by opening it. */
@@ -121,7 +122,7 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
     let on = true;
     const dev = devOrigins(import.meta.env.VITE_CALIMERO_APP_ORIGINS);
     void Promise.all(
-      CONNECTABLE.map(async ({ package: pkg }): Promise<[string, string | null]> => [pkg, await findPage(client, target, pkg, dev)]),
+      HYPERFEED_APPS.map(async ({ package: pkg }): Promise<[string, string | null]> => [pkg, await findPage(client, target, pkg, dev)]),
     ).then((all) => on && setPages(Object.fromEntries(all.filter((p): p is [string, string] => p[1] !== null))));
     return () => {
       on = false;
@@ -166,13 +167,26 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
     },
     [openWith],
   );
+  const pageOf = useCallback(
+    (key: string) => {
+      const pkg = HYPERFEED_APPS.find((a) => a.app === connectKey(key))?.package;
+      const page = pkg && pages[pkg];
+      return page ? new URL(OPENS_AT[key] ?? "", page).href : null;
+    },
+    [pages],
+  );
   const openApp = useCallback(
     (key: string) => {
       const app = connectKey(key);
+      if (!CONNECTABLE.some((c) => c.app === app)) {
+        const url = pageOf(key);
+        if (url) window.open(url, "_blank", "noopener,noreferrer");
+        return url !== null;
+      }
       if (place?.open) return false;
       return openWith(app, (f) => f.autoConnectCode({ appKey: app }));
     },
-    [openWith, place],
+    [openWith, pageOf, place],
   );
 
   const disconnect = useCallback(
@@ -212,14 +226,6 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
     [client, place],
   );
 
-  const pageOf = useCallback(
-    (key: string) => {
-      const pkg = CONNECTABLE.find((c) => c.app === connectKey(key))?.package;
-      return (pkg && pages[pkg]) || null;
-    },
-    [pages],
-  );
-
   if (!client) return undefined;
   const has = [...added, ...CONNECTABLE.filter((c) => connections?.some((x) => x.app === c.app)).map((c) => c.package)];
   const open = place?.open ?? false;
@@ -231,7 +237,7 @@ function AddApps({ apps }: { apps: ConnectedApps }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const more = CONNECTABLE.filter((c) => apps.pages[c.package] && !apps.added.includes(c.package));
+  const more = HYPERFEED_APPS.filter((c) => apps.pages[c.package] && !apps.added.includes(c.package));
   const chosen = picked.filter((p) => more.some((c) => c.package === p));
   if (more.length === 0) return null;
   return (

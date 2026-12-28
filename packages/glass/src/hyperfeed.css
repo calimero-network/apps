@@ -1,8 +1,8 @@
 /* ══════════════════════════════════════════════════════════════════════════
    Hyperfeed, as values for the glass tokens.
 
-   Hyperfeed's ten apps (Chat, CRM, Calendar, Docs, Sheets, Issues, Design,
-   Sign, Forms, Pass) import this in place of glass.css, which it loads: the
+   Hyperfeed's apps (Chat, CRM, Calendar, Docs, Sheets, Issues, Design,
+   Sign, Forms, Pass, Support) import this in place of glass.css, which it loads: the
    same cool ground, soft colour fields and frosted frame as Hyperfeed itself
    (`apps/hyperfeed/app/src/index.css`), Figtree throughout, and Hyperfeed's
    blue on the main action. One tint for all of them, so they read as one

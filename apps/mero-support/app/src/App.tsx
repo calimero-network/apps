@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { HyperfeedDoor, signInAsked } from '@calimero-apps/passkey';
 import '@calimero-apps/passkey/passkey.css';
 import { nodeBasename } from '@calimero-apps/node-served';
 
@@ -7,7 +8,7 @@ import InvitationHost from './components/InvitationHost';
 import SignInModal from './components/SignInModal';
 import DevSignInModal from './components/DevSignInModal';
 import { AppThemeProvider } from './theme';
-import { APP_ROUTE, DEVSERVER } from './config';
+import { APP_PACKAGE, APP_ROUTE, DEVSERVER, SIGN_IN_ROUTE } from './config';
 import { consoleRoute } from './desk/format';
 import { DEV_SESSION_EVENT, readDevSession } from './devSession';
 import { SessionProvider, useSessionApi } from './sessionContext';
@@ -64,36 +65,63 @@ function basename(): string {
 
 // ---------------------------------------------------------------- a cluster
 
+/** Where someone signed out was going when the guard sent them to the front door. */
+type FromState = { from?: string } | null;
+
 /**
  * Route guards. The session resolves asynchronously (`connecting` while the client attests a
  * node and a stored session is restored), so both guards wait for it before redirecting;
- * otherwise a refresh on a protected route bounces a signed-in person to the landing page.
+ * otherwise a refresh on a protected route bounces a signed-in person to the front door.
  */
 function RequireAuth({ children }: { children: ReactNode }) {
   const { api } = useSessionApi();
+  const { pathname, search, hash } = useLocation();
   if (api.session.status === 'connecting') return null;
-  if (api.session.status !== 'signed-in') return <Navigate to="/" replace />;
+  if (api.session.status !== 'signed-in') {
+    return <Navigate to={SIGN_IN_ROUTE} replace state={{ from: pathname + search + hash } satisfies FromState} />;
+  }
   return <>{children}</>;
 }
 
 function RedirectIfAuthed({ children }: { children: ReactNode }) {
   const { api } = useSessionApi();
+  const from = (useLocation().state as FromState)?.from;
   if (api.session.status === 'connecting') return null;
-  if (api.session.status === 'signed-in') return <Navigate to={APP_ROUTE} replace />;
+  if (api.session.status === 'signed-in') return <Navigate to={from ?? APP_ROUTE} replace />;
   return <>{children}</>;
 }
 
-/** The landing page with the passkey sign-in as its connect action. */
+/** The landing page, which needs no Hyperfeed; its sign-in is the front door. */
 function Landing() {
   const { api } = useSessionApi();
   const navigate = useNavigate();
-  const [signingIn, setSigningIn] = useState(false);
+  return (
+    <LandingPage
+      onConnect={() => navigate(SIGN_IN_ROUTE)}
+      isAuthenticated={api.session.status === 'signed-in'}
+      onOpenApp={() => navigate(APP_ROUTE)}
+    />
+  );
+}
+
+/** Signed out: Hyperfeed's front door, or the passkey sign-in where they came to sign in here. */
+function FrontDoor() {
+  const { api } = useSessionApi();
+  const from = (useLocation().state as FromState)?.from;
+  const [signingIn, setSigningIn] = useState(signInAsked);
+  const signedOut = api.session.status === 'signed-out' ? api.session : null;
   return (
     <>
-      <LandingPage
-        onConnect={() => setSigningIn(true)}
-        isAuthenticated={api.session.status === 'signed-in'}
-        onOpenApp={() => navigate(APP_ROUTE)}
+      <HyperfeedDoor
+        name="Support"
+        package={APP_PACKAGE}
+        status={api.session.status}
+        target={signedOut?.target ?? null}
+        client={signedOut?.client ?? null}
+        signingIn={signingIn}
+        onSignIn={() => setSigningIn(true)}
+        at={from ?? APP_ROUTE}
+        env={import.meta.env}
       />
       {signingIn && <SignInModal onClose={() => setSigningIn(false)} />}
     </>
@@ -126,7 +154,7 @@ function ClusterApp({ deps }: { deps?: SessionDeps }) {
                     }
                   />
                 ))}
-                <Route path="/login" element={<Navigate to="/" replace />} />
+                <Route path={SIGN_IN_ROUTE} element={<RedirectIfAuthed><FrontDoor /></RedirectIfAuthed>} />
                 <Route path={`${APP_ROUTE}/console`} element={<ConsoleRedirect />} />
                 <Route
                   path={APP_ROUTE}

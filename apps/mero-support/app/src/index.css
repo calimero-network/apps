@@ -12,7 +12,7 @@
    dark block below follows it.
    The landing page does NOT use these. */
 :root {
-  --glass-tint: #2b6be4;
+  --glass-tint: #3e63f5;
 
   /* The console's view tokens (`tokens` in theme.ts). */
   --ms-bg: var(--glass-ground);

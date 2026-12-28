@@ -23,8 +23,9 @@ each app, and talk to it about any of it.
 
 ## Signing in
 
-Chat, CRM, Calendar, Docs, Sheets, Issues, Design, Sign, Forms and Pass have no landing page and no
-login page of their own. Signed out, each sends its tab to the Hyperfeed app on the same cluster
+Chat, CRM, Calendar, Docs, Sheets, Issues, Design, Sign, Forms, Pass and Support have no login page of
+their own, and only Support a landing page: it stays at `/` for the companies that put its widget on
+their website, and Hyperfeed opens its console at `/app`. Signed out, each sends its tab to the Hyperfeed app on the same cluster
 (`HyperfeedDoor` in [`packages/passkey`](../../packages/passkey)), which must be deployed there.
 
 1. The app works out Hyperfeed's address from its own, and adds `#open=<package>&at=<path>`.
@@ -32,7 +33,7 @@ login page of their own. Signed out, each sends its tab to the Hyperfeed app on 
    and shows its sign-in.
 3. Signed in, it goes back to that app and page with `#sign-in`, and the app asks for the passkey.
 
-It opens only the apps it connects to, and only on the address the cluster serves them from. Signing
+It opens only its own apps (`CORE_PACKAGES` in [`apps.ts`](app/src/apps.ts)), and only on the address the cluster serves them from. Signing
 out of an app goes to Hyperfeed and stays there. An invitation is still accepted in the app it is
 for, and an app with no Hyperfeed beside it (a bare local node) shows a small sign-in of its own.
 
