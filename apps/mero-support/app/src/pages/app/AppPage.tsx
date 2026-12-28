@@ -43,6 +43,9 @@ const CREATE_LABELS = {
   namePlaceholder: 'e.g. Acme',
   selfLabel: 'Your name',
   selfPlaceholder: 'what customers see, e.g. Sam',
+  // The review names what works without an account in this sentence, over the list of the desk's
+  // public methods: each one that shows a visitor's data shows them only their own.
+  publicAccess: 'Website visitors can read published help articles and use their own chats and tickets without an account.',
 };
 
 export default function AppPage(): React.ReactElement | null {
