@@ -1,13 +1,11 @@
-import { Link } from 'react-router-dom';
 import { SignInBody } from '../lib/loginGate';
 import { AppShell } from './shell/AppShell';
-import shell from './shell/AppShell.module.css';
 import styles from '../pages/app/AgreementsPage.module.css';
 
 // ── What a signed-out visitor sees when they open an invitation link ─────────
 //
 // The invitation itself, as a page, in place of whatever the link's route
-// would have shown (the landing page's hero, or `ConnectGate`). Before this
+// would have shown (`ConnectGate`). Before this
 // they got the generic page with a "You're invited" dialog over it.
 //
 // The body is the sign-in dialog's (`SignInBody`), so the copy and the passkey
@@ -20,14 +18,7 @@ import styles from '../pages/app/AgreementsPage.module.css';
 
 export default function InvitationPage({ onNotNow }: { onNotNow: () => void }) {
   return (
-    <AppShell
-      bare
-      actions={
-        <Link className={shell.topLink} to="/landing" onClick={onNotNow}>
-          What is this?
-        </Link>
-      }
-    >
+    <AppShell bare>
       <main className={styles.main}>
         <section
           className={`${styles.panel} ${styles.gate}`}

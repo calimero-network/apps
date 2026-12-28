@@ -13,7 +13,7 @@ struct SignInView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Spacer()
                 BrandMark(size: 64)
-                Text("Calimero Docs")
+                Text("Hyperfeed Docs")
                     .font(Theme.heading(34))
                     .foregroundStyle(Theme.ink)
                     .padding(.top, 24)

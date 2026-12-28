@@ -20,13 +20,6 @@ import { ThemeProvider } from "./providers/ThemeProvider";
 import { store } from "./store/store";
 import { closeModalEdit } from "./store/modals/actions";
 
-vi.mock("./pages/landing/LandingPage", () => ({
-  default: ({ onConnect }: { onConnect?: () => void }) => (
-    <button type="button" onClick={onConnect}>
-      Landing sign in
-    </button>
-  ),
-}));
 
 const ME = "acct-me";
 const SESSION: CalimeroSession = { accountId: ME, sessionToken: "s", refreshToken: "r", expiresAt: 9e12 };
@@ -121,7 +114,7 @@ describe("a place a Hyperfeed row opens", () => {
 
   it("is a booked meeting too, after a sign-in", async () => {
     open("?open=cal-2&item=ev-2", false);
-    fireEvent.click(await screen.findByText("Landing sign in", {}, SLOW));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }, SLOW));
     fireEvent.click(await screen.findByTestId("signin-passkey", {}, SLOW));
     expect(await openEvent("Intro call")).toBeTruthy();
     expect(window.location.pathname).toBe("/teams/org-2/calendar/cal-2");

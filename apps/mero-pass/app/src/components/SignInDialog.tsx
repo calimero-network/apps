@@ -7,7 +7,7 @@ import { CloseIcon } from './icons';
 import SignInPanel from './SignInPanel';
 
 /**
- * The landing page's sign-in dialog. Its body is `SignInPanel`, shared with
+ * The front door's sign-in dialog. Its body is `SignInPanel`, shared with
  * the invitation page. Replaces mero-react's node picker.
  */
 export default function SignInDialog({

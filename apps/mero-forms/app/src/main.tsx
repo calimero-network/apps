@@ -1,4 +1,4 @@
-import "@calimero-apps/glass/calimero.css";
+import "@calimero-apps/glass/hyperfeed.css";
 import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ConsentPopupReturn } from "@calimero-network/mero-react";

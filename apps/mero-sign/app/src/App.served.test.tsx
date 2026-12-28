@@ -14,7 +14,6 @@ vi.mock('@calimero-apps/node-served', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@calimero-apps/node-served')>()),
   nodeBasename: () => '/1.2.3/',
 }));
-vi.mock('./pages/landing/LandingPage', () => ({ default: () => null }));
 vi.mock('./components/PDFViewer', () => ({ default: () => null }));
 
 beforeAll(() => {

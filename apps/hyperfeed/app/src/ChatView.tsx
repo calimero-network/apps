@@ -455,7 +455,7 @@ function Thread({
           {after(i).map(pointer)}
         </Fragment>
       ))}
-      {last && <Waiting last={last} clock={clock} live={live} />}
+      {last && <Waiting last={last} clock={clock} live={live} ai={feed.ai} />}
       <div ref={end} />
     </div>
   );
@@ -520,7 +520,7 @@ interface Pointer {
 }
 
 /** Where your latest message stands while your agent hasn't answered it. */
-function Waiting({ last, clock, live }: { last: FeedItem; clock: () => number; live: boolean }) {
+function Waiting({ last, clock, live, ai }: { last: FeedItem; clock: () => number; live: boolean; ai: Feed["ai"] }) {
   const [, setTick] = useState(0);
   const now = clock();
   const waiting = last.kind === "message" && last.from === "you" && (last.status === "waiting" || last.status === "thinking");
@@ -541,7 +541,7 @@ function Waiting({ last, clock, live }: { last: FeedItem; clock: () => number; l
   if (now - last.at < UNANSWERED_MS) return <p className="chat-status">Sent · waiting for your agent</p>;
   return (
     <p className="chat-status wait">
-      {notPickedUp(live)}
+      {notPickedUp(live, ai)}
     </p>
   );
 }

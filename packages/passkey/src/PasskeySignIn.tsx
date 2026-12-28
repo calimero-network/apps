@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { signUpNotice } from "@calimero-apps/connect";
+import { takeSignInAsk } from "./askSignIn";
 import { SIGN_UP_ON_NODE, SIGN_UP_ON_NODE_WAITING } from "./accountPage";
 import type { SessionApi } from "./session";
 import { SIGN_UP_CONFIRMING, SIGN_UP_READY } from "./signUpFlow";
@@ -217,6 +218,13 @@ export function PasskeySignIn({
     setRunning("in");
     void api.signIn();
   };
+  // Opened at the passkey prompt: ask at once. A browser that wants a click
+  // first refuses quietly, and the button is there. An invite is read first.
+  const askNow = useRef(signIn);
+  askNow.current = signIn;
+  useEffect(() => {
+    if (!isInvited && takeSignInAsk()) askNow.current();
+  }, [isInvited]);
   const signUp = () => {
     setRunning("up");
     signingUp.current = true;

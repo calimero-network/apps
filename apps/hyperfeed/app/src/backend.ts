@@ -130,7 +130,7 @@ export interface FeedBackend {
   setGuard(category: string, enabled: boolean): Promise<void>;
   setPaused(paused: boolean): Promise<void>;
   /**
-   * What `agent` may reach on its computer besides your Calimero apps; it
+   * What `agent` may reach on its computer besides your Hyperfeed apps; it
    * replaces what was set. Only a feed whose settings carry `access` has it.
    */
   setAccess?(agent: string, folders: Folder[], shell: boolean, web: boolean): Promise<void>;

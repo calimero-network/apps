@@ -14,7 +14,7 @@ const NODE = 'http://localhost:2528';
 
 // Signing in, or reloading the desktop window, used to land on the teams list
 // every time — then a team, then a vault, to get back to where you were. The
-// landing redirect now resumes there, and these are the rules it resumes by.
+// front-door redirect now resumes there, and these are the rules it resumes by.
 describe('last visit', () => {
   beforeEach(() => localStorage.clear());
 

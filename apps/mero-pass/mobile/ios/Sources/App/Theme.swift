@@ -392,7 +392,7 @@ extension View {
 }
 
 extension CloudStyle {
-    /// The sign-in and approvals views in Calimero Pass' colours.
+    /// The sign-in and approvals views in Hyperfeed Pass' colours.
     static let app = CloudStyle(
         ink: Palette.ink, muted: Palette.muted, accent: Palette.accent, onAccent: Palette.onAccent, danger: Palette.danger,
         field: Palette.surface, hairline: Palette.hairline)

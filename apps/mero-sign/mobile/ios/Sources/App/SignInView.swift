@@ -2,7 +2,7 @@ import MeroKitUI
 import SignCore
 import SwiftUI
 
-/// The front door: what Calimero Sign is, and a passkey on the cluster. A
+/// The front door: what Hyperfeed Sign is, and a passkey on the cluster. A
 /// developer can point the app at another node (a `merod local` cluster with
 /// mock attestation).
 struct SignInView: View {
@@ -18,7 +18,7 @@ struct SignInView: View {
             VStack(spacing: 20) {
                 BrandMark(size: 84)
                 VStack(spacing: 10) {
-                    Text("Calimero Sign").font(Typeface.display(34)).foregroundStyle(Palette.ink)
+                    Text("Hyperfeed Sign").font(Typeface.display(34)).foregroundStyle(Palette.ink)
                     Text("Review and sign agreements with the people who sign them. Documents live on your workspace's attested Calimero cluster.")
                         .font(.brand(17))
                         .foregroundStyle(Palette.muted)

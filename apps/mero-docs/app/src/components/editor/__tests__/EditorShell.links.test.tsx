@@ -26,6 +26,7 @@ vi.mock('@blocknote/react', async (importOriginal) => ({
   FormattingToolbarController: () => null,
 }));
 vi.mock('../blocknote/DocLinkPicker', () => ({ DocLinkPicker: () => null }));
+vi.mock('../blocknote/EmojiPicker', () => ({ EmojiPicker: () => null }));
 vi.mock('../blocknote/EditorSlashMenu', () => ({
   EditorSlashMenu: () => null,
 }));

@@ -126,6 +126,18 @@ describe("usePasskeySession", () => {
     expect(result.current.session).toMatchObject({ status: "signed-in", accountId: "acct-in" });
   });
 
+  it("says so when the cluster did not confirm a sign-out", async () => {
+    const client = fakeClient();
+    client.signOut = vi.fn(async () => Promise.reject(new Error("offline")));
+    const d = deps(client);
+    const { result } = renderHook(() => usePasskeySession("test-app", d));
+    await waitFor(() => expect(result.current.session.status).toBe("signed-out"));
+    await act(() => result.current.signUp());
+    await act(() => result.current.signOut());
+    expect(result.current.session.status).toBe("signed-out");
+    expect(result.current.error).toContain("did not confirm");
+  });
+
   it("treats a dismissed passkey prompt as a quiet cancel", async () => {
     const client = fakeClient({ signIn: vi.fn(async () => Promise.reject(cancelled())) });
     const d = deps(client);

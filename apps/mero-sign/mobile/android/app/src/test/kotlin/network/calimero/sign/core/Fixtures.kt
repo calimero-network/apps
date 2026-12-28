@@ -91,7 +91,7 @@ class FakeSignAdmin : SignAdmin {
 
     override suspend fun instances(): List<SignInstance> = instanceList.toList()
 
-    override suspend fun createInstance(
+    override suspend fun createPrivateInstance(
         name: String,
         org: String?,
     ): String {

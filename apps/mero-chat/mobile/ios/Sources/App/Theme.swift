@@ -33,7 +33,7 @@ enum Theme {
 
     // MARK: Type
 
-    /// Inter Tight, the brand's face.
+    /// Figtree, the brand's face.
     static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .brand(size, weight)
     }

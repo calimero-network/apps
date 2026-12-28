@@ -29,8 +29,8 @@ export function initials(
   return account.slice(0, 2).toUpperCase();
 }
 
-/** The brand book's blue tints and paper greys, light enough for ink letters. */
-const TILES = ["#c3d6f8", "#d8d8d0", "#a9c4f4", "#e1eafb", "#c9c9bf", "#8fb2f0"];
+/** Hyperfeed's tints, light enough for ink letters. */
+const TILES = ["#cdd8ff", "#dfe2ec", "#ddd4ff", "#e3e9ff", "#f9d3e8", "#b3c2ff"];
 
 /**
  * The colour of someone's avatar, from their ACCOUNT, not their name: renaming

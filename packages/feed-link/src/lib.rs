@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 pub const CONNECT: &str = "connectApp";
 /// The feed's method that takes a [`Note`]: [`post_args`].
 pub const POST: &str = "postFromApp";
-/// The feed's method an app says goodbye with; no arguments.
+/// The feed's method an app says goodbye with: no arguments, or [`turned_off`].
 pub const LEAVE: &str = "leaveFeed";
 
 /// How long a link lasts without its person using the app. The app cannot see
@@ -151,6 +151,13 @@ pub struct Note {
     /// An object; the kind says which.
     pub fields: Value,
     pub reply: Option<Reply>,
+}
+
+/// [`LEAVE`]'s arguments when the person turned the feed off in the app: the feed
+/// then takes nothing from any instance of it until they connect it again.
+#[must_use]
+pub fn turned_off() -> Value {
+    json!({ "off": true })
 }
 
 /// [`CONNECT`]'s arguments.

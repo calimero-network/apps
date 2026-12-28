@@ -29,7 +29,7 @@ import { APP_NAME, APP_ROUTE, PRODUCT_NAME } from './config';
 import { consentOptions } from './orgConsent';
 
 /**
- * A help desk on Calimero 1.0, as Calimero CRM keeps its workspaces and pipelines:
+ * A help desk on Calimero 1.0, as Hyperfeed CRM keeps its workspaces and pipelines:
  *
  * | the console | Calimero 1.0 |
  * |---|---|

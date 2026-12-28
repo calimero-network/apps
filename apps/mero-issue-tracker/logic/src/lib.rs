@@ -1,4 +1,4 @@
-//! Calimero Issues: a private, real-time issue tracker for any team, on core's
+//! Hyperfeed Issues: a private, real-time issue tracker for any team, on core's
 //! component SDK (`calimero-sdk`).
 //!
 //! One app instance is one project: its issues, their labels and comment
@@ -553,7 +553,7 @@ impl IssueTracker {
     /// Stops sending the caller's alerts to their feed.
     pub fn disconnect_feed(&mut self) -> app::Result<()> {
         if let Some(link) = self.feeds.remove(&account()?)? {
-            env::xcall(&link.feed, feed_link::LEAVE, &serde_json::json!({}))?;
+            env::xcall(&link.feed, feed_link::LEAVE, &feed_link::turned_off())?;
         }
         Ok(())
     }

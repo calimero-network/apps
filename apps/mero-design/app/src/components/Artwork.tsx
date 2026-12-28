@@ -45,7 +45,7 @@ export function BoardPlaceholder({ id, name }: { id: string; name: string }) {
           fontSize="15"
           fontWeight="700"
           fontFamily="var(--glass-font)"
-          fill="#131215"
+          fill="#0e1222"
         >
           {initialsOf(name)}
         </text>
@@ -66,9 +66,9 @@ export function EmptyBoardsArt() {
       <rect x="40" y="58" width="78" height="54" rx="10" fill="var(--md-art-a)" />
       <circle cx="160" cy="84" r="24" fill="var(--md-art-c)" />
       <path d="M48 134 C 82 116, 116 148, 150 126" fill="none" stroke="var(--md-art-d)" strokeWidth="5" strokeLinecap="round" />
-      <rect x="128" y="58" width="64" height="52" rx="8" fill="none" stroke="#2b6be4" strokeWidth="1.5" strokeDasharray="4 3" />
-      <rect x="124" y="54" width="8" height="8" rx="2" fill="#fff" stroke="#2b6be4" strokeWidth="1.5" />
-      <rect x="188" y="106" width="8" height="8" rx="2" fill="#fff" stroke="#2b6be4" strokeWidth="1.5" />
+      <rect x="128" y="58" width="64" height="52" rx="8" fill="none" stroke="#3e63f5" strokeWidth="1.5" strokeDasharray="4 3" />
+      <rect x="124" y="54" width="8" height="8" rx="2" fill="#fff" stroke="#3e63f5" strokeWidth="1.5" />
+      <rect x="188" y="106" width="8" height="8" rx="2" fill="#fff" stroke="#3e63f5" strokeWidth="1.5" />
       <g transform="rotate(8 230 116)">
         <rect x="196" y="88" width="66" height="60" rx="6" fill="var(--md-art-c)" stroke="var(--glass-line-strong)" />
         <rect x="206" y="102" width="40" height="5" rx="2.5" fill="var(--glass-muted)" opacity="0.5" />
@@ -96,7 +96,7 @@ export function EmptyTeamsArt() {
       <path d="M40 84 a14 10 0 0 1 28 0" fill="#fff" opacity="0.85" />
       <circle cx="226" cy="57" r="6" fill="#fff" opacity="0.85" />
       <path d="M213 75 a13 9 0 0 1 26 0" fill="#fff" opacity="0.85" />
-      <path d="M118 74 h44 M140 63 v22" stroke="#2b6be4" strokeWidth="5" strokeLinecap="round" />
+      <path d="M118 74 h44 M140 63 v22" stroke="#3e63f5" strokeWidth="5" strokeLinecap="round" />
     </svg>
   );
 }
@@ -108,7 +108,7 @@ export function SelectArt() {
       <rect x="18" y="14" width="70" height="50" rx="10" fill="var(--md-art-a)" />
       <circle cx="116" cy="40" r="22" fill="var(--md-art-c)" />
       <path d="M38 92 C 62 76, 92 104, 128 86" fill="none" stroke="var(--md-art-d)" strokeWidth="4" strokeLinecap="round" />
-      <rect x="92" y="16" width="48" height="48" rx="4" fill="none" stroke="#2b6be4" strokeWidth="1.5" strokeDasharray="4 3" />
+      <rect x="92" y="16" width="48" height="48" rx="4" fill="none" stroke="#3e63f5" strokeWidth="1.5" strokeDasharray="4 3" />
       <path d="M96 56 l0 30 l8 -8 l6 12 l6 -3 l-6 -12 l11 0 z" fill="var(--glass-ink)" stroke="var(--glass-surface-solid)" strokeWidth="2" strokeLinejoin="round" />
     </svg>
   );

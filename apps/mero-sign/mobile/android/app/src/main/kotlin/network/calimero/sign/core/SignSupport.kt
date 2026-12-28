@@ -30,7 +30,7 @@ object SignConstants {
     /** The registry package and invitation-link slug (`PACKAGE_NAME` on the web). */
     const val PACKAGE_NAME = "com.calimero.mero-sign"
 
-    /** The name of the account's signature-library instance (`LIBRARY_NAME`): owned by the account, in no organization. */
+    /** The name of the account's signature-library instance (`LIBRARY_NAME`): owned by the account, reached by nobody else. */
     const val LIBRARY_NAME = "mero-sign:library"
 
     /** The library's `contextName`. */

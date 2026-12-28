@@ -1,5 +1,5 @@
 // The fleet's shared light-glass look; first, so the app's own CSS maps onto it.
-import '@calimero-apps/glass/calimero.css';
+import '@calimero-apps/glass/hyperfeed.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@calimero-network/mero-design/styles.css';
@@ -34,7 +34,7 @@ migrateLegacyInvite();
 captureFeedConnect();
 // Or at one row's place (`?open=&item=`), kept through a sign-in the same way.
 captureOpenAt();
-// Or by Calimero Forms, to turn a form's responses into deals (`#connect-forms`).
+// Or by Hyperfeed Forms, to turn a form's responses into deals (`#connect-forms`).
 captureFormsConnect();
 invites.capture(window.location, { basename: nodeBasename(new URL(window.location.href), '/') });
 

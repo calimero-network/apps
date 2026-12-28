@@ -12,9 +12,7 @@ import { useCallback, useSyncExternalStore } from 'react';
  *
  * index.html carries an inline copy of `readStoredTheme` + `applyTheme` so the
  * saved theme is on <html> before the first paint and a reload never flashes
- * light; keep the key and the colours in step with it. The landing page's own
- * toggle writes the same key (scripts/landing/apps.config.mjs), so a choice
- * made there carries through sign-in.
+ * light; keep the key and the colours in step with it.
  * ════════════════════════════════════════════════════════════════════════ */
 
 export type Theme = 'light' | 'dark';
@@ -25,8 +23,8 @@ const THEME_EVENT = 'mero-sign:theme-change';
 
 /** Browser chrome colour (PWA title bar, mobile address bar): the glass ground. */
 export const THEME_COLOR: Record<Theme, string> = {
-  light: '#f6f6f2',
-  dark: '#131215',
+  light: '#f6f7fb',
+  dark: '#0b0e18',
 };
 
 export function readStoredTheme(): Theme {

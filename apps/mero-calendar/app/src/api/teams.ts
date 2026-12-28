@@ -54,9 +54,9 @@ import { APP } from "./session";
  * `@calimero-apps/connect`'s org-app module: a new team's is open (everyone in
  * the org has the app), calendars use team access on it, invites name it, and
  * the member list is its people, and Remove and Leave take someone off it, out
- * of Calimero Calendar, not out of the org (leaving offers the org too). Once an
+ * of Hyperfeed Calendar, not out of the org (leaving offers the org too). Once an
  * admin keeps the org's apps apart in Calimero Home (`shared`), an invite
- * gives Calimero Calendar only. An org without one (made before app teams, a node
+ * gives Hyperfeed Calendar only. An org without one (made before app teams, a node
  * without them, a raw dev bundle) is legacy, as before.
  *
  * The organization-wide changes (roles, removing from or leaving the org,
@@ -132,9 +132,9 @@ export async function finishTeam(
 }
 
 /** The app's name where an owner or admin is told who may add it, and in invite notes. */
-export const PRODUCT_NAME = "Calimero Calendar";
+export const PRODUCT_NAME = "Hyperfeed Calendar";
 
-/** Where no passkey was handed over: asked for only to add Calimero Calendar's team to an org. */
+/** Where no passkey was handed over: asked for only to add Hyperfeed Calendar's team to an org. */
 const noPasskey = (): PasskeyProvider => {
   throw new Error(`A passkey is needed to add ${PRODUCT_NAME} to this organization.`);
 };
@@ -142,7 +142,7 @@ const noPasskey = (): PasskeyProvider => {
 /** A client for the team's organization-wide changes: it says who it is and opens the consent page. */
 type OrgClient = Pick<CalimeroClient, "session" | "openConsentPage"> & MaybeMe;
 
-/** Calimero Calendar's own team in `org` (the org read once), or `null`: a legacy org, a raw bundle. */
+/** Hyperfeed Calendar's own team in `org` (the org read once), or `null`: a legacy org, a raw bundle. */
 async function calendarTeamIn(
   client: ClientRoutes<{ orgs: "get" }>,
   org: string,
@@ -156,7 +156,7 @@ async function calendarTeamIn(
 }
 
 /**
- * Leaves the team. Where the org has Calimero Calendar's own team, that is off
+ * Leaves the team. Where the org has Hyperfeed Calendar's own team, that is off
  * the team only, which this app may do itself (`lastApp` set when it was the
  * caller's last app there: offer {@link leaveTeamOrg}). An org without it (a
  * legacy one) is left altogether: on the node's consent page from the app's
@@ -194,7 +194,7 @@ export async function leaveTeamOrg(
 }
 
 /**
- * Removes `account` from the team. Where the org has Calimero Calendar's own team,
+ * Removes `account` from the team. Where the org has Hyperfeed Calendar's own team,
  * off that team only: they stay in the organization and its other apps. An
  * org without it (a legacy one) removes them from the organization: on the
  * node's consent page from the app's frontend, else directly. `name` is what
@@ -297,9 +297,9 @@ export interface OrgMembers {
   roles: Map<string, string>;
   /** account -> its display name in the org, where one is set. */
   names: Map<string, string>;
-  /** Who has Calimero Calendar in the org, in org order: its app team, else the org (no guest once it has app teams). */
+  /** Who has Hyperfeed Calendar in the org, in org order: its app team, else the org (no guest once it has app teams). */
   people: string[];
-  /** The org keeps its apps apart and Calimero Calendar has its team: invites, Remove and Leave are its only. */
+  /** The org keeps its apps apart and Hyperfeed Calendar has its team: invites, Remove and Leave are its only. */
   appOnly: boolean;
 }
 
@@ -341,7 +341,7 @@ export function setMyTeamName(
 
 // ── invitations ──────────────────────────────────────────────────────────────
 
-/** The landing page's own paths: a link to one of them names no destination. */
+/** The front door's own paths: a link to one of them names no destination. */
 const FRONT_DOOR = new Set(["/", "/docs", "/preview", "/login"]);
 
 /** `pathname` relative to the router basename, or null for the front door. */
@@ -463,7 +463,7 @@ export function takeJoinedAtSignUp(): string | null {
 }
 
 /**
- * "Not now" on the invitation page: the ordinary landing page for the rest of
+ * "Not now" on the invitation page: the front door for the rest of
  * this tab, with the token KEPT, so signing in later still joins.
  */
 export function deferInvite(storage: Pick<Storage, "setItem"> = sessionStorage): void {

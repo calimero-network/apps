@@ -3,59 +3,58 @@
    means the UI stalls on every offline load - the one condition this app is
    built for. It also disclosed every viewer's IP to a third party.
    Variable builds: one file per family covers all weights we use. */
-@import '@fontsource-variable/jetbrains-mono';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* The Calimero brand book (@calimero-apps/glass/calimero.css, imported first in index.tsx). */
+/* Hyperfeed's look (@calimero-apps/glass/hyperfeed.css, imported first in index.tsx). */
 :root {
-  --glass-tint: #2b6be4;
+  --glass-tint: #3e63f5;
 }
 
 @layer base {
-  /* The brand book's colours on the app's own tokens, written as HSL channels
+  /* Hyperfeed's colours on the app's own tokens, written as HSL channels
      because Tailwind reads every token as hsl(var(--token) / alpha). --primary is
      the blue, a fill only, under --primary-foreground; accent text, icons and
      rings use --primary-ink.
-     The landing hero (.cal-lp-a) follows the landing page's theme, not the app's. */
+     The front door (.cal-lp-a) follows the front door's theme, not the app's. */
   :root,
   [data-cal-lp-theme='light'] .cal-lp-a {
     /* Native controls (scrollbars, checkboxes, date pickers) follow the theme instead of staying light. */
     color-scheme: light;
 
-    --background: 60 18.2% 95.7%; /* #f6f6f2 */
-    --foreground: 260 7.7% 7.6%; /* #131215 */
+    --background: 228.0 38.5% 97.5%; /* #f6f7fb */
+    --foreground: 228.0 41.7% 9.4%; /* #0e1222 */
 
     --card: 0 0% 100%; /* #ffffff */
-    --card-foreground: 260 7.7% 7.6%; /* #131215 */
+    --card-foreground: 228.0 41.7% 9.4%; /* #0e1222 */
 
     --popover: 0 0% 100%; /* #ffffff */
-    --popover-foreground: 260 7.7% 7.6%; /* #131215 */
+    --popover-foreground: 228.0 41.7% 9.4%; /* #0e1222 */
 
-    --primary: 219.2 77.4% 53.1%; /* #2b6be4 */
+    --primary: 227.9 90.1% 60.2%; /* #3e63f5 */
     --primary-foreground: 0 0% 100%; /* #ffffff */
-    --primary-ink: 218.9 71% 48.6%; /* #2462d4 */
+    --primary-ink: 228.9 63.1% 51.2%; /* #3451d1 */
 
     /* The current selection: an accent wash, pre-blended so it stays opaque. */
-    --selected: 219.2 76.5% 93.3%; /* #e1eafb */
-    --selected-foreground: 260 7.7% 7.6%; /* #131215 */
+    --selected: 227.1 100.0% 94.5%; /* #e3e9ff */
+    --selected-foreground: 228.0 41.7% 9.4%; /* #0e1222 */
 
-    --secondary: 60 13.6% 91.4%; /* #ecece6 */
-    --secondary-foreground: 60 4.3% 22.9%; /* #3d3d38 */
+    --secondary: 226.7 31.0% 94.3%; /* #eceef5 */
+    --secondary-foreground: 226.2 17.8% 28.6%; /* #3c4256 */
 
-    --muted: 60 13.6% 91.4%; /* #ecece6 */
-    --muted-foreground: 60 3% 38.8%; /* #666660 */
+    --muted: 226.7 31.0% 94.3%; /* #eceef5 */
+    --muted-foreground: 226 13% 42%; /* #5d6479 */
 
-    --accent: 60 13.6% 91.4%; /* #ecece6 */
-    --accent-foreground: 260 7.7% 7.6%; /* #131215 */
+    --accent: 226.7 31.0% 94.3%; /* #eceef5 */
+    --accent-foreground: 228.0 41.7% 9.4%; /* #0e1222 */
 
     --destructive: 9 70.4% 37.1%; /* #a1301c */
     --destructive-foreground: 0 0% 100%;
 
-    --border: 60 9.3% 83.1%; /* #d8d8d0 */
-    --input: 60 9.3% 83.1%; /* #d8d8d0 */
+    --border: 226.2 25.5% 90.0%; /* #dfe2ec */
+    --input: 226.2 25.5% 90.0%; /* #dfe2ec */
     --ring: var(--primary-ink);
 
     --radius: 0.5rem;
@@ -75,43 +74,43 @@
     /* Sync status */
     --synced: 150 58.2% 26.3%; /* #1c6a43 */
     --syncing: 39.1 100% 27.1%; /* #8a5a00 */
-    --offline: 60 2.9% 40.4%; /* #6a6a64 */
+    --offline: 226.2 10.5% 48.6%; /* #6f7589 */
   }
 
   .dark,
   [data-cal-lp-theme='dark'] .cal-lp-a {
     color-scheme: dark;
 
-    --background: 260 7.7% 7.6%; /* #131215 */
-    --foreground: 0 0% 98.8%; /* #fcfcfc */
+    --background: 228.0 41.7% 9.4%; /* #0e1222 */
+    --foreground: 226.7 31.0% 94.3%; /* #eceef5 */
 
-    --card: 252 6.7% 14.7%; /* #242328 */
-    --card-foreground: 0 0% 98.8%; /* #fcfcfc */
+    --card: 225.7 32.3% 12.7%; /* #161b2b */
+    --card-foreground: 226.7 31.0% 94.3%; /* #eceef5 */
 
-    --popover: 252 6.7% 14.7%; /* #242328 */
-    --popover-foreground: 0 0% 98.8%; /* #fcfcfc */
+    --popover: 225.7 32.3% 12.7%; /* #161b2b */
+    --popover-foreground: 226.7 31.0% 94.3%; /* #eceef5 */
 
-    --primary: 219.2 77.4% 53.1%; /* #2b6be4 */
+    --primary: 227.9 90.1% 60.2%; /* #3e63f5 */
     --primary-foreground: 0 0% 100%; /* #ffffff */
-    --primary-ink: 213.7 100% 65.1%; /* #4d9bff */
+    --primary-ink: 227.5 100.0% 80.2%; /* #9aafff */
 
-    --selected: 221.1 43.2% 15.9%; /* #17223a */
-    --selected-foreground: 0 0% 98.8%; /* #fcfcfc */
+    --selected: 228.5 48.1% 21.2%; /* #1c2650 */
+    --selected-foreground: 226.7 31.0% 94.3%; /* #eceef5 */
 
-    --secondary: 255 6.9% 11.4%; /* #1c1b1f */
-    --secondary-foreground: 0 0% 69.8%; /* #b2b2b2 */
+    --secondary: 225.7 38.2% 10.8%; /* #111626 */
+    --secondary-foreground: 223.3 19.1% 81.6%; /* #c7ccd9 */
 
-    --muted: 255 6.9% 11.4%; /* #1c1b1f */
-    --muted-foreground: 0 0% 60.4%; /* #9a9a9a */
+    --muted: 225.7 38.2% 10.8%; /* #111626 */
+    --muted-foreground: 224.4 13.8% 61.8%; /* #9097ab */
 
-    --accent: 255 6.9% 11.4%; /* #1c1b1f */
-    --accent-foreground: 0 0% 98.8%; /* #fcfcfc */
+    --accent: 225.7 38.2% 10.8%; /* #111626 */
+    --accent-foreground: 226.7 31.0% 94.3%; /* #eceef5 */
 
     --destructive: 9.9 100% 72.5%; /* #ff8a73 */
     --destructive-foreground: 226.2 37.1% 6.9%;
 
-    --border: 252 4.2% 23.3%; /* #3a393e */
-    --input: 252 4.2% 23.3%; /* #3a393e */
+    --border: 227.1 25.0% 22.0%; /* #2a3046 */
+    --input: 227.1 25.0% 22.0%; /* #2a3046 */
     --ring: var(--primary-ink);
 
     /* Custom tokens - dark */

@@ -1,4 +1,4 @@
-//! Calimero Forms on core's real wasmtime engine (`TestApp`): v1's `TestHost`
+//! Hyperfeed Forms on core's real wasmtime engine (`TestApp`): v1's `TestHost`
 //! tests method for method, v1's storage-level write rules as the method checks
 //! they became, form keys as API keys acting for an admin, public links as
 //! core's link grants whose visitors call the two public methods, captcha passes signed with a real ed25519 key, and the access and wire
@@ -703,7 +703,7 @@ fn a_new_response_becomes_a_deal_by_itself() {
     let lead = &asked[0].args["lead"];
     assert_eq!(lead["id"], json!(id));
     assert_eq!(lead["stageId"], "stage-lead");
-    assert_eq!(lead["source"], "Calimero Forms · Contact");
+    assert_eq!(lead["source"], "Hyperfeed Forms · Contact");
     assert!(lead["note"]
         .as_str()
         .unwrap()

@@ -8,6 +8,7 @@ describe("isServedByNode", () => {
     for (const url of [
       `http://${LABEL}.localhost:2428/0.0.1/`,
       `https://${LABEL}.apps.example/0.0.1/`,
+      "https://crm.hyperfeed.me/0.0.1/",
       `calimero-app://${LABEL}/0.0.1/`,
       `http://calimero-app.${LABEL}/0.0.1/`,
     ]) {
@@ -22,6 +23,8 @@ describe("isServedByNode", () => {
       `http://${"a".repeat(51)}.localhost/`,
       `http://${"a".repeat(53)}.localhost/`,
       `http://${LABEL}/`,
+      "https://hyperfeed.me/",
+      "https://crm.hyperfeed.me.evil.example/",
       `calimero-app://${"a".repeat(51)}/`,
       `http://calimero-app.${LABEL}.evil.example/`,
     ]) {

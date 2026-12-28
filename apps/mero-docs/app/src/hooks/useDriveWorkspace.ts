@@ -178,7 +178,11 @@ function useDriveWorkspaceInternal(): DriveWorkspaceState {
   );
   const userCleared = useRef(false);
   const createdNsId = useRef<string | null>(null);
-  const listedNsIds = useMemo(() => namespaces.map((n) => n.namespaceId), [namespaces]);
+  // Those in use first: with none remembered, the first opens.
+  const listedNsIds = useMemo(
+    () => [...namespaces.filter((n) => !n.empty), ...namespaces.filter((n) => n.empty)].map((n) => n.namespaceId),
+    [namespaces],
+  );
   const noneJoined = useMemo(() => new Set<string>(), []);
   const selectedNsId = confirmedNamespace({
     answered: nsRead.listed,
@@ -274,8 +278,8 @@ function useDriveWorkspaceInternal(): DriveWorkspaceState {
   const pinned = view?.metadata[REGISTRY_APP_KEY];
   const registryContextId = typeof pinned === 'string' && pinned ? pinned : null;
   const [regError, setRegError] = useState<Error | null>(null);
-  // A workspace whose registry was never created (its creation was cut
-  // short): its owner or an admin creates it; anyone else waits for them.
+  // A workspace whose registry was never created (Docs was added to it from
+  // Hyperfeed, or its creation was cut short): its owner or an admin creates it; anyone else waits for them.
   const healedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!admin || !view || registryContextId || !selfIdentity) return;
