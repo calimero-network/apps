@@ -21,6 +21,7 @@ export const ORIGINS = {
   sign: "http://localhost:5182",
   forms: "http://localhost:5183",
   pass: "http://localhost:5184",
+  support: "http://localhost:5185",
 } as const;
 
 /**
