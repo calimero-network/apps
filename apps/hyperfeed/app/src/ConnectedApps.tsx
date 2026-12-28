@@ -13,7 +13,7 @@ import {
 import { ConnectExistingOrg } from "@calimero-apps/passkey";
 import { Badge } from "./FeedView";
 import { addApps, addedApps } from "./addApps";
-import { appLook, HYPERFEED_APPS, OPENS_AT } from "./apps";
+import { appLook, HYPERFEED_APPS } from "./apps";
 import { CONNECTABLE } from "./connected";
 import { createFeed } from "./feeds";
 import { openToOthers } from "./feedOffer";
@@ -170,8 +170,7 @@ export function useConnectedApps(appId: string, nudge: number): ConnectedApps | 
   const pageOf = useCallback(
     (key: string) => {
       const pkg = HYPERFEED_APPS.find((a) => a.app === connectKey(key))?.package;
-      const page = pkg && pages[pkg];
-      return page ? new URL(OPENS_AT[key] ?? "", page).href : null;
+      return (pkg && pages[pkg]) || null;
     },
     [pages],
   );

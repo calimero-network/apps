@@ -588,7 +588,6 @@ const TINTS = {
   'mero-pixart': '#e879f9',
   'mero-standup': '#f59e0b',
   'mero-stream': '#22d3ee',
-  'mero-support': '#3e63f5',
   'mero-updates': '#3b82f6',
   'mero-vote': '#22c55e',
   merraria: '#84cc16',

@@ -15,7 +15,7 @@ for (const [app, origin] of Object.entries(apps)) {
     // `#sign-in` has the app ask for the passkey itself. This device holds none, so that
     // fails, and the person is left to press the button.
     await holdPasskey(page);
-    await page.goto(`${origin}/${app === "support" ? "login" : ""}#sign-in`);
+    await page.goto(`${origin}/#sign-in`);
     await expect(page.getByTestId("hyperfeed-door")).toBeAttached();
     await page.getByTestId("signin-passkey").click({ trial: true, timeout: 6_000 });
   });

@@ -187,7 +187,7 @@ node scripts/cluster-browser-test.cjs          # NODE_PATH holding playwright; S
 `http://localhost:3000`, in Chromium with a virtual passkey authenticator:
 
 ```
-  ok  a new agent signs up on the landing page with a passkey (attested, sealed: mero-js) and gets the welcome panel
+  ok  a new agent signs up at the front door with a passkey (attested, sealed: mero-js) and gets the welcome panel
   ok  "Create your help desk" makes the organization and its desk "Support" (a passkey approval), which opens
   ok  the desk knows the agent by the name given in the same dialog
   ok  the empty desk shows the get-started checklist

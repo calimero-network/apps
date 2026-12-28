@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 import { APP_URL } from "./appUrl";
 import { Site } from "./Site";
 
@@ -9,6 +9,8 @@ const at = (path: string) => {
 };
 
 describe("Hyperfeed's site", () => {
+  afterEach(cleanup);
+
   it("opens the app on its own address, and signs nobody in itself", () => {
     at("/");
     const open = screen.getAllByRole("link", { name: "Open your feed" });

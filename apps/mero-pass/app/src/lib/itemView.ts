@@ -111,9 +111,9 @@ export function byName(a: Secret, b: Secret): number {
   return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
 }
 
-/** Calimero stamps in nanoseconds; anything that large is not milliseconds. */
+/** The vault stamps in milliseconds. */
 export function asDate(stamp: number): Date {
-  return new Date(stamp > 1e12 ? Math.floor(stamp / 1e6) : stamp);
+  return new Date(stamp);
 }
 
 /**

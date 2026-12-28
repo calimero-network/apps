@@ -18,9 +18,6 @@ vi.mock('@calimero-apps/passkey', async (importOriginal) => {
     },
   };
 });
-vi.mock('./pages/landing/LandingPage', () => ({
-  default: ({ onConnect }: { onConnect: () => void }) => <button onClick={onConnect}>landing sign in</button>,
-}));
 vi.mock('./pages/app/console', () => ({ ClusterConsole: () => <p>the console</p>, DevConsole: () => null }));
 
 const SESSION: CalimeroSession = { accountId: 'acct-ada', sessionToken: 's', refreshToken: 'r', expiresAt: 9e12 };
@@ -55,9 +52,8 @@ describe('signed out', () => {
   });
   afterEach(cleanup);
 
-  it('keeps the landing page at /, and goes to Hyperfeed only from its sign-in', async () => {
-    at('/');
-    fireEvent.click(await screen.findByText('landing sign in'));
+  it.each(['/', '/login'])('goes to Hyperfeed from %s, to come back to the console', async (path) => {
+    at(path);
     await screen.findByText('the front door');
     expect(door.props).toMatchObject({ name: 'Support', package: APP_PACKAGE, at: '/app' });
   });
@@ -70,7 +66,7 @@ describe('signed out', () => {
   });
 
   it('signs in here where the cluster has no Hyperfeed', async () => {
-    at('/login');
+    at('/');
     fireEvent.click(await screen.findByText('the front door'));
     await waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy());
   });

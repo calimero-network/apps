@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  asDate,
   hostOf,
   matches,
   monogramOf,
@@ -89,5 +90,13 @@ describe('itemView', () => {
     expect(who(acct, acct)).toBe('you');
     expect(who(acct, undefined, () => 'Sandi')).toBe('Sandi');
     expect(who(acct, undefined, () => undefined)).toBe('5926f2…1334');
+  });
+});
+
+describe('asDate', () => {
+  it("reads the vault's stamps, which are milliseconds, as today and not 1970", () => {
+    expect(asDate(Date.UTC(2026, 11, 28)).toISOString()).toBe(
+      '2026-12-28T00:00:00.000Z',
+    );
   });
 });

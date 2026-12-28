@@ -71,9 +71,7 @@ export function analyse(
       const issues: Issue[] = [];
       if (strength <= 1) issues.push('weak');
       if ((count.get(pw) ?? 0) > 1) issues.push('reused');
-      // `updated_at` is nanoseconds from the host; accept ms too.
-      const updatedMs = s.updatedAt > 1e14 ? s.updatedAt / 1e6 : s.updatedAt;
-      if (updatedMs && now - updatedMs > OLD_AFTER_MS) issues.push('old');
+      if (s.updatedAt && now - s.updatedAt > OLD_AFTER_MS) issues.push('old');
       if (breached.has(s.id)) issues.push('breached');
       return { id: s.id, name: s.name, issues, strength };
     })

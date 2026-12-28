@@ -52,7 +52,7 @@ export interface Seed {
  * `frontend`, the app's frontend is built first (a production build against
  * merod local) and packed, always afresh so the page served is this tree's.
  */
-function devBundle(app: string, pkg: string, frontend = false, logic = `apps/${app}/logic`): string {
+export function devBundle(app: string, pkg: string, frontend = false, logic = `apps/${app}/logic`): string {
   const out = join(ROOT, "dist", `${pkg}-dev${frontend ? "-served" : ""}.mpk`);
   if (!frontend) {
     try {

@@ -1,5 +1,6 @@
-// Records the clips of Chat, Design and Sheets on Hyperfeed's site from the real apps on
-// `merod local`: two people in one app instance, each in a browser of their own.
+// Records what Hyperfeed's site shows of the real apps on `merod local`: clips of Chat,
+// Design and Sheets (two people in one app instance, each in a browser of their own) and
+// a picture of each other app.
 //
 //   MEROD_BIN=/path/to/merod pnpm -F @calimero-apps/cross-app-e2e record:landing
 //
@@ -17,7 +18,7 @@ import { LOCAL_NODES, signUp, type Person } from "../../packages/merod-local/src
 
 import { browse } from "./browsing.ts";
 import { call, now, passkeyOf, signIn } from "./connect.ts";
-import { SEED, type Seed } from "./global-setup.ts";
+import { devBundle, SEED, type Seed } from "./global-setup.ts";
 import { ORIGINS } from "./origins.ts";
 
 test.describe.configure({ mode: "parallel" });
@@ -66,7 +67,10 @@ async function sit(browser: Browser, who: Person, origin: string, url: string, s
   await page.goto(origin);
   await signIn(page);
   await page.getByTestId("signin-passkey").waitFor({ state: "hidden" });
-  await sleep(700);
+  // Hyperfeed signs them in and sends the tab back, which signs in there too.
+  await page.waitForURL(`${origin}/**`);
+  await expect(page.getByTestId("hyperfeed-door")).toHaveCount(0);
+  await sleep(1500);
   await page.goto(url);
   return page;
 }
@@ -338,4 +342,281 @@ test("chat", async ({ browser }) => {
     await his.keyboard.press("Enter");
     await until(23);
   });
+});
+
+const STILL = { width: 1280, height: 800 };
+
+/** Writes `<app>.jpg`: `page` as it is, at one and a half pixels to the point. */
+async function still(page: Page, app: string, height = STILL.height): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { ...STILL, deviceScaleFactor: 1.5, mobile: false });
+  await page.mouse.move(STILL.width - 1, STILL.height - 1);
+  await sleep(1500);
+  await page.screenshot({ path: join(import.meta.dirname, `../../apps/hyperfeed/landing/src/media/${app}.jpg`), type: "jpeg", quality: 80, clip: { x: 0, y: 0, width: STILL.width, height } });
+}
+
+const DAY = 86_400_000;
+/** Days from now, in milliseconds as the contracts take them. */
+const inDays = (n: number) => String(Date.now() + n * DAY);
+const idOf = (made: string | { id: string }) => (typeof made === "string" ? made : made.id);
+
+test("crm", async ({ browser }) => {
+  const { org, people } = await team(["Sam Keller", "Ada Mensah"], seed().crmMpk);
+  const [sam, ada] = people as [Person, Person];
+  const app = (await sam.client.apps.create({ package: "com.calimero.mero-crm", name: "Sales", org })).appId;
+  const read = (await sam.client.apps.view({ app, method: "listStages", args: {} })).result as { id: string }[] | { stages: { id: string }[] };
+  const stages = Array.isArray(read) ? read : read.stages;
+  const deals: [string, string, string, number, Person, number, string, string][] = [
+    ["Fleet renewal", "Harbour Logistics", "18000", 0, sam, 40, "call", "Discovery call"],
+    ["Clinic onboarding", "Fernhill Health", "9500", 0, ada, 35, "email", "Send the security notes"],
+    ["Two new sites", "Baker & Lowe", "26000", 1, ada, 28, "meeting", "Meet the operations lead"],
+    ["Annual plan", "Tidewater Hotels", "14000", 1, sam, 30, "call", "Confirm the budget"],
+    ["Warehouse pilot", "Marlow Foods", "32000", 2, sam, 21, "meeting", "Demo on site"],
+    ["Team rollout", "Elm Street Studio", "12500", 3, ada, 12, "email", "Follow up on the proposal"],
+    ["Regional contract", "Orchard Energy", "54000", 4, sam, 7, "deadline", "Contract back from legal"],
+  ];
+  for (const [title, organization, value, stage, owner, close, kind, subject] of deals) {
+    const deal = idOf(
+      await call(sam, app, "createDeal", {
+        title, value, organization, contactId: null, stageId: stages[stage]!.id, owner: owner.client.session!.accountId, expectedClose: inDays(close), source: "Referral",
+      }),
+    );
+    await call(sam, app, "addActivity", { dealId: deal, contactId: null, kind, subject, dueAt: inDays(1 + stage), owner: null, note: "" });
+  }
+  const page = await sit(browser, sam, ORIGINS.crm, `${ORIGINS.crm}/?open=${app}`, STILL);
+  await page.getByRole("link", { name: /^Pipeline/ }).click();
+  await expect(page.getByText("Regional contract").first()).toBeVisible();
+  await still(page, "crm");
+});
+
+test("issues", async ({ browser }) => {
+  const { org, people } = await team(["Sam Keller", "Ada Mensah"], seed().issuesMpk);
+  const [sam, ada] = people as [Person, Person];
+  const app = (await sam.client.apps.create({ package: "com.calimero.mero-issue-tracker", name: "Autumn launch", org })).appId;
+  const issues: [string, string, string, string, string[], Person][] = [
+    ["Task", "Write the launch announcement", "In progress", "high", ["launch"], ada],
+    ["Bug", "Checkout total is off by a cent in euros", "In progress", "urgent", ["billing"], sam],
+    ["Request", "Export the attendee list as CSV", "Open", "medium", ["events"], ada],
+    ["Task", "Book the venue for the customer evening", "Open", "medium", ["events"], sam],
+    ["Task", "Agree the refund wording with finance", "Blocked", "high", ["billing"], ada],
+    ["Bug", "Reminder emails go out twice", "Open", "high", ["launch"], sam],
+    ["Task", "Update the price list on the website", "Done", "medium", ["launch"], sam],
+    ["Request", "Dark theme for the visitor screens", "Done", "low", ["design"], ada],
+  ];
+  for (const [kind, title, status, priority, labels, who] of issues) {
+    const issue = idOf(
+      await call(sam, app, "createIssue", {
+        kind, title, summary: "", impact: "", repro: "", resolutionCriteria: "", priority, labels, assignee: who.client.session!.accountId, due: null,
+      }),
+    );
+    if (status !== "Open") await call(sam, app, "setStatus", { issueId: issue, status });
+  }
+  const page = await sit(browser, sam, ORIGINS.issues, `${ORIGINS.issues}/?open=${app}`, STILL);
+  await page.getByRole("link", { name: "Board" }).click();
+  await expect(page.getByText("Reminder emails go out twice").first()).toBeVisible();
+  await still(page, "issues");
+});
+
+test("calendar", async ({ browser }) => {
+  const { org, people } = await team(["Sam Keller", "Ada Mensah"], seed().calendarMpk);
+  const [sam, ada] = people as [Person, Person];
+  const app = (await sam.client.apps.create({ package: "com.calimero.mero-calendar", name: "Studio", org })).appId;
+  await call(sam, app, "setUsername", { username: "Sam Keller" }).catch(() => undefined);
+  await call(ada, app, "setUsername", { username: "Ada Mensah" }).catch(() => undefined);
+  const monday = new Date();
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const at = (day: number, hour: number, minute = 0) => {
+    const d = new Date(monday);
+    d.setDate(d.getDate() + day);
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(hour)}:${two(minute)}:00`;
+  };
+  const blue = "rgb(3, 155, 229)", green = "rgb(51, 182, 121)", purple = "rgb(121, 134, 203)", orange = "rgb(244, 81, 30)";
+  const events: [string, number, number, number, string][] = [
+    ["Week plan", 0, 9, 10, blue],
+    ["Fernhill Health demo", 0, 13, 14, green],
+    ["Design review", 1, 10, 11, purple],
+    ["Hiring call", 1, 14, 15, orange],
+    ["Harbour Logistics", 2, 9, 11, green],
+    ["Budget check", 2, 13, 14, blue],
+    ["Launch rehearsal", 3, 11, 13, orange],
+    ["One to one", 3, 14, 15, purple],
+    ["Demo day", 4, 10, 12, green],
+    ["Week wrap-up", 4, 14, 15, blue],
+  ];
+  for (const [title, day, from, to, color] of events)
+    await call(sam, app, "createEvent", {
+      eventData: { title, description: "", start: at(day, from), end: at(day, to), event_type: "event", color, peers: [ada.client.session!.accountId] },
+    });
+  const page = await sit(browser, sam, ORIGINS.calendar, `${ORIGINS.calendar}/?open=${app}`, STILL);
+  await expect(page.getByText("Design review").first()).toBeVisible();
+  await still(page, "calendar");
+});
+
+test("docs", async ({ browser }) => {
+  const { org, people } = await team(["Sam Keller", "Ada Mensah"], seed().docsMpk);
+  const [sam] = people as [Person, Person];
+  const { teamId: folder } = await sam.client.orgs.teamCreate({ org, name: "Autumn launch", join: "everyone" });
+  const app = (
+    await sam.client.apps.create({ package: "com.calimero.mero-drive-docs", name: "Autumn launch", org, grants: [{ kind: "team", team: folder }] })
+  ).appId;
+  await sam.client.orgs.teamUpdate({ org, team: folder, metadata: { docsApp: app } });
+  await call(sam, app, "createDoc", { title: "Press notes" });
+  await call(sam, app, "createDoc", { title: "Customer evening" });
+  const doc = idOf(await call(sam, app, "createDoc", { title: "Launch plan" }));
+  const page = await sit(browser, sam, ORIGINS.docs, `${ORIGINS.docs}/?open=${app}&item=${doc}`, STILL);
+  const body = page.locator("[contenteditable=true]").last();
+  await body.click();
+  const lines = [
+    "## What we are launching",
+    "The autumn release brings booking for groups, a new visitor screen and prices in euros.",
+    "",
+    "## Before Tuesday",
+    "- Ada finishes the announcement and the header image",
+    "Sam confirms the price list with finance",
+    "Support has the answers to the ten likeliest questions",
+    "",
+    "",
+    "## On the day",
+    "We publish at ten, then everyone watches the inbox until noon.",
+  ];
+  for (const line of lines) {
+    await page.keyboard.type(line, { delay: 12 });
+    await page.keyboard.press("Enter");
+  }
+  await sleep(1500);
+  // Without the strip under the document.
+  await still(page, "docs", 744);
+});
+
+test("sign", async ({ browser }) => {
+  const { org, people } = await team(["Sam Keller", "Ada Mensah"], seed().signMpk);
+  const [sam, ada] = people as [Person, Person];
+  const app = (await sam.client.apps.create({ package: "com.calimero.mero-sign", name: "Harbour Logistics", org })).appId;
+  await call(sam, app, "setup", { isPrivate: false, contextName: "Harbour Logistics" });
+  await call(sam, app, "addParticipant", { userIdStr: ada.client.session!.accountId, permission: "Sign" });
+  const page = await sit(browser, sam, ORIGINS.sign, `${ORIGINS.sign}/agreements/${app}`, STILL);
+  const paper = await page.context().newPage();
+  for (const [name, text] of [
+    ["Service agreement", "This agreement is between Northwind and Harbour Logistics."],
+    ["Data processing terms", "These terms say how personal data is handled."],
+    ["Order form", "Forty seats, for twelve months."],
+  ] as const) {
+    await paper.setContent(
+      `<body style="font:15px/1.7 Georgia;margin:40px"><h1 style="font-size:26px">${name}</h1><p>${text}</p>${"<p>Each party keeps a signed copy. Changes are agreed in writing by both.</p>".repeat(6)}<p style="margin-top:60px">Signed ______________________</p></body>`,
+    );
+    const buffer = await paper.pdf({ format: "A4" });
+    await page.getByRole("button", { name: "Upload a document" }).click();
+    await page.locator("input[type=file]").first().setInputFiles({ name: `${name}.pdf`, mimeType: "application/pdf", buffer });
+    await page.getByRole("button", { name: /^Upload$/ }).click();
+    await expect(page.getByText(name).first()).toBeVisible();
+    await sleep(2500);
+  }
+  await paper.close();
+  await still(page, "sign");
+});
+
+test("forms", async ({ browser }) => {
+  const { org, people } = await team(["Sam Keller"], seed().formsMpk);
+  const sam = people[0]!;
+  const app = (await sam.client.apps.create({ package: "com.calimero.mero-forms", name: "Website", org })).appId;
+  await call(sam, app, "setWorkspaceName", { name: "Website" });
+  const form = await call<string>(sam, app, "createForm", { title: "Request a demo", description: "Tell us about your team and we will be in touch." });
+  const SIZES = ["1 to 10", "11 to 50", "51 to 200"];
+  const NEEDS = ["Chat", "CRM", "Documents"];
+  const field = (id: string, kind: string, label: string, options: string[] = []) => ({ id, kind, label, help: "", required: true, options });
+  const kinds = (await sam.client.apps.view({ app, method: "fieldKinds", args: {} })).result as unknown;
+  const names = JSON.stringify(kinds);
+  const pick = (...of: string[]) => of.find((k) => names.includes(`"${k}"`))!;
+  await call(sam, app, "updateForm", {
+    formId: form, title: "Request a demo", description: "Tell us about your team and we will be in touch.",
+    fields: [
+      field("name", "text", "Your name"),
+      field("email", "email", "Work email"),
+      field("size", pick("choice", "select", "radio", "single"), "How big is your team?", SIZES),
+      field("need", pick("checkboxes", "multi", "multiselect"), "What do you need first?", NEEDS),
+    ],
+  });
+  const answers: [string, string, number, number[]][] = [
+    ["Lena Fischer", "lena@harbour.example", 1, [0, 1]],
+    ["Tomas Reyes", "tomas@fernhill.example", 1, [1]],
+    ["Ines Duarte", "ines@bakerlowe.example", 0, [0, 2]],
+    ["Noah Lind", "noah@tidewater.example", 2, [1, 2]],
+    ["Aisha Khan", "aisha@marlow.example", 1, [0]],
+    ["Owen Price", "owen@elmstreet.example", 0, [2]],
+  ];
+  for (const [name, email, size, needs] of answers)
+    await call(sam, app, "submitResponse", {
+      formId: form,
+      answers: [
+        { fieldId: "name", values: [name] },
+        { fieldId: "email", values: [email] },
+        { fieldId: "size", values: [SIZES[size]] },
+        { fieldId: "need", values: needs.map((n) => NEEDS[n]) },
+      ],
+      source: "website",
+    });
+  const page = await sit(browser, sam, ORIGINS.forms, `${ORIGINS.forms}/?open=${app}`, STILL);
+  await page.getByText("Request a demo").last().click();
+  await page.getByRole("tab", { name: /Responses/ }).or(page.getByRole("button", { name: /Responses/ })).first().click();
+  await expect(page.getByText("Lena Fischer").first()).toBeVisible();
+  await still(page, "forms");
+});
+
+test("pass", async ({ browser }) => {
+  const { org, people } = await team(["Sam Keller"], seed().passMpk);
+  const sam = people[0]!;
+  const app = (await sam.client.apps.create({ package: "com.calimero.mero-pass", name: "Office", org })).appId;
+  await call(sam, app, "renameVault", { name: "Office" });
+  const page = await sit(browser, sam, ORIGINS.pass, `${ORIGINS.pass}/vault/${app}`, STILL);
+  await page.getByTestId("setup-passphrase").fill("correct horse battery");
+  await page.getByTestId("setup-passphrase-repeat").fill("correct horse battery");
+  await page.getByTestId("setup-use-passphrase").click();
+  await page.getByTestId("setup-create-recovery").click();
+  const code = await page.getByTestId("setup-recovery-code").innerText();
+  const last = page.getByTestId("setup-recovery-confirm");
+  await last.fill(code.trim().slice(-4));
+  await page.getByTestId("setup-recovery-done").click();
+  for (const name of ["Office Wi-Fi", "Payroll", "Print shop", "Domain registrar", "Travel booking"]) {
+    await page.getByTestId("secret-add").first().click();
+    await page.getByTestId("sf-name").fill(name);
+    await page.getByTestId("sf-username").fill("office@northwind.example");
+    await page.getByTestId("sf-generate").first().click();
+    await page.getByTestId("sf-save").click();
+    await expect(page.getByTestId("secret-form")).toHaveCount(0);
+  }
+  await page.getByTestId("secret-row").first().click();
+  await still(page, "pass");
+});
+
+test("support", async ({ browser }) => {
+  const { org, people } = await team(["Sam Keller", "Ada Mensah"], devBundle("mero-support", "com.calimero.mero-support"));
+  const [sam, ada] = people as [Person, Person];
+  const app = (await sam.client.apps.create({ package: "com.calimero.mero-support", name: "Northwind Support", org })).appId;
+  await call(sam, app, "setMyName", { name: "Sam" });
+  await call(ada, app, "setMyName", { name: "Ada" });
+  await call(sam, app, "setAvailable", { available: true });
+  await call(sam, app, "saveArticle", {
+    id: null, title: "Change the date of a booking", category: "Bookings", published: true,
+    body: "Open the booking from your confirmation email and choose Change date. Group bookings can move once, free of charge.",
+  });
+  const tickets: [string, string, string, string, string[]][] = [
+    ["Invoice shows the old address", "Our office moved in October. Can the last invoice carry the new address?", "Tomas Reyes", "tomas@fernhill.example", ["billing"]],
+    ["Can two people manage one account?", "I would like my colleague to see our bookings too.", "Ines Duarte", "ines@bakerlowe.example", ["account"]],
+    ["Confirmation email never came", "I booked this morning and have not heard anything yet.", "Noah Lind", "noah@tidewater.example", ["bookings"]],
+    ["Change the date of a group booking", "We booked for twelve people on Friday. Can we change the date to the week after?", "Lena Fischer", "lena@harbour.example", ["bookings", "groups"]],
+  ];
+  let last = "";
+  for (const [subject, body, name, email, tags] of tickets) {
+    last = idOf(await call(sam, app, "createTicket", { subject, body, name, email }));
+    await call(sam, app, "setTags", { id: last, tags });
+  }
+  await call(sam, app, "reply", { id: last, body: "Hi Lena, yes, a group booking can move once at no cost. Does Friday the week after suit all twelve of you?", note: false, status: "open", attachments: [] });
+  await call(ada, app, "reply", { id: last, body: "The big room is free that Friday. I have held it for them.", note: true, status: null, attachments: [] });
+  const page = await sit(browser, sam, ORIGINS.support, `${ORIGINS.support}/app?app=${app}`, STILL);
+  await page.getByText("Change the date of a group booking").first().click();
+  await expect(page.getByText("The big room is free").first()).toBeVisible();
+  // The notices about the tickets go by themselves.
+  await expect(page.getByText(/^New ticket #/)).toHaveCount(0, { timeout: 20_000 });
+  await still(page, "support");
 });

@@ -40,6 +40,7 @@ export const APP_ORIGINS = JSON.stringify({
   "com.calimero.mero-sign": ORIGINS.sign,
   "com.calimero.mero-forms": ORIGINS.forms,
   "com.calimero.mero-pass": ORIGINS.pass,
+  "com.calimero.mero-support": ORIGINS.support,
 });
 
 /**
