@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { shortAccount } from '../lib/names';
+import { asDate } from '../lib/itemView';
 
 import {
   type DeviceRecord,
@@ -85,7 +86,7 @@ export default function DeviceApprovals({
                 ? 'your account'
                 : (nameOf?.(d.account) ??
                   `account ${shortAccount(d.account)}`)}{' '}
-              · registered {new Date(d.added_at / 1e6).toLocaleString()}
+              · registered {asDate(d.added_at).toLocaleString()}
             </div>
           </div>
           <div className={shell.rowActions}>
