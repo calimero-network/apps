@@ -152,6 +152,7 @@ apps/mero-support/scripts/test-all.sh          # devserver: the contract's and i
 active from cluster version 1.0.3. A component built there imports `calimero:app` 1.1.1, which an
 rc.47 node refuses at install, and `meroctl` rc.47 drops the release's `visitors` opt-ins when it
 packs; so the desk builds, packs and runs with rc.48's `merod` and `meroctl`
-([docs/cluster.md](docs/cluster.md)). The frontend takes mero-js and mero-react from the
-workspace's `mero-support` catalog (rc.48).
+([docs/cluster.md](docs/cluster.md)). The frontend keeps mero-js from the workspace catalog
+(`catalog:component`, rc.47), as the shared `@calimero-apps/*` packages it builds with do; rc.47
+already has what it needs (`useVisitor`'s `events`, `presenceStream`, `callWithBody`).
 [docs/cluster.md](docs/cluster.md) lists what moving from rc.37 to rc.47 changed in the desk.

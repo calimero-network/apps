@@ -3,7 +3,7 @@
 Everything here runs on a local 3-node cluster of **core 1.0.0-rc.47** (`meroctl local up --local`):
 - the support-desk app;
 - the Python client playing agents and website visitors;
-- the **web UI in Chromium through mero-js 1.0.0-rc.48**: agents sign in with passkeys, and every
+- the **web UI in Chromium through mero-js 1.0.0-rc.47**: agents sign in with passkeys, and every
   request is attested and sealed.
 
 The desk was first built on rc.37; [Moving to 1.0.0-rc.47](#moving-to-100-rc47) lists what that
