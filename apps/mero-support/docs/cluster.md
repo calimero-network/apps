@@ -3,24 +3,24 @@
 Everything here runs on a local 3-node cluster of **core 1.0.0-rc.47** (`meroctl local up --local`):
 - the support-desk app;
 - the Python client playing agents and website visitors;
-- the **web UI in Chromium through mero-js 1.0.0-rc.47**: agents sign in with passkeys, and every
+- the **web UI in Chromium through mero-js 1.0.0-rc.48**: agents sign in with passkeys, and every
   request is attested and sealed.
 
 The desk was first built on rc.37; [Moving to 1.0.0-rc.47](#moving-to-100-rc47) lists what that
-changed. It now pins core master for 1.0.3's visitor features, so until 1.0.3 is cut every run
-here uses core master's `merod` and `meroctl` ([Visitors on core 1.0.3](#visitors-on-core-103)).
+changed. It now pins core 1.0.0-rc.48 for the visitor features of cluster version 1.0.3, so every
+run here uses rc.48's `merod` and `meroctl` ([Visitors from cluster version 1.0.3](#visitors-from-cluster-version-103)).
 
 Commands below run from `apps/mero-support`. The scripts build the frontend with the
 workspace's Vite (`pnpm install` at the repository root first).
 
 ## Prerequisites
 
-`merod` and `meroctl` from the core commit `logic/Cargo.toml` pins, on PATH (an rc.47 node
-refuses the component: it imports `calimero:app` 1.1.1):
+`merod` and `meroctl` of core 1.0.0-rc.48, the release `logic/Cargo.toml` pins, on PATH (an
+rc.47 node refuses the component: it imports `calimero:app` 1.1.1). The release's binaries, or:
 
 ```sh
 git clone https://github.com/calimero-network/core && cd core
-git checkout b98af2aa3c5c9ffed21e256548e39f58e75ef87e   # master, ahead of 1.0.0-rc.47
+git checkout 1.0.0-rc.48
 cargo build -p merod -p meroctl          # a debug build is enough
 export PATH=$PWD/target/debug:$PATH
 ```
@@ -88,13 +88,13 @@ all passed
 With egress switched off (`meroctl app egress APP off`), the same download by a visitor is
 `404 NOT_FOUND`, while agents still stream the file: checked on these nodes.
 
-## Visitors on core 1.0.3
+## Visitors from cluster version 1.0.3
 
-Core 1.0.3 (cluster version 1.0.3) lets a public link's visitor hear the events an app addresses
+Core 1.0.0-rc.48, from cluster version 1.0.3, lets a public link's visitor hear the events an app addresses
 to its key, take part in presence, and send a byte body to a method that accepts one from
 visitors ([Public links](https://calimero-network.github.io/core/protocol/organizations/#public-links)).
 The release opts in (`[package.metadata.calimero.visitors]` in `logic/Cargo.toml`; `meroctl`
-rc.47 drops it when it packs, master keeps it). On a cluster of core master, after
+rc.47 drops it when it packs, rc.48 keeps it). On a cluster of core rc.48, after
 `cluster-up.sh`, make one link that takes bodies and one that does not:
 
 ```sh

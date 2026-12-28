@@ -60,7 +60,7 @@ export interface DeskValue {
   /** Whether the customer (`requester`, a visitor key) is typing in `conv`, through presence. */
   customerTyping: (conv: string, requester: string) => boolean;
   /**
-   * Whether the customer's widget is on presence now (core 1.0.3): it then also hears the
+   * Whether the customer's widget is on presence now (cluster version 1.0.3): it then also hears the
    * entries addressed to it, so a reply being written needs no `typing` call.
    */
   customerHere: (requester: string) => boolean;
@@ -153,7 +153,7 @@ export function DeskProvider({
   const [version, setVersion] = useState(0);
   const [live, setLive] = useState(false);
   const [here, setHere] = useState<Map<string, HereEntry>>(new Map());
-  // Customers' presence (core 1.0.3): visitor key -> what their widget says.
+  // Customers' presence (cluster version 1.0.3): visitor key -> what their widget says.
   const [customers, setCustomers] = useState<Map<string, VisitorHere & { at: number }>>(new Map());
   const [addressesCustomers, setAddressesCustomers] = useState<boolean | undefined>(undefined);
   const [typing, setTypingMap] = useState<Map<string, Map<string, number>>>(new Map());
@@ -274,7 +274,7 @@ export function DeskProvider({
     setCustomers(new Map());
     const stop = be.presence.stream((kind, data) => {
       const list = ((kind === 'snapshot' ? data : [data]) as PresenceEntry[]) || [];
-      // A customer's widget publishes as `visitor:<key>` (core 1.0.3); everyone else is an agent.
+      // A customer's widget publishes as `visitor:<key>` (cluster version 1.0.3); everyone else is an agent.
       const isVisitor = (e: PresenceEntry) => e.account.startsWith(VISITOR);
       setHere((prev) => {
         const next = kind === 'snapshot' ? new Map<string, HereEntry>() : new Map(prev);

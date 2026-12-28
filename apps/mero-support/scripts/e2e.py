@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End to end against a running devserver (or, with --cluster, against meroctl proxies):
 customers through a public link, agents as members, privacy and identity verification, and what
-core 1.0.3 gives visitors as the devserver models it: the events addressed to them, presence both
+cluster version 1.0.3 gives visitors as the devserver models it: the events addressed to them, presence both
 ways, and byte bodies through a link that takes them, an existing link included.
 
     scripts/e2e.py [http://127.0.0.1:7878] [desk]           (a desk with no conversations yet)
@@ -122,7 +122,7 @@ check(refused(lambda: bob.call("setIdentitySecret", secret="x" * 20), "Forbidden
 feature_checks.run(ada, bob, lambda: Visitor(SERVER, DESK, token), check, refused)
 
 
-# -- core 1.0.3 for visitors, as the devserver models it (or refuses it, as below 1.0.3)
+# -- cluster version 1.0.3 for visitors, as the devserver models it (or refuses it, as below 1.0.3)
 def listen(gen):
     """Collects what a stream yields, in a thread, until the stream ends."""
     got, err = [], []

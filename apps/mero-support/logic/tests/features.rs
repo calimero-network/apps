@@ -696,7 +696,7 @@ fn heard(t: &TestApp, key: &str) -> Vec<String> {
         .collect()
 }
 
-/// The customer hears what changes in their conversation on their own event stream (core 1.0.3,
+/// The customer hears what changes in their conversation on their own event stream (cluster version 1.0.3,
 /// `Audience::Visitors`): a reply, a status, an agent typing. Never a note, never another
 /// visitor's conversation, and no agent hears the customer's events; an agent-made ticket, which
 /// has no visitor, tells no one and still works.
@@ -757,7 +757,7 @@ fn the_customer_hears_replies_status_and_typing_addressed_to_their_key() {
     assert_eq!(heard(&t, ALICE).len(), 4);
 }
 
-/// A visitor sends a file as the call's byte body in one request (`uploadBody`, core 1.0.3's
+/// A visitor sends a file as the call's byte body in one request (`uploadBody`, cluster version 1.0.3's
 /// `accepts_body(visitors, max = "10MiB")`), and `send` attaches it as it does an upload sent
 /// in pieces; it streams back whole. Only the conversation's customer may, up to 10 MiB, and
 /// the pieces path still works beside it.

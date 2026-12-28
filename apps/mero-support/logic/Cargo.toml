@@ -15,19 +15,19 @@ publish = false
 # website's server computes, on the host.
 crate-type = ["cdylib", "rlib"]
 
-# Core at a master commit, ahead of `component-core-tag` (root Cargo.toml), for the visitor
-# events, presence and byte bodies that ship in core 1.0.3 (cluster version 1.0.3). Moves to
-# the release tag, through `component-core-ahead`, once 1.0.3 is cut.
+# Core 1.0.0-rc.48, ahead of `component-core-tag` (root Cargo.toml, `component-core-ahead`), for
+# the visitor events, presence and byte bodies active from cluster version 1.0.3;
+# scripts/check-component-pins.py asserts it.
 [dependencies]
-calimero-sdk = { git = "https://github.com/calimero-network/core", rev = "b98af2aa3c5c9ffed21e256548e39f58e75ef87e" }
+calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.48" }
 serde = { version = "1", features = ["derive"] }
 hmac = "0.12"
 sha2 = "0.10"
 base64 = "0.22"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-calimero-sdk       = { git = "https://github.com/calimero-network/core", rev = "b98af2aa3c5c9ffed21e256548e39f58e75ef87e", features = ["testing"] }
-calimero-app-build = { git = "https://github.com/calimero-network/core", rev = "b98af2aa3c5c9ffed21e256548e39f58e75ef87e" }
+calimero-sdk       = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.48", features = ["testing"] }
+calimero-app-build = { git = "https://github.com/calimero-network/core", tag = "1.0.0-rc.48" }
 serde_json = "1"
 
 [package.metadata.calimero]
@@ -41,8 +41,8 @@ icon = "../app/public/icon-512.png"
 category = "productivity"
 tags = ["support", "help-desk", "chat", "tickets", "knowledge-base"]
 github = "https://github.com/calimero-network/apps"
-# `component-min-runtime-version` in the root Cargo.toml.
-min-runtime-version = "1.0.0-rc.47"
+# Its `component-core-ahead` release (root Cargo.toml): rc.47 refuses its `calimero:app` 1.1.1 imports.
+min-runtime-version = "1.0.0-rc.48"
 # The built frontend the bundle carries (the agent console; the widget's files too): the
 # cluster serves it from the package's own origin. Build it first: `pnpm -F mero-support build`.
 frontend-dir = "../app/dist"

@@ -255,7 +255,7 @@ function EmbedSection({ disabled }: { disabled: boolean }) {
 
 /**
  * The desk's public links, and whether each takes the widget's files as one byte body. A link
- * made before core 1.0.3, or without `maxBodyBytes`, takes them in pieces; "Allow file uploads"
+ * made before cluster version 1.0.3, or without `maxBodyBytes`, takes them in pieces; "Allow file uploads"
  * gives it the 10 MiB the widget sends (`POST /apps/{app}/public-links/{link}`,
  * https://calimero-network.github.io/core/protocol/blobs/#bodies-from-visitors), so the website
  * keeps its embed code. Only the instance's managers see the list.

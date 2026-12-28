@@ -44,7 +44,7 @@ export interface AgentBackend {
   orgNames(): Promise<Record<string, string>>;
   setOrgName(name: string): Promise<void>;
   presence: {
-    /** `to`: visitor keys the entry is addressed to (refused `409 FEATURE_NOT_ACTIVE` before core 1.0.3). */
+    /** `to`: visitor keys the entry is addressed to (refused `409 FEATURE_NOT_ACTIVE` before cluster version 1.0.3). */
     publish(state: unknown, again?: boolean, to?: string[]): Promise<void>;
     stream(on: (kind: "snapshot" | "presence", data: PresenceEntry[] | PresenceEntry) => void): () => void;
   };

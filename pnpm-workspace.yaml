@@ -283,6 +283,11 @@ catalogs:
   component:
     "@calimero-network/mero-js": 1.0.0-rc.47
     "@calimero-network/mero-react": 1.0.0-rc.47
+  # An app under `component-core-ahead` (root Cargo.toml) takes its release's mero-js and
+  # mero-react from a catalog named after it.
+  mero-support:
+    "@calimero-network/mero-js": 1.0.0-rc.48
+    "@calimero-network/mero-react": 1.0.0-rc.48
 
 # esbuild's postinstall needs approving explicitly under pnpm 10+; pnpm 11
 # renamed the key to `allowBuilds`, so this may need updating with the toolchain.

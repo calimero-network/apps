@@ -4,7 +4,7 @@
 // "open", "closed" and "identify" in.
 //
 // Live updates: where the cluster lets a visitor hear the events the desk addresses to it and
-// take part in presence (core 1.0.3), the widget follows its event stream instead of polling,
+// take part in presence (cluster version 1.0.3), the widget follows its event stream instead of polling,
 // says "typing" through presence and shows the agent's, and sends a large file as one byte body.
 // Where the node refuses (an rc.47 cluster, or the devserver with `--no-visitor-features`), it
 // polls, types through the desk's `typing` call and sends files in pieces, as before
@@ -179,7 +179,7 @@ function renderTicket(error = "", values = {}) {
 }
 
 // Small files go inline in the call itself. A larger one (up to 10 MB) goes as one byte body
-// (`uploadBody`) where the node takes a visitor's (core 1.0.3, and a link whose owner set
+// (`uploadBody`) where the node takes a visitor's (cluster version 1.0.3, and a link whose owner set
 // `maxBodyBytes`); elsewhere, as a call's arguments are at most 512 KiB, in pieces of the size
 // the desk names, one call each (`beginUpload`, `uploadPart`). `send` names the upload.
 async function split(list) {
@@ -264,7 +264,7 @@ function showTyping() {
   const names = thread ? agentsTyping(agentsHere, thread.id) : [];
   const name = names[0] || (polledTyping && polledTyping.until > Date.now() ? polledTyping.name : "");
   const el = document.getElementById("typing");
-  // Which way it came, for tests: the agent's presence (core 1.0.3), or the desk's view.
+  // Which way it came, for tests: the agent's presence (cluster version 1.0.3), or the desk's view.
   if (el) el.dataset.via = names.length ? "presence" : name ? "desk" : "";
   if (el) { el.hidden = !name; el.innerHTML = name ? `<span class="dots"><i></i><i></i><i></i></span> ${esc(name)} is typing` : ""; }
 }
@@ -386,7 +386,7 @@ function wireChips() {
 function startPolling() {
   stopPolling();
   // While the event stream is open the desk tells this visitor what changed (`Customer`), so the
-  // open conversation is not polled. Without it (a cluster before core 1.0.3, a dropped stream)
+  // open conversation is not polled. Without it (a cluster before cluster version 1.0.3, a dropped stream)
   // it is: every 2 s while the messenger is open, every 15 s otherwise.
   poll = setInterval(() => {
     if (events?.live || view.name !== "thread") return;
@@ -423,7 +423,7 @@ function onEvent({ name, data }) {
 }
 
 /**
- * What core 1.0.3 gives a visitor, each tried once and left for good when the node refuses it
+ * What cluster version 1.0.3 gives a visitor, each tried once and left for good when the node refuses it
  * (live.ts): the event stream, the agents' presence addressed to this visitor, and "typing"
  * through presence.
  */

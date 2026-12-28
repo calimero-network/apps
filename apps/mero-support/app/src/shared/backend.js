@@ -136,7 +136,7 @@ export async function visitorBackend(desk, token) {
     // A visitor gets file bytes only while the desk's owner has bytes egress on (else 404).
     file: (method, args, mime) => wrap(streamed(client, desk, method, args, mime)),
     // A visitor's byte body: the method takes visitors' bodies, the release declares
-    // `visitors.bodies` and the link's owner set `maxBodyBytes` (core 1.0.3).
+    // `visitors.bodies` and the link's owner set `maxBodyBytes` (cluster version 1.0.3).
     body: (method, args, file) => wrap(client.callWithBody(desk, method, args, file).then((r) => r.result ?? r)),
     // The events the desk addresses to this visitor's key (`visitors.events`).
     events: (onFrame, onMode) => follow({ open: (signal) => stream("events", signal), onFrame: (ev) => onFrame(eventOf(ev)), onMode }),
@@ -447,7 +447,7 @@ function clusterAgentOf(client, sessions) {
       return r.items || [];
     },
     // A link made before `maxBodyBytes` (or without it) takes the widget's files as one body
-    // from here on: `POST /apps/{app}/public-links/{link}` (`SetPublicLinkBodies`, core 1.0.3,
+    // from here on: `POST /apps/{app}/public-links/{link}` (`SetPublicLinkBodies`, cluster version 1.0.3,
     // https://calimero-network.github.io/core/protocol/blobs/#bodies-from-visitors). mero-js
     // rc.47 has no method for the route, so it goes through its transport, which answers the
     // node's `412 CONFIRM_REQUIRED` with the manager's passkey. Below cluster version 1.0.3 the

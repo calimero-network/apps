@@ -46,7 +46,7 @@ export function linkBodiesRefused(e: unknown): boolean {
 export interface PublicLink {
   link: string;
   label?: string | null;
-  /** The largest byte body one visitor's call may send through it (0: none); absent before core 1.0.3. */
+  /** The largest byte body one visitor's call may send through it (0: none); absent before cluster version 1.0.3. */
   maxBodyBytes?: number;
   expired?: boolean;
   createdBy?: string;
@@ -57,7 +57,7 @@ export interface PublicLink {
 /**
  * Whether a link takes the widget's files as one byte body: `true` when its `maxBodyBytes` admits
  * what `uploadBody` takes, `false` when it admits less (0 for a link made before), `undefined`
- * where the node's list does not say (a cluster before core 1.0.3).
+ * where the node's list does not say (a cluster before cluster version 1.0.3).
  */
 export function linkTakesUploads(l: PublicLink): boolean | undefined {
   if (typeof l.maxBodyBytes !== "number") return undefined;
@@ -75,7 +75,7 @@ export function canAllowUploads(l: PublicLink): boolean {
 
 /** What the console says when the cluster cannot change a link's allowance yet. */
 export const LINK_UPLOADS_UNSUPPORTED =
-  "This cluster doesn't support uploads on an existing link yet (it comes with core 1.0.3): the widget keeps sending files through this link in pieces.";
+  "This cluster doesn't support uploads on an existing link yet (it comes with core 1.0.0-rc.48): the widget keeps sending files through this link in pieces.";
 
 /**
  * Whether giving a link uploads was refused because the cluster does not have it, not this
@@ -291,7 +291,7 @@ export interface UploadOptions {
 
 /**
  * A message's large files as uploads `send` names: each as one byte body where the node takes a
- * visitor's (core 1.0.3 and a link with `maxBodyBytes`), else in pieces, as before.
+ * visitor's (cluster version 1.0.3 and a link with `maxBodyBytes`), else in pieces, as before.
  */
 export async function uploadAll(files: File[], { body, pieces, caps }: UploadOptions): Promise<string[]> {
   const ids: string[] = [];

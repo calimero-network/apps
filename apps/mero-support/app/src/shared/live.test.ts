@@ -1,5 +1,5 @@
 // The widget's fallbacks (live.ts): what it does where a node refuses a visitor the event
-// stream, presence or a byte body, as every cluster before core 1.0.3 does.
+// stream, presence or a byte body, as every cluster before cluster version 1.0.3 does.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -85,7 +85,7 @@ describe("an existing link's uploads", () => {
     // Made elsewhere with less than uploadBody takes: the widget's large files would be refused.
     expect(linkTakesUploads(link(1024 * 1024))).toBe(false);
   });
-  it("does not guess where the node's list says nothing (a cluster before core 1.0.3)", () => {
+  it("does not guess where the node's list says nothing (a cluster before cluster version 1.0.3)", () => {
     expect(linkTakesUploads(link(undefined))).toBeUndefined();
     expect(canAllowUploads(link(undefined))).toBe(false);
   });
