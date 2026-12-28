@@ -108,7 +108,7 @@ export default function ConversationPane({
   const nearBottom = useRef(true);
 
   // Who is typing: the desk's view (customers, agents' replies) and presence (agents' notes;
-  // from core 1.0.3 also the customer, whose widget publishes presence).
+  // from cluster version 1.0.3 also the customer, whose widget publishes presence).
   useEffect(() => {
     const iv = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(iv);
@@ -167,7 +167,7 @@ export default function ConversationPane({
     setDraft(v);
     if (!v.trim()) return;
     // Other agents see it through presence, which costs nothing in the log; a reply is also
-    // addressed to the customer (core 1.0.3), whose widget then shows it.
+    // addressed to the customer (cluster version 1.0.3), whose widget then shows it.
     publishHere(c.id, note ? 'note' : 'reply', note ? undefined : c.requester);
     // Unless the cluster takes presence addressed to a customer and their widget is on it, they
     // see a reply being written only through the desk: a log entry, so at most one every 4 s,
@@ -290,7 +290,7 @@ export default function ConversationPane({
         )}
       </Msgs>
 
-      {/* `data-customer-presence`: the customer's typing came through presence (core 1.0.3). */}
+      {/* `data-customer-presence`: the customer's typing came through presence (cluster version 1.0.3). */}
       <TypingLine data-testid="typing" data-customer-presence={customerOnPresence ? '1' : undefined} aria-live="polite">
         {typingNames.length > 0 && (
           <>

@@ -810,7 +810,7 @@ fn is_visitor_key(requester: &str) -> bool {
 /// on their own event stream (`Audience::Visitors`,
 /// [Events addressed to visitors](https://calimero-network.github.io/core/protocol/reads/#events-addressed-to-visitors)).
 ///
-/// Until the cluster version brings `visitorEvents` (core 1.0.3) the host refuses the audience
+/// Until the cluster version reaches 1.0.3 (`visitorEvents`) the host refuses the audience
 /// with a soft `Emit` error; the run goes on without it, and the widget keeps polling.
 fn tell_customer(requester: &str, id: u64, what: &str) -> app::Result<()> {
     if !is_visitor_key(requester) {

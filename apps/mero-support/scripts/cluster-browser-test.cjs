@@ -210,7 +210,7 @@ async function installPackage({ cdp, authenticatorId }) {
   // typing reached the console through presence, not the desk's log.
   await fr.waitForFunction(() => document.body.dataset.events === 'live' && document.body.dataset.presence === 'live', null, { timeout: 30000 });
   await con.locator('[data-testid="typing"][data-customer-presence="1"]').waitFor({ timeout: 30000 });
-  ok('the widget follows its events and presence (visitors, core 1.0.3); the customer typed through presence');
+  ok('the widget follows its events and presence (visitors, cluster version 1.0.3); the customer typed through presence');
   await fr.fill('#text', '');
   await con.locator('#reply').type('Open the app, choose Restore and pick the date.', { delay: 10 });
   await fr.waitForFunction(() => { const t = document.querySelector('#typing'); return t && !t.hidden && t.textContent.includes('Sam'); }, null, { timeout: 30000 });

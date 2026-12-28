@@ -7,7 +7,7 @@
 request; an agent then needs no account here, the proxy holds the session). A visitor signs every
 request itself (`Authorization: Bearer vis1...`), so it works through any proxy, or none.
 
-From core 1.0.3 a visitor also hears the events the desk addresses to it (`events`), takes part in
+From cluster version 1.0.3 a visitor also hears the events the desk addresses to it (`events`), takes part in
 presence (`presence_publish`, `presence_stream`) and sends a file as one byte body
 (`upload_body`); `send_file` falls back to pieces where the node refuses that, as an rc.47 node does
 (https://calimero-network.github.io/core/protocol/organizations/#public-links). An agent who may
@@ -117,7 +117,7 @@ class _Client:
 
     def events(self, timeout: float = 10):
         """The instance's events this caller hears, as `(name, data)`: for a visitor, those the desk
-        addresses to its key (core 1.0.3 and a release that declares `visitors.events`)."""
+        addresses to its key (cluster version 1.0.3 and a release that declares `visitors.events`)."""
         for kind, frame in self._stream("events", timeout):
             d = frame if isinstance(frame, dict) else {}
             yield d.get("event") or d.get("name") or kind, d.get("data", d.get("payload", d))
@@ -128,7 +128,7 @@ class _Client:
 
     def presence_publish(self, state, seq: int | None = None, to: list[str] | None = None):
         """Publishes this caller's presence (any JSON; None leaves). `to`, from a member: the
-        visitor keys the entry is addressed to (core 1.0.3)."""
+        visitor keys the entry is addressed to (cluster version 1.0.3)."""
         body = {"seq": seq or time.time_ns() // 1000, "state": None if state is None else json.dumps(state).encode().hex()}
         if to:
             body["to"] = to
@@ -192,7 +192,7 @@ class Agent(_Client):
 
     def set_link_bodies(self, link: str, max_body_bytes: int) -> dict:
         """Sets the largest byte body a visitor may send through existing link `link` (its key):
-        `POST /apps/{app}/public-links/{link}` (core 1.0.3; `409 FEATURE_NOT_ACTIVE` below it)."""
+        `POST /apps/{app}/public-links/{link}` (cluster version 1.0.3; `409 FEATURE_NOT_ACTIVE` below it)."""
         return _post(f"{self.base}/public-links/{link}", {"maxBodyBytes": max_body_bytes}, self.auth())
 
     def embed_sites(self) -> dict:
@@ -217,7 +217,7 @@ class Visitor(_Client):
         self.link = ed25519.public_key(hashlib.sha256(b"calimero.public-link.v1\0" + token.encode()).digest()).hex()
 
     def upload_body(self, conv: str, name: str, data: bytes, mime: str = "application/octet-stream") -> str:
-        """Sends a file (up to 10 MiB) as one byte body (`uploadBody`, core 1.0.3, through a link
+        """Sends a file (up to 10 MiB) as one byte body (`uploadBody`, cluster version 1.0.3, through a link
         whose owner set `maxBodyBytes`). Answers the upload `send` names."""
         return self._body_call("uploadBody", {"id": conv, "name": name, "mime": mime}, data, mime)["upload"]
 

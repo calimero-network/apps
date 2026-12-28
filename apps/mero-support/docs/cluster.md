@@ -7,20 +7,20 @@ Everything here runs on a local 3-node cluster of **core 1.0.0-rc.47** (`meroctl
   request is attested and sealed.
 
 The desk was first built on rc.37; [Moving to 1.0.0-rc.47](#moving-to-100-rc47) lists what that
-changed. It now pins core master for 1.0.3's visitor features, so until 1.0.3 is cut every run
-here uses core master's `merod` and `meroctl` ([Visitors on core 1.0.3](#visitors-on-core-103)).
+changed. It now pins core 1.0.0-rc.48 for the visitor features of cluster version 1.0.3, so every
+run here uses rc.48's `merod` and `meroctl` ([Visitors from cluster version 1.0.3](#visitors-from-cluster-version-103)).
 
 Commands below run from `apps/mero-support`. The scripts build the frontend with the
 workspace's Vite (`pnpm install` at the repository root first).
 
 ## Prerequisites
 
-`merod` and `meroctl` from the core commit `logic/Cargo.toml` pins, on PATH (an rc.47 node
-refuses the component: it imports `calimero:app` 1.1.1):
+`merod` and `meroctl` of core 1.0.0-rc.48, the release `logic/Cargo.toml` pins, on PATH (an
+rc.47 node refuses the component: it imports `calimero:app` 1.1.1). The release's binaries, or:
 
 ```sh
 git clone https://github.com/calimero-network/core && cd core
-git checkout b98af2aa3c5c9ffed21e256548e39f58e75ef87e   # master, ahead of 1.0.0-rc.47
+git checkout 1.0.0-rc.48
 cargo build -p merod -p meroctl          # a debug build is enough
 export PATH=$PWD/target/debug:$PATH
 ```
@@ -88,13 +88,13 @@ all passed
 With egress switched off (`meroctl app egress APP off`), the same download by a visitor is
 `404 NOT_FOUND`, while agents still stream the file: checked on these nodes.
 
-## Visitors on core 1.0.3
+## Visitors from cluster version 1.0.3
 
-Core 1.0.3 (cluster version 1.0.3) lets a public link's visitor hear the events an app addresses
+Core 1.0.0-rc.48, from cluster version 1.0.3, lets a public link's visitor hear the events an app addresses
 to its key, take part in presence, and send a byte body to a method that accepts one from
 visitors ([Public links](https://calimero-network.github.io/core/protocol/organizations/#public-links)).
 The release opts in (`[package.metadata.calimero.visitors]` in `logic/Cargo.toml`; `meroctl`
-rc.47 drops it when it packs, master keeps it). On a cluster of core master, after
+rc.47 drops it when it packs, rc.48 keeps it). On a cluster of core rc.48, after
 `cluster-up.sh`, make one link that takes bodies and one that does not:
 
 ```sh
@@ -225,7 +225,7 @@ all passed
 - `docs/screens/onboarding.png`, `onboarding-create.png` and `empty-desk.png` are this run's
   screenshots (`SCALE=2`).
 
-## Websites that show the widget (core 1.0.13)
+## Websites that show the widget (cluster version 1.0.13)
 
 The release marks the widget's pages (`frontend-embed = ["widget/*"]` in `logic/Cargo.toml`), and
 the desk's owner or an admin lists the websites that show it in Settings (`PUT
@@ -297,7 +297,7 @@ Bugs the runs found and fixed:
 | **Visitors get no live updates** (#24). | Open. A visitor may add a live-view watch, but the stream that delivers it (`GET /apps/{app}/events`) refuses visitors. | The widget polls. Agents follow each other through presence (who has a conversation open, who is writing a note), with no log writes. |
 | **No visitor uploads** (#25). | Open. Confidential Blob (mdma) does not help: the node's rule is the same there ("Only a person or an API key can send a body"). | Files up to 10 MB go in pieces of 256 KiB, one call each, written as files by the desk and streamed back as one. |
 | **No caller names** (#27). | Open in the SDK. Mero Chat's convention fills the gap: the organization's member metadata `{ name }`. | The console writes an agent's name there at sign-up, reads everyone's from there, and copies it into the desk for customers. |
-| **No "any word" search** (#26), **frontends cannot be framed** (#28). | Search left core altogether, which supersedes #26; #28 is fixed on core master for cluster version 1.0.13 ([core#6288](https://github.com/calimero-network/core/pull/6288), with [core#6299](https://github.com/calimero-network/core/pull/6299) open). | The desk's own index; the widget framed from the package where the cluster is at 1.0.13 and the desk lists websites, else a separately hosted widget. |
+| **No "any word" search** (#26), **frontends cannot be framed** (#28). | Search left core altogether, which supersedes #26; #28 is fixed in core 1.0.0-rc.48, from cluster version 1.0.13 ([core#6288](https://github.com/calimero-network/core/pull/6288), [core#6299](https://github.com/calimero-network/core/pull/6299)). | The desk's own index; the widget framed from the package where the cluster is at 1.0.13 and the desk lists websites, else a separately hosted widget. |
 | A cluster account is an opaque id. | | Agents set a display name; customers never see an account id. |
 
 Visitors' `vis1` credentials, from the Python client's pure-Python Ed25519 and from mero-js in

@@ -307,7 +307,7 @@ struct Link {
 
 impl Link {
     /// A link from its journal entry. An entry written before links had terms here has none:
-    /// it takes no bodies, as a link made before core 1.0.3 does on a node.
+    /// it takes no bodies, as a link made before cluster version 1.0.3 does on a node.
     fn of_entry(e: &Value) -> Self {
         Self {
             label: e["label"].as_str().map(str::to_owned),

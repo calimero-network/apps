@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What core 1.0.3 gives the desk's customers, on a REAL cluster of core master or 1.0.3 (after
+"""What cluster version 1.0.3 gives the desk's customers, on a REAL cluster of core 1.0.0-rc.48 or later (after
 scripts/cluster-up.sh): the events the desk addresses to a visitor, presence both ways, and a
 file as one byte body; that a link without `maxBodyBytes` still takes files in pieces, and gains
 uploads in place once its manager sets them (`POST /apps/{app}/public-links/{link}`, with ada's
@@ -8,7 +8,7 @@ development passkey through `meroctl raw`, as the links themselves are made).
     scripts/cluster_visitors.py APP_ID BODIES_TOKEN PLAIN_TOKEN
 
 BODIES_TOKEN is a public link made with `maxBodyBytes` (10 MiB), PLAIN_TOKEN one made without
-([cluster.md](../docs/cluster.md), "Visitors on core 1.0.3"). Agents go through their own
+([cluster.md](../docs/cluster.md), "Visitors on cluster version 1.0.3"). Agents go through their own
 `meroctl proxy` (bob :7972, cy :7973); visitors sign every request themselves.
 """
 import json
