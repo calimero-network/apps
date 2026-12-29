@@ -44,7 +44,7 @@ import { deferInvite, inviteDeferred, joinedAtSignUpPending, pendingInvite } fro
 
 import WorkspacePage from './pages/workspace';
 
-// Clears EditorStatusBar's bottom bar so a toast never covers "Saved • E2E Encrypted".
+// Clears EditorStatusBar's bottom bar so a toast never covers "Saved • Encrypted".
 const TOAST_BOTTOM_OFFSET = 64;
 
 /**
