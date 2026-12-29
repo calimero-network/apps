@@ -207,7 +207,7 @@ object DocsFormat {
     const val PACKAGE_NAME = "com.calimero.mero-drive-docs"
 
     /** The web app: share links open there, and its links open here. */
-    const val WEB_ORIGIN = "https://mero-docs.vercel.app"
+    const val WEB_ORIGIN = "https://docs.hyperfeed.me"
 
     private const val NANOS_PER_MILLI = 1_000_000L
     private const val HEX_ACCOUNT = 64
@@ -251,16 +251,20 @@ object DocsFormat {
         }
     }
 
-    /** The web's link to a document (`docUrl` in `lib/routes.ts`), with `#b=<block>` for one block. */
+    /**
+     * The web's link to a document, with `?b=<block>` for one block. It names the page after the
+     * front page's `#`, which the web reads (`packages/connect/src/hashPath.ts`): the page's own
+     * address holds the release the cluster serves, which this app does not know.
+     */
     fun docLink(t: DocTarget): String {
-        val base = "$WEB_ORIGIN/app/${enc(t.workspaceId)}/f/${enc(t.folderId)}/d/${enc(t.docId)}"
-        return t.blockId?.let { "$base#b=${enc(it)}" } ?: base
+        val base = "$WEB_ORIGIN/#/app/${enc(t.workspaceId)}/f/${enc(t.folderId)}/d/${enc(t.docId)}"
+        return t.blockId?.let { "$base?b=${enc(it)}" } ?: base
     }
 
-    /** The document a web link names (`parseAppPath`): any origin, optional version prefix. */
+    /** The document a web link names (`parseAppPath`), or one [docLink] made: any origin, optional version prefix. */
     @Suppress("ReturnCount")
     fun parseDocLink(raw: String): DocTarget? {
-        val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: return null
+        val uri = runCatching { URI(pageLink(raw.trim())) }.getOrNull() ?: return null
         val parts = (uri.rawPath ?: "").split('/').filter { it.isNotEmpty() }
         val app = parts.indexOf("app")
         if (app < 0 || parts.size < app + 6) return null
@@ -277,6 +281,13 @@ object DocsFormat {
                 ?.let { dec(it.removePrefix("b=")) }
                 ?.takeIf { it.isNotEmpty() }
         return DocTarget(ws, folder, doc, block)
+    }
+
+    /** A link that names its page after the front page's `#` as that page's own; any other as is. */
+    private fun pageLink(link: String): String {
+        if ("/#/app/" !in link) return link
+        val (front, page) = link.split("/#", limit = 2)
+        return front + page.replaceFirst('?', '#')
     }
 
     /** What tapping a link in a document does. */

@@ -12,7 +12,7 @@ import network.calimero.docs.ui.MeroDocsApp
  * The one activity. Links arrive here, on the launch intent (cold start) or through
  * [onNewIntent], and go to [DocsAppViewModel.handleLink]: the node's consent page coming back
  * (`mero-docs://consent?…`), an invitation to a workspace, or a document link
- * (`https://mero-docs.vercel.app/app/<workspace>/f/<folder>/d/<doc>`). While it lives, its passkey
+ * (`https://docs.hyperfeed.me/#/app/<workspace>/f/<folder>/d/<doc>`). While it lives, its passkey
  * (Credential Manager) approves the account's step-ups ([DocsAppViewModel.attach]).
  */
 class MainActivity : ComponentActivity() {

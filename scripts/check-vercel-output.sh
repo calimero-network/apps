@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Assert every app's `vercel.json` names the directory its build really writes.
+# An app without one has no Vercel project.
 #
 # A mismatch here is invisible in code review and produces a deploy that
 # succeeds and then serves nothing — Vercel uploads an empty output directory
@@ -16,7 +17,7 @@ cd "$(dirname "$0")/.."
 BUILD=0
 if [[ "${1:-}" == "--build" ]]; then BUILD=1; shift; fi
 
-if (( $# )); then dirs=("${@%/}"); else dirs=(apps/*/app); fi
+if (( $# )); then dirs=("${@%/}"); else dirs=(apps/*/app apps/*/landing); fi
 
 fail=0
 for d in "${dirs[@]}"; do
@@ -24,7 +25,8 @@ for d in "${dirs[@]}"; do
   cfg="$d/vercel.json"
 
   if [[ ! -f "$cfg" ]]; then
-    printf '  %-19s NO vercel.json\n' "$app"; fail=1; continue
+    # Hyperfeed's apps: only a cluster serves them (docs/VERCEL.md).
+    printf '  %-19s no vercel.json: not on Vercel\n' "$app"; continue
   fi
 
   out="$(python3 -c "import json,sys; print(json.load(open('$cfg')).get('outputDirectory') or 'dist')")"

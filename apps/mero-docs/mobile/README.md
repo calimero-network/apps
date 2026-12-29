@@ -40,8 +40,8 @@ editor and its CRDT binding live. What both apps do:
 - **Comments**: a sheet with every thread, or one block's. Comment on the document or on a block,
   reply to any comment (replies nest under their thread). Blocks with comments carry a blue count
   badge that opens their threads.
-- **Share**: the web's own link, `https://mero-docs.vercel.app/app/<workspace>/f/<folder>/d/<doc>`
-  (with `#b=<block>` for one block), so it opens in the web app and in these apps. Android offers
+- **Share**: a link to the web, `https://docs.hyperfeed.me/#/app/<workspace>/f/<folder>/d/<doc>`
+  (with `?b=<block>` for one block), so it opens in the web app and in these apps. Android offers
   the app for those links; iOS opens them once the domain publishes an associated-domains file.
 
 - **Invitations**: an invitation link (Calimero 1.0's org invite token, in the SDK's

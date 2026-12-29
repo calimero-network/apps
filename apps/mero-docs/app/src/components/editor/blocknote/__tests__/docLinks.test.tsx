@@ -375,7 +375,7 @@ describe('pastedDocLink (L-15)', () => {
 
   it('accepts the deployed app and keeps a section', () => {
     expect(
-      pastedDocLink('https://mero-docs.vercel.app/app/w1/f/f1/d/d2#b=b3', ctx),
+      pastedDocLink('https://docs.hyperfeed.me/app/w1/f/f1/d/d2#b=b3', ctx),
     ).toEqual({ href: '/app/w1/f/f1/d/d2#b=b3', title: 'Pricing notes' });
   });
 

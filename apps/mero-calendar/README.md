@@ -149,8 +149,8 @@ which the cluster serves from the package's own origin: a Cloud node trusts
 passkey ceremonies only from its own origins and from frontends it serves from a
 bundle, so a copy on another origin cannot sign in. Instances are created from
 the package (`com.calimero.mero-calendar`). The `frontend` link in
-`logic/Cargo.toml` and the Vercel project (`app/vercel.json`) stay as the
-listing's link; they are not where people sign in.
+`logic/Cargo.toml` is `https://calendar.hyperfeed.me`, the domain the package
+registers on the cluster.
 
 ```bash
 pnpm -F mero-calendar build

@@ -34,7 +34,7 @@ public enum DocsFormat {
     /// The app's registry package (`PACKAGE_NAME` in the web app).
     public static let packageName = "com.calimero.mero-drive-docs"
     /// The web app: share links open there, and its links open here.
-    public static let webOrigin = "https://mero-docs.vercel.app"
+    public static let webOrigin = "https://docs.hyperfeed.me"
 
     /// `ab12…ef90`: an id short enough to show.
     public static func shortId(_ id: String) -> String {
@@ -71,18 +71,20 @@ public enum DocsFormat {
         return f.string(from: then)
     }
 
-    /// The web's link to a document (`docUrl` in `lib/routes.ts`), with
-    /// `#b=<block>` when it points at one block.
+    /// The web's link to a document, with `?b=<block>` when it points at one
+    /// block. It names the page after the front page's `#`, which the web reads
+    /// (`packages/connect/src/hashPath.ts`): the page's own address holds the
+    /// release the cluster serves, which this app does not know.
     public static func docLink(_ t: DocTarget) -> String {
-        let base = "\(webOrigin)/app/\(encode(t.workspaceId))/f/\(encode(t.folderId))/d/\(encode(t.docId))"
+        let base = "\(webOrigin)/#/app/\(encode(t.workspaceId))/f/\(encode(t.folderId))/d/\(encode(t.docId))"
         guard let block = t.blockId else { return base }
-        return "\(base)#b=\(encode(block))"
+        return "\(base)?b=\(encode(block))"
     }
 
-    /// The document a web link names (`parseAppPath`): any origin, since a
+    /// The document a web link names (`parseAppPath`), or one `docLink` made: any origin, since a
     /// node serves the app under its own, with an optional version prefix.
     public static func parseDocLink(_ raw: String) -> DocTarget? {
-        guard let comps = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        guard let comps = URLComponents(string: pageLink(raw.trimmingCharacters(in: .whitespacesAndNewlines))) else { return nil }
         let parts = comps.percentEncodedPath.split(separator: "/").map(String.init)
         guard let app = parts.firstIndex(of: "app"), parts.count >= app + 6 else { return nil }
         let p = Array(parts[app...])
@@ -97,6 +99,15 @@ public enum DocsFormat {
             }
         }
         return DocTarget(workspaceId: ws, folderId: folder, docId: doc, blockId: block?.isEmpty == true ? nil : block)
+    }
+
+    /// A link that names its page after the front page's `#` as that page's
+    /// own; any other as is.
+    static func pageLink(_ link: String) -> String {
+        guard let mark = link.range(of: "/#/app/") else { return link }
+        var page = "/app/" + link[mark.upperBound...]
+        if let query = page.firstIndex(of: "?") { page.replaceSubrange(query...query, with: "#") }
+        return link[..<mark.lowerBound] + page
     }
 
     /// What tapping a link in a document does.

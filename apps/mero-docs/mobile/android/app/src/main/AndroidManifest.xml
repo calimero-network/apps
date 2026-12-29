@@ -49,7 +49,8 @@
 
             <!--
               Document links, as the web app and this app share them:
-              https://mero-docs.vercel.app/app/<workspace>/f/<folder>/d/<doc>#b=<block>
+              https://docs.hyperfeed.me/#/app/<workspace>/f/<folder>/d/<doc>?b=<block> from this app,
+              https://docs.hyperfeed.me/<release>/app/<workspace>/f/<folder>/d/<doc>#b=<block> from the web.
               Not autoVerify: the web deployment does not publish this app's
               assetlinks.json, so Android offers the app in the chooser instead.
             -->
@@ -59,8 +60,9 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="mero-docs.vercel.app"
-                    android:pathPrefix="/app/" />
+                    android:host="docs.hyperfeed.me" />
+                <data android:path="/" />
+                <data android:pathPattern="/.*/app/.*" />
             </intent-filter>
         </activity>
     </application>

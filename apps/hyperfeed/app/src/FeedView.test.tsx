@@ -800,7 +800,7 @@ describe("FeedView", () => {
     });
     linked2 = await linkedNow();
     fireEvent.change(within(linked2).getByLabelText("Link to add: an app's address"), {
-      target: { value: "https://mero-chat-pwa.vercel.app/?context-id=launch" },
+      target: { value: "https://chat.hyperfeed.me/?context-id=launch" },
     });
     await act(async () => {
       fireEvent.click(within(linked2).getByRole("button", { name: "Add" }));

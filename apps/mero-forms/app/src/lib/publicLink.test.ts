@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   coreLabel,
   linkExpiry,
-  newNonce,
   parsePublicLink,
   publicLinkUrl,
   publicRefusal,
@@ -43,14 +42,6 @@ describe("a public link", () => {
     expect(coreLabel("Contact us", "")).toBe("Forms · Contact us");
     expect(coreLabel("x".repeat(100), "y").length).toBe(64);
     expect(coreLabel("a\nb", "")).toBe("Forms · a b");
-  });
-});
-
-describe("a captcha nonce", () => {
-  it("is 16 random bytes in hex, new each time", () => {
-    const a = newNonce();
-    expect(a).toMatch(/^[0-9a-f]{32}$/);
-    expect(newNonce()).not.toBe(a);
   });
 });
 

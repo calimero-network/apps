@@ -124,18 +124,12 @@ with `client.useVisitor({ link: token, seed })`.
   refuses responses; turning it back on brings them all back.
 - **An hourly cap per link** (30 by default), counted per clock hour. Over it,
   the link is refused until the hour rolls over.
-- **A captcha**, optional: a pass from the app's verifier
-  (`set_captcha_key(form, <ed25519 key>)`). The app's own Vercel function
-  (`app/api/captcha.ts`, `app/src/lib/captchaVerifier.ts`) checks the solved
-  Cloudflare Turnstile widget with Cloudflare and signs a pass,
-  `mero-forms/captcha/v1|<form>|<link>|<nonce>|<expiry>`, with an ed25519
-  key. The contract checks that signature itself and accepts each nonce once
-  and only until it expires (at most ten minutes ahead). The function sees the
-  form, the link and a random nonce, never the answers. It needs three
-  variables on the Vercel project: `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`
-  and `CAPTCHA_SIGNING_SEED` (32 random bytes in hex). A page the cluster
-  serves from the bundle can only reach the cluster (its CSP), so a captcha
-  needs the verifier reachable from where the public page runs.
+- **A captcha**: the contract can require one (`set_captcha_key(form, <ed25519
+  key>)`), and takes a pass, `mero-forms/captcha/v1|<form>|<link>|<nonce>|<expiry>`,
+  signed with that key by a verifier of the team's own; each nonce once, and only
+  until it expires (at most ten minutes ahead). The app offers none: a page the
+  cluster serves can reach only the cluster (its CSP), so it can neither show a
+  captcha nor ask a verifier. A form that has a key can drop it under Public links.
 - **Deleting a link** removes its binding, which stops it at once, and
   revokes it at core (a passkey step; its creator or whoever manages the
   workspace's access). A form with links cannot be deleted until its links
@@ -303,10 +297,9 @@ app/src/FormBuilder.tsx     the question editor
 app/src/FormFill.tsx        the form as a respondent sees it
 app/src/Responses.tsx       summary, table, one response, Send to CRM
 app/src/FormConnect.tsx     form keys
-app/src/PublicLinks.tsx     public links: Public, the cap, the captcha, make and delete
+app/src/PublicLinks.tsx     public links: Public, the cap, make and delete
 app/src/PublicForm.tsx      the form opened from a public link (`/f#…`), as its visitor
 app/src/lib/coreLinks.ts    core's public links (mero-js's generated routes) and the visitor seed
-app/api/captcha.ts          the captcha verifier (a Vercel function)
 app/src/CrmSettings.tsx     the CRM pipeline, stage and field mapping
 app/src/lib/                pure, unit-tested: questions and answers, CRM mapping, links, orgs
 app/src/session.ts          target -> client -> passkey sign-in/up (SessionStore)

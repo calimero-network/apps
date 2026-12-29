@@ -184,7 +184,7 @@ passkey ceremonies only from its own origins and from frontends it serves from
 a bundle. On that page the client takes the cluster's nodes from
 `/.well-known/calimero.json`, and instances are created from the package
 (`com.calimero.mero-issue-tracker`). The `frontend` link in `logic/Cargo.toml`
-and the Vercel project (`app/vercel.json`) stay as the listing's link.
+is `https://issues.hyperfeed.me`, the domain the package registers on the cluster.
 
 ```bash
 pnpm -F mero-issue-tracker build

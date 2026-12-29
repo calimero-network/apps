@@ -147,15 +147,4 @@ describe('no GitHub Pages redirect shim can ship', () => {
     const src = readFileSync(resolve(here, 'vite.config.js'), 'utf8');
     expect(src).not.toMatch(/rollupOptions\s*:\s*\{[^}]*input/);
   });
-
-  it('vercel.json rewrites every path to the SPA, so nothing 404s into a shim', () => {
-    const vercel = JSON.parse(
-      readFileSync(resolve(here, 'vercel.json'), 'utf8'),
-    );
-    const rewrites = vercel.rewrites ?? [];
-    expect(rewrites).toContainEqual({
-      source: '/(.*)',
-      destination: '/index.html',
-    });
-  });
 });

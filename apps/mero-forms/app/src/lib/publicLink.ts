@@ -71,10 +71,8 @@ export function coreLabel(formTitle: string, label: string): string {
   return parts.join(" · ").replace(/\s+/g, " ").slice(0, 64);
 }
 
-/** A captcha pass's nonce: 16 random bytes, hex. Each is accepted once. */
-export function newNonce(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-}
+/** A form that asks for a captcha: a page the cluster serves may reach nothing but the cluster, so it can show none. */
+export const NEEDS_CAPTCHA = "This form asks for a human check that this page cannot show. Ask whoever shared it to turn that off.";
 
 /** What a visitor is told when a call fails, in their words rather than the cluster's. */
 export function publicRefusal(e: unknown): string {
@@ -90,7 +88,7 @@ export function publicRefusal(e: unknown): string {
   if (/not taking responses from links/.test(why)) return "This form is not taking responses right now.";
   if (/form is closed/.test(why)) return "This form is closed and is not taking responses.";
   if (/this hour/.test(why)) return "This form has had a lot of responses in the last hour. Try again later.";
-  if (/captcha/i.test(why)) return "The human check did not go through. Please try again.";
+  if (/captcha/i.test(why)) return NEEDS_CAPTCHA;
   if (e instanceof TypeError) return "Could not reach the form. Check your connection and try again.";
   return why;
 }

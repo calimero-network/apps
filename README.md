@@ -89,11 +89,11 @@ Start here. These exist to be read, not shipped.
 | [mero-design](apps/mero-design) | — | A component app (Calimero 1.0): a Figma-style infinite canvas — shapes, text, images, board roles, live multi-member editing — in an app instance its team's members share, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-design` |
 | [mero-pixart](apps/mero-pixart) | [↗](https://mero-pixart.vercel.app/) | A component app (Calimero 1.0): a Photoshop-style image editor with layers, folders, masks, adjustments and free transform, edited together; pixels are blobs of the document. | `com.calimero.mero-pixart` |
 | [mero-models](apps/mero-models) | — | Blender-style 3D modeller — primitives, meshes, edit mode with extrude, materials and lights, a transform gizmo, undo, OBJ/STL/glTF in and out; co-edited live with presence, editors enforced by the contract. A component app (Calimero 1.0) on `calimero-sdk`: meshes and textures are the scene's own blobs (core #4815, at most 47.25 MiB each); frontend on mero-js `CalimeroClient`. | `com.calimero.mero-models` |
-| [mero-sheets](apps/mero-sheets) | [↗](https://mero-sheets.vercel.app) | A component app (Calimero 1.0): a collaborative spreadsheet — derive-on-read recalc, formula autocomplete, live cursors, roles and protected ranges — in an app instance its organization's members share, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-sheets` |
-| [mero-calendar](apps/mero-calendar) | [↗](https://mero-calendar.vercel.app) | A component app (Calimero 1.0): shared team calendars whose events only their owner and invitees read, private events only their owner reads, and booking links for people with no account. | `com.calimero.mero-calendar` |
-| [mero-docs](apps/mero-docs) | [↗](https://mero-docs.vercel.app) | A component app (Calimero 1.0): a document workspace of folders (teams of an organization) and collaboratively edited rich-text documents (Fugue text), on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-drive-docs` |
+| [mero-sheets](apps/mero-sheets) | [↗](https://sheets.hyperfeed.me) | A component app (Calimero 1.0): a collaborative spreadsheet — derive-on-read recalc, formula autocomplete, live cursors, roles and protected ranges — in an app instance its organization's members share, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-sheets` |
+| [mero-calendar](apps/mero-calendar) | [↗](https://calendar.hyperfeed.me) | A component app (Calimero 1.0): shared team calendars whose events only their owner and invitees read, private events only their owner reads, and booking links for people with no account. | `com.calimero.mero-calendar` |
+| [mero-docs](apps/mero-docs) | [↗](https://docs.hyperfeed.me) | A component app (Calimero 1.0): a document workspace of folders (teams of an organization) and collaboratively edited rich-text documents (Fugue text), on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-drive-docs` |
 | [mero-crm](apps/mero-crm) | — | Sales CRM — drag-and-drop pipeline, deals, people, activities, stage automations, insights, and a local deal assistant (health score, next best step, email draft). A component app (Calimero 1.0): `calimero-sdk` tables, `merod local` in dev, mero-js `CalimeroClient` on Calimero Cloud. | `com.calimero.mero-crm` |
-| [mero-issue-tracker](apps/mero-issue-tracker) | [↗](https://mero-issue-tracker-app.vercel.app) | Issue tracker for any team: tasks, bugs and requests, with owners and due dates. A component app (Calimero 1.0): `calimero-sdk` tables, `merod local` in dev, mero-js `CalimeroClient` on Calimero Cloud. | `com.calimero.mero-issue-tracker` |
+| [mero-issue-tracker](apps/mero-issue-tracker) | [↗](https://issues.hyperfeed.me) | Issue tracker for any team: tasks, bugs and requests, with owners and due dates. A component app (Calimero 1.0): `calimero-sdk` tables, `merod local` in dev, mero-js `CalimeroClient` on Calimero Cloud. | `com.calimero.mero-issue-tracker` |
 | [mero-forum](apps/mero-forum) | [↗](https://mero-forum.vercel.app) | A component app (Calimero 1.0): threads, comments, votes and moderators in an app instance its organization's members share, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-forum` |
 | [mero-updates](apps/mero-updates) | — | Investor updates, two-way: categories, KPI deltas, asks answered in one click, investor Q&A and read receipts. A component app (Calimero 1.0): `calimero-sdk` tables, `merod local` in dev, mero-js `CalimeroClient` on Calimero Cloud. | `com.calimero.mero-updates` |
 | [mero-chat](apps/mero-chat) | — | A component app (Calimero 1.0): team chat with workspaces, public and private channels, threads, reactions and DMs, each channel an app instance its members reach, on `calimero-sdk`, its frontend on mero-js `CalimeroClient`. | `com.calimero.chat` |
@@ -106,8 +106,8 @@ Start here. These exist to be read, not shipped.
 
 | App | Live | What it is | Package |
 | --- | --- | --- | --- |
-| [mero-pass](apps/mero-pass) | [↗](https://mero-pass.vercel.app) | Secret manager on Calimero 1.0 (component SDK) — a vault is an app instance in your team's org. Secrets are sealed in the browser, versioned and attributed, with no master password to phish. | `com.calimero.mero-pass` |
-| [mero-sign](apps/mero-sign) | [↗](https://mero-sign.vercel.app) | A component app (Calimero 1.0): upload a PDF, collect signatures from the members of your organization and keep every signed version, on `calimero-sdk` with the PDFs as app blobs, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-sign` |
+| [mero-pass](apps/mero-pass) | [↗](https://pass.hyperfeed.me) | Secret manager on Calimero 1.0 (component SDK) — a vault is an app instance in your team's org. Secrets are sealed in the browser, versioned and attributed, with no master password to phish. | `com.calimero.mero-pass` |
+| [mero-sign](apps/mero-sign) | [↗](https://sign.hyperfeed.me) | A component app (Calimero 1.0): upload a PDF, collect signatures from the members of your organization and keep every signed version, on `calimero-sdk` with the PDFs as app blobs, its frontend on mero-js `CalimeroClient`. | `com.calimero.mero-sign` |
 | [mero-vote](apps/mero-vote) | — | Private polls with verifiable tallies — ballots encrypted in the browser (ElGamal on ristretto255) with zero-knowledge well-formedness proofs, t-of-n threshold-decrypted totals (distributed key generation, no trusted dealer), and a tally every member re-verifies in their own browser. A component app (Calimero 1.0) on `calimero-sdk`: v1's storage-tier write rules as method checks; frontend on mero-js `CalimeroClient`. | `com.calimero.mero-vote` |
 
 ### Games
@@ -182,7 +182,7 @@ apps/my-app/
     │   └── generated/    #   typed client, meroctl app codegen from ../logic/res/abi.json
     ├── e2e/              #   Playwright, against merod local (where the app has a suite)
     ├── public/           #   icon-512.png and friends — the registry icon
-    └── vercel.json       #   outputDirectory + the SPA rewrite
+    └── vercel.json       #   outputDirectory + the SPA rewrite (Hyperfeed's apps have none: docs/VERCEL.md)
 ```
 
 The frontend never talks to a server of its own. It verifies a node's attestation, opens a sealed
@@ -447,7 +447,7 @@ component app"): `logic/Cargo.toml` a standalone `cdylib` crate with an empty
 `[package.metadata.calimero]` block; `apps/<name>/logic` added to
 `[workspace].exclude` in the root `Cargo.toml`; `app/package.json` with
 `catalog:` versions (`"@calimero-network/mero-js": "catalog:component"`), and an
-`app/vercel.json` matching the convention in `docs/VERCEL.md`, and its `logic/Cargo.lock` copied
+`app/vercel.json` matching the convention in `docs/VERCEL.md` (if Vercel hosts it), and its `logic/Cargo.lock` copied
 to `pins/staging/apps/<name>/logic/Cargo.lock` (`apply-pins.py staging` refuses an incomplete set, and
 the `pins` job goes red). The CI matrices
 come from `scripts/component-apps.sh` (every `apps/*/logic` that depends on

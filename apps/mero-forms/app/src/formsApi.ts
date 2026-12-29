@@ -3,7 +3,6 @@ import {
   type AnswerInput as WireAnswerInput,
   type AppCallTransport,
   type AppTransport,
-  type CaptchaPass as WireCaptchaPass,
   type CrmLink as WireCrmLink,
   type Field as WireField,
 } from "./generated/client";
@@ -65,19 +64,6 @@ export interface Answer {
   label: string;
   kind: string;
   values: string[];
-}
-
-export interface CaptchaPass {
-  nonce: string;
-  expires_ms: number;
-  signature: string;
-}
-
-export interface CaptchaSettings {
-  site_key: string;
-  secret_set: boolean;
-  tee_available: boolean;
-  needs_resealing: boolean;
 }
 
 export interface FormView {
@@ -312,13 +298,6 @@ const toKeyView = (k: Raw): FormKeyView => ({
   last_response_at: int(k.lastResponseAt),
 });
 
-const toCaptchaSettings = (s: Raw): CaptchaSettings => ({
-  site_key: str(s.siteKey),
-  secret_set: s.secretSet === true,
-  tee_available: s.teeAvailable === true,
-  needs_resealing: s.needsResealing === true,
-});
-
 /**
  * A contract refusal as a plain `Error` with v1's message: every error the
  * contract raises carries `{ message }`. Anything else passes through.
@@ -352,15 +331,9 @@ export const toLinkForm = (v: unknown): LinkFormView => toLinkFormView(v as Raw)
 export const toFormKeys = (v: unknown): FormKeyView[] => list(v, toKeyView);
 /** `listTeam`'s answer. */
 export const toTeam = (v: unknown): TeamMember[] => list(v, (m) => ({ account: str(m.account), admin: m.admin === true }));
-/** `captchaSettings`'s answer, and the captcha secret calls'. */
-export const toCaptcha = (v: unknown): CaptchaSettings => toCaptchaSettings(v as Raw);
-
 /** A form's fields as `updateForm` takes them. */
 export const fromFields = (fields: Field[]) => fields.map(fromField);
 export { fromCrmLink, fromAnswers };
-/** A captcha pass as `submitViaLink` takes it: its expiry as a decimal string. */
-export const fromCaptchaPass = (pass: CaptchaPass | null): WireCaptchaPass | null =>
-  pass ? { nonce: pass.nonce, expiresMs: String(pass.expires_ms), signature: pass.signature } : null;
 
 /** Ignores a call's answer, for the calls the screens only wait for. */
 export const done = (): void => undefined;

@@ -150,10 +150,10 @@ class FormatTest {
     @Test fun docLinksMatchTheWebAndParseBack() {
         val t = DocTarget("ws1", "g1", "d1", "b9")
         val link = DocsFormat.docLink(t)
-        assertEquals("https://mero-docs.vercel.app/app/ws1/f/g1/d/d1#b=b9", link)
+        assertEquals("https://docs.hyperfeed.me/#/app/ws1/f/g1/d/d1?b=b9", link)
         assertEquals(t, DocsFormat.parseDocLink(link))
         assertEquals(DocTarget("ws1", "g1", "d1"), DocsFormat.parseDocLink("http://localhost:2428/1.2.0/app/ws1/f/g1/d/d1"))
-        assertNull(DocsFormat.parseDocLink("https://mero-docs.vercel.app/app/ws1/f/g1"))
+        assertNull(DocsFormat.parseDocLink("https://docs.hyperfeed.me/#/app/ws1/f/g1"))
     }
 
     @Test fun linkTargets() {
@@ -277,7 +277,7 @@ class ModelTest {
                 ),
             )
             assertEquals("d1", recents.recent(FakeDocs.WS).first().docId)
-            assertEquals("https://mero-docs.vercel.app/app/${FakeDocs.WS}/f/g-product/d/d1", model.shareLink)
+            assertEquals("https://docs.hyperfeed.me/#/app/${FakeDocs.WS}/f/g-product/d/d1", model.shareLink)
             // Reads only: opening a document writes nothing.
             assertTrue(
                 fake.backend.recording.calls

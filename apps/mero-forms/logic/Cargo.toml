@@ -62,7 +62,7 @@ min-runtime-version = "1.0.0-rc.47"
 # its consent page. NOT where the production frontend runs: a Cloud node trusts
 # passkey ceremonies only from frontends it serves from a bundle, so the
 # production frontend is the one packed below (docs/COMPONENT-APPS.md).
-frontend = "https://mero-forms.vercel.app"
+frontend = "https://forms.hyperfeed.me"
 # The built frontend the bundle carries; the cluster serves it from the
 # package's own origin. Build it first: `pnpm -F mero-forms build`.
 frontend-dir = "../app/dist"

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- `https://mero-chat-pwa.vercel.app` from `frontend-aliases`: Chat's page is `https://chat.hyperfeed.me`,
+  served by the cluster, and its Vercel project goes away.
+
 ### Added
 
 - **Your Hyperfeed feed.** Connected from Hyperfeed's settings, Chat sends mentions, direct

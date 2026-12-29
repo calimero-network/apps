@@ -55,9 +55,7 @@ min-runtime-version = "1.0.0-rc.47"
 # its consent page. NOT where the production frontend runs: a Cloud node trusts
 # passkey ceremonies only from frontends it serves from a bundle, so the
 # production frontend is the one packed below (docs/COMPONENT-APPS.md).
-# `mero-sign-eta`, not `mero-sign`: the bare project serves a stale build from
-# another source.
-frontend = "https://mero-sign-eta.vercel.app"
+frontend = "https://sign.hyperfeed.me"
 # The built frontend the bundle carries; the cluster serves it from the
 # package's own origin. Build it first: `pnpm -F mero-sign build`.
 frontend-dir = "../app/dist"
