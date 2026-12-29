@@ -199,7 +199,7 @@ class CryptoVectorTest {
             )
         assertTrue(withPass.startsWith(pass.str("fragment").takeWhile { it != 'd' }))
         assertEquals(secret, ShareLink.openFragment(withPass, pass.str("passphrase"), now))
-        assertTrue(ShareLink.url("v=1").startsWith("https://"))
+        assertEquals("https://pass.hyperfeed.me/#/share?v=1", ShareLink.url("v=1"))
     }
 
     @Test

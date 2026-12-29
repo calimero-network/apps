@@ -53,8 +53,6 @@ icon        = "../app/public/icons/icon-512x512.png"
 # passkey ceremonies only from frontends it serves from a bundle, so the
 # production frontend is the one packed below (docs/COMPONENT-APPS.md).
 frontend    = "https://chat.hyperfeed.me"
-# Where chat was served before; kept so the listing still names it.
-frontend-aliases = ["https://mero-chat-pwa.vercel.app"]
 # The built frontend the bundle carries; the cluster serves it from the
 # package's own origin. Build it first: `pnpm -F mero-chat build`.
 frontend-dir = "../app/dist"

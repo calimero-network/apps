@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   formsClient,
   fromAnswers,
-  fromCaptchaPass,
   fromCrmLink,
   fromFields,
   toForm,
@@ -86,19 +85,19 @@ describe("the adapter", () => {
     expect(toForm(WIRE_FORM)).toEqual(toFormView(WIRE_FORM));
   });
 
-  it("sends camelCase arguments, a captcha pass's expiry as a decimal string", async () => {
+  it("sends camelCase arguments", async () => {
     const call = vi.fn().mockResolvedValue({ index: 3, result: "r9", events: [] });
     const after = vi.fn();
     const f = formsClient(withRoutes({ call, view: vi.fn() }), "app-1", after);
     await f.submitViaLink({
       answers: fromAnswers([{ field_id: "email", values: ["a@b.co"] }]),
-      captcha: fromCaptchaPass({ nonce: "n", expires_ms: 1700000000000, signature: "s" }),
+      captcha: null,
       captchaToken: null,
     });
     // No link and no form: the contract takes both from the visitor's link.
     expect(call).toHaveBeenCalledWith("app-1", "submitViaLink", {
       answers: [{ fieldId: "email", values: ["a@b.co"] }],
-      captcha: { nonce: "n", expiresMs: "1700000000000", signature: "s" },
+      captcha: null,
       captchaToken: null,
     });
     expect(after).toHaveBeenCalledTimes(1);

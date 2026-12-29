@@ -24,8 +24,7 @@
     "@calimero-network/mero-js": "catalog:component",
     "@calimero-network/mero-react": "catalog:component",
     "react": "catalog:",
-    "react-dom": "catalog:",
-    "tweetnacl": "^1.0.3"
+    "react-dom": "catalog:"
   },
   "devDependencies": {
     "@calimero-apps/test-setup": "workspace:*",

@@ -16,7 +16,6 @@
     "src/test",
     "src/*.ts",
     "src/lib",
-    "src/CaptchaCard.tsx",
     "src/CrmSettings.tsx",
     "src/FormBuilder.tsx",
     "src/FormConnect.tsx",

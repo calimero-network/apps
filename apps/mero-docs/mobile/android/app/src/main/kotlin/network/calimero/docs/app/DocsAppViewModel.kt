@@ -240,7 +240,7 @@ class DocsAppViewModel(
     }
 
     /**
-     * A link the app received: a document (`https://mero-docs.vercel.app/app/<ws>/f/<folder>/d/<doc>`),
+     * A link the app received: a document (`https://docs.hyperfeed.me/#/app/<ws>/f/<folder>/d/<doc>`),
      * the consent page coming back (`mero-docs://consent?…`), or an invitation to a workspace.
      */
     fun handleLink(url: String) {

@@ -245,7 +245,7 @@ in-memory vault, and mirror each other test for test.
   `http://10.0.2.2:2501`; debug builds allow cleartext to localhost and 10.0.2.2 only) and
   `meroConsentCallback` (default `mero-pass://consent`, also the manifest's intent filter) in
   `gradle.properties`.
-- **Share links** point at `https://mero-pass.vercel.app/share`.
+- **Share links** point at `https://pass.hyperfeed.me/#/share`.
 - **Font**: the web app ships no display face of its own, so headings use the system face,
   semibold.
 

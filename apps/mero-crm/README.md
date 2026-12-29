@@ -251,8 +251,8 @@ The production frontend is the one **packed into the `.mpk`** (`frontend-dir`),
 which the cluster serves from the package's own origin: a Cloud node trusts
 passkey ceremonies only from its own origins and from frontends it serves from
 a bundle. Instances are created from the package (`com.calimero.mero-crm`).
-The `frontend` link in `logic/Cargo.toml` and the Vercel project
-(`app/vercel.json`) stay as the listing's link.
+The `frontend` link in `logic/Cargo.toml` is `https://crm.hyperfeed.me`, the
+domain the package registers on the cluster.
 
 ```bash
 pnpm -F mero-crm build

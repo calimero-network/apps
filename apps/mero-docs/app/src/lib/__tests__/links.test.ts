@@ -47,7 +47,13 @@ describe('parseDocHref (L-15)', () => {
     expect(
       parseDocHref(`${KNOWN_APP_ORIGINS[0]}/app/w1/f/f1/d/d1`, ORIGIN),
     ).toEqual(target);
-    expect(KNOWN_APP_ORIGINS).toEqual(['https://mero-docs.vercel.app']);
+    expect(KNOWN_APP_ORIGINS).toEqual(['https://docs.hyperfeed.me']);
+  });
+
+  it('reads the link the phone apps share', () => {
+    expect(
+      parseDocHref('https://docs.hyperfeed.me/#/app/w1/f/f1/d/d1?b=b9', ORIGIN),
+    ).toEqual({ ws: 'w1', folder: 'f1', doc: 'd1', block: 'b9' });
   });
 
   it('keeps a link to another workspace, so its card can say so (L-22)', () => {
@@ -63,7 +69,7 @@ describe('parseDocHref (L-15)', () => {
   it('rejects other origins and schemes', () => {
     for (const href of [
       'https://evil.example/app/w1/f/f1/d/d1',
-      'http://mero-docs.vercel.app/app/w1/f/f1/d/d1',
+      'http://docs.hyperfeed.me/app/w1/f/f1/d/d1',
       '//evil.example/app/w1/f/f1/d/d1',
       'http://localhost:3000/app/w1/f/f1/d/d1',
       SCRIPT_HREF,

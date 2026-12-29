@@ -101,12 +101,12 @@ final class FormatTests: XCTestCase {
     func testDocLinksMatchTheWebAndParseBack() {
         let t = DocTarget(workspaceId: "ws1", folderId: "g1", docId: "d1", blockId: "b9")
         let link = DocsFormat.docLink(t)
-        XCTAssertEqual(link, "https://mero-docs.vercel.app/app/ws1/f/g1/d/d1#b=b9")
+        XCTAssertEqual(link, "https://docs.hyperfeed.me/#/app/ws1/f/g1/d/d1?b=b9")
         XCTAssertEqual(DocsFormat.parseDocLink(link), t)
         XCTAssertEqual(
             DocsFormat.parseDocLink("http://localhost:2428/1.2.0/app/ws1/f/g1/d/d1"),
             DocTarget(workspaceId: "ws1", folderId: "g1", docId: "d1"))
-        XCTAssertNil(DocsFormat.parseDocLink("https://mero-docs.vercel.app/app/ws1/f/g1"))
+        XCTAssertNil(DocsFormat.parseDocLink("https://docs.hyperfeed.me/#/app/ws1/f/g1"))
     }
 
     func testLinkTargets() {
@@ -215,7 +215,7 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(model.countsByBlock, ["b2": 2])
         XCTAssertEqual(personName(model.threads[0].replies[0].author, me: model.account), "You")
         XCTAssertEqual(recents.recent(workspaceId: FakeDocs.ws).first?.docId, "d1")
-        XCTAssertEqual(model.shareLink, "https://mero-docs.vercel.app/app/\(FakeDocs.ws)/f/g-product/d/d1")
+        XCTAssertEqual(model.shareLink, "https://docs.hyperfeed.me/#/app/\(FakeDocs.ws)/f/g-product/d/d1")
         // Reads only: opening a document writes nothing.
         XCTAssertTrue(fake.backend.recording.calls.allSatisfy { $0.path == .query })
     }

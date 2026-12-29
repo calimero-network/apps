@@ -4,7 +4,6 @@ import { FormsHome } from "./FormsHome";
 import { OpenPlace } from "./OpenPlace";
 import { PublicForm } from "./PublicForm";
 import { PUBLIC_PATH } from "./lib/publicLink";
-import { CaptchaCard } from "./CaptchaCard";
 import { TeamCard } from "./TeamCard";
 import { InvitationHost, SignInModal } from "./SignIn";
 import { WorkspacePicker } from "./WorkspacePicker";
@@ -314,7 +313,6 @@ function WorkspaceView({
             isAdmin={isAdmin.data === true}
             me={me.data}
           />
-          <CaptchaCard workspace={workspace} isAdmin={isAdmin.data === true} />
           <FeedSetting appName="Forms" org={org} sources={feedApp.sources} methods={feedApp.methods} className="card feed-setting" />
         </>
       )}

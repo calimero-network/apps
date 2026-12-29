@@ -6,7 +6,7 @@ import { BrowserRouter } from 'react-router-dom';
 
 import './index.css';
 import { ConsentPopupReturn } from '@calimero-network/mero-react';
-import { captureFeedConnect } from '@calimero-apps/connect';
+import { captureFeedConnect, captureHashPath } from '@calimero-apps/connect';
 import App from './App';
 import { CalimeroProvider } from './calimero';
 import { basename } from './lib/basename';
@@ -16,6 +16,8 @@ import { registerServiceWorker } from '@calimero-apps/install';
 // Installable as an app (Chrome, Edge); not in dev and not on a node.
 registerServiceWorker();
 
+// A secret the phone apps shared (`#/share?…`).
+captureHashPath('/share', basename());
 // Before React mounts: a person opening an invitation link is usually not
 // signed in yet, and the token has to survive the passkey sign-up.
 // An invite an earlier build stored under its own keys moves over first, so a

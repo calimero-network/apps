@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { type FormView, type LinkView, toForm, toLink, toLinks } from "./formsApi";
-import { fetchCaptchaConfig } from "./lib/captcha";
 import { createPublicLink, revokePublicLink } from "./lib/coreLinks";
 import { ago } from "./lib/fields";
 import { shortAccount } from "./lib/people";
@@ -22,9 +21,10 @@ import { passkeyConfirm } from "@calimero-network/mero-js";
  * public methods, which answer the form the link is bound to. Core stops the
  * link when it is revoked or expires, and limits each visitor's calls.
  *
- * The form decides whether its links take responses (Public), how many each
- * may send per hour, and whether each response needs a captcha. The contract
- * enforces all three, so a visitor calling the cluster directly meets them too.
+ * The form decides whether its links take responses (Public) and how many each
+ * may send per hour. The contract enforces both, so a visitor calling the
+ * cluster directly meets them too. It can also require a captcha, which these
+ * pages cannot show (see `NEEDS_CAPTCHA`): a form that has one can drop it.
  */
 export function PublicLinks({
   form,
@@ -66,14 +66,8 @@ export function PublicLinks({
   const saveCap = () =>
     run("cap", () => workspace.act((c) => c.setLinkCap({ formId: form.id, perHour: Number(cap) }).then(toForm)));
 
-  // The captcha is a pass this deployment's verifier signs: the form saves
-  // the verifier's public key. (v1 could also have the contract check the
-  // token itself with the team's keys; this Calimero release cannot.)
-  const setCaptcha = (on: boolean) =>
-    run("captcha", async () => {
-      const key = on ? (await fetchCaptchaConfig()).publicKey : "";
-      await workspace.act((c) => c.setCaptchaKey({ formId: form.id, key }).then(toForm));
-    });
+  const dropCaptcha = () =>
+    run("captcha", () => workspace.act((c) => c.setCaptchaKey({ formId: form.id, key: "" }).then(toForm)));
 
   const createLink = () =>
     run("create", async () => {
@@ -154,16 +148,14 @@ export function PublicLinks({
             <strong>Public:</strong> {form.public ? "links take responses" : "links are paused"}
           </span>
         </label>
-        <label className="switch">
-          <input
-            type="checkbox"
-            aria-label="require a captcha"
-            checked={form.captcha_key !== ""}
-            disabled={busy !== null}
-            onChange={(e) => void setCaptcha(e.target.checked)}
-          />
-          <span>Require a captcha</span>
-        </label>
+        {form.captcha_key !== "" && (
+          <div className="row">
+            <span className="meta">This form requires a captcha, which its links can no longer show.</span>
+            <button type="button" className="ghost" disabled={busy !== null} onClick={() => void dropCaptcha()}>
+              Turn off the captcha
+            </button>
+          </div>
+        )}
         <form
           className="row cap-row"
           onSubmit={(e) => {

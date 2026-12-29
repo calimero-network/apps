@@ -58,7 +58,6 @@ min-runtime-version = "1.0.0-rc.47"
 # passkey ceremonies only from frontends it serves from a bundle, so the
 # production frontend is the one packed below (docs/COMPONENT-APPS.md).
 frontend = "https://design.hyperfeed.me"
-frontend-aliases = ["https://mero-design.vercel.app"]
 # The built frontend the bundle carries; the cluster serves it from the
 # package's own origin. Build it first: `pnpm -F mero-design build`.
 frontend-dir = "../app/dist"

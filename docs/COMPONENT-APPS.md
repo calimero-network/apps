@@ -587,7 +587,7 @@ per app, branched off `main` once this groundwork has merged.
    `"@calimero-apps/passkey": "workspace:*"`; scripts `dev`, `build`,
    `typecheck`, `test`, `lint` (an `eslint.config.js` like kv-store's), and
    `codegen` running `meroctl app codegen` (not abi-codegen). Keep
-   `vercel.json` (the v1 guards still check it).
+   `vercel.json` if the app has a Vercel project (`docs/VERCEL.md`).
 9. Replace the provider, node login and context picker with kv-store's
     `session.ts` (a few lines over `@calimero-apps/passkey`'s
     `usePasskeySession`: target → client → passkey sign-in/up, `SessionStore`),

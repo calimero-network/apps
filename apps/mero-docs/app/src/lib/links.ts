@@ -1,3 +1,5 @@
+import { fromHashPath } from '@calimero-apps/connect';
+
 import { parseAppPath } from './routes';
 import { stripNodeBase } from './servedByNode';
 import type { DocHrefTarget } from './workspaceIndex/types';
@@ -6,7 +8,7 @@ export type { DocHrefTarget } from './workspaceIndex/types';
 
 // Deployments whose doc links count as ours, besides the current origin.
 export const KNOWN_APP_ORIGINS: readonly string[] = [
-  'https://mero-docs.vercel.app',
+  'https://docs.hyperfeed.me',
 ];
 const MEMBER_SEGMENT = 'm'; // `/app/<ws>/m/<account>` names a workspace member
 const ACCOUNT_HEX = /^[0-9a-f]{64}$/i; // the node's account id, as the docs contract stores it
@@ -25,7 +27,8 @@ function appUrl(href: string, origin: string): URL | null {
   }
   const known =
     url.origin === current || KNOWN_APP_ORIGINS.includes(url.origin);
-  return known ? url : null;
+  // The phone apps' links name the page after the front page's `#`.
+  return known ? (fromHashPath(url, '/app/') ?? url) : null;
 }
 
 /** The doc an href points at, if it is a Hyperfeed Docs doc URL; relative hrefs resolve on `origin`. */

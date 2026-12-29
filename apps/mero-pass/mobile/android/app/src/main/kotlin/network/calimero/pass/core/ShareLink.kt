@@ -15,8 +15,8 @@ import javax.crypto.spec.PBEKeySpec
 object ShareLink {
     const val ITERATIONS = 600_000
 
-    /** Where the web app opens share links. */
-    const val WEB_BASE = "https://mero-pass.vercel.app/share"
+    /** The web's `/share` page, named after the front page's `#` (`packages/connect/src/hashPath.ts`). */
+    const val WEB_BASE = "https://pass.hyperfeed.me/#/share"
 
     @Serializable
     data class Payload(
@@ -60,7 +60,7 @@ object ShareLink {
         return "v=1&iv=${Bytes.b64url(nonce)}&d=${Bytes.b64url(ct)}&k=${Bytes.b64url(raw)}"
     }
 
-    fun url(fragment: String): String = "$WEB_BASE#$fragment"
+    fun url(fragment: String): String = "$WEB_BASE?$fragment"
 
     fun needsPassphrase(fragment: String): Boolean = params(fragment)["p"] == "1"
 

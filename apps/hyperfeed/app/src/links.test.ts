@@ -16,7 +16,7 @@ const row = (patch: Partial<FeedItem>): FeedItem =>
 describe("appLink", () => {
   it("opens Chat at the channel, with no session in the address", () => {
     const url = new URL(appLink(row({}))!);
-    expect(url.origin).toBe("https://mero-chat-pwa.vercel.app");
+    expect(url.origin).toBe("https://chat.hyperfeed.me");
     expect(url.searchParams.get("context-id")).toBe("ctx-1");
     expect(url.hash).toBe("");
   });
@@ -39,7 +39,7 @@ describe("appLink", () => {
 
 describe("appHome", () => {
   it("opens an app's front page with no session in it, and nothing for an app it does not know", () => {
-    expect(appHome("sheets")).toBe("https://mero-sheets.vercel.app/");
+    expect(appHome("sheets")).toBe("https://sheets.hyperfeed.me/");
     expect(appHome("evil")).toBeNull();
   });
 });
@@ -64,12 +64,12 @@ describe("laneOf", () => {
 
 describe("subjectFromLink", () => {
   it("reads a subject from an app's address, or takes one as is", () => {
-    expect(subjectFromLink("https://mero-issue-tracker-app.vercel.app/?context-id=repo1&issue=issue-7#access_token=x")).toBe("issue-tracker:repo1:issue-7");
-    expect(subjectFromLink("https://mero-chat-pwa.vercel.app/?context-id=launch")).toBe("chat:launch");
-    expect(subjectFromLink("https://mero-design.vercel.app/teams/g1/projects/board9")).toBe("design:board9");
+    expect(subjectFromLink("https://issues.hyperfeed.me/?context-id=repo1&issue=issue-7#access_token=x")).toBe("issue-tracker:repo1:issue-7");
+    expect(subjectFromLink("https://chat.hyperfeed.me/?context-id=launch")).toBe("chat:launch");
+    expect(subjectFromLink("https://design.hyperfeed.me/teams/g1/projects/board9")).toBe("design:board9");
     expect(subjectFromLink("issue-tracker:repo1:issue-7")).toBe("issue-tracker:repo1:issue-7");
     expect(subjectFromLink("https://example.com/?context-id=x")).toBe("");
-    expect(subjectFromLink("https://mero-chat-pwa.vercel.app/")).toBe("");
+    expect(subjectFromLink("https://chat.hyperfeed.me/")).toBe("");
     expect(subjectFromLink("just words")).toBe("");
   });
 });

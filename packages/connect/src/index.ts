@@ -258,4 +258,5 @@ export {
   type FormsOffer,
   type PipelineChoice,
 } from "./formsLink";
+export { captureHashPath, fromHashPath } from "./hashPath";
 export { captureOpenAt, openAtPending, openQuery, takeOpenAt, type OpenAt } from "./openAt";

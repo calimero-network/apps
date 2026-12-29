@@ -5,14 +5,17 @@ import ReactDOM from 'react-dom/client';
 import '@calimero-network/mero-design/styles.css';
 import './index.css';
 import App from './App';
-import { captureFeedConnect, captureOpenAt } from '@calimero-apps/connect';
+import { captureFeedConnect, captureHashPath, captureOpenAt } from '@calimero-apps/connect';
 import { ConsentPopupReturn } from '@calimero-network/mero-react';
 import { captureInvite } from '@/hooks/useNamespaceInvitation';
+import { nodeBasename } from '@/lib/servedByNode';
 import { registerServiceWorker } from "@calimero-apps/install";
 
 // Installable as an app (Chrome, Edge); not in dev and not on a node.
 registerServiceWorker();
 
+// A document link the phone apps shared (`#/app/…`).
+captureHashPath('/app/', nodeBasename());
 // Before React mounts: a person opening an invitation link is usually not
 // signed in yet, and the token has to survive the passkey sign-in.
 // InvitationPrompt (App.tsx) asks before anything is redeemed.

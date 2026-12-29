@@ -1,9 +1,18 @@
 # Deploying the apps on Vercel
 
-One Vercel project per app, all seventeen configured identically. Everything a
+One Vercel project per app outside Hyperfeed, all configured identically. Everything a
 project needs is committed — there is **nothing to set in the dashboard beyond
-the Root Directory**, and in particular **no environment variables** (mero-forms'
-optional captcha is the one exception, below).
+the Root Directory**, and in particular **no environment variables**.
+
+**Hyperfeed's apps have no project.** Hyperfeed, Chat, CRM, Calendar, Docs, Sheets,
+Issues, Design, Sign, Forms, Pass and Support are served by the cluster at
+`<name>.hyperfeed.me` (`packages/connect/src/hyperfeedHost.ts`), from the frontend
+packed in each bundle: a passkey signs in on no other copy. They carry no
+`vercel.json`. Only the site, `hyperfeed.me`, is on Vercel.
+
+⚠️ Before deleting a project, publish a release that no longer names its address:
+`vercel.app` names are first-come, and a bundle's `frontend` and
+`frontend-aliases` are origins a node may send a person back to.
 
 ## The convention
 
@@ -111,26 +120,6 @@ if (opts.packageName) {
 so every app commits both a package default and the literal registry URL. See
 PR #35.
 
-⚠️ **mero-forms has three optional server variables.** Its `api/captcha.ts`
-is a Vercel function: the captcha check for public links (see
-`apps/mero-forms/README.md`, "Public links"). Without the variables the app
-works and links work; only "Require a captcha" is unavailable.
-
-| variable | what it is |
-|---|---|
-| `TURNSTILE_SITE_KEY` | the Cloudflare Turnstile widget's site key (public) |
-| `TURNSTILE_SECRET_KEY` | the widget's secret key, for Cloudflare's `siteverify` |
-| `CAPTCHA_SIGNING_SEED` | 32 random bytes in hex (`openssl rand -hex 32`): the ed25519 key the function signs passes with. Changing it means re-ticking "Require a captcha" on each form |
-
-Mark the last two **Sensitive**. They are read by the function only, never
-built into the page. `vercel.json` keeps `/api/` out of the SPA rewrite for
-this reason.
-
-⚠️ **mero-sign is the exception.** It does not use mero-react at all, and its
-`VITE_APPLICATION_ID` / `VITE_APPLICATION_PATH` / `VITE_CONTEXT_ID` default to
-stale ids pointing at a `.wasm` on S3. No environment variable will make it
-work; it needs the frontend SDK port.
-
 ## ⚠️ The frontend URL is the OAuth redirect URI
 
 Each app's `links.frontend` in its registry bundle is what authorizes the login
@@ -149,54 +138,21 @@ keep them that way, and republish the bundle if a domain changes.
 | `hyperfeed` (the site) | `hyperfeed` | `apps/hyperfeed/landing` | `dist` | https://hyperfeed.me (www redirects here) |
 | `kv-store` | `mero-kv-store` | `apps/kv-store/app` | `dist` | https://mero-kv-store.vercel.app |
 | `mero-blocks` | `mero-blocks` | `apps/mero-blocks/app` | `dist` | https://mero-blocks.vercel.app/ |
-| `mero-calendar` | `mero-calendar` | `apps/mero-calendar/app` | `dist` | https://mero-calendar.vercel.app |
-| `mero-chat` | `mero-chat-pwa` | `apps/mero-chat/app` | `dist` | https://chat.hyperfeed.me |
 | `mero-chess` | `mero-chess` | `apps/mero-chess/app` | `dist` | https://mero-chess.vercel.app ⚠️ not created yet |
 | `mero-kombat` | `mero-kombat` | `apps/mero-kombat/app` | `dist` | https://mero-kombat.vercel.app ⚠️ not created yet |
 | `mero-models` | `mero-models` | `apps/mero-models/app` | `dist` | https://mero-models.vercel.app ⚠️ not created yet |
-| `mero-docs` | `mero-docs` | `apps/mero-docs/app` | `dist` | https://mero-docs.vercel.app |
-| `mero-forms` | `mero-forms` (to create) | `apps/mero-forms/app` | `dist` | https://mero-forms.vercel.app |
 | `mero-forum` | `mero-forum` | `apps/mero-forum/app` | `dist` | https://mero-forum.vercel.app |
-| `mero-crm` | `mero-crm` (to create) | `apps/mero-crm/app` | `dist` | https://mero-crm.vercel.app |
-| `mero-issue-tracker` | `mero-issue-tracker-app` | `apps/mero-issue-tracker/app` | `dist` | https://mero-issue-tracker-app.vercel.app |
-| `mero-sign` | `mero-sign` | `apps/mero-sign/app` | `dist` | https://mero-sign.vercel.app |
 | `mero-standup` | `mero-standup` | `apps/mero-standup/app` | `dist` | https://mero-standup.vercel.app ⚠️ not created yet |
 | `mero-stream` | `mero-stream-neon` | `apps/mero-stream/app` | `dist` | https://mero-stream-neon.vercel.app |
-| `mero-design` | `mero-design` | `apps/mero-design/app` | `dist` | https://mero-design.vercel.app/ |
-| `mero-pass` | `mero-pass` | `apps/mero-pass/app` | `dist` | https://mero-pass.vercel.app |
 | `mero-pixart` | `mero-pixart` | `apps/mero-pixart/app` | `dist` | https://mero-pixart.vercel.app/ |
 | `merraria` | `merraria` | `apps/merraria/app` | `dist` | https://merraria.vercel.app/ |
-| `mero-sheets` | `mero-sheets` | `apps/mero-sheets/app` | `dist` | https://mero-sheets.vercel.app |
 | `scaffolding-e2e` | `scaffolding-e2e-application` | `apps/scaffolding-e2e/app` | `dist` | https://scaffolding-e2e-application.vercel.app/ |
 
 The project names above are inferred from each published `links.frontend` host,
 so they are what the URLs imply rather than what the dashboard says — confirm on
-re-linking. Five do **not** match the directory:
-`kv-store` → `mero-kv-store`, `mero-chat` → `mero-chat-pwa`,
-`mero-issue-tracker` → `mero-issue-tracker-app`,
+re-linking. Three do **not** match the directory:
+`kv-store` → `mero-kv-store`,
 `mero-stream` → `mero-stream-neon`, `scaffolding-e2e` → `scaffolding-e2e-application`.
-
-`mero-chat` keeps the project the standalone `mero-chat-pwa` repo deployed:
-its origin is the published `links.frontend` and the login callback's
-registered origin, so the project is relinked (Git repo `apps`, Root Directory
-`apps/mero-chat/app`) rather than recreated.
-
-### ⚠️ Four Root Directory settings changed
-
-`merodesign`, `meropass`, `meropixart` and `p2p-sheets` were renamed to
-`mero-design`, `mero-pass`, `mero-pixart` and `mero-sheets`. A Vercel project's
-Root Directory is a dashboard setting the repo cannot carry, so **each of those
-four projects deploys nothing until its Root Directory is updated** to the new
-`apps/<app>/app` path.
-
-`mero-pass` and `mero-sheets` need creating rather than editing: their old
-origins (`meropass.vercel.app`, `p2p-sheets.vercel.app`) already returned
-`DEPLOYMENT_NOT_FOUND`, so no project existed to rename. mero-forum is in the
-same position.
-
-`mero-drive` was later renamed to `mero-docs`, and its Vercel project with it:
-the project is `mero-docs` (Root Directory `apps/mero-docs/app`), and
-`mero-drive.vercel.app` redirects to `mero-docs.vercel.app` so old links keep working.
 
 ### ⚠️ mero-chess has no project yet
 

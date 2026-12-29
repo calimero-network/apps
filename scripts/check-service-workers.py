@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assert no app's service worker can serve a page older than the deploy.
 
-Every app's `vercel.json` serves its HTML `no-cache`, so a browser or the
+Every app's HTML is served `no-cache`, by its `vercel.json` or by the cluster, so a browser or the
 desktop's webview revalidates the page on every open and gets the deployed
 build. A service worker answers before that header is ever read. mero-chat's
 precached `index.html` and served it for every navigation, so the first open

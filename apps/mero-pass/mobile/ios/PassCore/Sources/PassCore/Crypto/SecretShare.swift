@@ -9,8 +9,8 @@ import Foundation
 /// rounds) told to the recipient another way. Nothing is written to the vault.
 public enum SecretShare {
     public static let iterations: UInt32 = 600_000
-    /// Where the web app opens share links.
-    public static let webBase = "https://mero-pass.vercel.app/share"
+    /// The web's `/share` page, named after the front page's `#` (`packages/connect/src/hashPath.ts`).
+    public static let webBase = "https://pass.hyperfeed.me/#/share"
 
     public struct Payload: Codable, Equatable, Sendable {
         public var name: String
@@ -57,7 +57,7 @@ public enum SecretShare {
         return "v=1&iv=\(Bytes.b64url(nonce))&d=\(Bytes.b64url(ct))&k=\(Bytes.b64url(raw))"
     }
 
-    public static func url(fragment: String) -> String { "\(webBase)#\(fragment)" }
+    public static func url(fragment: String) -> String { "\(webBase)?\(fragment)" }
 
     public static func needsPassphrase(_ fragment: String) -> Bool { params(fragment)["p"] == "1" }
 

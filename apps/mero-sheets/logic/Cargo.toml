@@ -52,7 +52,7 @@ min-runtime-version = "1.0.0-rc.47"
 # The listing's link. NOT where the production frontend runs: a Cloud node
 # trusts passkey ceremonies only from frontends it serves from a bundle, so
 # the production frontend is the one packed below (docs/COMPONENT-APPS.md).
-frontend    = "https://mero-sheets.vercel.app"
+frontend    = "https://sheets.hyperfeed.me"
 # The built frontend the bundle carries. Build it first: `pnpm -F mero-sheets build`.
 frontend-dir = "../app/dist"
 

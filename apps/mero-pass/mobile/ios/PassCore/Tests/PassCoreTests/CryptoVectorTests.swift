@@ -249,7 +249,7 @@ final class CryptoVectorTests: XCTestCase {
             pass.secret, passphrase: pass.passphrase, iv: Bytes.fromB64(pass.iv), salt: Bytes.fromB64(pass.salt!))
         XCTAssertTrue(withPass.hasPrefix(String(pass.fragment.prefix(while: { $0 != "d" }))))
         XCTAssertEqual(try SecretShare.openFragment(withPass, passphrase: pass.passphrase, now: pass.now), pass.secret)
-        XCTAssertTrue(SecretShare.url(fragment: "v=1").hasPrefix("https://"))
+        XCTAssertEqual(SecretShare.url(fragment: "v=1"), "https://pass.hyperfeed.me/#/share?v=1")
     }
 
     func testTotp() {
