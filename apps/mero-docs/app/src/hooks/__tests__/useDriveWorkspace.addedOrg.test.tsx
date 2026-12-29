@@ -3,7 +3,7 @@
 // that is in use opens first.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, useLocation } from 'react-router-dom';
 import { orgCluster } from '@calimero-apps/connect/testing';
 import type { PasskeyProvider } from '@calimero-network/mero-js';
 import { OrgAdmin } from '@/calimero/orgs';
@@ -74,5 +74,25 @@ describe('an organization Docs was added to', () => {
     await admin.createContext({ groupId: used, name: 'Registry' });
     open();
     await waitFor(() => expect(path).toBe(`/app/${used}`));
+  });
+});
+
+describe('a link that opens a document while the workspaces load', () => {
+  it('is not replaced by the start page', async () => {
+    const { orgId } = await addedTo('Acme');
+    window.history.replaceState(null, '', '/app');
+    render(
+      <BrowserRouter>
+        <DriveWorkspaceProvider>
+          <Where />
+        </DriveWorkspaceProvider>
+      </BrowserRouter>,
+    );
+    // The address the link moved to (`useOpenAt`), which the page has yet to render.
+    const doc = `/app/${orgId}/f/plans/d/launch`;
+    window.history.replaceState(null, '', doc);
+    // The list has answered, and the start page was chosen from it.
+    await waitFor(() => expect(localStorage.length).toBeGreaterThan(0));
+    expect(window.location.pathname).toBe(doc);
   });
 });
