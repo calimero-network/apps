@@ -1,6 +1,14 @@
 # Written by `meroctl app uses update`; do not edit by hand.
 
 [[uses]]
+name = "docs"
+package = "com.calimero.confidential-docs"
+version = "0.3.0"
+range = ">=0.3.0, <0.4"
+mode = "create"
+abi = "sha256:da9deb87053e7650a37572fc01df1e30c128c43d8ebf81f9586cdb03dae53c0f"
+
+[[uses]]
 name = "inference"
 package = "com.calimero.private-inference"
 version = "0.1.11"
