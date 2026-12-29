@@ -246,7 +246,11 @@ test("design", async ({ browser }) => {
     await until(3);
     await note(mine, 0, 1000, 1010, "Make the button pop");
     await until(9);
+    // The note gives the pointer back before the arrow is picked, or it takes it from the arrow.
+    const pressed = (tool: string) => expect(mine.getByTestId(tool)).toHaveAttribute("aria-pressed", "true");
+    await pressed("tool-select");
     await pointAndClick(mine, mine.getByTestId("tool-arrow"));
+    await pressed("tool-arrow");
     await glide(mine, ...spot(0, 990, 908));
     await mine.mouse.down();
     await glide(mine, ...spot(0, 900, 574), 900);
@@ -301,7 +305,7 @@ test("chat", async ({ browser }) => {
   await say(jonas, "Support is staffed for Tuesday and Wednesday. I'll post the on-call rota here tomorrow.");
   await say(priya, "Great, I've updated the launch checklist.");
   await say(theo, "RC1 is building now. I'll share the link once it is through.");
-  await say(theo, "Is this the one where both devices edited the same note offline?", null, dm);
+  await say(theo, "Is this the one where two people edited the same note at once?", null, dm);
   await say(maya, "Yes. Right now we keep the newer edit and drop the other one silently. I'd rather not go out like that.", null, dm);
   await say(theo, "Fair. Let's show a clear conflicting copy note instead, so nothing is lost.", null, dm);
   await say(theo, "Done, it's in RC1. The copy shows up next to the original with the device name in the title.", null, dm);
@@ -346,13 +350,13 @@ test("chat", async ({ browser }) => {
 
 const STILL = { width: 1280, height: 800 };
 
-/** Writes `<app>.jpg`: `page` as it is, at one and a half pixels to the point. */
-async function still(page: Page, app: string, height = STILL.height): Promise<void> {
+/** Writes `<app>.jpg`: `page` as it is. */
+async function still(page: Page, app: string): Promise<void> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setDeviceMetricsOverride", { ...STILL, deviceScaleFactor: 1.5, mobile: false });
   await page.mouse.move(STILL.width - 1, STILL.height - 1);
   await sleep(1500);
-  await page.screenshot({ path: join(import.meta.dirname, `../../apps/hyperfeed/landing/src/media/${app}.jpg`), type: "jpeg", quality: 80, clip: { x: 0, y: 0, width: STILL.width, height } });
+  await page.screenshot({ path: join(import.meta.dirname, `../../apps/hyperfeed/landing/src/media/${app}.jpg`), type: "jpeg", quality: 80, clip: { x: 0, y: 0, ...STILL } });
 }
 
 const DAY = 86_400_000;
@@ -485,8 +489,7 @@ test("docs", async ({ browser }) => {
     await page.keyboard.press("Enter");
   }
   await sleep(1500);
-  // Without the strip under the document.
-  await still(page, "docs", 744);
+  await still(page, "docs");
 });
 
 test("sign", async ({ browser }) => {
