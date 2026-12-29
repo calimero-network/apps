@@ -45,6 +45,7 @@ import { REGISTRY_APP_KEY, type OrgView } from '@/calimero/orgs';
 import { MeroDocsClient } from '@/lib/docsApi';
 import { useContextEvents } from './useContextEvents';
 import { useLocalStorage } from './useLocalStorage';
+import { parseAppPath } from '@/lib/routes';
 import { useAppRoute } from './useAppRoute';
 import { deriveDriveStage, stageHidesContent, type DriveLoadingStage } from '@/lib/driveStage';
 import { confirmedNamespace, rememberedOn, syncWorkspaceRoute } from '@/lib/namespaceSelection';
@@ -203,7 +204,9 @@ function useDriveWorkspaceInternal(): DriveWorkspaceState {
       justJoined: noneJoined,
       created: createdNsId.current,
     });
-    if (goTo) goWorkspace(goTo, { replace: true });
+    // A link may have moved the tab on already (`useOpenAt`), with the page yet to render it.
+    const here = parseAppPath(window.location.pathname, '')?.ws;
+    if (goTo && (!here || here === routeNsId)) goWorkspace(goTo, { replace: true });
     if (remember) setStoredNsId(remember);
     else if (forget) setStoredNsId(null);
   }, [nsRead.listed, listedNsIds, routeNsId, storedNsId, goWorkspace, setStoredNsId, noneJoined]);
