@@ -24,6 +24,7 @@ describe("isServedByNode", () => {
       `http://${"a".repeat(53)}.localhost/`,
       `http://${LABEL}/`,
       "https://hyperfeed.me/",
+      "https://www.hyperfeed.me/apps",
       "https://crm.hyperfeed.me.evil.example/",
       `calimero-app://${"a".repeat(51)}/`,
       `http://calimero-app.${LABEL}.evil.example/`,

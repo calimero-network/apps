@@ -6,7 +6,7 @@
  * frame nothing but itself: other apps open in a tab, and GitHub is not
  * fetched from there.
  */
-const SERVED_HOST = /^(?:[a-z2-7]{52}\..+|[a-z]+\.hyperfeed\.me)$/;
+const SERVED_HOST = /^(?:[a-z2-7]{52}\..+|(?!www\.)[a-z]+\.hyperfeed\.me)$/;
 
 export const isServedByNode = (url: URL): boolean => SERVED_HOST.test(url.hostname);
 

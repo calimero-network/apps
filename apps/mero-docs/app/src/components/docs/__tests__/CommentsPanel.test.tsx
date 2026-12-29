@@ -21,8 +21,9 @@ vi.mock('@/components/ui/confirm-dialog', () => ({ useConfirm: () => async () =>
 
 const MINUTE = 60_000;
 let rows: { id: string; author: string; docId: string; body: string; createdAt: string }[] = [];
+// A second past the minute: on the exact minute, rounding can read as one less.
 const say = (id: string, author: string, body: string, ago: number) => ({
-  id, author, docId: 'doc-1', body, createdAt: String(Date.now() - ago * MINUTE),
+  id, author, docId: 'doc-1', body, createdAt: String(Date.now() - ago * MINUTE - 1000),
 });
 const client = {
   listComments: vi.fn(async (_args: { docId: string }) => rows),
@@ -70,7 +71,8 @@ describe('CommentsPanel', () => {
     fireEvent.click(post);
     await screen.findByText('Looks good');
     expect(client.addComment).toHaveBeenCalledWith({ docId: 'doc-1', body: 'Looks good' });
-    expect((field as HTMLTextAreaElement).value).toBe('');
+    // The list is re-read before the field clears.
+    await waitFor(() => expect((field as HTMLTextAreaElement).value).toBe(''));
   });
 
   it('keeps what was typed when it is not posted, and says why', async () => {
