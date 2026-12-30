@@ -1414,6 +1414,9 @@ importers:
       lucide-react:
         specifier: ^0.562.0
         version: 0.562.0(react@19.2.8)
+      pdfjs-dist:
+        specifier: ^6.2.108
+        version: 6.2.108
       postcss:
         specifier: ^8.5.10
         version: 8.5.26

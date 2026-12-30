@@ -449,18 +449,7 @@ private fun BlockView(
                     .height(DocsTheme.hairline)
                     .background(DocsTheme.lineStrong),
             )
-        is BlockKind.File ->
-            Column(
-                indent
-                    .padding(vertical = 6.dp)
-                    .fillMaxWidth()
-                    .dashed(10.dp)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                Text(kind.name.ifEmpty { "File" }, style = DocsTheme.body(15))
-                if (kind.caption.isNotEmpty()) Text(kind.caption, style = DocsTheme.body(14, color = DocsTheme.muted))
-                Text("Open this file in Hyperfeed Docs on the web.", style = DocsTheme.body(14, color = DocsTheme.muted))
-            }
+        is BlockKind.File -> FileBlock(kind, indent)
         is BlockKind.Unsupported ->
             Box(
                 indent
@@ -471,6 +460,25 @@ private fun BlockView(
             ) {
                 Text("This block needs a newer version of Hyperfeed Docs.", style = DocsTheme.body(14, color = DocsTheme.muted))
             }
+    }
+}
+
+/** A file that is not a picture: its name, and where it opens. */
+@Composable
+private fun FileBlock(
+    file: BlockKind.File,
+    modifier: Modifier,
+) {
+    Column(
+        modifier
+            .padding(vertical = 6.dp)
+            .fillMaxWidth()
+            .dashed(10.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(file.name.ifEmpty { "File" }, style = DocsTheme.body(15))
+        if (file.caption.isNotEmpty()) Text(file.caption, style = DocsTheme.body(14, color = DocsTheme.muted))
+        Text("Open this file in Hyperfeed Docs on the web.", style = DocsTheme.body(14, color = DocsTheme.muted))
     }
 }
 
