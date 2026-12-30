@@ -441,6 +441,9 @@ public struct DocsClient: Sendable {
         public var id: String
         public var name: String
         public var file: String
+        public var url: String?
+        public var embed: String?
+        public var shows: String
         public var size: UInt64
         public var addedBy: String
         public var addedAt: UInt64
@@ -450,6 +453,9 @@ public struct DocsClient: Sendable {
             id: String,
             name: String,
             file: String,
+            url: String? = nil,
+            embed: String? = nil,
+            shows: String,
             size: UInt64,
             addedBy: String,
             addedAt: UInt64,
@@ -458,6 +464,9 @@ public struct DocsClient: Sendable {
             self.id = id
             self.name = name
             self.file = file
+            self.url = url
+            self.embed = embed
+            self.shows = shows
             self.size = size
             self.addedBy = addedBy
             self.addedAt = addedAt
@@ -469,17 +478,23 @@ public struct DocsClient: Sendable {
             let v0 = try fields.decode(String.self, forKey: Key("id"))
             let v1 = try fields.decode(String.self, forKey: Key("name"))
             let v2 = try fields.decode(String.self, forKey: Key("file"))
-            let v3 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("size")).value
-            let v4 = try fields.decode(String.self, forKey: Key("addedBy"))
-            let v5 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("addedAt")).value
-            let v6 = try fields.decode(Bool.self, forKey: Key("canDelete"))
+            let v3 = try fields.decodeIfPresent(String.self, forKey: Key("url"))
+            let v4 = try fields.decodeIfPresent(String.self, forKey: Key("embed"))
+            let v5 = try fields.decode(String.self, forKey: Key("shows"))
+            let v6 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("size")).value
+            let v7 = try fields.decode(String.self, forKey: Key("addedBy"))
+            let v8 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("addedAt")).value
+            let v9 = try fields.decode(Bool.self, forKey: Key("canDelete"))
             self.id = v0
             self.name = v1
             self.file = v2
-            self.size = v3
-            self.addedBy = v4
-            self.addedAt = v5
-            self.canDelete = v6
+            self.url = v3
+            self.embed = v4
+            self.shows = v5
+            self.size = v6
+            self.addedBy = v7
+            self.addedAt = v8
+            self.canDelete = v9
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -487,6 +502,9 @@ public struct DocsClient: Sendable {
             try fields.encode(self.id, forKey: Key("id"))
             try fields.encode(self.name, forKey: Key("name"))
             try fields.encode(self.file, forKey: Key("file"))
+            try fields.encode(self.url, forKey: Key("url"))
+            try fields.encode(self.embed, forKey: Key("embed"))
+            try fields.encode(self.shows, forKey: Key("shows"))
             try fields.encode(DecimalString(self.size), forKey: Key("size"))
             try fields.encode(self.addedBy, forKey: Key("addedBy"))
             try fields.encode(DecimalString(self.addedAt), forKey: Key("addedAt"))
@@ -805,6 +823,26 @@ public struct DocsClient: Sendable {
         var args = Args()
         args.add("name", name)
         let result = try await invokeCallBody("addFolderFile", args, data: data, idempotencyKey: idempotencyKey, as: String.self)
+        return result
+    }
+
+    /// call `addFolderLink`.
+    @discardableResult
+    public func addFolderLink(
+        url: String,
+        name: String,
+        source: String? = nil,
+        ticket: String? = nil,
+        place: String? = nil,
+        idempotencyKey: String? = nil
+    ) async throws -> String {
+        var args = Args()
+        args.add("url", url)
+        args.add("name", name)
+        if let value = source { args.add("source", value) }
+        if let value = ticket { args.add("ticket", value) }
+        if let value = place { args.add("place", value) }
+        let result = try await invokeCall("addFolderLink", args, idempotencyKey: idempotencyKey, as: String.self)
         return result
     }
 

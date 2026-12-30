@@ -1,4 +1,4 @@
-// The frame of an open file: its name, how to download it and how to leave.
+// The frame of an open file or link: its name, how to download a file and how to leave.
 
 import type { ReactNode } from 'react';
 import { Download, X } from 'lucide-react';
@@ -18,7 +18,7 @@ export function ViewerDialog({
   onDownload,
   onClose,
   children,
-}: Omit<ViewerProps, 'data'> & { about?: string; children: ReactNode }) {
+}: Omit<ViewerProps, 'data' | 'onDownload'> & { about?: string; onDownload?: () => void; children: ReactNode }) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
@@ -28,10 +28,12 @@ export function ViewerDialog({
         <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
           <DialogTitle className="min-w-0 flex-1 truncate text-sm">{name}</DialogTitle>
           {about && <span className="shrink-0 text-xs text-muted-foreground">{about}</span>}
-          <Button variant="outline" size="sm" onClick={onDownload}>
-            <Download aria-hidden />
-            Download
-          </Button>
+          {onDownload && (
+            <Button variant="outline" size="sm" onClick={onDownload}>
+              <Download aria-hidden />
+              Download
+            </Button>
+          )}
           <Button variant="ghost" size="sm" className="px-2" aria-label="Close" onClick={onClose}>
             <X aria-hidden />
           </Button>

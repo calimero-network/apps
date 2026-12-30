@@ -1807,6 +1807,134 @@ fn a_folder_lists_its_own_files_newest_first_and_anyone_reads_them() {
     assert_eq!(folder_files(&mut t, "bob")[0]["name"], "Budget 2027.xlsx");
 }
 
+fn add_link(t: &mut TestApp, who: &str, args: Value) -> String {
+    let id = t.as_(who).call("addFolderLink", args).expect("added");
+    id.as_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_folder_lists_links_with_its_files_and_the_same_people_change_them() {
+    let mut t = app();
+    let _ = add_folder_file(&mut t, "bob", "plan.pdf", b"%PDF-1.7 plan");
+    t.advance(1);
+    let url = "https://www.example.com:8443/a?b=c#d";
+    let id = add_link(&mut t, "bob", json!({ "url": url, "name": " " }));
+    let listed = folder_files(&mut t, "cy");
+    let shown = &listed[0];
+    assert_eq!(
+        json!([
+            listed.len(),
+            shown["name"],
+            shown["url"],
+            shown["embed"],
+            shown["file"],
+            shown["canDelete"]
+        ]),
+        json!([2, "example.com:8443", url, null, "", false])
+    );
+    assert_eq!(listed[1]["url"], Value::Null);
+
+    let _ = t
+        .as_("cy")
+        .call("renameFolderFile", json!({ "id": id, "name": "Venue" }))
+        .unwrap();
+    assert_eq!(folder_files(&mut t, "bob")[0]["name"], "Venue");
+    let gone = json!({ "id": id });
+    assert_eq!(
+        code(t.as_("cy").call("deleteFolderFile", gone.clone())),
+        "Forbidden"
+    );
+    let _ = t.as_("bob").call("deleteFolderFile", gone).unwrap();
+    assert_eq!(folder_files(&mut t, "bob").len(), 1);
+}
+
+#[test]
+fn a_folder_link_is_a_web_address_and_nothing_else() {
+    let mut t = app();
+    let long = format!("https://example.com/{}", "a".repeat(2048));
+    let secret = format!("https://example.com/#show-ticket={}", "0f".repeat(24));
+    for url in [
+        "",
+        "example.com",
+        "javascript:alert(1)",
+        "JavaScript:alert(1)//https://example.com",
+        " https://example.com",
+        "data:text/html,x",
+        "file:///etc/passwd",
+        "https://",
+        "https:///path",
+        "https://?q",
+        "https://:80",
+        "https://bank.example@evil.example/",
+        "https://evil.example\\@bank.example",
+        "https://example.com/a b",
+        "https://example.com/\n",
+        "https://exämple.com",
+        &long,
+        &secret,
+    ] {
+        let added = t
+            .as_("bob")
+            .call("addFolderLink", json!({ "url": url, "name": "" }));
+        assert_eq!(code(added), "Invalid", "{url}");
+    }
+    let half = json!({ "url": "https://example.com", "name": "", "source": "sheets-1" });
+    assert_eq!(code(t.as_("bob").call("addFolderLink", half)), "Invalid");
+    assert!(folder_files(&mut t, "bob").is_empty());
+}
+
+#[test]
+fn a_folder_link_shows_a_sheet_for_as_long_as_it_is_there() {
+    let mut t = app();
+    let url = "https://sheets.example/?open=sheets-1";
+    let args = json!({ "url": url, "name": "", "source": "sheets-1", "ticket": "secret", "place": "Plans" });
+    let link = add_link(&mut t, "bob", args);
+    let entry = folder_files(&mut t, "cy").remove(0);
+    let id = entry["embed"].as_str().unwrap().to_owned();
+    assert_eq!(
+        sent(&mut t),
+        [(
+            "sheets-1".to_owned(),
+            "embedFromLink".to_owned(),
+            json!({ "ticket": "secret", "embed": id, "document": "Plans" })
+        )]
+    );
+    assert_eq!(
+        json!([entry["name"], entry["shows"]]),
+        json!(["sheets.example", ""])
+    );
+    assert!(!entry.to_string().contains("secret"));
+    let _ = t
+        .deliver("sheets-1", "receiveEmbed", sheet(&id, json!([["1"]])))
+        .unwrap();
+    let entry = folder_files(&mut t, "cy").remove(0);
+    assert_eq!(entry["shows"], "sheet");
+    assert_eq!(entry["name"], embed(&mut t, &id)["name"]);
+
+    // No block shows it, and it stays: the sweep a new embed starts leaves it.
+    t.advance(3 * GRACE);
+    let _ = new_embed(&mut t);
+    assert_eq!(embed(&mut t, &id)["state"], "live");
+    assert!(sent(&mut t).is_empty());
+
+    let _ = t
+        .as_("bob")
+        .call("deleteFolderFile", json!({ "id": link }))
+        .unwrap();
+    assert_eq!(
+        sent(&mut t),
+        [(
+            "sheets-1".to_owned(),
+            "embedGone".to_owned(),
+            json!({ "embed": id })
+        )]
+    );
+    assert_eq!(
+        code(t.as_("bob").view("embed", json!({ "id": id }))),
+        "NotFound"
+    );
+}
+
 #[test]
 fn a_folder_file_needs_a_name_and_bytes() {
     let mut t = app();

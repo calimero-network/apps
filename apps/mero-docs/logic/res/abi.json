@@ -130,6 +130,36 @@
       "public": false,
       "returns": "string"
     },
+    "addFolderLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Adds a link to the folder itself, in the list of its files: `url` is an\n`http` or `https` address of at most 2048 characters, and `name` what it\nis called (up to 255 characters; empty for the name of what it shows, or\nof its site). For a link someone copied in Hyperfeed Sheets or Design,\npass its app instance as `source`, the secret in it as `ticket` and the\nfolder's name as `place`, as for `embedLink`: whoever can open the folder\nthen sees the sheet or the board. Leave the secret out of `url`, which\neveryone in the folder can read. Returns its id. Emits\n`FolderFilesChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "url",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "source",
+          "option<string>"
+        ],
+        [
+          "ticket",
+          "option<string>"
+        ],
+        [
+          "place",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
     "addManager": {
       "allowSystem": false,
       "confirm": false,
@@ -366,7 +396,7 @@
     "deleteFolderFile": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Deletes a file of the folder. Only who added it or the folder's\nmoderator (whoever created this instance) may (`Forbidden`). Its bytes\nstay while a document or another file of the folder uses them. Emits\n`FolderFilesChanged`.",
+      "doc": "Deletes a file or a link of the folder. Only who added it or the folder's\nmoderator (whoever created this instance) may (`Forbidden`). Its bytes\nstay while a document or another file of the folder uses them, and what a\nlink showed goes with it unless a document shows it too. Emits\n`FolderFilesChanged`.",
       "kind": "call",
       "params": [
         [
@@ -789,7 +819,7 @@
     "listFolderFiles": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Lists the files kept in the folder itself, newest first. A file inside a\ndocument is one of its blocks and is not listed. The view `file` with an\nentry's `file` answers its bytes.",
+      "doc": "Lists the files and links kept in the folder itself, newest first. A file\ninside a document is one of its blocks and is not listed. The view `file`\nwith an entry's `file` answers its bytes, and `embed` with its `embed`\nwhat a link to a sheet or a board shows.",
       "kind": "view",
       "params": [],
       "public": false,
@@ -1034,7 +1064,7 @@
     "renameFolderFile": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Renames a file of the folder (1 to 255 characters). `NotFound` for a\nmissing file. Emits `FolderFilesChanged`.",
+      "doc": "Renames a file or a link of the folder (1 to 255 characters). `NotFound` for a\nmissing file. Emits `FolderFilesChanged`.",
       "kind": "call",
       "params": [
         [
@@ -1662,6 +1692,18 @@
         ],
         [
           "file",
+          "string"
+        ],
+        [
+          "url",
+          "option<string>"
+        ],
+        [
+          "embed",
+          "option<string>"
+        ],
+        [
+          "shows",
           "string"
         ],
         [

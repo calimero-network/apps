@@ -1,13 +1,14 @@
-// The files kept in a folder itself, beside its documents, and what can be done
-// with them. The list is read again whenever anyone in the folder changes it.
+// The files and links kept in a folder itself, beside its documents, and what
+// can be done with them. The list is read again whenever anyone in the folder changes it.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { classifyError } from '@/calimero/errors';
 import { useMero } from '@/calimero/react';
 import type { FolderFileView, MeroDocsClient } from '@/generated/client';
+import { plainLink, readShownLink } from '@/lib/embeds';
 import { MAX_FILE_BYTES } from '@/lib/files';
-import { changesFolderFiles } from '@/lib/rich/events';
+import { changesEmbed, changesFolderFiles } from '@/lib/rich/events';
 import {
   FILE_EMPTY,
   FILE_SIZE_REFUSED,
@@ -25,6 +26,8 @@ export interface FolderFiles {
   failed: boolean;
   refetch: () => Promise<void>;
   add: (picked: File[]) => Promise<void>;
+  /** Adds `url`; a link copied in Hyperfeed Sheets or Design is shown to whoever opens the folder, named `place` there. */
+  addLink: (link: { url: string; name: string; place: string }) => Promise<void>;
   rename: (id: string, name: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
 }
@@ -44,7 +47,8 @@ export function useFolderFiles(
   contextId: string | null,
   client: MeroDocsClient | null,
 ): FolderFiles {
-  const { admin } = useMero();
+  const { admin, session } = useMero();
+  const target = session.status === 'signed-in' ? session.target : null;
   const [files, setFiles] = useState<FolderFile[]>([]);
   const [failed, setFailed] = useState(false);
   const asked = useRef(0); // only the newest read's answer is shown
@@ -77,7 +81,9 @@ export function useFolderFiles(
     contextId,
     (_id, event) => {
       // No event: the stream was reconnected, and a change may have been missed.
-      if (!event || changesFolderFiles(event.data)) void refetch();
+      if (!event || changesFolderFiles(event.data)) return void refetch();
+      // A link nobody named has the name of what it shows.
+      if (files.some((f) => f.embed && changesEmbed(event.data, f.embed))) void refetch();
     },
     { strict: true },
   );
@@ -115,6 +121,21 @@ export function useFolderFiles(
     },
     [client, refetch],
   );
+  const addLink = useCallback<FolderFiles['addLink']>(
+    ({ url, name, place }) => {
+      const shown = readShownLink(url, target)?.link;
+      return change((c) =>
+        c.addFolderLink({
+          url: plainLink(url),
+          name,
+          source: shown?.app ?? null,
+          ticket: shown?.ticket ?? null,
+          place: shown ? place : null,
+        }),
+      );
+    },
+    [change, target],
+  );
   const rename = useCallback(
     (id: string, name: string) => change((c) => c.renameFolderFile({ id, name })),
     [change],
@@ -124,5 +145,5 @@ export function useFolderFiles(
     [change],
   );
 
-  return { files, failed, refetch, add, rename, remove };
+  return { files, failed, refetch, add, addLink, rename, remove };
 }

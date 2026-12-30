@@ -111,6 +111,28 @@ class DocsClient private constructor(
             String.serializer(),
         )
 
+    /** call `addFolderLink`. */
+    suspend fun addFolderLink(
+        url: String,
+        name: String,
+        source: String? = null,
+        ticket: String? = null,
+        place: String? = null,
+        idempotencyKey: String? = null,
+    ): String =
+        invokeCall(
+            "addFolderLink",
+            buildJsonObject {
+                put("url", encode(String.serializer(), url))
+                put("name", encode(String.serializer(), name))
+                if (source != null) put("source", encode(String.serializer().nullable, source))
+                if (ticket != null) put("ticket", encode(String.serializer().nullable, ticket))
+                if (place != null) put("place", encode(String.serializer().nullable, place))
+            },
+            idempotencyKey,
+            String.serializer(),
+        )
+
     /** call `addManager`. */
     suspend fun addManager(
         member: String,
@@ -1981,6 +2003,9 @@ class DocsClient private constructor(
         val id: String,
         val name: String,
         val file: String,
+        val url: String? = null,
+        val embed: String? = null,
+        val shows: String,
         val size: ULong,
         val addedBy: String,
         val addedAt: ULong,
@@ -2000,6 +2025,9 @@ class DocsClient private constructor(
                             put("id", encode(String.serializer(), value.id))
                             put("name", encode(String.serializer(), value.name))
                             put("file", encode(String.serializer(), value.file))
+                            put("url", encode(String.serializer().nullable, value.url))
+                            put("embed", encode(String.serializer().nullable, value.embed))
+                            put("shows", encode(String.serializer(), value.shows))
                             put("size", encode(U64AsString, value.size))
                             put("addedBy", encode(String.serializer(), value.addedBy))
                             put("addedAt", encode(U64AsString, value.addedAt))
@@ -2015,6 +2043,9 @@ class DocsClient private constructor(
                         id = field(fields, "id", String.serializer()),
                         name = field(fields, "name", String.serializer()),
                         file = field(fields, "file", String.serializer()),
+                        url = field(fields, "url", String.serializer().nullable),
+                        embed = field(fields, "embed", String.serializer().nullable),
+                        shows = field(fields, "shows", String.serializer()),
                         size = field(fields, "size", U64AsString),
                         addedBy = field(fields, "addedBy", String.serializer()),
                         addedAt = field(fields, "addedAt", U64AsString),

@@ -73,6 +73,9 @@ pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 /// The longest name a file of a folder may have, in characters.
 pub const MAX_FILE_NAME_LEN: usize = 255;
 /// An image or file block's `url` attribute starts with this, then the file id.
+const MAX_URL_LEN: usize = 2048;
+/// How the fragment of a link copied in another app starts, before its secret.
+const TICKET_FRAGMENT: &str = "#show-ticket=";
 const FILE_URL_PREFIX: &str = "blob:";
 /// The attribute that names a stored file.
 const FILE_URL_KEY: &str = "url";
@@ -173,13 +176,18 @@ pub struct ViewRow {
     pub created_by: String,
 }
 
-/// A file kept in the folder itself, beside its documents.
+/// A file or a link kept in the folder itself, beside its documents.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct FolderFileRow {
+    /// Empty for a link nobody named.
     pub name: String,
-    /// The stored bytes: an id the `file` view answers.
+    /// The stored bytes: an id the `file` view answers. Empty for a link.
     pub file: String,
     pub size: u64,
+    /// The address of a link.
+    pub url: Option<String>,
+    /// The embed a link to a sheet or a board shows.
+    pub embed: Option<String>,
     pub added_by: String,
     pub added_at: u64,
 }
@@ -231,14 +239,21 @@ pub struct DocView {
     pub can_delete: bool,
 }
 
-/// A file kept in the folder itself, as callers see it.
+/// A file or a link kept in the folder itself, as callers see it.
 #[derive(Serialize, AbiType)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderFileView {
     pub id: String,
+    /// A link nobody named has the name of the sheet or board it shows, else its site's.
     pub name: String,
-    /// The stored bytes: the id to read with the `file` view.
+    /// The stored bytes: the id to read with the `file` view. Empty for a link.
     pub file: String,
+    /// Where a link goes; null for a file.
+    pub url: Option<String>,
+    /// The embed a link to a sheet or a board shows: the id to read with `embed`.
+    pub embed: Option<String>,
+    /// What that embed shows, `sheet` or `design`; empty before its first view, or without one.
+    pub shows: String,
     /// Bytes, a decimal string on the wire.
     #[serde(with = "calimero_sdk::json::u64_str")]
     pub size: u64,
@@ -1251,6 +1266,8 @@ impl MeroDocs {
             name,
             file,
             size,
+            url: None,
+            embed: None,
             added_by: me,
             added_at: env::time_now(),
         };
@@ -1259,19 +1276,77 @@ impl MeroDocs {
         Ok(id)
     }
 
-    /// Lists the files kept in the folder itself, newest first. A file inside a
-    /// document is one of its blocks and is not listed. The view `file` with an
-    /// entry's `file` answers its bytes.
+    /// Adds a link to the folder itself, in the list of its files: `url` is an
+    /// `http` or `https` address of at most 2048 characters, and `name` what it
+    /// is called (up to 255 characters; empty for the name of what it shows, or
+    /// of its site). For a link someone copied in Hyperfeed Sheets or Design,
+    /// pass its app instance as `source`, the secret in it as `ticket` and the
+    /// folder's name as `place`, as for `embedLink`: whoever can open the folder
+    /// then sees the sheet or the board. Leave the secret out of `url`, which
+    /// everyone in the folder can read. Returns its id. Emits
+    /// `FolderFilesChanged`.
+    pub fn add_folder_link(
+        &mut self,
+        url: String,
+        name: String,
+        source: Option<String>,
+        ticket: Option<String>,
+        place: Option<String>,
+    ) -> app::Result<String> {
+        let me = account()?;
+        let _site = link_site(&url)?;
+        let name = name.trim().to_owned();
+        check_chars("name", &name, MAX_FILE_NAME_LEN)?;
+        let embed = match (source, ticket) {
+            (Some(source), Some(ticket)) => {
+                Some(self.ask_for_embed(source, &ticket, &place.unwrap_or_default())?)
+            }
+            (None, None) => None,
+            _ => return Err(invalid("`source` and `ticket` go together")),
+        };
+        let id = fresh_id("link");
+        let row = FolderFileRow {
+            name,
+            file: String::new(),
+            size: 0,
+            url: Some(url),
+            embed,
+            added_by: me,
+            added_at: env::time_now(),
+        };
+        let _ = self.folder_files.insert(&id, &row)?;
+        env::emit(Event::FolderFilesChanged { id: id.clone() }, Audience::All)?;
+        Ok(id)
+    }
+
+    /// Lists the files and links kept in the folder itself, newest first. A file
+    /// inside a document is one of its blocks and is not listed. The view `file`
+    /// with an entry's `file` answers its bytes, and `embed` with its `embed`
+    /// what a link to a sheet or a board shows.
     #[app::view]
     pub fn list_folder_files(&self) -> app::Result<Vec<FolderFileView>> {
         let mut out = Vec::new();
         for entry in self.folder_files.iter() {
             let (id, row) = entry?;
+            let shown = match &row.embed {
+                Some(embed) => self.embeds.get(embed)?.unwrap_or_default(),
+                None => EmbedRow::default(),
+            };
+            let name = match &row.url {
+                Some(url) if row.name.is_empty() && shown.name.is_empty() => {
+                    link_site(url)?.to_owned()
+                }
+                Some(_) if row.name.is_empty() => shown.name,
+                _ => row.name,
+            };
             out.push(FolderFileView {
                 can_delete: may_delete(&row.added_by)?,
                 id,
-                name: row.name,
+                name,
                 file: row.file,
+                url: row.url,
+                embed: row.embed,
+                shows: shown.kind,
                 size: row.size,
                 added_by: row.added_by,
                 added_at: row.added_at,
@@ -1281,7 +1356,7 @@ impl MeroDocs {
         Ok(out)
     }
 
-    /// Renames a file of the folder (1 to 255 characters). `NotFound` for a
+    /// Renames a file or a link of the folder (1 to 255 characters). `NotFound` for a
     /// missing file. Emits `FolderFilesChanged`.
     pub fn rename_folder_file(&mut self, id: String, name: String) -> app::Result<()> {
         let _me = account()?;
@@ -1292,9 +1367,10 @@ impl MeroDocs {
         Ok(())
     }
 
-    /// Deletes a file of the folder. Only who added it or the folder's
+    /// Deletes a file or a link of the folder. Only who added it or the folder's
     /// moderator (whoever created this instance) may (`Forbidden`). Its bytes
-    /// stay while a document or another file of the folder uses them. Emits
+    /// stay while a document or another file of the folder uses them, and what a
+    /// link showed goes with it unless a document shows it too. Emits
     /// `FolderFilesChanged`.
     pub fn delete_folder_file(&mut self, id: String) -> app::Result<()> {
         let row = self.folder_file(&id)?;
@@ -1304,7 +1380,13 @@ impl MeroDocs {
             )));
         }
         let _ = self.folder_files.remove(&id)?;
-        self.release_unused_files(&BTreeSet::from([row.file]))?;
+        if row.url.is_none() {
+            self.release_unused_files(&BTreeSet::from([row.file]))?;
+        }
+        if let Some(embed) = row.embed {
+            let _ = self.loose_embeds.remove(&embed)?;
+            self.drop_unused_embeds(BTreeSet::from([embed]))?;
+        }
         env::emit(Event::FolderFilesChanged { id }, Audience::All)?;
         Ok(())
     }
@@ -2015,7 +2097,7 @@ impl MeroDocs {
         self.sweep_embeds()
     }
 
-    /// Drops every loose embed no block has shown for `RELEASE_GRACE_MS`, with its
+    /// Drops every loose embed no block or link has shown for `RELEASE_GRACE_MS`, with its
     /// picture, and tells its source. A deleted block counts as gone: undo has the
     /// grace to bring it back.
     fn sweep_embeds(&mut self) -> app::Result<()> {
@@ -2023,7 +2105,7 @@ impl MeroDocs {
         let page = self
             .loose_embeds
             .page(FindOpts::default().limit(SWEEP_BATCH))?;
-        let mut aged: BTreeSet<String> = page
+        let aged: BTreeSet<String> = page
             .items
             .into_iter()
             .filter(|(_, at)| now.saturating_sub(*at) >= RELEASE_GRACE_MS)
@@ -2035,13 +2117,24 @@ impl MeroDocs {
         for id in &aged {
             let _ = self.loose_embeds.remove(id)?;
         }
+        self.drop_unused_embeds(aged)
+    }
+
+    /// Drops each of `ids` that no block and no link of the folder shows, with its
+    /// picture, and tells its source.
+    fn drop_unused_embeds(&mut self, mut ids: BTreeSet<String>) -> app::Result<()> {
         for entry in self.blocks.iter() {
             let (_, row) = entry?;
             if let Some(id) = embed_id(&row.attrs).filter(|_| !row.deleted) {
-                let _ = aged.remove(id);
+                let _ = ids.remove(id);
             }
         }
-        for id in aged {
+        for entry in self.folder_files.iter() {
+            if let Some(id) = entry?.1.embed {
+                let _ = ids.remove(&id);
+            }
+        }
+        for id in ids {
             let _ = self.embed_pictures.remove(&id)?;
             if let Some(source) = self.embeds.remove(&id)?.and_then(|row| row.source) {
                 env::xcall(&source, EMBED_GONE, &serde_json::json!({ "embed": id }))?;
@@ -2474,6 +2567,28 @@ fn file_name(name: &str) -> app::Result<String> {
     }
     check_chars("name", name, MAX_FILE_NAME_LEN)?;
     Ok(name.to_owned())
+}
+
+/// The site a link goes to: what follows `http://` or `https://`, up to the path.
+/// Refuses every other scheme, and an address that is not what it seems: one with
+/// a name before `@`, a backslash, a space or a character to be escaped.
+fn link_site(url: &str) -> app::Result<&str> {
+    if url.len() > MAX_URL_LEN {
+        return Err(invalid(format!(
+            "an address is at most {MAX_URL_LEN} characters"
+        )));
+    }
+    let site = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .filter(|_| url.bytes().all(|b| b.is_ascii_graphic() && b != b'\\'))
+        .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .filter(|site| !site.is_empty() && !site.starts_with(':') && !site.contains('@'))
+        .ok_or_else(|| invalid("a link is an http or https address"))?;
+    if url.contains(TICKET_FRAGMENT) {
+        return Err(invalid("pass the secret of a link as `ticket`"));
+    }
+    Ok(site.strip_prefix("www.").unwrap_or(site))
 }
 
 /// `<kind>-<16 hex>`: 8 random bytes of the run.

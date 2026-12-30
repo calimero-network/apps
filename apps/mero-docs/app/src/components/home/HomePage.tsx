@@ -3,13 +3,14 @@
 
 import * as React from 'react';
 import { useLocation } from 'react-router-dom';
-import { Bookmark, Plus, Upload } from 'lucide-react';
+import { Bookmark, Link2, Plus, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { hereLabel } from '@/components/common/LivePill';
 import { QuietLoading } from '@/components/ui/empty-state';
+import { AddLinkDialog, LINK_FAILED } from '@/components/files/AddLinkDialog';
 import { FolderFiles } from '@/components/files/FolderFiles';
 import { NewFolderDialog } from '@/components/folders/NewFolderDialog';
 import { NameDialog } from '@/components/tags/NameDialog';
@@ -28,6 +29,7 @@ import { useFolderPermissions } from '@/hooks/useFolderPermissions';
 import { useMentionedMe } from '@/hooks/useMentionedMe';
 import { useNamespacePermissions } from '@/hooks/useNamespacePermissions';
 import { useNow } from '@/hooks/useNow';
+import { usePasteLink } from '@/hooks/usePasteLink';
 import { usePersonName } from '@/hooks/usePersonName';
 import { usePresenceByDoc } from '@/hooks/usePresenceByDoc';
 import { useTextMatch } from '@/hooks/useTextMatch';
@@ -372,6 +374,15 @@ export function HomePage({ folderId }: Props) {
   const canAddFiles = !!filesContext && writable.length > 0;
   const fileInput = React.useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = React.useState(false);
+  const [addingLink, setAddingLink] = React.useState(false);
+  const addLink = (url: string, name = '') =>
+    files.addLink({ url, name, place: title });
+  usePasteLink(canAddFiles, (url) => {
+    addLink(url).catch((cause: unknown) => {
+      console.warn('[files] link not added', cause);
+      toast.error(LINK_FAILED);
+    });
+  });
   const carriesFiles = (e: React.DragEvent) =>
     canAddFiles && e.dataTransfer.types.includes('Files');
 
@@ -472,10 +483,22 @@ export function HomePage({ folderId }: Props) {
       Add files
     </Button>
   );
+  const addLinkButton = canAddFiles && (
+    <Button
+      key="add-link"
+      variant="outline"
+      className={headerActionClass}
+      onClick={() => setAddingLink(true)}
+    >
+      <Link2 />
+      Add link
+    </Button>
+  );
   const headerActions =
     saveViewButton || addFilesButton || newDocumentButton ? (
       <>
         {saveViewButton}
+        {addLinkButton}
         {addFilesButton}
         {newDocumentButton}
       </>
@@ -611,6 +634,9 @@ export function HomePage({ folderId }: Props) {
           void files.add(picked);
         }}
       />
+      {addingLink && (
+        <AddLinkDialog onAdd={addLink} onClose={() => setAddingLink(false)} />
+      )}
       {namespaceId &&
         candidates.map((f) => (
           <CanCreateProbe

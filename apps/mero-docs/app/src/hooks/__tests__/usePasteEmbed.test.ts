@@ -59,6 +59,16 @@ describe('usePasteEmbed', () => {
     expect(linkIn(editor)).toEqual([PLAIN, PLAIN]);
   });
 
+  it('leaves the cursor on a line of text, not on the view below it', async () => {
+    const { editor, paste } = mount();
+    editor.replaceBlocks([editor.document[1]], [{ type: 'embed', props: { embed: 'below' } }]);
+    editor.setTextCursorPosition(editor.document[0].id, 'end');
+    paste(LINK);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(kinds(editor).slice(0, 3)).toEqual(['embed', 'paragraph', 'embed']);
+    expect(editor.getTextCursorPosition().block.id).toBe(editor.document[1].id);
+  });
+
   it('leaves what is not one such link on an empty line to the editor', () => {
     for (const [line, text] of [
       ['See ', LINK],

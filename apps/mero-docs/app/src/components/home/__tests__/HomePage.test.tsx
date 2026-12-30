@@ -109,9 +109,10 @@ vi.mock('@/components/ui/confirm-dialog', () => ({
   useConfirm: () => confirm,
 }));
 const addFiles = vi.fn();
+const addLink = vi.fn();
 let folderFiles: { id: string; name: string }[] = [];
 vi.mock('@/hooks/useFolderFiles', () => ({
-  useFolderFiles: (contextId: string | null) => ({ files: contextId ? folderFiles : [], failed: false, add: addFiles }),
+  useFolderFiles: (contextId: string | null) => ({ files: contextId ? folderFiles : [], failed: false, add: addFiles, addLink }),
 }));
 vi.mock('@/components/files/FolderFiles', () => ({
   FolderFiles: ({ folder }: { folder: { files: { name: string }[] } }) => (
@@ -231,6 +232,7 @@ beforeEach(() => {
   canEdit = {};
   folderFiles = [];
   addFiles.mockClear();
+  addLink.mockReset().mockResolvedValue(undefined);
   saveView.mockReset();
   renameTag.mockReset().mockResolvedValue(undefined);
   recolorTag.mockReset().mockResolvedValue(undefined);
@@ -314,6 +316,44 @@ describe('HomePage', () => {
       const picked = new File(['y'], 'b.zip');
       fireEvent.change(screen.getByLabelText('Add files', { selector: 'input' }), { target: { files: [picked] } });
       expect(addFiles).toHaveBeenLastCalledWith([picked]);
+    });
+
+    const paste = (text: string, into: Element = document.body) =>
+      fireEvent.paste(into, { clipboardData: { getData: () => text } });
+
+    it('and links are added, typed in the dialog or pasted on the page', async () => {
+      canEdit = { eng: true };
+      mount('/app/ws1/f/eng');
+      const added = { name: '', place: 'Engineering' };
+      paste('https://example.com/plan');
+      expect(addLink).toHaveBeenLastCalledWith({ ...added, url: 'https://example.com/plan' });
+      paste('example.com and other words');
+      expect(addLink).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      const address = dialog.getByLabelText('Address');
+      paste('https://example.com/typed', address); // goes into the field, not to the folder
+      expect(addLink).toHaveBeenCalledTimes(1);
+      fireEvent.change(address, { target: { value: 'not a link' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Add link' }));
+      expect(dialog.getByRole('alert').textContent).toContain('Enter a web address');
+      fireEvent.change(address, { target: { value: 'example.com' } });
+      fireEvent.change(dialog.getByLabelText('Name (optional)'), { target: { value: ' Venue ' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Add link' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(addLink).toHaveBeenLastCalledWith({ ...added, url: 'https://example.com/', name: 'Venue' });
+    });
+
+    it('take no pasted link where the person can only read, or on Home', () => {
+      mount('/app/ws1/f/eng');
+      expect(screen.queryByRole('button', { name: 'Add link' })).toBeNull();
+      paste('https://example.com/');
+      cleanup();
+      canEdit = { eng: true };
+      mount();
+      paste('https://example.com/');
+      expect(addLink).not.toHaveBeenCalled();
     });
 
     it('are not taken where the person can only read, on Home, or from dragged text', () => {

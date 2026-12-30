@@ -89,6 +89,7 @@ Leave the text of an image or file block empty.
 `addFolderFile` with `name` and the bytes as the call's byte body adds a file beside the documents, not inside one.
 `listFolderFiles` lists them, newest first; read an entry's bytes with the view `file`, passing its `file` as `id`.
 `renameFolderFile` renames one. `deleteFolderFile` is for whoever added it or the folder's moderator; `canDelete` says so.
+`addFolderLink` with `url` (an `http` or `https` address) and `name` (may be empty) adds a link to the same list; its entry has a `url` and no `file`. For a link copied in Hyperfeed Sheets or Design, pass `source`, `ticket` and `place` as for `embedLink` below, and leave the `#show-ticket=` part out of `url`: everyone in the folder then sees it, by the entry's `embed`. Links are renamed and deleted as files are.
 To show a folder's file in a document too, name its `file` in an image or file block as above.
 
 ### Show a spreadsheet or a design board in a document
@@ -105,7 +106,7 @@ With a link copied in one of those apps there is no step on the other side: `emb
 
 The view `embed` with `id` answers its `state`, its name, and `rows` of text or a `picture`, whose bytes `embedPicture` streams.
 The state is `waiting`, `live`, `stopped` (no longer shared there), `refused` (the link does not work) or `unreachable` (the link goes to another organization, or to something that is gone).
-An embed no block shows for 24 hours is deleted. `receiveEmbed`, `embedStopped` and `embedRefused` are for the other apps, and `onXcallFailed` for the platform, not for a person.
+An embed that no block and no link of the folder shows for 24 hours is deleted, and one of a link goes with the link. `receiveEmbed`, `embedStopped` and `embedRefused` are for the other apps, and `onXcallFailed` for the platform, not for a person.
 
 ### Read documents
 

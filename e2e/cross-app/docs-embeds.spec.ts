@@ -136,8 +136,8 @@ test("a sheet and a board show in a document, also to someone who can open neith
   await his.context.close();
 });
 
-test("a link copied in a sheet or a board, pasted in a document, becomes what it links to", async ({ browser }) => {
-  const { ivy, jon, book, board, address } = await office();
+test("a link copied in a sheet or a board becomes what it links to in a document, and shows it in a folder", async ({ browser }) => {
+  const { ivy, jon, org, folder, book, board, address } = await office();
   const copied = (on: Page) => on.evaluate(() => navigator.clipboard.readText());
 
   const books = await openAs(browser, ivy, ORIGINS.sheets);
@@ -176,7 +176,8 @@ test("a link copied in a sheet or a board, pasted in a document, becomes what it
   const table = page.getByRole("table", { name: "Budget" });
   await expect(table.getByRole("cell")).toHaveText(["Rent", "1200"]);
   await paste(drawing);
-  await expect(page.getByRole("img", { name: "Logo" })).toBeVisible();
+  const picture = page.getByRole("img", { name: "Logo" });
+  await expect(picture).toBeVisible();
   expect(context.pages()).toHaveLength(1);
 
   // Jon can open neither, and sees both; an edit reaches his page.
@@ -188,6 +189,37 @@ test("a link copied in a sheet or a board, pasted in a document, becomes what it
   await write(books.page, 0, 1, "1350");
   await expect(hisTable.getByRole("cell")).toHaveText(["Rent", "1350"]);
 
+  // The folder keeps links beside its files: the same one, pasted on its page, and any address.
+  const plans = `${ORIGINS.docs}/app/${org}/f/${folder}`;
+  await page.goto(plans);
+  await expect(page.getByRole("button", { name: "Add link" })).toBeVisible();
+  const kept = page.getByTestId("folder-link");
+  await page.keyboard.press("ControlOrMeta+v"); // the clipboard holds the board
+  await expect(kept).toHaveText(/Logo.*Hyperfeed Design/);
+  const add = async (link: string, name: string) => {
+    await page.getByRole("button", { name: "Add link" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Address").fill(link);
+    await dialog.getByLabel("Name (optional)").fill(name);
+    await dialog.getByRole("button", { name: "Add link" }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await add(range, "");
+  await add("example.com/venue", "Venue");
+  await add(address, "The plan");
+  await expect(kept).toHaveText([/The plan/, /Venue.*example\.com/, /Budget.*Hyperfeed Sheets/, /Logo/]);
+  await expect(page.getByRole("link", { name: "Venue" })).toHaveAttribute("rel", "noopener noreferrer");
+  await page.getByRole("link", { name: "The plan" }).click();
+  await expect(page).toHaveURL(address);
+  await expect(page.getByRole("img", { name: "Logo" })).toBeVisible();
+
+  await his.page.goto(plans);
+  await his.page.getByRole("button", { name: "Logo", exact: true }).click();
+  await expect(his.page.getByRole("dialog").getByRole("img", { name: "Logo" })).toBeVisible();
+  await his.page.keyboard.press("Escape");
+  await his.page.getByRole("button", { name: "Budget", exact: true }).click();
+  await expect(his.page.getByRole("dialog").getByRole("cell")).toHaveText(["Rent", "1350"]);
+
   // Opened as a page, the link is the place it names, and its secret is off the address.
   await books.page.goto(range);
   await expect(cell(books.page, 0, 0)).toHaveText("Rent");
@@ -197,8 +229,11 @@ test("a link copied in a sheet or a board, pasted in a document, becomes what it
   await cell(books.page, 0, 0).click({ button: "right" });
   await books.page.getByTestId("action-open-links").click();
   await books.page.getByTestId("item-EmbedLink").getByRole("button", { name: "Revoke" }).click();
-  await expect(his.page.getByText(/Someone stopped it/)).toBeVisible();
-  await expect(hisTable).toHaveCount(0);
+  await expect(his.page.getByRole("dialog").getByText(/Someone stopped it/)).toBeVisible();
+  await expect(page.getByText(/Someone stopped it/)).toBeVisible();
+  await expect(table).toHaveCount(0);
+  await body.press("ControlOrMeta+End");
+  await page.keyboard.press("Enter");
   await paste(range);
   await expect(page.getByText(/This link no longer works/)).toBeVisible();
 
@@ -209,6 +244,8 @@ test("a link copied in a sheet or a board, pasted in a document, becomes what it
   await paste(`${elsewhere}#show-ticket=${"0f".repeat(24)}`);
   await expect(page.getByText(/goes to another organization/)).toBeVisible();
   await expect(body.getByRole("link", { name: elsewhere })).toBeVisible();
+  // What was pasted around it is still there.
+  await expect(picture).toBeVisible();
   await his.context.close();
   await books.context.close();
 });

@@ -1,6 +1,6 @@
 import { fromHashPath } from '@calimero-apps/connect';
 
-import { parseAppPath } from './routes';
+import { appPath, parseAppPath } from './routes';
 import { stripNodeBase } from './servedByNode';
 import type { DocHrefTarget } from './workspaceIndex/types';
 
@@ -42,6 +42,14 @@ export function parseDocHref(
   if (!route?.folder || !route.doc) return null;
   const { ws, folder, doc, block } = route;
   return block ? { ws, folder, doc, block } : { ws, folder, doc };
+}
+
+/** Where in this app `href` goes, when it is a doc or a folder on `origin` itself. */
+export function pageHere(href: string, origin: string): string | null {
+  if (!URL.canParse(href) || new URL(href).origin !== origin) return null;
+  const url = appUrl(href, origin);
+  const route = url && parseAppPath(url.pathname, url.hash);
+  return route?.folder ? appPath(route) : null;
 }
 
 /** The member a mention links to; relative hrefs resolve on `origin`. */

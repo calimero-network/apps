@@ -86,6 +86,9 @@ export interface FolderFileView {
   id: string;
   name: string;
   file: string;
+  url: string | null;
+  embed: string | null;
+  shows: string;
   size: string;
   addedBy: string;
   addedAt: string;
@@ -153,6 +156,15 @@ export interface AddCommentArgs {
 /** The arguments of `addFolderFile`. */
 export interface AddFolderFileArgs {
   name: string;
+}
+
+/** The arguments of `addFolderLink`. */
+export interface AddFolderLinkArgs {
+  url: string;
+  name: string;
+  source?: string | null;
+  ticket?: string | null;
+  place?: string | null;
 }
 
 /** The arguments of `addManager`. */
@@ -803,6 +815,8 @@ export interface MeroDocsApi {
   addFile(data: Uint8Array | Blob, options?: BodyCallOptions): Promise<string>;
   /** call `addFolderFile`; the bytes are the request's body. */
   addFolderFile(args: AddFolderFileArgs, data: Uint8Array | Blob, options?: BodyCallOptions): Promise<string>;
+  /** call `addFolderLink`. */
+  addFolderLink(args: AddFolderLinkArgs, options?: CallOptions): Promise<string>;
   /** call `addManager`. */
   addManager(args: AddManagerArgs, options?: CallOptions): Promise<null>;
   /** call `addTag`. */
@@ -954,6 +968,8 @@ export interface MeroDocsApi {
 export interface MeroDocsRawApi {
   /** call `addComment`. */
   addComment(args: AddCommentArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** call `addFolderLink`. */
+  addFolderLink(args: AddFolderLinkArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `addManager`. */
   addManager(args: AddManagerArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `addTag`. */
@@ -1112,6 +1128,7 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
     this.#after = options.after;
     this.raw = {
       addComment: (args, options = {}) => this.#call<string>('addComment', args, options),
+      addFolderLink: (args, options = {}) => this.#call<string>('addFolderLink', args, options),
       addManager: (args, options = {}) => this.#call<null>('addManager', args, options),
       addTag: (args, options = {}) => this.#call<null>('addTag', args, options),
       anchorAt: (args, options = {}) => this.#view<string>('anchorAt', args, options),
@@ -1251,6 +1268,11 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
   async addFolderFile(this: MeroDocsClient<AppBytesTransport>, args: AddFolderFileArgs, data: Uint8Array | Blob, options: BodyCallOptions = {}): Promise<string> {
     return (await this.#callBody<string>('addFolderFile', args, data, options)).result;
   }
+  /** call `addFolderLink`. */
+  async addFolderLink(args: AddFolderLinkArgs, options: CallOptions = {}): Promise<string> {
+    return (await this.#call<string>('addFolderLink', args, options)).result;
+  }
+
   /** call `addManager`. */
   async addManager(args: AddManagerArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('addManager', args, options)).result;

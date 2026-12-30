@@ -36,12 +36,15 @@ export function placeBlock(editor: DriveEditor, near: string, block: NewBlock): 
   return emptyLine ? editor.updateBlock(at, block).id : editor.insertBlocks([block], at, 'after')[0].id;
 }
 
-/** Moves the cursor to the line after `addedId`, adding one when it ends the document. */
+/** Moves the cursor to the line after `addedId`, adding one when no line of text follows. */
 export function resumeTypingAfter(editor: DriveEditor, addedId: string): void {
   const added = editor.getBlock(addedId);
   if (!added) return;
-  const next =
-    editor.getNextBlock(added) ?? editor.insertBlocks([{ type: 'paragraph' }], added, 'after')[0];
+  const below = editor.getNextBlock(added);
+  // On a block without text, typing or pasting would replace it.
+  const next = Array.isArray(below?.content)
+    ? below
+    : editor.insertBlocks([{ type: 'paragraph' }], added, 'after')[0];
   editor.setTextCursorPosition(next, 'start');
 }
 
