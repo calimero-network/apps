@@ -30,6 +30,11 @@ export function parseRichEvents(data: unknown): RichEvent[] {
   });
 }
 
+/** Whether a delivered SSE payload says a file of the folder itself was added, renamed or deleted. */
+export function changesFolderFiles(data: unknown): boolean {
+  return variants(data).some(([kind]) => kind === 'FolderFilesChanged');
+}
+
 /** The ids of the docs whose tags or archive state changed, from one delivered SSE payload. */
 export function parseMetaChanges(data: unknown): string[] {
   return variants(data).flatMap(([kind, value]) => {

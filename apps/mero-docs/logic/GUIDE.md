@@ -84,6 +84,13 @@ The view `file` with `id` answers the bytes as a stream.
 The web app shows PNG, JPEG, GIF and WebP pictures of at most 10 MB in the page, opens a PDF in the page, and offers every other file as a download.
 Leave the text of an image or file block empty.
 
+### Keep a file in the folder itself
+
+`addFolderFile` with `name` and the bytes as the call's byte body adds a file beside the documents, not inside one.
+`listFolderFiles` lists them, newest first; read an entry's bytes with the view `file`, passing its `file` as `id`.
+`renameFolderFile` renames one. `deleteFolderFile` is for whoever added it or the folder's moderator; `canDelete` says so.
+To show a folder's file in a document too, name its `file` in an image or file block as above.
+
 ### Read documents
 
 - `listDocs` with `includeArchived` lists headers: title, tag keys, archived flag, creator, last editor and timestamps.

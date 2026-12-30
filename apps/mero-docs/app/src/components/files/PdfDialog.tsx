@@ -3,10 +3,8 @@
 // page's security policy lets no frame show a file, and phones have no viewer.
 
 import { useEffect, useRef, useState } from 'react';
-import { Download, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { needsPassword, openPdf, type Pdf } from '@/lib/pdf';
+import { ViewerDialog, type ViewerProps } from './ViewerDialog';
 
 const NEAR = '800px'; // how far off screen a page is drawn ahead
 const MAX_RATIO = 2; // sharper than this costs memory nobody sees
@@ -76,17 +74,7 @@ function Page({ pdf, number }: { pdf: Pdf; number: number }) {
   );
 }
 
-export default function PdfDialog({
-  name,
-  data,
-  onDownload,
-  onClose,
-}: {
-  name: string;
-  data: ArrayBuffer;
-  onDownload: () => void;
-  onClose: () => void;
-}) {
+export default function PdfDialog({ name, data, onDownload, onClose }: ViewerProps) {
   const [pdf, setPdf] = useState<Pdf | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -112,36 +100,21 @@ export default function PdfDialog({
   }, [data]);
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent
-        aria-describedby={undefined}
-        className="flex h-[92vh] max-h-[92vh] max-w-5xl flex-col overflow-hidden p-0"
-      >
-        <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
-          <DialogTitle className="min-w-0 flex-1 truncate text-sm">{name}</DialogTitle>
-          {pdf && (
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {pdf.numPages === 1 ? '1 page' : `${pdf.numPages} pages`}
-            </span>
-          )}
-          <Button variant="outline" size="sm" onClick={onDownload}>
-            <Download aria-hidden />
-            Download
-          </Button>
-          <Button variant="ghost" size="sm" className="px-2" aria-label="Close" onClick={onClose}>
-            <X aria-hidden />
-          </Button>
-        </div>
-        <div data-pdf-pages tabIndex={0} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-muted p-3">
-          {error ? (
-            <p role="alert" className="py-16 text-center text-sm text-muted-foreground">{error}</p>
-          ) : !pdf ? (
-            <p role="status" className="py-16 text-center text-sm text-muted-foreground">Opening…</p>
-          ) : (
-            Array.from({ length: pdf.numPages }, (_, i) => <Page key={i} pdf={pdf} number={i + 1} />)
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <ViewerDialog
+      name={name}
+      about={pdf ? (pdf.numPages === 1 ? '1 page' : `${pdf.numPages} pages`) : undefined}
+      onDownload={onDownload}
+      onClose={onClose}
+    >
+      <div data-pdf-pages tabIndex={0} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-muted p-3">
+        {error ? (
+          <p role="alert" className="py-16 text-center text-sm text-muted-foreground">{error}</p>
+        ) : !pdf ? (
+          <p role="status" className="py-16 text-center text-sm text-muted-foreground">Opening…</p>
+        ) : (
+          Array.from({ length: pdf.numPages }, (_, i) => <Page key={i} pdf={pdf} number={i + 1} />)
+        )}
+      </div>
+    </ViewerDialog>
   );
 }

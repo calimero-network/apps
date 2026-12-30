@@ -95,6 +95,22 @@ class DocsClient private constructor(
             String.serializer(),
         )
 
+    /** call `addFolderFile`; the bytes are the request's body. */
+    suspend fun addFolderFile(
+        name: String,
+        data: ByteArray,
+        idempotencyKey: String? = null,
+    ): String =
+        invokeCallBody(
+            "addFolderFile",
+            buildJsonObject {
+                put("name", encode(String.serializer(), name))
+            },
+            data,
+            idempotencyKey,
+            String.serializer(),
+        )
+
     /** call `addManager`. */
     suspend fun addManager(
         member: String,
@@ -307,6 +323,21 @@ class DocsClient private constructor(
     ) {
         invokeCall(
             "deleteDoc",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `deleteFolderFile`. */
+    suspend fun deleteFolderFile(
+        id: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "deleteFolderFile",
             buildJsonObject {
                 put("id", encode(String.serializer(), id))
             },
@@ -647,6 +678,19 @@ class DocsClient private constructor(
             ListSerializer(DocView.serializer()),
         )
 
+    /** view `listFolderFiles`. */
+    suspend fun listFolderFiles(
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): List<FolderFileView> =
+        invokeView(
+            "listFolderFiles",
+            JsonObject(emptyMap()),
+            stale,
+            minIndex,
+            ListSerializer(FolderFileView.serializer()),
+        )
+
     /** view `listManagers`. */
     suspend fun listManagers(
         stale: Boolean = false,
@@ -807,6 +851,23 @@ class DocsClient private constructor(
             buildJsonObject {
                 put("id", encode(String.serializer(), id))
                 put("tag", encode(String.serializer(), tag))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `renameFolderFile`. */
+    suspend fun renameFolderFile(
+        id: String,
+        name: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "renameFolderFile",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
+                put("name", encode(String.serializer(), name))
             },
             idempotencyKey,
             JsonElement.serializer(),
@@ -1245,6 +1306,11 @@ class DocsClient private constructor(
             val id: String,
         ) : Event
 
+        /** The event `FolderFilesChanged`. */
+        data class FolderFilesChanged(
+            val id: String,
+        ) : Event
+
         /** The event `ManagerAdded`. */
         data class ManagerAdded(
             val member: String,
@@ -1309,6 +1375,7 @@ class DocsClient private constructor(
                     "DocEdited" -> DocEdited(id = field(data, "id", String.serializer()))
                     "DocTagsChanged" -> DocTagsChanged(id = field(data, "id", String.serializer()))
                     "DocUnarchived" -> DocUnarchived(id = field(data, "id", String.serializer()))
+                    "FolderFilesChanged" -> FolderFilesChanged(id = field(data, "id", String.serializer()))
                     "ManagerAdded" -> ManagerAdded(member = field(data, "member", String.serializer()))
                     "ManagerRemoved" -> ManagerRemoved(member = field(data, "member", String.serializer()))
                     "MarkApplied" -> MarkApplied(block = field(data, "block", String.serializer()), doc = field(data, "doc", String.serializer()), markId = field(data, "markId", String.serializer()))
@@ -1707,6 +1774,56 @@ class DocsClient private constructor(
                         updatedAt = field(fields, "updatedAt", U64AsString),
                         createdBy = field(fields, "createdBy", String.serializer()),
                         updatedBy = field(fields, "updatedBy", String.serializer()),
+                        canDelete = field(fields, "canDelete", Boolean.serializer()),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `FolderFileView`. */
+    @Serializable(with = FolderFileView.Companion.Wire::class)
+    data class FolderFileView(
+        val id: String,
+        val name: String,
+        val file: String,
+        val size: ULong,
+        val addedBy: String,
+        val addedAt: ULong,
+        val canDelete: Boolean,
+    ) {
+        companion object {
+            /** `FolderFileView`'s JSON form. */
+            internal object Wire : KSerializer<FolderFileView> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: FolderFileView,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("id", encode(String.serializer(), value.id))
+                            put("name", encode(String.serializer(), value.name))
+                            put("file", encode(String.serializer(), value.file))
+                            put("size", encode(U64AsString, value.size))
+                            put("addedBy", encode(String.serializer(), value.addedBy))
+                            put("addedAt", encode(U64AsString, value.addedAt))
+                            put("canDelete", encode(Boolean.serializer(), value.canDelete))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): FolderFileView {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "FolderFileView")
+                    return FolderFileView(
+                        id = field(fields, "id", String.serializer()),
+                        name = field(fields, "name", String.serializer()),
+                        file = field(fields, "file", String.serializer()),
+                        size = field(fields, "size", U64AsString),
+                        addedBy = field(fields, "addedBy", String.serializer()),
+                        addedAt = field(fields, "addedAt", U64AsString),
                         canDelete = field(fields, "canDelete", Boolean.serializer()),
                     )
                 }

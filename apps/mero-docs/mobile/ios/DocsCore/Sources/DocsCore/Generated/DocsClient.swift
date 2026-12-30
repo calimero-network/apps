@@ -366,6 +366,64 @@ public struct DocsClient: Sendable {
         }
     }
 
+    /// The app type `FolderFileView`.
+    public struct FolderFileView: Codable, Sendable, Equatable {
+        public var id: String
+        public var name: String
+        public var file: String
+        public var size: UInt64
+        public var addedBy: String
+        public var addedAt: UInt64
+        public var canDelete: Bool
+
+        public init(
+            id: String,
+            name: String,
+            file: String,
+            size: UInt64,
+            addedBy: String,
+            addedAt: UInt64,
+            canDelete: Bool
+        ) {
+            self.id = id
+            self.name = name
+            self.file = file
+            self.size = size
+            self.addedBy = addedBy
+            self.addedAt = addedAt
+            self.canDelete = canDelete
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("id"))
+            let v1 = try fields.decode(String.self, forKey: Key("name"))
+            let v2 = try fields.decode(String.self, forKey: Key("file"))
+            let v3 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("size")).value
+            let v4 = try fields.decode(String.self, forKey: Key("addedBy"))
+            let v5 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("addedAt")).value
+            let v6 = try fields.decode(Bool.self, forKey: Key("canDelete"))
+            self.id = v0
+            self.name = v1
+            self.file = v2
+            self.size = v3
+            self.addedBy = v4
+            self.addedAt = v5
+            self.canDelete = v6
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.id, forKey: Key("id"))
+            try fields.encode(self.name, forKey: Key("name"))
+            try fields.encode(self.file, forKey: Key("file"))
+            try fields.encode(DecimalString(self.size), forKey: Key("size"))
+            try fields.encode(self.addedBy, forKey: Key("addedBy"))
+            try fields.encode(DecimalString(self.addedAt), forKey: Key("addedAt"))
+            try fields.encode(self.canDelete, forKey: Key("canDelete"))
+        }
+    }
+
     /// The app type `MyFeed`.
     public struct MyFeed: Codable, Sendable, Equatable {
         public var feed: String
@@ -668,6 +726,18 @@ public struct DocsClient: Sendable {
         return result
     }
 
+    /// call `addFolderFile`; the bytes are the request's body.
+    public func addFolderFile(
+        name: String,
+        data: Data,
+        idempotencyKey: String? = nil
+    ) async throws -> String {
+        var args = Args()
+        args.add("name", name)
+        let result = try await invokeCallBody("addFolderFile", args, data: data, idempotencyKey: idempotencyKey, as: String.self)
+        return result
+    }
+
     /// call `addManager`.
     public func addManager(
         member: String,
@@ -834,6 +904,16 @@ public struct DocsClient: Sendable {
         var args = Args()
         args.add("id", id)
         _ = try await invokeCall("deleteDoc", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `deleteFolderFile`.
+    public func deleteFolderFile(
+        id: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("id", id)
+        _ = try await invokeCall("deleteFolderFile", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `deleteTag`.
@@ -1084,6 +1164,16 @@ public struct DocsClient: Sendable {
         return result
     }
 
+    /// view `listFolderFiles`.
+    public func listFolderFiles(
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> [FolderFileView] {
+        let args = Args()
+        let result = try await invokeView("listFolderFiles", args, stale: stale, minIndex: minIndex, as: [FolderFileView].self)
+        return result
+    }
+
     /// view `listManagers`.
     public func listManagers(
         stale: Bool = false,
@@ -1210,6 +1300,18 @@ public struct DocsClient: Sendable {
         args.add("id", id)
         args.add("tag", tag)
         _ = try await invokeCall("removeTag", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `renameFolderFile`.
+    public func renameFolderFile(
+        id: String,
+        name: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("id", id)
+        args.add("name", name)
+        _ = try await invokeCall("renameFolderFile", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// view `resolveIds`.
@@ -1550,6 +1652,8 @@ public struct DocsClient: Sendable {
         case docTagsChanged(id: String)
         /// The event `DocUnarchived`.
         case docUnarchived(id: String)
+        /// The event `FolderFilesChanged`.
+        case folderFilesChanged(id: String)
         /// The event `ManagerAdded`.
         case managerAdded(member: String)
         /// The event `ManagerRemoved`.
@@ -1584,6 +1688,7 @@ public struct DocsClient: Sendable {
             case "DocEdited": self = try .docEdited(id: fields.decode("id", String.self))
             case "DocTagsChanged": self = try .docTagsChanged(id: fields.decode("id", String.self))
             case "DocUnarchived": self = try .docUnarchived(id: fields.decode("id", String.self))
+            case "FolderFilesChanged": self = try .folderFilesChanged(id: fields.decode("id", String.self))
             case "ManagerAdded": self = try .managerAdded(member: fields.decode("member", String.self))
             case "ManagerRemoved": self = try .managerRemoved(member: fields.decode("member", String.self))
             case "MarkApplied": self = try .markApplied(block: fields.decode("block", String.self), doc: fields.decode("doc", String.self), markId: fields.decode("markId", String.self))

@@ -68,6 +68,8 @@ pub const DEFAULT_DOC_SEARCH_LIMIT: u32 = 20;
 pub const MAX_DOC_SEARCH_LIMIT: u32 = 100;
 /// The largest file `addFile` takes, in bytes: the most one call's body carries.
 pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// The longest name a file of a folder may have, in characters.
+pub const MAX_FILE_NAME_LEN: usize = 255;
 /// An image or file block's `url` attribute starts with this, then the file id.
 const FILE_URL_PREFIX: &str = "blob:";
 /// The attribute that names a stored file.
@@ -149,6 +151,17 @@ pub struct ViewRow {
     pub created_by: String,
 }
 
+/// A file kept in the folder itself, beside its documents.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FolderFileRow {
+    pub name: String,
+    /// The stored bytes: an id the `file` view answers.
+    pub file: String,
+    pub size: u64,
+    pub added_by: String,
+    pub added_at: u64,
+}
+
 // ── results ──────────────────────────────────────────────────────────────────
 
 /// A document's header as callers see it. The body is read through
@@ -170,6 +183,25 @@ pub struct DocView {
     pub created_by: String,
     pub updated_by: String,
     /// Whether the caller may delete it: the rule `deleteDoc` enforces.
+    pub can_delete: bool,
+}
+
+/// A file kept in the folder itself, as callers see it.
+#[derive(Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderFileView {
+    pub id: String,
+    pub name: String,
+    /// The stored bytes: the id to read with the `file` view.
+    pub file: String,
+    /// Bytes, a decimal string on the wire.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub size: u64,
+    pub added_by: String,
+    /// Unix milliseconds, a decimal string on the wire.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub added_at: u64,
+    /// Whether the caller may delete it: the rule `deleteFolderFile` enforces.
     pub can_delete: bool,
 }
 
@@ -314,10 +346,12 @@ pub struct MeroDocs {
     /// file id -> the file `addFile` stored, named by image and file blocks'
     /// `url` attribute as `blob:<file id>`. Named for what it first held.
     images: UnorderedMap<String, BlobRef>,
-    /// file id -> when no block last named it; released after `RELEASE_GRACE_MS` if still unused.
+    /// file id -> when nothing last named it; released after `RELEASE_GRACE_MS` if still unused.
     releasing: UnorderedMap<String, u64>,
     /// Where the next sweep of `releasing` resumes; empty = the start.
     release_from: Cell<String>,
+    /// folder file id -> a file kept in the folder itself, beside its documents.
+    folder_files: UnorderedMap<String, FolderFileRow>,
     /// Account → the Hyperfeed feed that comments for them are also sent to.
     feeds: UnorderedMap<String, feed_link::Link>,
     // ---- a workspace's registry
@@ -1102,18 +1136,7 @@ impl MeroDocs {
     #[app::accepts_body]
     pub fn add_file(&mut self) -> app::Result<String> {
         let _me = account()?;
-        let Some(file) = files::body() else {
-            return Err(invalid("send the file as the call's byte body"));
-        };
-        let size = files::info(&file).map_or(0, |i| i.size);
-        if size == 0 || size > MAX_FILE_BYTES {
-            return Err(invalid(format!("a file is 1 to {MAX_FILE_BYTES} bytes")));
-        }
-        let id = file.id();
-        let _ = self.images.insert(&id, &file)?;
-        let _ = self.releasing.remove(&id)?;
-        self.sweep()?;
-        Ok(id)
+        Ok(self.store_body()?.0)
     }
 
     /// Answers with the bytes of the file `addFile` stored as `id`.
@@ -1125,6 +1148,77 @@ impl MeroDocs {
             return Err(not_found("file", &id));
         };
         app::stream(&[files::StreamPart { file, range: None }])
+    }
+
+    /// Adds the call's byte body (1 byte to 16 MiB) to the folder itself, beside
+    /// its documents, as a file called `name` (1 to 255 characters). Two files
+    /// may share a name. Returns its id. Emits `FolderFilesChanged`.
+    #[app::accepts_body]
+    pub fn add_folder_file(&mut self, name: String) -> app::Result<String> {
+        let me = account()?;
+        let name = file_name(&name)?;
+        let (file, size) = self.store_body()?;
+        let id = fresh_id("file");
+        let row = FolderFileRow {
+            name,
+            file,
+            size,
+            added_by: me,
+            added_at: env::time_now(),
+        };
+        let _ = self.folder_files.insert(&id, &row)?;
+        env::emit(Event::FolderFilesChanged { id: id.clone() }, Audience::All)?;
+        Ok(id)
+    }
+
+    /// Lists the files kept in the folder itself, newest first. A file inside a
+    /// document is one of its blocks and is not listed. The view `file` with an
+    /// entry's `file` answers its bytes.
+    #[app::view]
+    pub fn list_folder_files(&self) -> app::Result<Vec<FolderFileView>> {
+        let mut out = Vec::new();
+        for entry in self.folder_files.iter() {
+            let (id, row) = entry?;
+            out.push(FolderFileView {
+                can_delete: may_delete(&row.added_by)?,
+                id,
+                name: row.name,
+                file: row.file,
+                size: row.size,
+                added_by: row.added_by,
+                added_at: row.added_at,
+            });
+        }
+        out.sort_by(|a, b| b.added_at.cmp(&a.added_at).then_with(|| a.id.cmp(&b.id)));
+        Ok(out)
+    }
+
+    /// Renames a file of the folder (1 to 255 characters). `NotFound` for a
+    /// missing file. Emits `FolderFilesChanged`.
+    pub fn rename_folder_file(&mut self, id: String, name: String) -> app::Result<()> {
+        let _me = account()?;
+        let mut row = self.folder_file(&id)?;
+        row.name = file_name(&name)?;
+        let _ = self.folder_files.insert(&id, &row)?;
+        env::emit(Event::FolderFilesChanged { id }, Audience::All)?;
+        Ok(())
+    }
+
+    /// Deletes a file of the folder. Only who added it or the folder's
+    /// moderator (whoever created this instance) may (`Forbidden`). Its bytes
+    /// stay while a document or another file of the folder uses them. Emits
+    /// `FolderFilesChanged`.
+    pub fn delete_folder_file(&mut self, id: String) -> app::Result<()> {
+        let row = self.folder_file(&id)?;
+        if !may_delete(&row.added_by)? {
+            return Err(forbidden(format!(
+                "only who added {id} or a moderator may delete it"
+            )));
+        }
+        let _ = self.folder_files.remove(&id)?;
+        self.release_unused_files(&BTreeSet::from([row.file]))?;
+        env::emit(Event::FolderFilesChanged { id }, Audience::All)?;
+        Ok(())
     }
 
     // ── comments ─────────────────────────────────────────────────────────────
@@ -1549,6 +1643,9 @@ pub enum Event {
         block: String,
         mark_id: String,
     },
+    FolderFilesChanged {
+        id: String,
+    },
     CommentAdded {
         id: String,
     },
@@ -1575,6 +1672,28 @@ pub enum Event {
 // ── private helpers ──────────────────────────────────────────────────────────
 
 impl MeroDocs {
+    /// Stores the call's byte body; answers its file id and size.
+    fn store_body(&mut self) -> app::Result<(String, u64)> {
+        let Some(file) = files::body() else {
+            return Err(invalid("send the file as the call's byte body"));
+        };
+        let size = files::info(&file).map_or(0, |i| i.size);
+        if size == 0 || size > MAX_FILE_BYTES {
+            return Err(invalid(format!("a file is 1 to {MAX_FILE_BYTES} bytes")));
+        }
+        let id = file.id();
+        let _ = self.images.insert(&id, &file)?;
+        let _ = self.releasing.remove(&id)?;
+        self.sweep()?;
+        Ok((id, size))
+    }
+
+    fn folder_file(&self, id: &str) -> app::Result<FolderFileRow> {
+        self.folder_files
+            .get(&id.to_owned())?
+            .ok_or_else(|| not_found("file", id))
+    }
+
     fn meta(&self, id: &str) -> app::Result<DocMeta> {
         self.docs
             .get(&id.to_owned())?
@@ -1640,7 +1759,8 @@ impl MeroDocs {
     }
 
     /// Marks each of `ids` as a release candidate, then sweeps. A scan in
-    /// `sweep` keeps any a block (deleted ones included, they can come back) still names.
+    /// `sweep` keeps any a block (deleted ones included, they can come back) or a
+    /// file of the folder still names.
     fn release_unused_files(&mut self, ids: &BTreeSet<String>) -> app::Result<()> {
         let now = env::time_now();
         for id in ids {
@@ -1674,6 +1794,12 @@ impl MeroDocs {
                 if pending.remove(id).is_some() {
                     let _ = self.releasing.remove(&id.to_owned())?;
                 }
+            }
+        }
+        for entry in self.folder_files.iter() {
+            let (_, row) = entry?;
+            if pending.remove(&row.file).is_some() {
+                let _ = self.releasing.remove(&row.file)?;
             }
         }
         for (id, aged) in pending {
@@ -1923,6 +2049,16 @@ fn person() -> app::Result<String> {
 fn may_delete(creator: &str) -> app::Result<bool> {
     let me = account()?;
     Ok(me == creator || me == env::app_owner())
+}
+
+/// A folder file's name without the spaces around it, or `Invalid`.
+fn file_name(name: &str) -> app::Result<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(invalid("a file needs a name"));
+    }
+    check_chars("name", name, MAX_FILE_NAME_LEN)?;
+    Ok(name.to_owned())
 }
 
 /// `<kind>-<16 hex>`: 8 random bytes of the run.

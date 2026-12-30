@@ -777,6 +777,11 @@ export class OrgAdmin {
     return { blobId: result };
   }
 
+  /** Adds `data` to the folder itself as a file called `name` (`addFolderFile`). */
+  async uploadFolderFile(input: { data: Blob | Uint8Array; name: string; contextId: string }): Promise<void> {
+    await this.client.callWithBody(input.contextId, 'addFolderFile', { name: input.name }, input.data);
+  }
+
   /** The bytes of file `blobId` of the folder's docs instance, read through its `file` view. */
   async getBlob(blobId: string, input: { contextId: string }): Promise<ArrayBuffer> {
     const parts: Uint8Array[] = [];

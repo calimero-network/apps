@@ -68,6 +68,17 @@ export interface DocView {
   canDelete: boolean;
 }
 
+/** The app type `FolderFileView`. */
+export interface FolderFileView {
+  id: string;
+  name: string;
+  file: string;
+  size: string;
+  addedBy: string;
+  addedAt: string;
+  canDelete: boolean;
+}
+
 /** The app type `MyFeed`. */
 export interface MyFeed {
   feed: string;
@@ -124,6 +135,11 @@ export interface ViewView {
 export interface AddCommentArgs {
   docId: string;
   body: string;
+}
+
+/** The arguments of `addFolderFile`. */
+export interface AddFolderFileArgs {
+  name: string;
 }
 
 /** The arguments of `addManager`. */
@@ -197,6 +213,11 @@ export interface DeleteCommentArgs {
 
 /** The arguments of `deleteDoc`. */
 export interface DeleteDocArgs {
+  id: string;
+}
+
+/** The arguments of `deleteFolderFile`. */
+export interface DeleteFolderFileArgs {
   id: string;
 }
 
@@ -338,6 +359,12 @@ export interface RemoveManagerArgs {
 export interface RemoveTagArgs {
   id: string;
   tag: string;
+}
+
+/** The arguments of `renameFolderFile`. */
+export interface RenameFolderFileArgs {
+  id: string;
+  name: string;
 }
 
 /** The arguments of `resolveIds`. */
@@ -530,6 +557,11 @@ export interface DocUnarchivedEvent {
   id: string;
 }
 
+/** The fields of the event `FolderFilesChanged`. */
+export interface FolderFilesChangedEvent {
+  id: string;
+}
+
 /** The fields of the event `ManagerAdded`. */
 export interface ManagerAddedEvent {
   member: string;
@@ -583,6 +615,7 @@ export type AppEvent =
   | { kind: 'DocEdited'; data: DocEditedEvent }
   | { kind: 'DocTagsChanged'; data: DocTagsChangedEvent }
   | { kind: 'DocUnarchived'; data: DocUnarchivedEvent }
+  | { kind: 'FolderFilesChanged'; data: FolderFilesChangedEvent }
   | { kind: 'ManagerAdded'; data: ManagerAddedEvent }
   | { kind: 'ManagerRemoved'; data: ManagerRemovedEvent }
   | { kind: 'MarkApplied'; data: MarkAppliedEvent }
@@ -705,6 +738,8 @@ export interface MeroDocsApi {
   addComment(args: AddCommentArgs, options?: CallOptions): Promise<string>;
   /** call `addFile`; the bytes are the request's body. */
   addFile(data: Uint8Array | Blob, options?: BodyCallOptions): Promise<string>;
+  /** call `addFolderFile`; the bytes are the request's body. */
+  addFolderFile(args: AddFolderFileArgs, data: Uint8Array | Blob, options?: BodyCallOptions): Promise<string>;
   /** call `addManager`. */
   addManager(args: AddManagerArgs, options?: CallOptions): Promise<null>;
   /** call `addTag`. */
@@ -731,6 +766,8 @@ export interface MeroDocsApi {
   deleteComment(args: DeleteCommentArgs, options?: CallOptions): Promise<null>;
   /** call `deleteDoc`. */
   deleteDoc(args: DeleteDocArgs, options?: CallOptions): Promise<null>;
+  /** call `deleteFolderFile`. */
+  deleteFolderFile(args: DeleteFolderFileArgs, options?: CallOptions): Promise<null>;
   /** call `deleteTag`. */
   deleteTag(args: DeleteTagArgs, options?: CallOptions): Promise<null>;
   /** call `deleteView`. */
@@ -773,6 +810,8 @@ export interface MeroDocsApi {
   listComments(args: ListCommentsArgs, options?: ViewOptions): Promise<CommentView[]>;
   /** view `listDocs`. */
   listDocs(args: ListDocsArgs, options?: ViewOptions): Promise<DocView[]>;
+  /** view `listFolderFiles`. */
+  listFolderFiles(options?: ViewOptions): Promise<FolderFileView[]>;
   /** view `listManagers`. */
   listManagers(options?: ViewOptions): Promise<string[]>;
   /** view `listTags`. */
@@ -793,6 +832,8 @@ export interface MeroDocsApi {
   removeManager(args: RemoveManagerArgs, options?: CallOptions): Promise<null>;
   /** call `removeTag`. */
   removeTag(args: RemoveTagArgs, options?: CallOptions): Promise<null>;
+  /** call `renameFolderFile`. */
+  renameFolderFile(args: RenameFolderFileArgs, options?: CallOptions): Promise<null>;
   /** view `resolveIds`. */
   resolveIds(args: ResolveIdsArgs, options?: ViewOptions): Promise<Array<number | null>>;
   /** call `saveView`. */
@@ -860,6 +901,8 @@ export interface MeroDocsRawApi {
   deleteComment(args: DeleteCommentArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteDoc`. */
   deleteDoc(args: DeleteDocArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `deleteFolderFile`. */
+  deleteFolderFile(args: DeleteFolderFileArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteTag`. */
   deleteTag(args: DeleteTagArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `deleteView`. */
@@ -900,6 +943,8 @@ export interface MeroDocsRawApi {
   listComments(args: ListCommentsArgs, options?: ViewOptions): Promise<ViewAnswer<CommentView[]>>;
   /** view `listDocs`. */
   listDocs(args: ListDocsArgs, options?: ViewOptions): Promise<ViewAnswer<DocView[]>>;
+  /** view `listFolderFiles`. */
+  listFolderFiles(options?: ViewOptions): Promise<ViewAnswer<FolderFileView[]>>;
   /** view `listManagers`. */
   listManagers(options?: ViewOptions): Promise<ViewAnswer<string[]>>;
   /** view `listTags`. */
@@ -920,6 +965,8 @@ export interface MeroDocsRawApi {
   removeManager(args: RemoveManagerArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `removeTag`. */
   removeTag(args: RemoveTagArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `renameFolderFile`. */
+  renameFolderFile(args: RenameFolderFileArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `resolveIds`. */
   resolveIds(args: ResolveIdsArgs, options?: ViewOptions): Promise<ViewAnswer<Array<number | null>>>;
   /** call `saveView`. */
@@ -985,6 +1032,7 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
       deleteBlock: (args, options = {}) => this.#call<null>('deleteBlock', args, options),
       deleteComment: (args, options = {}) => this.#call<null>('deleteComment', args, options),
       deleteDoc: (args, options = {}) => this.#call<null>('deleteDoc', args, options),
+      deleteFolderFile: (args, options = {}) => this.#call<null>('deleteFolderFile', args, options),
       deleteTag: (args, options = {}) => this.#call<null>('deleteTag', args, options),
       deleteView: (args, options = {}) => this.#call<null>('deleteView', args, options),
       disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
@@ -1005,6 +1053,7 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
       listBlocks: (args, options = {}) => this.#view<string[]>('listBlocks', args, options),
       listComments: (args, options = {}) => this.#view<CommentView[]>('listComments', args, options),
       listDocs: (args, options = {}) => this.#view<DocView[]>('listDocs', args, options),
+      listFolderFiles: (options = {}) => this.#view<FolderFileView[]>('listFolderFiles', {}, options),
       listManagers: (options = {}) => this.#view<string[]>('listManagers', {}, options),
       listTags: (options = {}) => this.#view<TagView[]>('listTags', {}, options),
       listViews: (options = {}) => this.#view<ViewView[]>('listViews', {}, options),
@@ -1015,6 +1064,7 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
       passageCount: (args, options = {}) => this.#view<number>('passageCount', args, options),
       removeManager: (args, options = {}) => this.#call<null>('removeManager', args, options),
       removeTag: (args, options = {}) => this.#call<null>('removeTag', args, options),
+      renameFolderFile: (args, options = {}) => this.#call<null>('renameFolderFile', args, options),
       resolveIds: (args, options = {}) => this.#view<Array<number | null>>('resolveIds', args, options),
       saveView: (args, options = {}) => this.#call<null>('saveView', args, options),
       searchDocs: (args, options = {}) => this.#view<DocSearchPage>('searchDocs', args, options),
@@ -1097,6 +1147,10 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
   async addFile(this: MeroDocsClient<AppBytesTransport>, data: Uint8Array | Blob, options: BodyCallOptions = {}): Promise<string> {
     return (await this.#callBody<string>('addFile', {}, data, options)).result;
   }
+  /** call `addFolderFile`; the bytes are the request's body. */
+  async addFolderFile(this: MeroDocsClient<AppBytesTransport>, args: AddFolderFileArgs, data: Uint8Array | Blob, options: BodyCallOptions = {}): Promise<string> {
+    return (await this.#callBody<string>('addFolderFile', args, data, options)).result;
+  }
   /** call `addManager`. */
   async addManager(args: AddManagerArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('addManager', args, options)).result;
@@ -1160,6 +1214,11 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
   /** call `deleteDoc`. */
   async deleteDoc(args: DeleteDocArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('deleteDoc', args, options)).result;
+  }
+
+  /** call `deleteFolderFile`. */
+  async deleteFolderFile(args: DeleteFolderFileArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('deleteFolderFile', args, options)).result;
   }
 
   /** call `deleteTag`. */
@@ -1266,6 +1325,11 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#view<DocView[]>('listDocs', args, options)).result;
   }
 
+  /** view `listFolderFiles`. */
+  async listFolderFiles(options: ViewOptions = {}): Promise<FolderFileView[]> {
+    return (await this.#view<FolderFileView[]>('listFolderFiles', {}, options)).result;
+  }
+
   /** view `listManagers`. */
   async listManagers(options: ViewOptions = {}): Promise<string[]> {
     return (await this.#view<string[]>('listManagers', {}, options)).result;
@@ -1314,6 +1378,11 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
   /** call `removeTag`. */
   async removeTag(args: RemoveTagArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('removeTag', args, options)).result;
+  }
+
+  /** call `renameFolderFile`. */
+  async renameFolderFile(args: RenameFolderFileArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('renameFolderFile', args, options)).result;
   }
 
   /** view `resolveIds`. */

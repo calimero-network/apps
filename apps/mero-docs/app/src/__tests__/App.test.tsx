@@ -125,6 +125,7 @@ function fakeClient() {
     listTags: [],
     listViews: [],
     listDocs: [DOC],
+    listFolderFiles: [],
     getDoc: DOC,
     searchDocs: { hits: [], total: '0', nextCursor: null },
   };

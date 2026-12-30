@@ -1,5 +1,5 @@
-// Hyperfeed Docs: a file of any type is added to a document, a PDF is read in the
-// page, and what comes back out is what went in.
+// Hyperfeed Docs: a file of any type is added to a document or to its folder, a
+// PDF is read in the page, and what comes back out is what went in.
 import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
@@ -11,7 +11,7 @@ import { call, passkeyOf, signInThroughHyperfeed } from "./connect.ts";
 import { SEED, type Seed } from "./global-setup.ts";
 import { ORIGINS } from "./origins.ts";
 
-test("a PDF and a file of another type are added from the / menu, read and downloaded", async ({ browser }) => {
+test("a PDF and a file of another type are added from the / menu, read and downloaded, and a folder keeps files of its own", async ({ browser }) => {
   const kim = await signUp("Kim", LOCAL_NODES[0]!);
   const { docsMpk } = JSON.parse(readFileSync(SEED, "utf8")) as Seed;
   await kim.client.packages.upload({ body: new Uint8Array(readFileSync(docsMpk)), contentType: "application/octet-stream" });
@@ -73,4 +73,27 @@ test("a PDF and a file of another type are added from the / menu, read and downl
   const saved = await saving;
   expect(saved.suggestedFilename()).toBe("assets.zip");
   expect(readFileSync(await saved.path())).toEqual(zip);
+
+  // The folder keeps files of its own, beside its documents.
+  await page.goto(`${ORIGINS.docs}/app/${org}/f/${folder}`);
+  const adding = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Add files" }).click();
+  await (await adding).setFiles([
+    { name: "terms.pdf", mimeType: "application/pdf", buffer: pdf },
+    { name: "logos.zip", mimeType: "application/zip", buffer: zip },
+  ]);
+  await expect(page.getByTestId("folder-file")).toHaveCount(2);
+  await page.reload();
+  await page.getByRole("button", { name: "Open terms.pdf" }).click();
+  await expect(page.getByRole("dialog", { name: "terms.pdf" }).getByText("3 pages")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "More for logos.zip" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete file" }).click();
+  await expect(page.getByTestId("folder-file")).toHaveCount(1);
+  // The document still has the same bytes, which it shares with the file that went.
+  await page.goto(address);
+  const again = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download assets.zip" }).click();
+  expect(readFileSync(await (await again).path())).toEqual(zip);
 });

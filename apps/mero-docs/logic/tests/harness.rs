@@ -1764,6 +1764,104 @@ fn a_sweep_examines_a_bounded_batch_per_call() {
     assert_eq!(held(&t), 0);
 }
 
+// ── files of the folder itself ───────────────────────────────────────────────
+
+fn add_folder_file(t: &mut TestApp, who: &str, name: &str, bytes: &[u8]) -> String {
+    s(&t.as_(who)
+        .call_with_body("addFolderFile", json!({ "name": name }), bytes)
+        .expect("added"))
+}
+
+fn folder_files(t: &mut TestApp, who: &str) -> Vec<Value> {
+    view(t, who, "listFolderFiles", json!({}))
+        .as_array()
+        .expect("a list")
+        .clone()
+}
+
+#[test]
+fn a_folder_lists_its_own_files_newest_first_and_anyone_reads_them() {
+    let mut t = app();
+    let _older = add_folder_file(&mut t, "bob", " plan.pdf ", b"%PDF-1.7 plan");
+    t.advance(1000);
+    let newer = add_folder_file(&mut t, "cy", "budget.xlsx", b"PK budget");
+    let listed = folder_files(&mut t, "bob");
+    let names: Vec<_> = listed.iter().map(|f| s(&f["name"])).collect();
+    assert_eq!(names, ["budget.xlsx", "plan.pdf"]);
+    assert_eq!(listed[1]["size"], "13");
+    assert_eq!(listed[1]["addedBy"], "bob");
+    let can: Vec<_> = listed.iter().map(|f| f["canDelete"].clone()).collect();
+    assert_eq!(can, [json!(false), json!(true)]);
+    view(&mut t, "cy", "file", json!({ "id": listed[1]["file"] }));
+    assert_eq!(
+        t.last_stream_bytes().as_deref(),
+        Some(&b"%PDF-1.7 plan"[..])
+    );
+
+    call(
+        &mut t,
+        "bob",
+        "renameFolderFile",
+        json!({ "id": newer, "name": "Budget 2027.xlsx" }),
+    );
+    assert_eq!(folder_files(&mut t, "bob")[0]["name"], "Budget 2027.xlsx");
+}
+
+#[test]
+fn a_folder_file_needs_a_name_and_bytes() {
+    let mut t = app();
+    for (name, bytes) in [
+        ("  ", &b"x"[..]),
+        (&"n".repeat(256), b"x"),
+        ("empty.txt", b""),
+    ] {
+        let refused = t
+            .as_("bob")
+            .call_with_body("addFolderFile", json!({ "name": name }), bytes);
+        assert_eq!(code(refused), "Invalid", "{name:?}");
+    }
+    assert!(folder_files(&mut t, "bob").is_empty());
+}
+
+#[test]
+fn only_who_added_a_folder_file_or_the_moderator_deletes_it() {
+    let mut t = app();
+    let bobs = add_folder_file(&mut t, "bob", "a.txt", b"a");
+    let bobs_other = add_folder_file(&mut t, "bob", "b.txt", b"b");
+    let refused = t.as_("cy").call("deleteFolderFile", json!({ "id": bobs }));
+    assert_eq!(code(refused), "Forbidden");
+    call(&mut t, "bob", "deleteFolderFile", json!({ "id": bobs }));
+    call(
+        &mut t,
+        "owner",
+        "deleteFolderFile",
+        json!({ "id": bobs_other }),
+    );
+    assert!(folder_files(&mut t, "bob").is_empty());
+    let gone = t.as_("bob").call("deleteFolderFile", json!({ "id": bobs }));
+    assert_eq!(code(gone), "NotFound");
+}
+
+/// The folder and a document hold the same bytes: whichever goes first, the other keeps them.
+#[test]
+fn bytes_a_folder_file_shares_with_a_document_stay_until_both_are_gone() {
+    let mut t = app();
+    let png = [b"\x89PNG\r\n\x1a\n".as_slice(), &[6; 50]].concat();
+    let kept = add_folder_file(&mut t, "bob", "logo.png", &png);
+    let d = doc(&mut t, "owner", "a");
+    let img = add_image(&mut t, &[6; 50]);
+    image_block(&mut t, &d, &img);
+    assert_eq!(folder_files(&mut t, "bob")[0]["file"], json!(img));
+
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
+    age_and_sweep(&mut t);
+    view(&mut t, "cy", "file", json!({ "id": img }));
+
+    call(&mut t, "bob", "deleteFolderFile", json!({ "id": kept }));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 0);
+}
+
 // ── the person's Hyperfeed feed ──────────────────────────────────────────────
 
 /// What was sent since the last look, as `(feed, method, input or args)`.

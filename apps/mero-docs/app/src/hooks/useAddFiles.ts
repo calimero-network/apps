@@ -15,8 +15,8 @@ import { blobRef, checkImageFile, parseBlobRef } from '@/lib/images';
 export const FILE_SIZE_REFUSED = `Files can be up to ${MAX_FILE_BYTES / (1024 * 1024)} MB.`;
 export const FILE_EMPTY = 'It has nothing in it.';
 export const FILE_UNREADABLE = "It can't be read. A folder can't be added, only the files in it.";
-const UPLOAD_DENIED = "This session can't upload files.";
-const UPLOAD_FAILED = 'Check your connection and try again.';
+export const UPLOAD_DENIED = "This session can't upload files.";
+export const UPLOAD_FAILED = 'Check your connection and try again.';
 
 type Block = DriveEditor['document'][number];
 type NewBlock = Parameters<DriveEditor['insertBlocks']>[0][number];

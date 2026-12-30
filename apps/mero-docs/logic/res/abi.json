@@ -55,6 +55,9 @@
     "DocUnarchived": {
       "id": "string"
     },
+    "FolderFilesChanged": {
+      "id": "string"
+    },
     "ManagerAdded": {
       "member": "string"
     },
@@ -106,6 +109,21 @@
       "doc": "Stores the call's byte body (1 byte to 16 MiB) as a file of this folder,\nwhatever its type, and returns its file id. An `image` or `file` block\nnames it with the `url` attribute `blob:<file id>`. The same bytes give\nthe same id.",
       "kind": "call",
       "params": [],
+      "public": false,
+      "returns": "string"
+    },
+    "addFolderFile": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Adds the call's byte body (1 byte to 16 MiB) to the folder itself, beside\nits documents, as a file called `name` (1 to 255 characters). Two files\nmay share a name. Returns its id. Emits `FolderFilesChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
       "public": false,
       "returns": "string"
     },
@@ -332,6 +350,20 @@
       "allowSystem": false,
       "confirm": false,
       "doc": "Deletes a document together with its title, body, tags and comments.\nOnly its creator or the folder's moderator (whoever created this\ninstance) may (`Forbidden`). Emits `DocDeleted`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "deleteFolderFile": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Deletes a file of the folder. Only who added it or the folder's\nmoderator (whoever created this instance) may (`Forbidden`). Its bytes\nstay while a document or another file of the folder uses them. Emits\n`FolderFilesChanged`.",
       "kind": "call",
       "params": [
         [
@@ -666,6 +698,15 @@
       "public": false,
       "returns": "list<DocView>"
     },
+    "listFolderFiles": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Lists the files kept in the folder itself, newest first. A file inside a\ndocument is one of its blocks and is not listed. The view `file` with an\nentry's `file` answers its bytes.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<FolderFileView>"
+    },
     "listManagers": {
       "allowSystem": false,
       "confirm": false,
@@ -828,6 +869,24 @@
         ],
         [
           "tag",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "renameFolderFile": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Renames a file of the folder (1 to 255 characters). `NotFound` for a\nmissing file. Emits `FolderFilesChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "name",
           "string"
         ]
       ],
@@ -1166,6 +1225,7 @@
       "docTags": "set",
       "docs": "unorderedMap",
       "feeds": "unorderedMap",
+      "folderFiles": "unorderedMap",
       "images": "unorderedMap",
       "managers": "set",
       "order": "unorderedMap",
@@ -1382,6 +1442,39 @@
         [
           "updatedBy",
           "string"
+        ],
+        [
+          "canDelete",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "FolderFileView": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "file",
+          "string"
+        ],
+        [
+          "size",
+          "u64"
+        ],
+        [
+          "addedBy",
+          "string"
+        ],
+        [
+          "addedAt",
+          "u64"
         ],
         [
           "canDelete",

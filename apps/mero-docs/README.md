@@ -32,6 +32,7 @@ and to Calimero Cloud in production through mero-js's `CalimeroClient`
 | who you are | an account, signed in with a passkey | a node identity, signed in through the node |
 | presence and cursors | the node's presence API (`publishPresence`, `presenceStream`) | ephemeral context messages |
 | images and files | files of the folder's documents instance, up to 16 MB each: `addFile` (byte body) and the `file` stream view | context blobs |
+| files of the folder itself | rows of the same instance naming a stored file: `addFolderFile` (byte body), `listFolderFiles`, `renameFolderFile`, `deleteFolderFile`; the web app lists them under the folder's documents | none |
 
 The node decides who reaches an instance at all: the org's members reach the
 registry; a folder's instance is reached by its team (an open team by everyone

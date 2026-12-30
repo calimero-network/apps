@@ -108,6 +108,16 @@ const confirm = vi.fn();
 vi.mock('@/components/ui/confirm-dialog', () => ({
   useConfirm: () => confirm,
 }));
+const addFiles = vi.fn();
+let folderFiles: { id: string; name: string }[] = [];
+vi.mock('@/hooks/useFolderFiles', () => ({
+  useFolderFiles: (contextId: string | null) => ({ files: contextId ? folderFiles : [], failed: false, add: addFiles }),
+}));
+vi.mock('@/components/files/FolderFiles', () => ({
+  FolderFiles: ({ folder }: { folder: { files: { name: string }[] } }) => (
+    <ul aria-label="Files">{folder.files.map((f) => <li key={f.name}>{f.name}</li>)}</ul>
+  ),
+}));
 vi.mock('@/hooks/usePresenceByDoc', () => ({
   usePresenceByDoc: () => presence,
 }));
@@ -219,6 +229,8 @@ beforeEach(() => {
   create.mockClear();
   presence = new Map();
   canEdit = {};
+  folderFiles = [];
+  addFiles.mockClear();
   saveView.mockReset();
   renameTag.mockReset().mockResolvedValue(undefined);
   recolorTag.mockReset().mockResolvedValue(undefined);
@@ -281,6 +293,53 @@ describe('HomePage', () => {
     expect(screen.getByRole('heading', { name: 'Engineering' })).toBeTruthy();
     expect(titles()).toEqual(['API spec', 'Untitled']);
     expect(screen.queryByRole('button', { name: /^Folder/ })).toBeNull();
+  });
+
+  describe('files', () => {
+    const drop = (types: string[]) => {
+      const file = new File(['x'], 'plan.pdf');
+      const page = screen.getByRole('heading', { level: 1 });
+      const over = fireEvent.dragOver(page, { dataTransfer: { types } });
+      fireEvent.drop(page, { dataTransfer: { types, files: [file] } });
+      return { file, taken: !over };
+    };
+
+    it('are added to the open folder, picked or dropped on it', () => {
+      canEdit = { eng: true };
+      mount('/app/ws1/f/eng');
+      expect(chip(/^Add files$/)).toBeTruthy();
+      const { file, taken } = drop(['Files']);
+      expect(taken).toBe(true);
+      expect(addFiles).toHaveBeenCalledWith([file]);
+      const picked = new File(['y'], 'b.zip');
+      fireEvent.change(screen.getByLabelText('Add files', { selector: 'input' }), { target: { files: [picked] } });
+      expect(addFiles).toHaveBeenLastCalledWith([picked]);
+    });
+
+    it('are not taken where the person can only read, on Home, or from dragged text', () => {
+      mount('/app/ws1/f/eng');
+      expect(screen.queryByRole('button', { name: 'Add files' })).toBeNull();
+      expect(drop(['Files']).taken).toBe(false);
+      cleanup();
+      canEdit = { eng: true, specs: true, design: true };
+      mount();
+      expect(screen.queryByRole('button', { name: 'Add files' })).toBeNull();
+      expect(drop(['Files']).taken).toBe(false);
+      cleanup();
+      mount('/app/ws1/f/eng');
+      expect(drop(['text/plain']).taken).toBe(false);
+      expect(addFiles).not.toHaveBeenCalled();
+    });
+
+    it('stand in for the empty screen of a folder with no documents', () => {
+      canEdit = { design: true };
+      settle([]);
+      folderFiles = [{ id: 'f1', name: 'logo.png' }];
+      mount('/app/ws1/f/design');
+      expect(screen.getByText('logo.png')).toBeTruthy();
+      expect(screen.queryByText('No documents yet')).toBeNull();
+      expect(chip(/^New document$/)).toBeTruthy();
+    });
   });
 
   describe('filters in the URL', () => {
