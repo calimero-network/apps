@@ -48,9 +48,12 @@ test("a PDF and a file of another type are added from the / menu, read and downl
   ]);
   await expect(page.getByText(/^PDF · /)).toBeVisible();
   await expect(page.getByText(/^ZIP archive · /)).toBeVisible();
-  const kinds = async () =>
-    (await call<{ kind: string }[]>(kim, appId, "getDocument", { doc })).map((b) => b.kind).filter((k) => k === "file");
-  await expect.poll(kinds).toHaveLength(2);
+  // Each block has its own file on the node once the page has saved both.
+  const stored = async () => {
+    const blocks = await call<{ kind: string; attrs: Record<string, string> }[]>(kim, appId, "getDocument", { doc });
+    return new Set(blocks.filter((b) => b.kind === "file").map((b) => b.attrs.url).filter(Boolean)).size;
+  };
+  await expect.poll(stored).toBe(2);
 
   // Read back from the node, not from what this page still held.
   await page.reload();
