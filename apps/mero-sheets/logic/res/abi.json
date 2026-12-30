@@ -514,6 +514,31 @@
       "public": false,
       "returns": null
     },
+    "embedFromLink": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "A Docs instance asks for a range with the ticket of a copied link, to\nshow it as `embed`; `document` is its title. It is answered with a\nmessage: the values, or that the link does not work, when the ticket is\nunknown or revoked, whoever copied it may no longer edit, the range is\ngone, or the workbook is shown in too many documents.",
+      "kind": "call",
+      "params": [
+        [
+          "ticket",
+          "string"
+        ],
+        [
+          "embed",
+          "string"
+        ],
+        [
+          "document",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "embedGone": {
       "allowApps": [
         "*"
@@ -619,6 +644,15 @@
       "params": [],
       "public": false,
       "returns": "list<Comment>"
+    },
+    "getEmbedLinks": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The copied links that show ranges in documents, without their secret.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<EmbedLink>"
     },
     "getFunctions": {
       "allowSystem": false,
@@ -813,6 +847,40 @@
       "params": [],
       "public": false,
       "returns": "list<Sheet>"
+    },
+    "makeEmbedLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Make a link that shows a range as `name` in documents, and answer its\nticket: the secret `embedFromLink` takes. Anyone in the organization who\nhas it can put the range in a document, and whoever can open that\ndocument sees it, with or without access to this workbook. Asked again\nfor the same range, a caller gets their ticket back. Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "topRowId",
+          "string"
+        ],
+        [
+          "leftColId",
+          "string"
+        ],
+        [
+          "bottomRowId",
+          "string"
+        ],
+        [
+          "rightColId",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
     },
     "myFeed": {
       "allowSystem": false,
@@ -1079,6 +1147,20 @@
         ],
         [
           "newName",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "revokeEmbedLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Withdraw a copied link by its `getEmbedLinks` id: it shows the range\nnowhere new, and every document it was used in stops showing it. Whoever\ncopied it, or an owner, may.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
           "string"
         ]
       ],
@@ -1370,6 +1452,7 @@
       "cells": "unorderedMap",
       "charts": "unorderedMap",
       "comments": "unorderedMap",
+      "embedLinks": "unorderedMap",
       "feeds": "unorderedMap",
       "formats": "unorderedMap",
       "founding": "cell",
@@ -1827,6 +1910,43 @@
       ],
       "kind": "record"
     },
+    "EmbedLink": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "sheet_id",
+          "string"
+        ],
+        [
+          "top_row_id",
+          "string"
+        ],
+        [
+          "left_col_id",
+          "string"
+        ],
+        [
+          "bottom_row_id",
+          "string"
+        ],
+        [
+          "right_col_id",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "created_by",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
     "FunctionDef": {
       "fields": [
         [
@@ -2147,6 +2267,14 @@
         ],
         [
           "embed",
+          "option<string>"
+        ],
+        [
+          "link",
+          "option<string>"
+        ],
+        [
+          "document",
           "option<string>"
         ]
       ],

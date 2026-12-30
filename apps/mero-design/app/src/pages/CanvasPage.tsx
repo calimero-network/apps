@@ -16,6 +16,7 @@ import { useCanvasStore } from "../store/canvasStore";
 import type { CanvasComment, Element, Member } from "../types";
 import { useOptionalShell } from "../components/shell/shellContext";
 import Toolbar from "../components/Toolbar";
+import ShownInDocuments from "../components/ShownInDocuments";
 import FabricCanvas, { type FabricCanvasHandle } from "../components/FabricCanvas";
 import PropertiesPanel from "../components/PropertiesPanel";
 import CommentsOverlay from "../components/CommentsOverlay";
@@ -401,10 +402,12 @@ export default function CanvasPage() {
     if (!canvas) throw new Error("The canvas is not ready yet.");
     return embedPicture((side) => canvas.boardPng(side));
   }, []);
-  const { embeds, reload: reloadEmbeds, add: addEmbed, stop: stopEmbed } = useBoardEmbeds(projectId ?? "", canEdit, boardPicture);
+  const boardEmbeds = useBoardEmbeds(projectId ?? "", canEdit, boardPicture);
+  const { reload: reloadEmbeds, add: addEmbed } = boardEmbeds;
 
   // What the shell's bar gives a document that asked for a board.
-  const shownName = useOptionalShell()?.boards.boards.find((b) => b.contextId === projectId)?.name || "This board";
+  const listed = useOptionalShell()?.boards.boards.find((b) => b.contextId === projectId);
+  const shownName = listed?.name || "This board";
   const empty = elements.length === 0;
   useEffect(() => {
     if (syncStatus !== "ready") return;
@@ -663,8 +666,16 @@ export default function CanvasPage() {
           if (!canvasRef.current) throw new Error("The canvas is not ready yet.");
           return canvasRef.current.snapshotPng();
         }}
-        embeds={embeds}
-        onStopEmbed={stopEmbed}
+        shownInDocuments={
+          <ShownInDocuments
+            {...boardEmbeds}
+            board={projectId ?? ""}
+            me={myAccount}
+            owned={!!myAccount && listed?.owner === myAccount}
+            nothing={empty}
+            nameOf={(id) => members.find((m) => m.id === id)?.username || teamNames.nameOf(id) || "someone else"}
+          />
+        }
         onPreview={() => setPreviewMode(true)}
         onPresent={handlePresent}
         onImageUpload={handleImageUpload}

@@ -23,10 +23,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styled, { keyframes } from 'styled-components';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { appInviteTeams, appOnlyInviteNote, embedPending, openAtPending, takeOpenAt, targetKey, type OtherOrg } from '@calimero-apps/connect';
+import { SHEETS_PACKAGE, appInviteTeams, appOnlyInviteNote, embedPending, openAtPending, shownLink, takeOpenAt, targetKey, type OtherOrg } from '@calimero-apps/connect';
 import { CreateWorkspaceDialog, InviteDialog } from '@calimero-network/mero-react';
 import { lastUsedName } from '@calimero-apps/names';
 import { ConnectExistingOrg, DocsPicker, FeedSetting, ManageInHomeLink, NodeShield, reviewRelease, type DocsPick, useFeedSync, useResolvedSource } from '@calimero-apps/passkey';
+import { nodeBasename } from '@calimero-apps/node-served';
 import { InstallAppIconButton } from '@calimero-apps/install';
 import { useFeedApp } from '../../feed';
 import { useSessionApi, useSignedIn } from '../../sessionContext';
@@ -63,7 +64,7 @@ import FormatBar from '../../components/FormatBar';
 import RulesModal, { conditionLabel } from '../../components/RulesModal';
 import ChartsPanel from '../../components/ChartsPanel';
 import AttachmentsPanel from '../../components/AttachmentsPanel';
-import LinksPanel from '../../components/LinksPanel';
+import LinksPanel, { COPY_LINK_NOTE } from '../../components/LinksPanel';
 import { readXlsx, writeXlsx, type BookSheet } from '../../spreadsheet/xlsx';
 import { parseCsv } from '../../spreadsheet/csv';
 import FilterModal from '../../components/FilterModal';
@@ -1006,6 +1007,20 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
   const rows = (r: Rect) => r.bottom - r.top + 1;
   const cols = (r: Rect) => r.right - r.left + 1;
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  // What a link or the bar would show in a document: the selected cells, else everything on the sheet.
+  const shownRect = selectionRange ?? filledRect(ss.cells.filter((c) => c.sheet_id === activeSheetId));
+  const activeSheetName = activeSheetId ? idToName(activeSheetId) : null;
+  const shownRange = shownRect && rangeRef({ row: shownRect.top, col: shownRect.left }, { row: shownRect.bottom, col: shownRect.right });
+  const mayShow = (myRole === 'owner' || myRole === 'editor') && !isPrivateActive;
+  const spreadsheetName = ws.activeName;
+  const shownName = ss.sheets.length > 1 && activeSheetName ? `${spreadsheetName}: ${activeSheetName}` : spreadsheetName;
+  const copyShownLink = async () => {
+    const book = ws.contextId;
+    if (!book || !activeSheetId || !shownRect) throw new Error('Nothing is selected.');
+    const place = await ss.makeEmbedLink(activeSheetId, shownRect, shownName);
+    const page = window.location.origin + nodeBasename(new URL(window.location.href), '/');
+    await navigator.clipboard.writeText(shownLink(page, SHEETS_PACKAGE, { app: book, ...place }));
+  };
   const menuSections = (() => {
     const r = menuRect();
     // A private sheet has fixed rows and columns, and nothing to share.
@@ -1069,6 +1084,13 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
               if (activeSheetId && rect) saveFilters({ ...filters, [activeSheetId]: { rect, columns: {} } });
             } },
           { label: 'Chart this range…', testId: 'open-charts', onClick: () => { setCtxMenu(null); setShowCharts(true); } },
+          ...(mayShow && shownRange ? [{ label: 'Copy link for a document', testId: 'copy-link', onClick: () => {
+            setCtxMenu(null);
+            copyShownLink().then(
+              () => setConsentNote(`Link to ${shownRange} copied. ${COPY_LINK_NOTE}`),
+              (err: unknown) => setConsentNote(describeError(err)),
+            );
+          } }] : []),
           { label: 'Links to workbooks and documents…', testId: 'open-links', onClick: () => { setCtxMenu(null); setShowLinks(true); } },
           ...(canResize ? [{ label: 'Alert when…', testId: 'open-alerts',
             onClick: () => { setCtxMenu(null); setRulesError(null); setRulesMode('alert'); } }] : []),
@@ -1110,13 +1132,6 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
   })();
 
   const connected = ss.ready && ss.loaded;
-  // What the bar would show in a document: the selected cells, else everything on the sheet.
-  const shownRect = selectionRange ?? filledRect(ss.cells.filter((c) => c.sheet_id === activeSheetId));
-  const activeSheetName = activeSheetId ? idToName(activeSheetId) : null;
-  const shownRange = shownRect && rangeRef({ row: shownRect.top, col: shownRect.left }, { row: shownRect.bottom, col: shownRect.right });
-  const mayShow = (myRole === 'owner' || myRole === 'editor') && !isPrivateActive;
-  const spreadsheetName = ws.activeName;
-  const shownName = ss.sheets.length > 1 && activeSheetName ? `${spreadsheetName}: ${activeSheetName}` : spreadsheetName;
   const sendShown = useRef<DocsPick['send']>(() => Promise.reject(new Error('Nothing is selected.')));
   sendShown.current = async (offer) => {
     if (!activeSheetId || !shownRect) throw new Error('Nothing is selected.');
@@ -2081,10 +2096,25 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
               id: p.id,
               name: p.name,
               canStop: p.created_by === ss.selfId || isOwner,
-              target: p.embed ? 'a Hyperfeed Docs document' : ws.workspaces.find((w) => w.contextId === p.target_context)?.name ?? `${p.target_context.slice(0, 8)}…`,
+              target: p.embed ? p.document || 'a Hyperfeed Docs document' : ws.workspaces.find((w) => w.contextId === p.target_context)?.name ?? `${p.target_context.slice(0, 8)}…`,
               where: a && b ? `${sheet ? sheetPrefix(sheet) : ''}${rangeRef(a, b)}` : null,
             };
           })}
+          shown={mayShow && !activeLinkedFrom ? shownRange : null}
+          copied={ss.embedLinks.map((l) => {
+            const sheet = idToName(l.sheet_id);
+            const a = ss.refOf(l.sheet_id, l.top_row_id, l.left_col_id);
+            const b = ss.refOf(l.sheet_id, l.bottom_row_id, l.right_col_id);
+            return {
+              id: l.id,
+              name: l.name,
+              where: a && b ? `${sheet ? sheetPrefix(sheet) : ''}${rangeRef(a, b)}` : null,
+              by: l.created_by === ss.selfId ? 'you' : personName(l.created_by),
+              canRevoke: l.created_by === ss.selfId || isOwner,
+            };
+          })}
+          onCopyLink={copyShownLink}
+          onRevoke={ss.revokeEmbedLink}
           incoming={ss.sheets.filter((x) => x.linked_from).map((x) => ({ sheetId: x.id, name: x.name, from: x.linked_from }))}
           canEdit={myRole === 'owner' || myRole === 'editor'}
           onPublish={async (target, name) => {

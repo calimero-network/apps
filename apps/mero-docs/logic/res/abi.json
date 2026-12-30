@@ -464,12 +464,51 @@
       "public": false,
       "returns": "EmbedView"
     },
+    "embedLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Makes an embed from a link someone copied in Hyperfeed Sheets or Design:\n`source` is the app instance the link names and `ticket` the secret in\nit. Only that app can fill the embed. It is asked at once and answers by\nitself, with a view or that the link no longer works; until then the\nembed is `waiting`. `place`, the document's title, is what that app lists\nit under. Returns the embed's id, for a block as with `newEmbed`. Refused\nfor an app of another organization.",
+      "kind": "call",
+      "params": [
+        [
+          "source",
+          "string"
+        ],
+        [
+          "ticket",
+          "string"
+        ],
+        [
+          "place",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
     "embedPicture": {
       "allowSystem": false,
       "answersStream": true,
       "confirm": false,
       "doc": "Answers with the picture of an embed, a PNG. `NotFound` for an embed\nwithout one.",
       "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "embedRefused": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The app a link named does not know its ticket, or no longer honours it.\nIgnored from any other app, and once a view arrived. Emits `EmbedChanged`.",
+      "kind": "call",
       "params": [
         [
           "id",
@@ -878,6 +917,28 @@
       "params": [],
       "public": false,
       "returns": "string"
+    },
+    "onXcallFailed": {
+      "allowSystem": true,
+      "confirm": false,
+      "doc": "The platform gave up on a message to another app. When it asked for what a\nlink shows, the embeds still waiting for that app are `unreachable`.\nEmits `EmbedChanged` for each.",
+      "kind": "call",
+      "params": [
+        [
+          "app",
+          "string"
+        ],
+        [
+          "method",
+          "string"
+        ],
+        [
+          "reason",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "passageCount": {
       "allowSystem": false,

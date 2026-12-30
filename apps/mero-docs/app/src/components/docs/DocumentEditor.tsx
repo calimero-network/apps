@@ -31,6 +31,7 @@ import { useFugueBody, type BodyEditor } from '@/hooks/useFugueBody';
 import { useFugueTitle } from '@/hooks/useFugueTitle';
 import { useAddFiles } from '@/hooks/useAddFiles';
 import { useEmbedPages } from '@/hooks/useEmbedPages';
+import { usePasteEmbed } from '@/hooks/usePasteEmbed';
 import { usePickEmbed } from '@/hooks/usePickEmbed';
 import { useBodyCursors, type CursorEditor } from '@/hooks/useBodyCursors';
 import { useDocPresence } from '@/hooks/useDocPresence';
@@ -147,6 +148,7 @@ export function DocumentEditor({
     title: title.title || 'Untitled',
     pages: embedPages,
   });
+  const pasteEmbed = usePasteEmbed(editor, client, title.title || 'Untitled');
   const sectionLinks = useMemo(
     () =>
       namespaceId
@@ -356,6 +358,7 @@ export function DocumentEditor({
         onAddFiles={canEditDocs ? addFiles : undefined}
         embedPages={embedPages}
         pickEmbed={canEditDocs ? pickEmbed : undefined}
+        pasteEmbed={canEditDocs ? pasteEmbed : undefined}
         initialContent={body.content}
         saveStatus={body.status}
         lastSavedAt={doc ? new Date(doc.updated_at / 1_000_000) : null}

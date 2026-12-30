@@ -46,6 +46,7 @@ import { toolbarOffset } from './blocknote/toolbarOffset';
 import { flip, offset, shift } from '@floating-ui/react';
 import type { AddFiles } from '@/hooks/useAddFiles';
 import type { EmbedPages } from '@/hooks/useEmbedPages';
+import type { PasteEmbed } from '@/hooks/usePasteEmbed';
 import { IMAGE_TYPES } from '@/lib/images';
 import { presencePlugin } from './presence/presencePlugin';
 import { blockDecorations, setSectionWash } from './blocknote/blockDecorations';
@@ -138,6 +139,8 @@ export interface EditorShellProps {
   /** The other apps' pages, where an embed is opened. */
   embedPages?: EmbedPages;
   pickEmbed?: PickEmbed;
+  /** Takes a pasted link that shows a sheet or a board. */
+  pasteEmbed?: PasteEmbed;
 }
 
 export const EditorShell: React.FC<EditorShellProps> = ({
@@ -175,6 +178,7 @@ export const EditorShell: React.FC<EditorShellProps> = ({
   onAddFiles,
   embedPages = NO_PAGES,
   pickEmbed,
+  pasteEmbed,
 }) => {
   const { theme } = useTheme();
 
@@ -217,6 +221,8 @@ export const EditorShell: React.FC<EditorShellProps> = ({
   const linkNavRef = useRef<EditorLinkNav>(null!);
   const addFilesRef = useRef<AddFiles | undefined>(undefined);
   addFilesRef.current = onAddFiles;
+  const pasteEmbedRef = useRef<PasteEmbed | undefined>(undefined);
+  pasteEmbedRef.current = pasteEmbed;
 
   const editor = useCreateBlockNote({
     schema,
@@ -233,6 +239,7 @@ export const EditorShell: React.FC<EditorShellProps> = ({
         return true;
       }
       const text = event.clipboardData?.getData('text/plain') ?? '';
+      if (pasteEmbedRef.current?.(text)) return true;
       const link = pastedDocLink(text, linkNavRef.current);
       if (!link) return defaultPasteHandler();
       insertDocLink(target as DriveEditor, link);

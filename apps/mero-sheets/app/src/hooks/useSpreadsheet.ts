@@ -29,7 +29,7 @@ import { useMaybeSignedIn } from '../sessionContext';
 import { read, u64, workbook } from '../api/spreadsheet/workbook';
 import type {
   Sheet, FunctionDef, Member, Project, NamedRange, SheetLayout, ActivityEntry, Comment,
-  NotedCell, NoteChange, Protection, SheetView, CellStyle, Rule, RuleInput, Chart, Attachment, Publication,
+  NotedCell, NoteChange, Protection, SheetView, CellStyle, Rule, RuleInput, Chart, Attachment, Publication, EmbedLink,
 } from '../api/spreadsheet/types';
 import type { AxisOp as AxisOpWire, CellOp as CellOpWire } from '../api/spreadsheet/types';
 import { chunkOps, MAX_OPS_PER_APPLY, type CellOp } from '../spreadsheet/ops';
@@ -191,6 +191,11 @@ export interface UseSpreadsheetReturn {
   publishRange: (sheetId: string, rect: Rect, targetContext: string, name: string) => Promise<void>;
   /** Show a range in the document that asked for one. */
   publishEmbed: (sheetId: string, rect: Rect, offer: EmbedOffer, name: string) => Promise<void>;
+  /** Copied links that show ranges in documents. */
+  embedLinks: EmbedLink[];
+  /** A link that shows a range in documents: its ticket, and the place it opens. */
+  makeEmbedLink: (sheetId: string, rect: Rect, name: string) => Promise<{ item: string; ticket: string }>;
+  revokeEmbedLink: (id: string) => Promise<void>;
   pushPublication: (id: string) => Promise<void>;
   unpublish: (id: string) => Promise<void>;
   /** Remove a linked sheet here (later pushes of it are ignored). */
@@ -297,6 +302,7 @@ export function useSpreadsheet({
   const [charts, setCharts] = useState<Chart[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [publications, setPublications] = useState<Publication[]>([]);
+  const [embedLinks, setEmbedLinks] = useState<EmbedLink[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   // No peer-sync phases on 1.0: one log orders every write.
   const sync: SyncInfo | null = null;
@@ -455,7 +461,7 @@ export function useSpreadsheet({
       const [
         fetchedSheets, allCells,
         fetchedMembers, fetchedProject, me, layouts, named, fetchedComments, noted, prots,
-        mine, privateCells, views, fetchedStyles, fetchedRules, fetchedCharts, files, pubs,
+        mine, privateCells, views, fetchedStyles, fetchedRules, fetchedCharts, files, pubs, copied,
       ] = await Promise.all([
         read<Sheet[]>(client.listSheets()),
         read<Cell[]>(client.getAllCells()),
@@ -475,8 +481,10 @@ export function useSpreadsheet({
         read<Chart[]>(client.getCharts()),
         read<Attachment[]>(client.getAttachments()),
         links.getPublications(),
+        read<EmbedLink[] | null>(client.getEmbedLinks()),
       ]);
       setPublications(pubs);
+      setEmbedLinks(copied ?? []);
       setCharts(fetchedCharts);
       setAttachments(files);
       setSheetViews(views);
@@ -545,7 +553,7 @@ export function useSpreadsheet({
     // would find it empty and wipe it.
     if (sheetIds.size > 0 && active && !privateIdsRef.current.has(active)) sheetIds.add(active);
     const ids = [...sheetIds];
-    const [bySheet, fetchedSheets, fetchedMembers, layouts, named, fetchedComments, noted, prots, views, fetchedStyles, fetchedRules, fetchedCharts, files, pubs] = await Promise.all([
+    const [bySheet, fetchedSheets, fetchedMembers, layouts, named, fetchedComments, noted, prots, views, fetchedStyles, fetchedRules, fetchedCharts, files, pubs, copied] = await Promise.all([
       Promise.all(ids.map((id) => read<Cell[]>(client.getCells({ sheetId: id })))),
       plan.sheetList ? read<Sheet[]>(client.listSheets()) : null,
       plan.members ? read<Member[]>(client.getMembers()) : null,
@@ -560,8 +568,10 @@ export function useSpreadsheet({
       plan.charts ? read<Chart[]>(client.getCharts()) : null,
       plan.attachments ? read<Attachment[]>(client.getAttachments()) : null,
       plan.publications ? links.getPublications() : null,
+      plan.publications ? read<EmbedLink[] | null>(client.getEmbedLinks()) : null,
     ]);
     if (pubs) setPublications(pubs);
+    if (copied) setEmbedLinks(copied);
     if (files) setAttachments(files);
     if (fetchedCharts) setCharts(fetchedCharts);
     if (fetchedStyles) setStyles(fetchedStyles);
@@ -1248,6 +1258,28 @@ export function useSpreadsheet({
     },
     [links, enqueue],
   );
+  const makeEmbedLink = useCallback(
+    async (sheetId: string, rect: Rect, name: string) => {
+      const tl = idsAt(sheetId, rect.top, rect.left);
+      const br = idsAt(sheetId, rect.bottom, rect.right);
+      if (!client || !tl || !br) throw new Error('This spreadsheet is still opening. Try again.');
+      const ticket = await enqueue(() => read<string>(client.makeEmbedLink({
+        sheetId, topRowId: tl.row_id, leftColId: tl.col_id, bottomRowId: br.row_id, rightColId: br.col_id, name,
+      })));
+      setEmbedLinks(await read<EmbedLink[]>(client.getEmbedLinks()));
+      return { item: `${sheetId}:${tl.row_id}:${tl.col_id}`, ticket };
+    },
+    [client, enqueue],
+  );
+  const revokeEmbedLink = useCallback(
+    async (id: string) => {
+      if (!client || !links) return;
+      await enqueue(() => client.revokeEmbedLink({ id }));
+      setEmbedLinks(await read<EmbedLink[]>(client.getEmbedLinks()));
+      setPublications(await links.getPublications());
+    },
+    [client, links, enqueue],
+  );
   const pushPublication = useCallback(
     async (id: string) => { if (links) await enqueue(() => links.relay(id)); },
     [links, enqueue],
@@ -1491,6 +1523,9 @@ export function useSpreadsheet({
     publications,
     publishRange,
     publishEmbed,
+    embedLinks,
+    makeEmbedLink,
+    revokeEmbedLink,
     pushPublication,
     unpublish,
     unlink,

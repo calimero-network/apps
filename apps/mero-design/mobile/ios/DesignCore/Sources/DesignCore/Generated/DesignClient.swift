@@ -570,17 +570,20 @@ public struct DesignClient: Sendable {
         public var docs: String
         public var document: String
         public var by: String
+        public var link: String?
 
         public init(
             id: String,
             docs: String,
             document: String,
-            by: String
+            by: String,
+            link: String? = nil
         ) {
             self.id = id
             self.docs = docs
             self.document = document
             self.by = by
+            self.link = link
         }
 
         public init(from decoder: Decoder) throws {
@@ -589,10 +592,12 @@ public struct DesignClient: Sendable {
             let v1 = try fields.decode(String.self, forKey: Key("docs"))
             let v2 = try fields.decode(String.self, forKey: Key("document"))
             let v3 = try fields.decode(String.self, forKey: Key("by"))
+            let v4 = try fields.decodeIfPresent(String.self, forKey: Key("link"))
             self.id = v0
             self.docs = v1
             self.document = v2
             self.by = v3
+            self.link = v4
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -601,6 +606,41 @@ public struct DesignClient: Sendable {
             try fields.encode(self.docs, forKey: Key("docs"))
             try fields.encode(self.document, forKey: Key("document"))
             try fields.encode(self.by, forKey: Key("by"))
+            try fields.encode(self.link, forKey: Key("link"))
+        }
+    }
+
+    /// The app type `EmbedLink`.
+    public struct EmbedLink: Codable, Sendable, Equatable {
+        public var id: String
+        public var by: String
+        public var at: UInt64
+
+        public init(
+            id: String,
+            by: String,
+            at: UInt64
+        ) {
+            self.id = id
+            self.by = by
+            self.at = at
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("id"))
+            let v1 = try fields.decode(String.self, forKey: Key("by"))
+            let v2 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("at")).value
+            self.id = v0
+            self.by = v1
+            self.at = v2
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.id, forKey: Key("id"))
+            try fields.encode(self.by, forKey: Key("by"))
+            try fields.encode(DecimalString(self.at), forKey: Key("at"))
         }
     }
 
@@ -972,6 +1012,20 @@ public struct DesignClient: Sendable {
         _ = try await invokeCall("disconnectFeed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `embedFromLink`.
+    public func embedFromLink(
+        ticket: String,
+        embed: String,
+        document: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("ticket", ticket)
+        args.add("embed", embed)
+        args.add("document", document)
+        _ = try await invokeCall("embedFromLink", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// call `embedGone`.
     public func embedGone(
         embed: String,
@@ -1124,6 +1178,16 @@ public struct DesignClient: Sendable {
         _ = try await invokeCall("join", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// view `listEmbedLinks`.
+    public func listEmbedLinks(
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> [EmbedLink] {
+        let args = Args()
+        let result = try await invokeView("listEmbedLinks", args, stale: stale, minIndex: minIndex, as: [EmbedLink].self)
+        return result
+    }
+
     /// view `listEmbeds`.
     public func listEmbeds(
         stale: Bool = false,
@@ -1141,6 +1205,18 @@ public struct DesignClient: Sendable {
     ) async throws -> [MemberRole] {
         let args = Args()
         let result = try await invokeView("listRoles", args, stale: stale, minIndex: minIndex, as: [MemberRole].self)
+        return result
+    }
+
+    /// call `makeEmbedLink`.
+    @discardableResult
+    public func makeEmbedLink(
+        picture: String,
+        idempotencyKey: String? = nil
+    ) async throws -> String {
+        var args = Args()
+        args.add("picture", picture)
+        let result = try await invokeCall("makeEmbedLink", args, idempotencyKey: idempotencyKey, as: String.self)
         return result
     }
 
@@ -1172,6 +1248,16 @@ public struct DesignClient: Sendable {
         var args = Args()
         args.add("member", member)
         _ = try await invokeCall("revokeEditor", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `revokeEmbedLink`.
+    public func revokeEmbedLink(
+        id: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("id", id)
+        _ = try await invokeCall("revokeEmbedLink", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `revokeShares`.
@@ -1350,6 +1436,16 @@ public struct DesignClient: Sendable {
         args.add("patches", patches)
         args.add("updatedAt", DecimalString(updatedAt))
         _ = try await invokeCall("updateElements", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `updateLinkPicture`.
+    public func updateLinkPicture(
+        picture: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("picture", picture)
+        _ = try await invokeCall("updateLinkPicture", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `updateMemberUsername`.

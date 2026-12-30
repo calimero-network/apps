@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { resolveName, type TeamNameLookup } from "../hooks/useMemberNames";
 import { countRender } from "../utils/renderCount";
@@ -6,8 +6,6 @@ import { useShallow } from "zustand/react/shallow";
 import { useCanvasStore, type Background } from "../store/canvasStore";
 import { fileToDataUrl } from "../utils/export";
 import SnapshotShare from "./SnapshotShare";
-import ShownInDocuments from "./ShownInDocuments";
-import type { Embed } from "../generated/client";
 import { getImageDimensions } from "../utils/image";
 import { getKeepOriginal, setKeepOriginal } from "../utils/boardImage";
 import { useOptionalShell } from "./shell/shellContext";
@@ -178,9 +176,8 @@ interface Props {
   onExportSvg: () => void;
   /** The board as PNG bytes, for a shared snapshot; editors only. */
   renderSnapshot?: () => Uint8Array;
-  /** The documents that show this board. */
-  embeds?: Embed[];
-  onStopEmbed?: (id: string) => Promise<void>;
+  /** Copying a link to the board for a document, and where it is shown. */
+  shownInDocuments?: ReactNode;
   onPreview: () => void;
   /** Starts presentation mode over the board's screens. */
   onPresent?: () => void;
@@ -207,7 +204,7 @@ interface Props {
 
 export default function Toolbar({
   contextId,
-  onExportPng, onExportSvg, renderSnapshot, embeds, onStopEmbed,
+  onExportPng, onExportSvg, renderSnapshot, shownInDocuments,
   onPreview,
   onPresent,
   onImageUpload,
@@ -466,7 +463,7 @@ export default function Toolbar({
                 </div>
               </>
             )}
-            {!readOnly && embeds && embeds.length > 0 && onStopEmbed && <ShownInDocuments embeds={embeds} onStop={onStopEmbed} />}
+            {!readOnly && shownInDocuments}
             {onSaveProject && (
               <>
                 <div className={styles.optionsDivider} />

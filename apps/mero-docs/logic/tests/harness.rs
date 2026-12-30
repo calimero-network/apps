@@ -2130,6 +2130,99 @@ fn the_first_app_to_use_an_embed_fills_it_and_everyone_in_the_folder_sees_it() {
     );
 }
 
+fn embed_link(t: &mut TestApp, source: &str) -> String {
+    let args = json!({ "source": source, "ticket": "t1", "place": "Launch plan" });
+    s(&call(t, "bob", "embedLink", args))
+}
+
+#[test]
+fn a_link_asks_the_app_it_names_and_only_that_app_answers() {
+    let mut t = app();
+    let id = embed_link(&mut t, "sheets-1");
+    let asked: Vec<_> = t
+        .take_xcalls()
+        .into_iter()
+        .map(|x| (x.app, x.method, x.args))
+        .collect();
+    let args = json!({ "ticket": "t1", "embed": id, "document": "Launch plan" });
+    assert_eq!(
+        asked,
+        [("sheets-1".to_owned(), "embedFromLink".to_owned(), args)]
+    );
+    assert_eq!(embed(&mut t, &id)["state"], "waiting");
+
+    // Another app that learned the id neither fills nor refuses it.
+    let rows = json!([["Rent", "1200"]]);
+    for (method, args) in [
+        ("receiveEmbed", sheet(&id, rows.clone())),
+        ("embedRefused", json!({ "id": id })),
+        ("embedStopped", json!({ "id": id })),
+    ] {
+        let _ = t.deliver("other", method, args).unwrap();
+        assert_eq!(embed(&mut t, &id)["state"], "waiting", "{method}");
+    }
+    let _ = t
+        .deliver("sheets-1", "receiveEmbed", sheet(&id, rows))
+        .unwrap();
+    assert_eq!(embed(&mut t, &id)["state"], "live");
+    // A late refusal does not take a view away.
+    let _ = t
+        .deliver("sheets-1", "embedRefused", json!({ "id": id }))
+        .unwrap();
+    assert_eq!(embed(&mut t, &id)["state"], "live");
+}
+
+#[test]
+fn a_link_that_no_longer_works_says_so() {
+    let mut t = app();
+    let id = embed_link(&mut t, "sheets-1");
+    let _ = t
+        .deliver("sheets-1", "embedRefused", json!({ "id": id }))
+        .unwrap();
+    assert_eq!(embed(&mut t, &id)["state"], "refused");
+    assert!(t
+        .as_("bob")
+        .call("embedRefused", json!({ "id": id }))
+        .is_err());
+    for (source, ticket) in [("", "t"), ("sheets-1", ""), ("sheets-1", &"t".repeat(129))] {
+        let args = json!({ "source": source, "ticket": ticket, "place": "" });
+        assert_eq!(code(t.as_("bob").call("embedLink", args)), "Invalid");
+    }
+}
+
+#[test]
+fn a_link_to_an_app_no_message_reaches_says_so_and_a_late_view_still_shows() {
+    let mut t = app();
+    let (away, asked, shown) = (
+        embed_link(&mut t, "away"),
+        embed_link(&mut t, "sheets-1"),
+        embed_link(&mut t, "away"),
+    );
+    let _ = t
+        .deliver("away", "receiveEmbed", sheet(&shown, json!([["1"]])))
+        .unwrap();
+    let failed = |method: &str| json!({ "app": "away", "method": method, "reason": "outside the organization" });
+    let refused = t.as_("bob").call("onXcallFailed", failed("embedFromLink"));
+    assert!(refused.is_err());
+    let _ = t
+        .system()
+        .call("onXcallFailed", failed("embedGone"))
+        .unwrap();
+    assert_eq!(embed(&mut t, &away)["state"], "waiting");
+    let _ = t
+        .system()
+        .call("onXcallFailed", failed("embedFromLink"))
+        .unwrap();
+    let state = |t: &mut TestApp, id: &str| embed(t, id)["state"].as_str().unwrap().to_owned();
+    assert_eq!(state(&mut t, &away), "unreachable");
+    assert_eq!(state(&mut t, &asked), "waiting");
+    assert_eq!(state(&mut t, &shown), "live");
+    let _ = t
+        .deliver("away", "receiveEmbed", sheet(&away, json!([["1"]])))
+        .unwrap();
+    assert_eq!(state(&mut t, &away), "live");
+}
+
 #[test]
 fn an_embed_refuses_what_is_not_a_small_table_or_a_png() {
     let mut t = app();

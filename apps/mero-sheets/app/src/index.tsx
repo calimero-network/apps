@@ -6,7 +6,7 @@ import ReactDOM from 'react-dom/client';
 import '@calimero-network/mero-design/styles.css';
 import './index.css';
 import { ConsentPopupReturn } from '@calimero-network/mero-react';
-import { captureEmbed, captureFeedConnect, captureOpenAt } from '@calimero-apps/connect';
+import { captureEmbed, captureFeedConnect, captureOpenAt, dropTicket } from '@calimero-apps/connect';
 import App from './App';
 import { THEME } from './config';
 import { captureInvite } from './lib/workspaces';
@@ -28,6 +28,8 @@ captureInvite();
 captureFeedConnect();
 // Opened by a Hyperfeed Docs document to pick a range (`#show-in-docs`), likewise.
 captureEmbed();
+// A copied link that a document shows (`#show-ticket=`): only the place matters here.
+dropTicket();
 // Opened by Hyperfeed at a cell (`?open=`), kept through a sign-in too.
 captureOpenAt();
 

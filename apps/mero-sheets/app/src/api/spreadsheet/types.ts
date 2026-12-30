@@ -341,6 +341,22 @@ export interface Publication {
   created_by: string;
   /** Set for a range a Hyperfeed Docs document shows: its embed id there. */
   embed: string | null;
+  /** The copied link that made it. */
+  link: string | null;
+  /** The title of that document, where it is known. */
+  document: string | null;
+}
+
+/** A copied link that shows a range in documents, without its secret. */
+export interface EmbedLink {
+  id: string;
+  sheet_id: string;
+  top_row_id: string;
+  left_col_id: string;
+  bottom_row_id: string;
+  right_col_id: string;
+  name: string;
+  created_by: string;
 }
 
 /**

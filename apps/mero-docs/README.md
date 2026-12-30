@@ -33,7 +33,7 @@ and to Calimero Cloud in production through mero-js's `CalimeroClient`
 | presence and cursors | the node's presence API (`publishPresence`, `presenceStream`) | ephemeral context messages |
 | images and files | files of the folder's documents instance, up to 16 MB each: `addFile` (byte body) and the `file` stream view | context blobs |
 | files of the folder itself | rows of the same instance naming a stored file: `addFolderFile` (byte body), `listFolderFiles`, `renameFolderFile`, `deleteFolderFile`; the web app lists them under the folder's documents | none |
-| spreadsheets and boards in a document | an `embed` block names an id from `newEmbed`; Hyperfeed Sheets or Design sends a table of text or a PNG to it (`receiveEmbed`, app-to-app), so everyone who opens the document sees it. The page of whoever edits there sends it again, so it follows edits made in the web apps only | none |
+| spreadsheets and boards in a document | an `embed` block names an id from `newEmbed`; Hyperfeed Sheets or Design sends a table of text or a PNG to it (`receiveEmbed`, app-to-app), so everyone who opens the document sees it. A link copied in either app, pasted on an empty line, asks for that by itself (`embedLink`: the app answers a message, with no page of it open). The page of whoever edits there sends it again, so it follows edits made in the web apps only | none |
 
 The node decides who reaches an instance at all: the org's members reach the
 registry; a folder's instance is reached by its team (an open team by everyone

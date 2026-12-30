@@ -715,6 +715,70 @@ public struct SheetsClient: Sendable {
         }
     }
 
+    /// The app type `EmbedLink`.
+    public struct EmbedLink: Codable, Sendable, Equatable {
+        public var id: String
+        public var sheet_id: String
+        public var top_row_id: String
+        public var left_col_id: String
+        public var bottom_row_id: String
+        public var right_col_id: String
+        public var name: String
+        public var created_by: String
+
+        public init(
+            id: String,
+            sheet_id: String,
+            top_row_id: String,
+            left_col_id: String,
+            bottom_row_id: String,
+            right_col_id: String,
+            name: String,
+            created_by: String
+        ) {
+            self.id = id
+            self.sheet_id = sheet_id
+            self.top_row_id = top_row_id
+            self.left_col_id = left_col_id
+            self.bottom_row_id = bottom_row_id
+            self.right_col_id = right_col_id
+            self.name = name
+            self.created_by = created_by
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("id"))
+            let v1 = try fields.decode(String.self, forKey: Key("sheet_id"))
+            let v2 = try fields.decode(String.self, forKey: Key("top_row_id"))
+            let v3 = try fields.decode(String.self, forKey: Key("left_col_id"))
+            let v4 = try fields.decode(String.self, forKey: Key("bottom_row_id"))
+            let v5 = try fields.decode(String.self, forKey: Key("right_col_id"))
+            let v6 = try fields.decode(String.self, forKey: Key("name"))
+            let v7 = try fields.decode(String.self, forKey: Key("created_by"))
+            self.id = v0
+            self.sheet_id = v1
+            self.top_row_id = v2
+            self.left_col_id = v3
+            self.bottom_row_id = v4
+            self.right_col_id = v5
+            self.name = v6
+            self.created_by = v7
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.id, forKey: Key("id"))
+            try fields.encode(self.sheet_id, forKey: Key("sheet_id"))
+            try fields.encode(self.top_row_id, forKey: Key("top_row_id"))
+            try fields.encode(self.left_col_id, forKey: Key("left_col_id"))
+            try fields.encode(self.bottom_row_id, forKey: Key("bottom_row_id"))
+            try fields.encode(self.right_col_id, forKey: Key("right_col_id"))
+            try fields.encode(self.name, forKey: Key("name"))
+            try fields.encode(self.created_by, forKey: Key("created_by"))
+        }
+    }
+
     /// The app type `FunctionDef`.
     public struct FunctionDef: Codable, Sendable, Equatable {
         public var name: String
@@ -1203,6 +1267,8 @@ public struct SheetsClient: Sendable {
         public var name: String
         public var created_by: String
         public var embed: String?
+        public var link: String?
+        public var document: String?
 
         public init(
             id: String,
@@ -1214,7 +1280,9 @@ public struct SheetsClient: Sendable {
             target_context: String,
             name: String,
             created_by: String,
-            embed: String? = nil
+            embed: String? = nil,
+            link: String? = nil,
+            document: String? = nil
         ) {
             self.id = id
             self.sheet_id = sheet_id
@@ -1226,6 +1294,8 @@ public struct SheetsClient: Sendable {
             self.name = name
             self.created_by = created_by
             self.embed = embed
+            self.link = link
+            self.document = document
         }
 
         public init(from decoder: Decoder) throws {
@@ -1240,6 +1310,8 @@ public struct SheetsClient: Sendable {
             let v7 = try fields.decode(String.self, forKey: Key("name"))
             let v8 = try fields.decode(String.self, forKey: Key("created_by"))
             let v9 = try fields.decodeIfPresent(String.self, forKey: Key("embed"))
+            let v10 = try fields.decodeIfPresent(String.self, forKey: Key("link"))
+            let v11 = try fields.decodeIfPresent(String.self, forKey: Key("document"))
             self.id = v0
             self.sheet_id = v1
             self.top_row_id = v2
@@ -1250,6 +1322,8 @@ public struct SheetsClient: Sendable {
             self.name = v7
             self.created_by = v8
             self.embed = v9
+            self.link = v10
+            self.document = v11
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -1264,6 +1338,8 @@ public struct SheetsClient: Sendable {
             try fields.encode(self.name, forKey: Key("name"))
             try fields.encode(self.created_by, forKey: Key("created_by"))
             try fields.encode(self.embed, forKey: Key("embed"))
+            try fields.encode(self.link, forKey: Key("link"))
+            try fields.encode(self.document, forKey: Key("document"))
         }
     }
 
@@ -1879,6 +1955,20 @@ public struct SheetsClient: Sendable {
         _ = try await invokeCall("editNote", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `embedFromLink`.
+    public func embedFromLink(
+        ticket: String,
+        embed: String,
+        document: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("ticket", ticket)
+        args.add("embed", embed)
+        args.add("document", document)
+        _ = try await invokeCall("embedFromLink", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// call `embedGone`.
     public func embedGone(
         embed: String,
@@ -1970,6 +2060,16 @@ public struct SheetsClient: Sendable {
     ) async throws -> [Comment] {
         let args = Args()
         let result = try await invokeView("getComments", args, stale: stale, minIndex: minIndex, as: [Comment].self)
+        return result
+    }
+
+    /// view `getEmbedLinks`.
+    public func getEmbedLinks(
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> [EmbedLink] {
+        let args = Args()
+        let result = try await invokeView("getEmbedLinks", args, stale: stale, minIndex: minIndex, as: [EmbedLink].self)
         return result
     }
 
@@ -2161,6 +2261,28 @@ public struct SheetsClient: Sendable {
         return result
     }
 
+    /// call `makeEmbedLink`.
+    @discardableResult
+    public func makeEmbedLink(
+        sheetId: String,
+        topRowId: String,
+        leftColId: String,
+        bottomRowId: String,
+        rightColId: String,
+        name: String,
+        idempotencyKey: String? = nil
+    ) async throws -> String {
+        var args = Args()
+        args.add("sheetId", sheetId)
+        args.add("topRowId", topRowId)
+        args.add("leftColId", leftColId)
+        args.add("bottomRowId", bottomRowId)
+        args.add("rightColId", rightColId)
+        args.add("name", name)
+        let result = try await invokeCall("makeEmbedLink", args, idempotencyKey: idempotencyKey, as: String.self)
+        return result
+    }
+
     /// view `myFeed`.
     public func myFeed(
         stale: Bool = false,
@@ -2341,6 +2463,16 @@ public struct SheetsClient: Sendable {
         args.add("sheetId", sheetId)
         args.add("newName", newName)
         _ = try await invokeCall("renameSheet", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `revokeEmbedLink`.
+    public func revokeEmbedLink(
+        id: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("id", id)
+        _ = try await invokeCall("revokeEmbedLink", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// view `searchFunctions`.

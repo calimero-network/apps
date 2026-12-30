@@ -90,6 +90,12 @@ pub const MAX_EMBED_PICTURE_BYTES: usize = 256 * 1024;
 const EMBED_KEY: &str = "embed";
 /// What a file must start with to be a PNG.
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+/// The method of a source app asked for the view its link names.
+const EMBED_FROM_LINK: &str = "embedFromLink";
+/// The longest ticket of a link, and app id, in bytes.
+const MAX_TICKET_LEN: usize = 128;
+/// The longest name of a document told to a source app, in characters.
+const MAX_PLACE_CHARS: usize = 200;
 /// The method of a source app told that an embed it fills is gone.
 const EMBED_GONE: &str = "embedGone";
 /// Rows read per page when a method walks a whole collection.
@@ -182,7 +188,7 @@ pub struct FolderFileRow {
 /// the document sees it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct EmbedRow {
-    /// The app instance that fills it: the first one that sent it a view.
+    /// The app instance that fills it: the one a link named, else the first one that sent it a view.
     pub source: Option<String>,
     /// `sheet` or `design`; empty until the first view.
     pub kind: String,
@@ -195,6 +201,10 @@ pub struct EmbedRow {
     pub updated_at: u64,
     /// The source stopped sharing it.
     pub stopped: bool,
+    /// The source did not know the link it was asked with.
+    pub refused: bool,
+    /// The message to the app a link named was never delivered.
+    pub unreachable: bool,
 }
 
 // ── results ──────────────────────────────────────────────────────────────────
@@ -362,8 +372,9 @@ pub struct MyFeed {
 #[serde(rename_all = "camelCase")]
 pub struct EmbedView {
     pub id: String,
-    /// `waiting` until the first view arrives, `live`, or `stopped` once its
-    /// source no longer shares it.
+    /// `waiting` until the first view arrives, `live`, `stopped` once its
+    /// source no longer shares it, `refused` when its link no longer works, or
+    /// `unreachable` when the app its link names is in another organization, or gone.
     pub state: String,
     /// `sheet` or `design`; empty while waiting.
     pub kind: String,
@@ -376,7 +387,8 @@ pub struct EmbedView {
     pub rows: Vec<Vec<String>>,
     /// The picture's file id, when there is one: `embedPicture` answers its bytes.
     pub picture: Option<String>,
-    /// Unix milliseconds, a decimal string on the wire.
+    /// When the last view arrived, or when it was asked for while waiting: Unix
+    /// milliseconds, a decimal string on the wire.
     #[serde(with = "calimero_sdk::json::u64_str")]
     pub updated_at: u64,
 }
@@ -1306,16 +1318,24 @@ impl MeroDocs {
     /// after a day.
     pub fn new_embed(&mut self) -> app::Result<String> {
         let _me = account()?;
-        self.sweep_embeds()?;
-        // Knowing the id is what lets an app fill it, so it must not be guessable.
-        let hex: String = env::random_bytes(24)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        let id = format!("embed-{hex}");
-        let _ = self.embeds.insert(&id, &EmbedRow::default())?;
-        let _ = self.loose_embeds.insert(&id, &env::time_now())?;
-        Ok(id)
+        self.place_embed(EmbedRow::default())
+    }
+
+    /// Makes an embed from a link someone copied in Hyperfeed Sheets or Design:
+    /// `source` is the app instance the link names and `ticket` the secret in
+    /// it. Only that app can fill the embed. It is asked at once and answers by
+    /// itself, with a view or that the link no longer works; until then the
+    /// embed is `waiting`. `place`, the document's title, is what that app lists
+    /// it under. Returns the embed's id, for a block as with `newEmbed`. Refused
+    /// for an app of another organization.
+    pub fn embed_link(
+        &mut self,
+        source: String,
+        ticket: String,
+        place: String,
+    ) -> app::Result<String> {
+        let _me = account()?;
+        self.ask_for_embed(source, &ticket, &place)
     }
 
     /// Shows the last view a sheet or a board sent for an embed. `NotFound` for
@@ -1323,9 +1343,11 @@ impl MeroDocs {
     #[app::view]
     pub fn embed(&self, id: String) -> app::Result<EmbedView> {
         let row = self.embed_row(&id)?;
-        let state = match (&row.source, row.stopped) {
-            (None, _) => "waiting",
-            (_, true) => "stopped",
+        let state = match &row {
+            r if r.refused => "refused",
+            r if r.unreachable => "unreachable",
+            r if r.stopped => "stopped",
+            r if r.kind.is_empty() => "waiting",
             _ => "live",
         };
         Ok(EmbedView {
@@ -1397,6 +1419,8 @@ impl MeroDocs {
         row.rows = rows;
         row.updated_at = env::time_now();
         row.stopped = false;
+        row.refused = false;
+        row.unreachable = false;
         let _ = self.embeds.insert(&id, &row)?;
         env::emit(Event::EmbedChanged { id }, Audience::All)
     }
@@ -1418,6 +1442,55 @@ impl MeroDocs {
         let _ = self.embed_pictures.remove(&id)?;
         let _ = self.embeds.insert(&id, &row)?;
         env::emit(Event::EmbedChanged { id }, Audience::All)
+    }
+
+    /// The app a link named does not know its ticket, or no longer honours it.
+    /// Ignored from any other app, and once a view arrived. Emits `EmbedChanged`.
+    #[app::allow(app = "*")]
+    pub fn embed_refused(&mut self, id: String) -> app::Result<()> {
+        let from = source_app()?;
+        let Some(mut row) = self.embeds.get(&id)? else {
+            return Ok(());
+        };
+        if row.source.as_ref() != Some(&from) || !row.kind.is_empty() {
+            return Ok(());
+        }
+        row.refused = true;
+        let _ = self.embeds.insert(&id, &row)?;
+        env::emit(Event::EmbedChanged { id }, Audience::All)
+    }
+
+    /// The platform gave up on a message to another app. When it asked for what a
+    /// link shows, the embeds still waiting for that app are `unreachable`.
+    /// Emits `EmbedChanged` for each.
+    #[app::allow(system)]
+    pub fn on_xcall_failed(
+        &mut self,
+        app: String,
+        method: String,
+        reason: String,
+    ) -> app::Result<()> {
+        let _ = reason;
+        // `allow` admits the platform beside the folder's people, not instead of them.
+        if !matches!(env::caller(), Caller::System) {
+            return Err(invalid("only the platform says this"));
+        }
+        if method != EMBED_FROM_LINK {
+            return Ok(());
+        }
+        let mut waiting = Vec::new();
+        for entry in self.embeds.iter() {
+            let (id, row) = entry?;
+            if row.source.as_ref() == Some(&app) && row.kind.is_empty() && !row.refused {
+                waiting.push((id, row));
+            }
+        }
+        for (id, mut row) in waiting {
+            row.unreachable = true;
+            let _ = self.embeds.insert(&id, &row)?;
+            env::emit(Event::EmbedChanged { id }, Audience::All)?;
+        }
+        Ok(())
     }
 
     // ── comments ─────────────────────────────────────────────────────────────
@@ -1888,6 +1961,41 @@ impl MeroDocs {
         let _ = self.releasing.remove(&id)?;
         self.sweep()?;
         Ok((id, size))
+    }
+
+    /// Keeps a new embed under an id nobody can guess: knowing it is what lets
+    /// an app fill one that names no source.
+    fn place_embed(&mut self, row: EmbedRow) -> app::Result<String> {
+        self.sweep_embeds()?;
+        let hex: String = env::random_bytes(24)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let id = format!("embed-{hex}");
+        let _ = self.embeds.insert(&id, &row)?;
+        let _ = self.loose_embeds.insert(&id, &env::time_now())?;
+        Ok(id)
+    }
+
+    /// Makes an embed only `source` can fill, and asks it with `ticket`.
+    fn ask_for_embed(&mut self, source: String, ticket: &str, place: &str) -> app::Result<String> {
+        for part in [source.as_str(), ticket] {
+            if part.is_empty() || part.len() > MAX_TICKET_LEN {
+                return Err(invalid("that is not a link to a sheet or a board"));
+            }
+        }
+        let id = self.place_embed(EmbedRow {
+            source: Some(source.clone()),
+            updated_at: env::time_now(),
+            ..EmbedRow::default()
+        })?;
+        let place: String = place.chars().take(MAX_PLACE_CHARS).collect();
+        env::xcall(
+            &source,
+            EMBED_FROM_LINK,
+            &serde_json::json!({ "ticket": ticket, "embed": id, "document": place }),
+        )?;
+        Ok(id)
     }
 
     fn embed_row(&self, id: &str) -> app::Result<EmbedRow> {

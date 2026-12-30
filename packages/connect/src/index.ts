@@ -267,9 +267,15 @@ export {
   askForEmbed,
   captureEmbed,
   dropEmbed,
+  dropTicket,
   embedPending,
   offerEmbed,
+  parseShownLink,
+  placeUrl,
+  shownLink,
+  withoutTicket,
   type EmbedOffer,
+  type ShownLink,
 } from "./embedLink";
 export { captureHashPath, fromHashPath } from "./hashPath";
 export { captureOpenAt, openAtPending, openQuery, takeOpenAt, type OpenAt } from "./openAt";

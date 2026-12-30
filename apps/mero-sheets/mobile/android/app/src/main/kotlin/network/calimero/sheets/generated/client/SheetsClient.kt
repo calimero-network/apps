@@ -437,6 +437,25 @@ class SheetsClient private constructor(
         )
     }
 
+    /** call `embedFromLink`. */
+    suspend fun embedFromLink(
+        ticket: String,
+        embed: String,
+        document: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "embedFromLink",
+            buildJsonObject {
+                put("ticket", encode(String.serializer(), ticket))
+                put("embed", encode(String.serializer(), embed))
+                put("document", encode(String.serializer(), document))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `embedGone`. */
     suspend fun embedGone(
         embed: String,
@@ -561,6 +580,19 @@ class SheetsClient private constructor(
             stale,
             minIndex,
             ListSerializer(Comment.serializer()),
+        )
+
+    /** view `getEmbedLinks`. */
+    suspend fun getEmbedLinks(
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): List<EmbedLink> =
+        invokeView(
+            "getEmbedLinks",
+            JsonObject(emptyMap()),
+            stale,
+            minIndex,
+            ListSerializer(EmbedLink.serializer()),
         )
 
     /** view `getFunctions`. */
@@ -807,6 +839,30 @@ class SheetsClient private constructor(
             ListSerializer(Sheet.serializer()),
         )
 
+    /** call `makeEmbedLink`. */
+    suspend fun makeEmbedLink(
+        sheetId: String,
+        topRowId: String,
+        leftColId: String,
+        bottomRowId: String,
+        rightColId: String,
+        name: String,
+        idempotencyKey: String? = null,
+    ): String =
+        invokeCall(
+            "makeEmbedLink",
+            buildJsonObject {
+                put("sheetId", encode(String.serializer(), sheetId))
+                put("topRowId", encode(String.serializer(), topRowId))
+                put("leftColId", encode(String.serializer(), leftColId))
+                put("bottomRowId", encode(String.serializer(), bottomRowId))
+                put("rightColId", encode(String.serializer(), rightColId))
+                put("name", encode(String.serializer(), name))
+            },
+            idempotencyKey,
+            String.serializer(),
+        )
+
     /** view `myFeed`. */
     suspend fun myFeed(
         stale: Boolean = false,
@@ -1031,6 +1087,21 @@ class SheetsClient private constructor(
             buildJsonObject {
                 put("sheetId", encode(String.serializer(), sheetId))
                 put("newName", encode(String.serializer(), newName))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `revokeEmbedLink`. */
+    suspend fun revokeEmbedLink(
+        id: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "revokeEmbedLink",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
             },
             idempotencyKey,
             JsonElement.serializer(),
@@ -2313,6 +2384,59 @@ class SheetsClient private constructor(
         }
     }
 
+    /** The app type `EmbedLink`. */
+    @Serializable(with = EmbedLink.Companion.Wire::class)
+    data class EmbedLink(
+        val id: String,
+        val sheet_id: String,
+        val top_row_id: String,
+        val left_col_id: String,
+        val bottom_row_id: String,
+        val right_col_id: String,
+        val name: String,
+        val created_by: String,
+    ) {
+        companion object {
+            /** `EmbedLink`'s JSON form. */
+            internal object Wire : KSerializer<EmbedLink> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: EmbedLink,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("id", encode(String.serializer(), value.id))
+                            put("sheet_id", encode(String.serializer(), value.sheet_id))
+                            put("top_row_id", encode(String.serializer(), value.top_row_id))
+                            put("left_col_id", encode(String.serializer(), value.left_col_id))
+                            put("bottom_row_id", encode(String.serializer(), value.bottom_row_id))
+                            put("right_col_id", encode(String.serializer(), value.right_col_id))
+                            put("name", encode(String.serializer(), value.name))
+                            put("created_by", encode(String.serializer(), value.created_by))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): EmbedLink {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "EmbedLink")
+                    return EmbedLink(
+                        id = field(fields, "id", String.serializer()),
+                        sheet_id = field(fields, "sheet_id", String.serializer()),
+                        top_row_id = field(fields, "top_row_id", String.serializer()),
+                        left_col_id = field(fields, "left_col_id", String.serializer()),
+                        bottom_row_id = field(fields, "bottom_row_id", String.serializer()),
+                        right_col_id = field(fields, "right_col_id", String.serializer()),
+                        name = field(fields, "name", String.serializer()),
+                        created_by = field(fields, "created_by", String.serializer()),
+                    )
+                }
+            }
+        }
+    }
+
     /** The app type `FunctionDef`. */
     @Serializable(with = FunctionDef.Companion.Wire::class)
     data class FunctionDef(
@@ -2800,6 +2924,8 @@ class SheetsClient private constructor(
         val name: String,
         val created_by: String,
         val embed: String? = null,
+        val link: String? = null,
+        val document: String? = null,
     ) {
         companion object {
             /** `Publication`'s JSON form. */
@@ -2822,6 +2948,8 @@ class SheetsClient private constructor(
                             put("name", encode(String.serializer(), value.name))
                             put("created_by", encode(String.serializer(), value.created_by))
                             put("embed", encode(String.serializer().nullable, value.embed))
+                            put("link", encode(String.serializer().nullable, value.link))
+                            put("document", encode(String.serializer().nullable, value.document))
                         },
                     )
                 }
@@ -2840,6 +2968,8 @@ class SheetsClient private constructor(
                         name = field(fields, "name", String.serializer()),
                         created_by = field(fields, "created_by", String.serializer()),
                         embed = field(fields, "embed", String.serializer().nullable),
+                        link = field(fields, "link", String.serializer().nullable),
+                        document = field(fields, "document", String.serializer().nullable),
                     )
                 }
             }

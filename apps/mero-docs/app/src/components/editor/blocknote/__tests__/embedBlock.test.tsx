@@ -6,6 +6,7 @@ import { BlockNoteView } from '@blocknote/mantine';
 import type { SubscriptionEventData } from '@/calimero/react';
 import { EmbedPagesContext, FilesContext } from '../filesContext';
 import { contractErrorFixture } from '@/lib/__tests__/contractErrorFixture';
+import { ANSWER_MS } from '@/components/embeds/EmbedView';
 import { schema } from '../schema';
 
 const ID = `embed-${'0f'.repeat(24)}`;
@@ -29,8 +30,8 @@ const answers = (result: unknown) => view.mockResolvedValue({ index: 1, result, 
 const changed = (id: string) =>
   ({ contextId: 'ctx-1', type: 'StateMutation', data: { EmbedChanged: { id } } }) as unknown as SubscriptionEventData;
 
-function Doc({ embed = ID }: { embed?: string }) {
-  const editor = useCreateBlockNote({ schema, initialContent: [{ type: 'embed', props: { embed } }] });
+function Doc({ embed = ID, link = '' }: { embed?: string; link?: string }) {
+  const editor = useCreateBlockNote({ schema, initialContent: [{ type: 'embed', props: { embed, link } }] });
   return (
     <FilesContext.Provider value="ctx-1">
       <EmbedPagesContext.Provider value={{ sheet: 'https://sheets.test/', design: 'https://design.test/' }}>
@@ -95,5 +96,42 @@ describe('an embed block', () => {
     render(<Doc embed="https://example.com" />);
     expect(await screen.findByText(/no longer shown here/)).toBeTruthy();
     expect(view).not.toHaveBeenCalled();
+  });
+
+  it('says when the link it was pasted as shows nothing, and still gives the link', async () => {
+    const link = 'https://sheets.test/?open=book-1';
+    const given = () => screen.getByRole('link').getAttribute('href');
+    for (const [state, says] of [
+      ['refused', /This link no longer works/],
+      ['unreachable', /another organization/],
+    ] as const) {
+      answers({ ...SHEET, state, kind: '', name: '', rows: [] });
+      const { unmount } = render(<Doc link={link} />);
+      expect(await screen.findByText(says)).toBeTruthy();
+      expect(given()).toBe(link);
+      unmount();
+    }
+
+    const asking = { ...SHEET, state: 'waiting', kind: '', name: '', rows: [] };
+    answers(asking);
+    const { unmount } = render(<Doc link={link} />);
+    expect(await screen.findByText(/Getting what this link shows/)).toBeTruthy();
+    unmount();
+    answers({ ...asking, updatedAt: String(Date.now() - ANSWER_MS) });
+    render(<Doc link={link} />);
+    expect(await screen.findByText(/did not answer/)).toBeTruthy();
+    expect(given()).toBe(link);
+    // An answer that comes after all is shown.
+    answers(SHEET);
+    act(() => h.hear?.(changed(ID)));
+    expect(await screen.findByRole('cell', { name: '$1,200.00' })).toBeTruthy();
+  });
+
+  it('never links to what is not a web address', async () => {
+    answers({ ...SHEET, state: 'refused', kind: '', rows: [] });
+    // eslint-disable-next-line no-script-url -- what a hostile document could hold
+    render(<Doc link="javascript:alert(1)" />);
+    expect(await screen.findByText(/This link no longer works/)).toBeTruthy();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

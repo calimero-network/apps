@@ -124,6 +124,18 @@ export interface Comment {
   updated_at: string;
 }
 
+/** The app type `EmbedLink`. */
+export interface EmbedLink {
+  id: string;
+  sheet_id: string;
+  top_row_id: string;
+  left_col_id: string;
+  bottom_row_id: string;
+  right_col_id: string;
+  name: string;
+  created_by: string;
+}
+
 /** The app type `FunctionDef`. */
 export interface FunctionDef {
   name: string;
@@ -225,6 +237,8 @@ export interface Publication {
   name: string;
   created_by: string;
   embed: string | null;
+  link: string | null;
+  document: string | null;
 }
 
 /** The app type `Rule`. */
@@ -418,6 +432,13 @@ export interface EditNoteArgs {
   ops: NoteChange[];
 }
 
+/** The arguments of `embedFromLink`. */
+export interface EmbedFromLinkArgs {
+  ticket: string;
+  embed: string;
+  document: string;
+}
+
 /** The arguments of `embedGone`. */
 export interface EmbedGoneArgs {
   embed: string;
@@ -449,6 +470,16 @@ export interface InitProjectArgs {
 /** The arguments of `join`. */
 export interface JoinArgs {
   nickname: string;
+}
+
+/** The arguments of `makeEmbedLink`. */
+export interface MakeEmbedLinkArgs {
+  sheetId: string;
+  topRowId: string;
+  leftColId: string;
+  bottomRowId: string;
+  rightColId: string;
+  name: string;
 }
 
 /** The arguments of `protectRange`. */
@@ -531,6 +562,11 @@ export interface RenamePrivateSheetArgs {
 export interface RenameSheetArgs {
   sheetId: string;
   newName: string;
+}
+
+/** The arguments of `revokeEmbedLink`. */
+export interface RevokeEmbedLinkArgs {
+  id: string;
 }
 
 /** The arguments of `searchFunctions`. */
@@ -958,6 +994,8 @@ export interface MeroSheetsApi {
   editComment(args: EditCommentArgs, options?: CallOptions): Promise<null>;
   /** call `editNote`. */
   editNote(args: EditNoteArgs, options?: CallOptions): Promise<null>;
+  /** call `embedFromLink`. */
+  embedFromLink(args: EmbedFromLinkArgs, options?: CallOptions): Promise<null>;
   /** call `embedGone`. */
   embedGone(args: EmbedGoneArgs, options?: CallOptions): Promise<null>;
   /** view `exportAll`. */
@@ -976,6 +1014,8 @@ export interface MeroSheetsApi {
   getCharts(options?: ViewOptions): Promise<Chart[]>;
   /** view `getComments`. */
   getComments(options?: ViewOptions): Promise<Comment[]>;
+  /** view `getEmbedLinks`. */
+  getEmbedLinks(options?: ViewOptions): Promise<EmbedLink[]>;
   /** view `getFunctions`. */
   getFunctions(options?: ViewOptions): Promise<FunctionDef[]>;
   /** view `getLayouts`. */
@@ -1012,6 +1052,8 @@ export interface MeroSheetsApi {
   join(args: JoinArgs, options?: CallOptions): Promise<null>;
   /** view `listSheets`. */
   listSheets(options?: ViewOptions): Promise<Sheet[]>;
+  /** call `makeEmbedLink`. */
+  makeEmbedLink(args: MakeEmbedLinkArgs, options?: CallOptions): Promise<string>;
   /** view `myFeed`. */
   myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** call `protectRange`. */
@@ -1036,6 +1078,8 @@ export interface MeroSheetsApi {
   renamePrivateSheet(args: RenamePrivateSheetArgs, options?: CallOptions): Promise<null>;
   /** call `renameSheet`. */
   renameSheet(args: RenameSheetArgs, options?: CallOptions): Promise<null>;
+  /** call `revokeEmbedLink`. */
+  revokeEmbedLink(args: RevokeEmbedLinkArgs, options?: CallOptions): Promise<null>;
   /** view `searchFunctions`. */
   searchFunctions(args: SearchFunctionsArgs, options?: ViewOptions): Promise<FunctionDef[]>;
   /** call `sendEmbed`. */
@@ -1115,6 +1159,8 @@ export interface MeroSheetsRawApi {
   editComment(args: EditCommentArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `editNote`. */
   editNote(args: EditNoteArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `embedFromLink`. */
+  embedFromLink(args: EmbedFromLinkArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `embedGone`. */
   embedGone(args: EmbedGoneArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `exportAll`. */
@@ -1133,6 +1179,8 @@ export interface MeroSheetsRawApi {
   getCharts(options?: ViewOptions): Promise<ViewAnswer<Chart[]>>;
   /** view `getComments`. */
   getComments(options?: ViewOptions): Promise<ViewAnswer<Comment[]>>;
+  /** view `getEmbedLinks`. */
+  getEmbedLinks(options?: ViewOptions): Promise<ViewAnswer<EmbedLink[]>>;
   /** view `getFunctions`. */
   getFunctions(options?: ViewOptions): Promise<ViewAnswer<FunctionDef[]>>;
   /** view `getLayouts`. */
@@ -1169,6 +1217,8 @@ export interface MeroSheetsRawApi {
   join(args: JoinArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `listSheets`. */
   listSheets(options?: ViewOptions): Promise<ViewAnswer<Sheet[]>>;
+  /** call `makeEmbedLink`. */
+  makeEmbedLink(args: MakeEmbedLinkArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** view `myFeed`. */
   myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** call `protectRange`. */
@@ -1193,6 +1243,8 @@ export interface MeroSheetsRawApi {
   renamePrivateSheet(args: RenamePrivateSheetArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `renameSheet`. */
   renameSheet(args: RenameSheetArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `revokeEmbedLink`. */
+  revokeEmbedLink(args: RevokeEmbedLinkArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `searchFunctions`. */
   searchFunctions(args: SearchFunctionsArgs, options?: ViewOptions): Promise<ViewAnswer<FunctionDef[]>>;
   /** call `sendEmbed`. */
@@ -1264,6 +1316,7 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
       dropLink: (args, options = {}) => this.#call<null>('dropLink', args, options),
       editComment: (args, options = {}) => this.#call<null>('editComment', args, options),
       editNote: (args, options = {}) => this.#call<null>('editNote', args, options),
+      embedFromLink: (args, options = {}) => this.#call<null>('embedFromLink', args, options),
       embedGone: (args, options = {}) => this.#call<null>('embedGone', args, options),
       exportAll: (options = {}) => this.#view<Sheet[]>('exportAll', {}, options),
       feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
@@ -1273,6 +1326,7 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
       getCells: (args, options = {}) => this.#view<Cell[]>('getCells', args, options),
       getCharts: (options = {}) => this.#view<Chart[]>('getCharts', {}, options),
       getComments: (options = {}) => this.#view<Comment[]>('getComments', {}, options),
+      getEmbedLinks: (options = {}) => this.#view<EmbedLink[]>('getEmbedLinks', {}, options),
       getFunctions: (options = {}) => this.#view<FunctionDef[]>('getFunctions', {}, options),
       getLayouts: (options = {}) => this.#view<SheetLayout[]>('getLayouts', {}, options),
       getLinks: (options = {}) => this.#view<Link[]>('getLinks', {}, options),
@@ -1291,6 +1345,7 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
       initProject: (args, options = {}) => this.#call<string>('initProject', args, options),
       join: (args, options = {}) => this.#call<null>('join', args, options),
       listSheets: (options = {}) => this.#view<Sheet[]>('listSheets', {}, options),
+      makeEmbedLink: (args, options = {}) => this.#call<string>('makeEmbedLink', args, options),
       myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       protectRange: (args, options = {}) => this.#call<string>('protectRange', args, options),
       publishEmbed: (args, options = {}) => this.#call<string>('publishEmbed', args, options),
@@ -1303,6 +1358,7 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
       removeRule: (args, options = {}) => this.#call<null>('removeRule', args, options),
       renamePrivateSheet: (args, options = {}) => this.#call<null>('renamePrivateSheet', args, options),
       renameSheet: (args, options = {}) => this.#call<null>('renameSheet', args, options),
+      revokeEmbedLink: (args, options = {}) => this.#call<null>('revokeEmbedLink', args, options),
       searchFunctions: (args, options = {}) => this.#view<FunctionDef[]>('searchFunctions', args, options),
       sendEmbed: (args, options = {}) => this.#call<null>('sendEmbed', args, options),
       setCell: (args, options = {}) => this.#call<string>('setCell', args, options),
@@ -1484,6 +1540,11 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<null>('editNote', args, options)).result;
   }
 
+  /** call `embedFromLink`. */
+  async embedFromLink(args: EmbedFromLinkArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('embedFromLink', args, options)).result;
+  }
+
   /** call `embedGone`. */
   async embedGone(args: EmbedGoneArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('embedGone', args, options)).result;
@@ -1527,6 +1588,11 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
   /** view `getComments`. */
   async getComments(options: ViewOptions = {}): Promise<Comment[]> {
     return (await this.#view<Comment[]>('getComments', {}, options)).result;
+  }
+
+  /** view `getEmbedLinks`. */
+  async getEmbedLinks(options: ViewOptions = {}): Promise<EmbedLink[]> {
+    return (await this.#view<EmbedLink[]>('getEmbedLinks', {}, options)).result;
   }
 
   /** view `getFunctions`. */
@@ -1619,6 +1685,11 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#view<Sheet[]>('listSheets', {}, options)).result;
   }
 
+  /** call `makeEmbedLink`. */
+  async makeEmbedLink(args: MakeEmbedLinkArgs, options: CallOptions = {}): Promise<string> {
+    return (await this.#call<string>('makeEmbedLink', args, options)).result;
+  }
+
   /** view `myFeed`. */
   async myFeed(options: ViewOptions = {}): Promise<MyFeed | null> {
     return (await this.#view<MyFeed | null>('myFeed', {}, options)).result;
@@ -1677,6 +1748,11 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
   /** call `renameSheet`. */
   async renameSheet(args: RenameSheetArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('renameSheet', args, options)).result;
+  }
+
+  /** call `revokeEmbedLink`. */
+  async revokeEmbedLink(args: RevokeEmbedLinkArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('revokeEmbedLink', args, options)).result;
   }
 
   /** view `searchFunctions`. */

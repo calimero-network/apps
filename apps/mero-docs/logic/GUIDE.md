@@ -101,8 +101,11 @@ An embed is a place in a document that another app fills. Everyone who can open 
    Hyperfeed Sheets takes `publishEmbed` with this instance as `docs` and the id as `embed`, then `sendEmbed`;
    Hyperfeed Design takes `sendEmbed` with a PNG of the board.
 
-The view `embed` with `id` answers its `state` (`waiting`, `live` or `stopped`), its name, and `rows` of text or a `picture`, whose bytes `embedPicture` streams.
-An embed no block shows for 24 hours is deleted. `receiveEmbed` and `embedStopped` are for the other apps, not for a person.
+With a link copied in one of those apps there is no step on the other side: `embedLink` with `source` (the app instance in the link), `ticket` (what follows `#show-ticket=`) and `place` (the document's title) returns the id of an embed that app is asked to fill. Then add the block as in step 2, and `setAttr` with `key` `link` and the address without its `#` part, which is shown while there is no view.
+
+The view `embed` with `id` answers its `state`, its name, and `rows` of text or a `picture`, whose bytes `embedPicture` streams.
+The state is `waiting`, `live`, `stopped` (no longer shared there), `refused` (the link does not work) or `unreachable` (the link goes to another organization, or to something that is gone).
+An embed no block shows for 24 hours is deleted. `receiveEmbed`, `embedStopped` and `embedRefused` are for the other apps, and `onXcallFailed` for the platform, not for a person.
 
 ### Read documents
 

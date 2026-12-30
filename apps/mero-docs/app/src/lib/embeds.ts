@@ -2,7 +2,18 @@
 // The other app sends it into the folder's docs instance, so whoever can open
 // the document sees it, with or without access to where it came from.
 
-import { DESIGN_PACKAGE, SHEETS_PACKAGE, devOrigins, openQuery, type DevOrigins } from '@calimero-apps/connect';
+import {
+  DESIGN_PACKAGE,
+  SHEETS_PACKAGE,
+  appOrigins,
+  devOrigins,
+  parseShownLink,
+  placeUrl,
+  withoutTicket,
+  type DevOrigins,
+  type ShownLink,
+  type Target,
+} from '@calimero-apps/connect';
 
 export const EMBED_KINDS = ['sheet', 'design'] as const;
 export type EmbedKind = (typeof EMBED_KINDS)[number];
@@ -19,5 +30,23 @@ export const devPages = (): DevOrigins => devOrigins(import.meta.env.VITE_CALIME
 /** The address of what an embed shows, on the other app's `page`. */
 export function embedSource(page: string, { kind, source, item }: { kind: string; source: string | null; item: string }): string {
   if (!source) return page;
-  return page + (kind === 'design' ? `boards/${encodeURIComponent(source)}` : openQuery({ app: source, item }));
+  return placeUrl(page, kind === 'design' ? DESIGN_PACKAGE : SHEETS_PACKAGE, { app: source, item });
+}
+
+/** What a link copied in one of the apps shows, when `text` is exactly one, from this cluster. */
+export function readShownLink(text: string, target: Target | null): { kind: EmbedKind; link: ShownLink } | null {
+  for (const kind of EMBED_KINDS) {
+    const pkg = EMBED_PACKAGES[kind];
+    const link = parseShownLink(text, pkg, appOrigins(pkg, window.location.href, target, devPages()));
+    if (link) return { kind, link };
+  }
+  return null;
+}
+
+/** The address of a copied link, without what lets a document show it. */
+export const plainLink = withoutTicket;
+
+/** `text` when it is a web address, else null: what a block or a row may link to. */
+export function webLink(text: string): string | null {
+  return URL.canParse(text) && ['http:', 'https:'].includes(new URL(text).protocol) ? text : null;
 }

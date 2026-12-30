@@ -5,7 +5,7 @@ import { RESEND_MS, useBoardEmbeds } from "./useBoardEmbeds";
 
 const h = vi.hoisted(() => ({
   hear: new Set<(app: string) => void>(),
-  board: { listEmbeds: vi.fn(), sendEmbed: vi.fn(), stopEmbed: vi.fn() },
+  board: { listEmbeds: vi.fn(), sendEmbed: vi.fn(), stopEmbed: vi.fn(), listEmbedLinks: vi.fn(), makeEmbedLink: vi.fn(), updateLinkPicture: vi.fn() },
 }));
 vi.mock("../api/rpc", () => ({
   design: () => h.board,
@@ -15,12 +15,15 @@ vi.mock("../api/rpc", () => ({
   },
 }));
 
-const EMBED = { id: "embed-1", docs: "docs-1", document: "Plan", by: "me" };
+const EMBED = { id: "embed-1", docs: "docs-1", document: "Plan", by: "me", link: null };
 const drawn = (app: string) => h.hear.forEach((f) => f(app));
 
 beforeEach(() => {
   vi.useFakeTimers();
   h.board.listEmbeds.mockResolvedValue([EMBED]);
+  h.board.listEmbedLinks.mockResolvedValue([]);
+  h.board.makeEmbedLink.mockResolvedValue("ticket");
+  h.board.updateLinkPicture.mockResolvedValue(null);
   h.board.sendEmbed.mockResolvedValue(null);
   h.board.stopEmbed.mockResolvedValue(null);
 });
@@ -58,5 +61,19 @@ describe("useBoardEmbeds", () => {
     h.board.listEmbeds.mockClear();
     await mount(false);
     expect(h.board.listEmbeds).not.toHaveBeenCalled();
+  });
+
+  it("keeps the picture a copied link shows up to date, with no document showing the board yet", async () => {
+    h.board.listEmbeds.mockResolvedValue([]);
+    const { result } = await mount(true);
+    drawn("board-1");
+    await vi.advanceTimersByTimeAsync(RESEND_MS);
+    expect(h.board.updateLinkPicture).not.toHaveBeenCalled();
+    h.board.listEmbedLinks.mockResolvedValue([{ id: "l1", by: "me" }]);
+    await act(async () => expect(await result.current.makeLink()).toBe("ticket"));
+    expect(h.board.makeEmbedLink).toHaveBeenCalledWith({ picture: "PNG" });
+    drawn("board-1");
+    await vi.advanceTimersByTimeAsync(RESEND_MS);
+    expect(h.board.updateLinkPicture).toHaveBeenCalledExactlyOnceWith({ picture: "PNG" });
   });
 });

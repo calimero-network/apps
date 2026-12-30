@@ -278,6 +278,13 @@ a range of one workbook to another, where it appears as a read-only sheet
   (`sendEmbed`), as the page shows them, since a page calls only its own
   app. The page of whoever edits sends again a
   second after the last edit; an edit made by a call alone is not sent.
+  **Copy link for a document** makes the same thing by a link: `makeEmbedLink`
+  keeps the range under a random 24-byte ticket, which the link carries in its
+  fragment (`shownLink`, `packages/connect`). Docs sends the ticket with
+  `embedFromLink`, and the contract answers with the values, formatted by
+  `logic/src/format.rs`, a small port of the page's `formatValue`. It refuses
+  a ticket whose maker is no longer an editor here. `revokeEmbedLink` (the
+  maker, or an owner) ends the link and every embed made from it.
 
 xcall runs on the node making the change, against a workbook that node has
 opened; a workbook this node has never opened does not receive the push

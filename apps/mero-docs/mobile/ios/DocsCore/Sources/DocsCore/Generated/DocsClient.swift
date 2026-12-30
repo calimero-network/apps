@@ -1050,6 +1050,22 @@ public struct DocsClient: Sendable {
         return result
     }
 
+    /// call `embedLink`.
+    @discardableResult
+    public func embedLink(
+        source: String,
+        ticket: String,
+        place: String,
+        idempotencyKey: String? = nil
+    ) async throws -> String {
+        var args = Args()
+        args.add("source", source)
+        args.add("ticket", ticket)
+        args.add("place", place)
+        let result = try await invokeCall("embedLink", args, idempotencyKey: idempotencyKey, as: String.self)
+        return result
+    }
+
     /// view `embedPicture`; answers a stream, verified as it arrives.
     public func embedPicture(
         id: String,
@@ -1058,6 +1074,16 @@ public struct DocsClient: Sendable {
         var args = Args()
         args.add("id", id)
         return try await invokeStream("embedPicture", args, minIndex: minIndex)
+    }
+
+    /// call `embedRefused`.
+    public func embedRefused(
+        id: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("id", id)
+        _ = try await invokeCall("embedRefused", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `embedStopped`.
@@ -1374,6 +1400,20 @@ public struct DocsClient: Sendable {
         let args = Args()
         let result = try await invokeCall("newEmbed", args, idempotencyKey: idempotencyKey, as: String.self)
         return result
+    }
+
+    /// call `onXcallFailed`.
+    public func onXcallFailed(
+        app: String,
+        method: String,
+        reason: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("app", app)
+        args.add("method", method)
+        args.add("reason", reason)
+        _ = try await invokeCall("onXcallFailed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// view `passageCount`.

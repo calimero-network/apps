@@ -298,6 +298,25 @@ class DesignClient private constructor(
         )
     }
 
+    /** call `embedFromLink`. */
+    suspend fun embedFromLink(
+        ticket: String,
+        embed: String,
+        document: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "embedFromLink",
+            buildJsonObject {
+                put("ticket", encode(String.serializer(), ticket))
+                put("embed", encode(String.serializer(), embed))
+                put("document", encode(String.serializer(), document))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `embedGone`. */
     suspend fun embedGone(
         embed: String,
@@ -503,6 +522,19 @@ class DesignClient private constructor(
         )
     }
 
+    /** view `listEmbedLinks`. */
+    suspend fun listEmbedLinks(
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): List<EmbedLink> =
+        invokeView(
+            "listEmbedLinks",
+            JsonObject(emptyMap()),
+            stale,
+            minIndex,
+            ListSerializer(EmbedLink.serializer()),
+        )
+
     /** view `listEmbeds`. */
     suspend fun listEmbeds(
         stale: Boolean = false,
@@ -527,6 +559,20 @@ class DesignClient private constructor(
             stale,
             minIndex,
             ListSerializer(MemberRole.serializer()),
+        )
+
+    /** call `makeEmbedLink`. */
+    suspend fun makeEmbedLink(
+        picture: String,
+        idempotencyKey: String? = null,
+    ): String =
+        invokeCall(
+            "makeEmbedLink",
+            buildJsonObject {
+                put("picture", encode(String.serializer(), picture))
+            },
+            idempotencyKey,
+            String.serializer(),
         )
 
     /** view `myFeed`. */
@@ -564,6 +610,21 @@ class DesignClient private constructor(
             "revokeEditor",
             buildJsonObject {
                 put("member", encode(String.serializer(), member))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `revokeEmbedLink`. */
+    suspend fun revokeEmbedLink(
+        id: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "revokeEmbedLink",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
             },
             idempotencyKey,
             JsonElement.serializer(),
@@ -804,6 +865,21 @@ class DesignClient private constructor(
             buildJsonObject {
                 put("patches", encode(ListSerializer(ElementPatch.serializer()), patches))
                 put("updatedAt", encode(U64AsString, updatedAt))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `updateLinkPicture`. */
+    suspend fun updateLinkPicture(
+        picture: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "updateLinkPicture",
+            buildJsonObject {
+                put("picture", encode(String.serializer(), picture))
             },
             idempotencyKey,
             JsonElement.serializer(),
@@ -1646,6 +1722,7 @@ class DesignClient private constructor(
         val docs: String,
         val document: String,
         val by: String,
+        val link: String? = null,
     ) {
         companion object {
             /** `Embed`'s JSON form. */
@@ -1662,6 +1739,7 @@ class DesignClient private constructor(
                             put("docs", encode(String.serializer(), value.docs))
                             put("document", encode(String.serializer(), value.document))
                             put("by", encode(String.serializer(), value.by))
+                            put("link", encode(String.serializer().nullable, value.link))
                         },
                     )
                 }
@@ -1674,6 +1752,45 @@ class DesignClient private constructor(
                         docs = field(fields, "docs", String.serializer()),
                         document = field(fields, "document", String.serializer()),
                         by = field(fields, "by", String.serializer()),
+                        link = field(fields, "link", String.serializer().nullable),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `EmbedLink`. */
+    @Serializable(with = EmbedLink.Companion.Wire::class)
+    data class EmbedLink(
+        val id: String,
+        val by: String,
+        val at: ULong,
+    ) {
+        companion object {
+            /** `EmbedLink`'s JSON form. */
+            internal object Wire : KSerializer<EmbedLink> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: EmbedLink,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("id", encode(String.serializer(), value.id))
+                            put("by", encode(String.serializer(), value.by))
+                            put("at", encode(U64AsString, value.at))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): EmbedLink {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "EmbedLink")
+                    return EmbedLink(
+                        id = field(fields, "id", String.serializer()),
+                        by = field(fields, "by", String.serializer()),
+                        at = field(fields, "at", U64AsString),
                     )
                 }
             }

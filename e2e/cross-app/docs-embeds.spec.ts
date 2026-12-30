@@ -15,7 +15,8 @@ import { ORIGINS } from "./origins.ts";
 
 test.setTimeout(150_000);
 
-test("a sheet and a board show in a document, also to someone who can open neither, and follow edits", async ({ browser }) => {
+/** Two people of one organization, a document both can open, and a workbook and a board only Ivy can. */
+async function office() {
   const seed = JSON.parse(readFileSync(SEED, "utf8")) as Seed;
   const [ivy, jon] = [await signUp("Ivy", LOCAL_NODES[0]!), await signUp("Jon", LOCAL_NODES[0]!)];
   for (const who of [ivy, jon])
@@ -40,10 +41,31 @@ test("a sheet and a board show in a document, also to someone who can open neith
   await call(ivy, board, "updateBoard", { name: "Logo", description: "" });
   await call(ivy, book, "initProject", { name: "Budget" });
   const doc = await call<string>(ivy, docs, "createDoc", { title: "Launch plan" });
-  await expect(call(jon, book, "listSheets", {})).rejects.toThrow();
-
-  const { page, context } = await openAs(browser, ivy, ORIGINS.docs);
   const address = `${ORIGINS.docs}/app/${org}/f/${folder}/d/${doc}`;
+  await expect(call(jon, book, "listSheets", {})).rejects.toThrow();
+  return { ivy, jon, org, folder, book, board, address };
+}
+
+const cell = (on: Page, row: number, col: number) => on.locator(`td[data-row="${row}"][data-col="${col}"]`);
+async function write(on: Page, row: number, col: number, value: string) {
+  await expect(on.getByText("Up to date")).toBeVisible();
+  await cell(on, row, col).click();
+  const bar = on.getByPlaceholder(/^Enter value or formula/);
+  await bar.fill(value);
+  await bar.press("Enter");
+  await expect(cell(on, row, col)).toHaveText(value);
+}
+async function note(on: Page, words: string, dx: number) {
+  const canvas = (await on.getByTestId("fabric-canvas").boundingBox())!;
+  await on.getByTestId("tool-sticky").click();
+  await on.mouse.click(canvas.x + canvas.width / 2 + dx, canvas.y + canvas.height / 3);
+  await on.keyboard.type(words);
+  await on.keyboard.press("Escape");
+}
+
+test("a sheet and a board show in a document, also to someone who can open neither, and follow edits", async ({ browser }) => {
+  const { ivy, jon, address } = await office();
+  const { page, context } = await openAs(browser, ivy, ORIGINS.docs);
   await page.goto(address);
   const body = page.locator(".bn-editor[contenteditable=true]");
   await body.click();
@@ -71,15 +93,6 @@ test("a sheet and a board show in a document, also to someone who can open neith
 
   const sheets = await pick("/sheet", "Spreadsheet", true);
   await sheets.getByText("Budget").first().click();
-  const cell = (on: Page, row: number, col: number) => on.locator(`td[data-row="${row}"][data-col="${col}"]`);
-  const write = async (on: Page, row: number, col: number, value: string) => {
-    await expect(on.getByText("Up to date")).toBeVisible();
-    await cell(on, row, col).click();
-    const bar = on.getByPlaceholder(/^Enter value or formula/);
-    await bar.fill(value);
-    await bar.press("Enter");
-    await expect(cell(on, row, col)).toHaveText(value);
-  };
   await write(sheets, 0, 0, "Rent");
   await write(sheets, 0, 1, "1200");
   await expect(sheets.getByTestId("docs-picker")).toContainText("A1:B1 of Budget");
@@ -89,13 +102,6 @@ test("a sheet and a board show in a document, also to someone who can open neith
 
   const design = await pick("/design", "Design board");
   await design.getByText("Logo", { exact: true }).first().click();
-  const note = async (on: Page, words: string, dx: number) => {
-    const canvas = (await on.getByTestId("fabric-canvas").boundingBox())!;
-    await on.getByTestId("tool-sticky").click();
-    await on.mouse.click(canvas.x + canvas.width / 2 + dx, canvas.y + canvas.height / 3);
-    await on.keyboard.type(words);
-    await on.keyboard.press("Escape");
-  };
   await note(design, "Logo", -250);
   await add(design);
   const picture = page.getByRole("img", { name: "Logo" });
@@ -128,4 +134,81 @@ test("a sheet and a board show in a document, also to someone who can open neith
   await note(drawing, "Wider", 80);
   await expect.poll(width).toBeGreaterThan(before);
   await his.context.close();
+});
+
+test("a link copied in a sheet or a board, pasted in a document, becomes what it links to", async ({ browser }) => {
+  const { ivy, jon, book, board, address } = await office();
+  const copied = (on: Page) => on.evaluate(() => navigator.clipboard.readText());
+
+  const books = await openAs(browser, ivy, ORIGINS.sheets);
+  await books.context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await books.page.goto(`${ORIGINS.sheets}/?open=${book}`);
+  await write(books.page, 0, 0, "Rent");
+  await write(books.page, 0, 1, "1200");
+  await cell(books.page, 0, 0).click({ button: "right" });
+  await books.page.getByTestId("action-copy-link").click();
+  await expect(books.page.getByText(/copied\. Anyone in this organization/)).toBeVisible();
+  const range = await copied(books.page);
+  expect(range).toMatch(new RegExp(`^${ORIGINS.sheets}/\\?open=${book}&item=.+#show-ticket=[0-9a-f]{48}$`));
+
+  const boards = await openAs(browser, ivy, ORIGINS.design);
+  await boards.context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await boards.page.goto(`${ORIGINS.design}/boards/${board}`);
+  await boards.page.getByTestId("fabric-canvas").waitFor();
+  await note(boards.page, "Logo", -250);
+  await boards.page.getByTestId("options-btn").click();
+  await boards.page.getByTestId("copy-embed-link").click();
+  await expect(boards.page.getByText(/^Link copied/)).toBeVisible();
+  const drawing = await copied(boards.page);
+  // Its page is closed: the board itself answers.
+  await boards.context.close();
+
+  const { page, context } = await openAs(browser, ivy, ORIGINS.docs);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(address);
+  const body = page.locator(".bn-editor[contenteditable=true]");
+  await body.click();
+  const paste = async (text: string) => {
+    await page.evaluate((t) => navigator.clipboard.writeText(t), text);
+    await page.keyboard.press("ControlOrMeta+v");
+  };
+  await paste(range);
+  const table = page.getByRole("table", { name: "Budget" });
+  await expect(table.getByRole("cell")).toHaveText(["Rent", "1200"]);
+  await paste(drawing);
+  await expect(page.getByRole("img", { name: "Logo" })).toBeVisible();
+  expect(context.pages()).toHaveLength(1);
+
+  // Jon can open neither, and sees both; an edit reaches his page.
+  const his = await openAs(browser, jon, ORIGINS.docs);
+  await his.page.goto(address);
+  const hisTable = his.page.getByRole("table", { name: "Budget" });
+  await expect(hisTable.getByRole("cell")).toHaveText(["Rent", "1200"]);
+  await expect(his.page.getByRole("img", { name: "Logo" })).toBeVisible();
+  await write(books.page, 0, 1, "1350");
+  await expect(hisTable.getByRole("cell")).toHaveText(["Rent", "1350"]);
+
+  // Opened as a page, the link is the place it names, and its secret is off the address.
+  await books.page.goto(range);
+  await expect(cell(books.page, 0, 0)).toHaveText("Rent");
+  expect(books.page.url()).not.toContain("show-ticket");
+
+  // Revoked, it is taken off the document, and works nowhere new.
+  await cell(books.page, 0, 0).click({ button: "right" });
+  await books.page.getByTestId("action-open-links").click();
+  await books.page.getByTestId("item-EmbedLink").getByRole("button", { name: "Revoke" }).click();
+  await expect(his.page.getByText(/Someone stopped it/)).toBeVisible();
+  await expect(hisTable).toHaveCount(0);
+  await paste(range);
+  await expect(page.getByText(/This link no longer works/)).toBeVisible();
+
+  // A link from another organization shows nothing, says so, and still gives the link.
+  const { orgId } = await ivy.client.orgs.create({ name: "Contoso" });
+  const { appId: theirs } = await ivy.client.apps.create({ package: "com.calimero.mero-design", name: "Theirs", org: orgId });
+  const elsewhere = `${ORIGINS.design}/boards/${theirs}`;
+  await paste(`${elsewhere}#show-ticket=${"0f".repeat(24)}`);
+  await expect(page.getByText(/goes to another organization/)).toBeVisible();
+  await expect(body.getByRole("link", { name: elsewhere })).toBeVisible();
+  await his.context.close();
+  await books.context.close();
 });

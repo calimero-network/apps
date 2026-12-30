@@ -96,12 +96,13 @@ function setIndexRows(rows: IndexRow[]) {
   });
 }
 
-async function mountShell(): Promise<DriveEditor> {
+async function mountShell(pasteEmbed?: (text: string) => boolean): Promise<DriveEditor> {
   let editor: DriveEditor | null = null;
   render(
     <MemoryRouter initialEntries={['/app/w1/f/f1/d/d1']}>
       <EditorShell
         documentName="Plan"
+        pasteEmbed={pasteEmbed}
         onEditorReady={(ready) => {
           editor = ready;
         }}
@@ -151,6 +152,18 @@ describe('EditorShell doc links', () => {
         content: [{ type: 'text', text: 'Pricing notes', styles: {} }],
       },
     ]);
+    editor.unmount();
+  });
+
+  it('hands pasted text first to what shows links of other apps', async () => {
+    const doc = `${ORIGIN}/app/w1/f/f1/d/d2`;
+    const pasteEmbed = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    const editor = await mountShell(pasteEmbed);
+    paste(editor, doc);
+    expect(editor.document[0].content).toEqual([]);
+    paste(editor, doc);
+    expect(pasteEmbed).toHaveBeenCalledTimes(2);
+    expect(editor.document[0].content).toMatchObject([{ type: 'link', href: '/app/w1/f/f1/d/d2' }]);
     editor.unmount();
   });
 

@@ -1848,7 +1848,7 @@ fn an_editor_shows_the_board_in_a_document_until_they_stop_or_it_is_gone_there()
     assert_eq!(sent(&mut t), [view_of("cG5n"), view_of("bmV3")]);
     assert_eq!(
         view(&mut t, "bob", "listEmbeds", json!({})),
-        json!([{ "id": "embed-1", "docs": "docs", "document": "Launch", "by": "owner" }])
+        json!([{ "id": "embed-1", "docs": "docs", "document": "Launch", "by": "owner", "link": null }])
     );
     assert_eq!(
         code(send_embed(&mut t, "owner", "other", "embed-1", "cG5n")),
@@ -1888,4 +1888,99 @@ fn an_editor_shows_the_board_in_a_document_until_they_stop_or_it_is_gone_there()
         .deliver("docs", "embedGone", json!({ "embed": "embed-2" }))
         .unwrap();
     assert_eq!(view(&mut t, "bob", "listEmbeds", json!({})), json!([]));
+}
+
+/// Asks for the board as a Docs instance with a link does; answers what came back.
+fn ask(t: &mut TestApp, docs: &str, ticket: &str, embed: &str) -> (String, Value) {
+    let args = json!({ "ticket": ticket, "embed": embed, "document": "Launch" });
+    let _ = t.deliver(docs, "embedFromLink", args).expect("delivered");
+    let mut answers = sent(t);
+    assert_eq!(answers.len(), 1, "{answers:?}");
+    let (to, method, args) = answers.remove(0);
+    assert_eq!(to, docs);
+    (method, args)
+}
+
+#[test]
+fn a_copied_link_shows_the_board_with_no_page_open_until_it_is_revoked() {
+    let mut t = app();
+    call(
+        &mut t,
+        "owner",
+        "updateBoard",
+        json!({ "name": "Plan", "description": null }),
+    );
+    let refused = t
+        .as_("bob")
+        .call("makeEmbedLink", json!({ "picture": "cG5n" }));
+    assert_eq!(code(refused), "Forbidden");
+    let make = |t: &mut TestApp, who: &str, png: &str| {
+        let ticket = call(t, who, "makeEmbedLink", json!({ "picture": png }));
+        ticket.as_str().expect("a ticket").to_owned()
+    };
+    let adas = make(&mut t, "ada", "cG5n");
+    assert_eq!(adas.len(), 48);
+    assert_eq!(make(&mut t, "ada", "bmV3"), adas);
+    let owners = make(&mut t, "owner", "bmV3");
+    assert_ne!(owners, adas);
+    call(
+        &mut t,
+        "ada",
+        "updateLinkPicture",
+        json!({ "picture": "bmV4dA==" }),
+    );
+
+    let (method, args) = ask(&mut t, "docs", &adas, "embed-1");
+    assert_eq!(method, "receiveEmbed");
+    assert_eq!(
+        json!([args["id"], args["name"], args["picture"]]),
+        json!(["embed-1", "Plan", "bmV4dA=="])
+    );
+    let _ = ask(&mut t, "docs", &owners, "embed-2");
+
+    // A list names a link and never gives away what opens it.
+    let links = view(&mut t, "bob", "listEmbedLinks", json!({}));
+    assert_eq!(links.as_array().unwrap().len(), 2);
+    assert!(!links.to_string().contains(&adas));
+    let id = adas[..16].to_owned();
+    for guess in ["", "00", &id, &format!("{id}{}", "0".repeat(32))] {
+        assert_eq!(
+            ask(&mut t, "docs", guess, "embed-3"),
+            ("embedRefused".to_owned(), json!({ "id": "embed-3" }))
+        );
+    }
+    assert!(t
+        .as_("bob")
+        .call(
+            "embedFromLink",
+            json!({ "ticket": adas, "embed": "embed-3", "document": "" })
+        )
+        .is_err());
+
+    for who in ["bob", "cy"] {
+        let refused = t.as_(who).call("revokeEmbedLink", json!({ "id": id }));
+        assert_eq!(code(refused), "Forbidden");
+    }
+    call(&mut t, "owner", "revokeEmbedLink", json!({ "id": id }));
+    assert_eq!(
+        sent(&mut t),
+        [(
+            "docs".to_owned(),
+            "embedStopped".to_owned(),
+            json!({ "id": "embed-1" })
+        )]
+    );
+    assert_eq!(ask(&mut t, "docs", &adas, "embed-3").0, "embedRefused");
+    let shown = view(&mut t, "bob", "listEmbeds", json!({}));
+    assert_eq!(json!([shown[0]["id"], shown[1]]), json!(["embed-2", null]));
+}
+
+#[test]
+fn a_link_stops_working_once_whoever_copied_it_may_no_longer_edit() {
+    let mut t = app();
+    call(&mut t, "owner", "grantEditor", json!({ "member": "bob" }));
+    let ticket = call(&mut t, "bob", "makeEmbedLink", json!({ "picture": "cG5n" }));
+    call(&mut t, "owner", "revokeEditor", json!({ "member": "bob" }));
+    let (method, _) = ask(&mut t, "docs", ticket.as_str().unwrap(), "embed-1");
+    assert_eq!(method, "embedRefused");
 }
