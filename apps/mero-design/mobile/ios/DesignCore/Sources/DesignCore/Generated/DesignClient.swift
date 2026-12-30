@@ -564,6 +564,46 @@ public struct DesignClient: Sendable {
         }
     }
 
+    /// The app type `Embed`.
+    public struct Embed: Codable, Sendable, Equatable {
+        public var id: String
+        public var docs: String
+        public var document: String
+        public var by: String
+
+        public init(
+            id: String,
+            docs: String,
+            document: String,
+            by: String
+        ) {
+            self.id = id
+            self.docs = docs
+            self.document = document
+            self.by = by
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("id"))
+            let v1 = try fields.decode(String.self, forKey: Key("docs"))
+            let v2 = try fields.decode(String.self, forKey: Key("document"))
+            let v3 = try fields.decode(String.self, forKey: Key("by"))
+            self.id = v0
+            self.docs = v1
+            self.document = v2
+            self.by = v3
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.id, forKey: Key("id"))
+            try fields.encode(self.docs, forKey: Key("docs"))
+            try fields.encode(self.document, forKey: Key("document"))
+            try fields.encode(self.by, forKey: Key("by"))
+        }
+    }
+
     /// The app type `LabelUpdate`.
     public struct LabelUpdate: Codable, Sendable, Equatable {
         public var id: String
@@ -932,6 +972,16 @@ public struct DesignClient: Sendable {
         _ = try await invokeCall("disconnectFeed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `embedGone`.
+    public func embedGone(
+        embed: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("embed", embed)
+        _ = try await invokeCall("embedGone", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// call `feedClosed`.
     public func feedClosed(
         idempotencyKey: String? = nil
@@ -1074,6 +1124,16 @@ public struct DesignClient: Sendable {
         _ = try await invokeCall("join", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// view `listEmbeds`.
+    public func listEmbeds(
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> [Embed] {
+        let args = Args()
+        let result = try await invokeView("listEmbeds", args, stale: stale, minIndex: minIndex, as: [Embed].self)
+        return result
+    }
+
     /// view `listRoles`.
     public func listRoles(
         stale: Bool = false,
@@ -1124,6 +1184,22 @@ public struct DesignClient: Sendable {
         _ = try await invokeCall("revokeShares", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `sendEmbed`.
+    public func sendEmbed(
+        docs: String,
+        embed: String,
+        document: String,
+        picture: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("docs", docs)
+        args.add("embed", embed)
+        args.add("document", document)
+        args.add("picture", picture)
+        _ = try await invokeCall("sendEmbed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// call `sendToBack`.
     public func sendToBack(
         id: String,
@@ -1158,6 +1234,16 @@ public struct DesignClient: Sendable {
         args.add("file", file)
         let result = try await invokeCall("shareSnapshot", args, idempotencyKey: idempotencyKey, as: SnapshotLink.self)
         return result
+    }
+
+    /// call `stopEmbed`.
+    public func stopEmbed(
+        embed: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("embed", embed)
+        _ = try await invokeCall("stopEmbed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `transferOwnership`.
@@ -1444,6 +1530,8 @@ public struct DesignClient: Sendable {
         case elementsDeleted(ids: [String])
         /// The event `ElementsUpdated`.
         case elementsUpdated(ids: [String])
+        /// The event `EmbedsChanged`.
+        case embedsChanged
         /// The event `LayerReordered`.
         case layerReordered
         /// The event `MemberJoined`.
@@ -1472,6 +1560,7 @@ public struct DesignClient: Sendable {
             case "ElementsAdded": self = try .elementsAdded(ids: fields.decode("ids", [String].self))
             case "ElementsDeleted": self = try .elementsDeleted(ids: fields.decode("ids", [String].self))
             case "ElementsUpdated": self = try .elementsUpdated(ids: fields.decode("ids", [String].self))
+            case "EmbedsChanged": self = .embedsChanged
             case "LayerReordered": self = .layerReordered
             case "MemberJoined": self = try .memberJoined(member: fields.decode("member", String.self))
             case "MemberUsernameUpdated": self = try .memberUsernameUpdated(member: fields.decode("member", String.self))

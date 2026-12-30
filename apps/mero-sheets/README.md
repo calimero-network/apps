@@ -4,7 +4,8 @@ A collaborative spreadsheet: live cursors, multiple sheet tabs, a formula engine
 (94 functions — lookups, conditional aggregates, text and dates — plus
 cross-sheet references), named ranges, styles, conditional formats and
 validations, charts, comments, notes, attachments, workbook roles, protected
-ranges, an activity log, private sheets and linked workbooks.
+ranges, an activity log, private sheets, linked workbooks and ranges shown in
+Hyperfeed Docs documents.
 
 A component app on Calimero 1.0: the contract is on core's component SDK
 (`calimero-sdk`, `wasm32-wasip2`), local development runs on `merod local`,

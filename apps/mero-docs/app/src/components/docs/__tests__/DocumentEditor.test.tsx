@@ -51,7 +51,7 @@ vi.mock('@/calimero/react', () => ({
     ageOf: () => undefined,
     error: null,
   }),
-  useMero: () => ({ mero: null }),
+  useMero: () => ({ mero: null, client: null, session: { status: 'signed-out' } }),
 }));
 vi.mock('@/hooks/useDriveWorkspace', () => ({
   useDriveWorkspace: () => ({

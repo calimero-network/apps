@@ -144,6 +144,9 @@ sealed class BlockKind {
         val caption: String,
     ) : BlockKind()
 
+    /** A spreadsheet or board another app shows here: seen in the web app. */
+    object Embed : BlockKind()
+
     object Divider : BlockKind()
 
     /** A kind this version does not draw; the web shows the same notice. */
@@ -237,6 +240,7 @@ object DocumentReader {
                     name = a["name"] ?: "",
                     width = a["previewWidth"]?.toDoubleOrNull(),
                 )
+            "embed" -> BlockKind.Embed
             "file" -> BlockKind.File(name = a["name"] ?: "", caption = a["caption"] ?: "")
             "divider" -> BlockKind.Divider
             else -> BlockKind.Unsupported(row.kind)

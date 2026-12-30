@@ -2030,3 +2030,228 @@ fn a_comment_reaches_the_feeds_of_the_documents_creator_and_earlier_commenters()
     let _ = sent(&mut t);
     assert!(say(&mut t, "owner", &d, "Anyone?").is_empty());
 }
+
+// ── embeds ───────────────────────────────────────────────────────────────────
+
+/// A PNG's signature and nothing else a decoder would read, in base64.
+const PNG: &str = "iVBORw0KGgoAAAA=";
+
+fn new_embed(t: &mut TestApp) -> String {
+    s(&call(t, "bob", "newEmbed", json!({})))
+}
+
+fn embed(t: &mut TestApp, id: &str) -> Value {
+    view(t, "cy", "embed", json!({ "id": id }))
+}
+
+fn embed_block(t: &mut TestApp, doc: &str, id: &str) -> String {
+    let b = block(t, doc, None, "embed");
+    let args = json!({ "doc": doc, "block": b, "key": "embed", "value": id });
+    let _ = call(t, "owner", "setAttr", args);
+    b
+}
+
+fn sheet(id: &str, rows: Value) -> Value {
+    json!({ "id": id, "kind": "sheet", "name": "Budget", "item": "s1", "rows": rows, "picture": null })
+}
+
+fn design(id: &str, picture: &str) -> Value {
+    json!({ "id": id, "kind": "design", "name": "Plan", "item": "", "rows": [], "picture": picture })
+}
+
+/// The embeds each source was told are gone.
+fn gone(t: &mut TestApp) -> Vec<(String, String)> {
+    t.take_xcalls()
+        .into_iter()
+        .filter(|x| x.method == "embedGone")
+        .map(|x| (x.app.clone(), s(&x.args["embed"])))
+        .collect()
+}
+
+#[test]
+fn the_first_app_to_use_an_embed_fills_it_and_everyone_in_the_folder_sees_it() {
+    let mut t = app();
+    let id = new_embed(&mut t);
+    assert!(id.len() >= "embed-".len() + 32, "{id}");
+    assert_eq!(embed(&mut t, &id)["state"], "waiting");
+
+    let rows = json!([["Rent", "$1,200"], ["Food", "$300"]]);
+    let _ = t
+        .deliver("sheets-1", "receiveEmbed", sheet(&id, rows.clone()))
+        .unwrap();
+    let got = embed(&mut t, &id);
+    assert_eq!(
+        json!([
+            got["state"],
+            got["kind"],
+            got["source"],
+            got["name"],
+            got["item"],
+            got["rows"]
+        ]),
+        json!(["live", "sheet", "sheets-1", "Budget", "s1", rows])
+    );
+
+    // Another app that learned the id changes nothing and hears it is not its own.
+    let _ = t
+        .deliver("other", "receiveEmbed", sheet(&id, json!([["x"]])))
+        .unwrap();
+    let _ = t
+        .deliver("other", "embedStopped", json!({ "id": id }))
+        .unwrap();
+    assert_eq!(embed(&mut t, &id), got);
+    let _ = t
+        .deliver(
+            "other",
+            "receiveEmbed",
+            sheet("embed-unknown", json!([["x"]])),
+        )
+        .unwrap();
+    assert_eq!(
+        gone(&mut t),
+        [
+            ("other".to_owned(), id.clone()),
+            ("other".to_owned(), "embed-unknown".to_owned())
+        ]
+    );
+    // A person cannot stand in for the app.
+    assert!(t
+        .as_("bob")
+        .call("receiveEmbed", sheet(&id, json!([["x"]])))
+        .is_err());
+
+    let _ = t
+        .deliver("sheets-1", "embedStopped", json!({ "id": id }))
+        .unwrap();
+    let stopped = embed(&mut t, &id);
+    assert_eq!(
+        json!([stopped["state"], stopped["rows"], stopped["name"]]),
+        json!(["stopped", [], "Budget"])
+    );
+}
+
+#[test]
+fn an_embed_refuses_what_is_not_a_small_table_or_a_png() {
+    let mut t = app();
+    let id = new_embed(&mut t);
+    let wide = vec!["x"; 101];
+    let tall = vec![vec!["x"; 50]; 41];
+    let large = format!("iVBORw0KGgoA{}", "AAAA".repeat(90_000));
+    for bad in [
+        sheet(&id, json!([])),
+        sheet(&id, json!([["a", "b"], ["c"]])),
+        sheet(&id, json!([wide])),
+        sheet(&id, json!(tall)),
+        sheet(&id, json!([["x".repeat(257)]])),
+        json!({ "id": id, "kind": "page", "name": "", "item": "", "rows": [["x"]], "picture": null }),
+        design(&id, "R0lGODlhAQABAA=="),
+        design(&id, "not base64"),
+        design(&id, &large),
+    ] {
+        assert_eq!(
+            code(t.deliver("app-1", "receiveEmbed", bad.clone())),
+            "Invalid",
+            "{bad}"
+        );
+    }
+    assert_eq!(embed(&mut t, &id)["state"], "waiting");
+}
+
+#[test]
+fn a_boards_picture_is_replaced_by_the_next_one_and_dropped_when_it_stops() {
+    let mut t = app();
+    let id = new_embed(&mut t);
+    let _ = t
+        .deliver("board", "receiveEmbed", design(&id, PNG))
+        .unwrap();
+    let first = s(&embed(&mut t, &id)["picture"]);
+    let _ = view(&mut t, "cy", "embedPicture", json!({ "id": id }));
+    assert!(t.last_stream_bytes().unwrap().starts_with(b"\x89PNG"));
+
+    let _ = t
+        .deliver("board", "receiveEmbed", design(&id, "iVBORw0KGgoBAQE="))
+        .unwrap();
+    let second = s(&embed(&mut t, &id)["picture"]);
+    assert_eq!([t.blob_refs(&first), t.blob_refs(&second)], [0, 1]);
+
+    let _ = t
+        .deliver("board", "embedStopped", json!({ "id": id }))
+        .unwrap();
+    assert_eq!(t.blob_refs(&second), 0);
+    assert_eq!(
+        code(t.as_("cy").view("embedPicture", json!({ "id": id }))),
+        "NotFound"
+    );
+}
+
+#[test]
+fn an_embed_goes_a_day_after_the_last_block_that_shows_it() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let other = doc(&mut t, "owner", "b");
+    let (kept, dropped, never) = (new_embed(&mut t), new_embed(&mut t), new_embed(&mut t));
+    for id in [&kept, &dropped] {
+        let _ = t.deliver("board", "receiveEmbed", design(id, PNG)).unwrap();
+    }
+    let picture = s(&embed(&mut t, &dropped)["picture"]);
+    let b = embed_block(&mut t, &d, &kept);
+    let _copy = embed_block(&mut t, &other, &kept);
+    let gone_block = embed_block(&mut t, &d, &dropped);
+    let _ = call(
+        &mut t,
+        "owner",
+        "deleteBlock",
+        json!({ "doc": d, "block": b }),
+    );
+    let _ = call(
+        &mut t,
+        "owner",
+        "deleteBlock",
+        json!({ "doc": d, "block": gone_block }),
+    );
+
+    t.advance(GRACE - 1);
+    let _ = new_embed(&mut t);
+    assert_eq!(embed(&mut t, &dropped)["state"], "live");
+    t.advance(1);
+    let _ = new_embed(&mut t);
+    assert_eq!(embed(&mut t, &kept)["state"], "live");
+    for id in [&dropped, &never] {
+        assert_eq!(
+            code(t.as_("cy").view("embed", json!({ "id": id }))),
+            "NotFound"
+        );
+    }
+    // The same bytes under `kept`.
+    assert_eq!(t.blob_refs(&picture), 1);
+    assert_eq!(gone(&mut t), [("board".to_owned(), dropped)]);
+
+    let _ = call(&mut t, "owner", "deleteDoc", json!({ "id": other }));
+    t.advance(GRACE);
+    let _ = new_embed(&mut t);
+    assert_eq!(t.blob_refs(&picture), 0);
+    assert_eq!(gone(&mut t), [("board".to_owned(), kept)]);
+}
+
+#[test]
+fn undoing_a_deletion_within_a_day_keeps_the_embed() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let id = new_embed(&mut t);
+    let b = embed_block(&mut t, &d, &id);
+    let _ = call(
+        &mut t,
+        "owner",
+        "deleteBlock",
+        json!({ "doc": d, "block": b }),
+    );
+    let _ = call(
+        &mut t,
+        "owner",
+        "moveBlock",
+        json!({ "doc": d, "block": b, "after": null }),
+    );
+    t.advance(GRACE);
+    let _ = new_embed(&mut t);
+    assert_eq!(embed(&mut t, &id)["state"], "waiting");
+}

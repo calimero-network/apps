@@ -30,6 +30,8 @@ import { useFolderPermissions } from '@/hooks/useFolderPermissions';
 import { useFugueBody, type BodyEditor } from '@/hooks/useFugueBody';
 import { useFugueTitle } from '@/hooks/useFugueTitle';
 import { useAddFiles } from '@/hooks/useAddFiles';
+import { useEmbedPages } from '@/hooks/useEmbedPages';
+import { usePickEmbed } from '@/hooks/usePickEmbed';
 import { useBodyCursors, type CursorEditor } from '@/hooks/useBodyCursors';
 import { useDocPresence } from '@/hooks/useDocPresence';
 import { useTitleCursors } from '@/hooks/useTitleCursors';
@@ -136,6 +138,15 @@ export function DocumentEditor({
   });
   const { backendIdOf, editorIdOf, isConfirmed } = body;
   const addFiles = useAddFiles(editor, docsContextId);
+  const embedPages = useEmbedPages();
+  const pickEmbed = usePickEmbed({
+    editor,
+    client,
+    docs: docsContextId,
+    org: namespaceId,
+    title: title.title || 'Untitled',
+    pages: embedPages,
+  });
   const sectionLinks = useMemo(
     () =>
       namespaceId
@@ -343,6 +354,8 @@ export function DocumentEditor({
         readOnly={!canEditDocs}
         filesContextId={docsContextId}
         onAddFiles={canEditDocs ? addFiles : undefined}
+        embedPages={embedPages}
+        pickEmbed={canEditDocs ? pickEmbed : undefined}
         initialContent={body.content}
         saveStatus={body.status}
         lastSavedAt={doc ? new Date(doc.updated_at / 1_000_000) : null}

@@ -258,5 +258,18 @@ export {
   type FormsOffer,
   type PipelineChoice,
 } from "./formsLink";
+export {
+  DESIGN_PACKAGE,
+  DOCS_PACKAGE,
+  EMBED_HASH,
+  EMBED_KEY,
+  SHEETS_PACKAGE,
+  askForEmbed,
+  captureEmbed,
+  dropEmbed,
+  embedPending,
+  offerEmbed,
+  type EmbedOffer,
+} from "./embedLink";
 export { captureHashPath, fromHashPath } from "./hashPath";
 export { captureOpenAt, openAtPending, openQuery, takeOpenAt, type OpenAt } from "./openAt";

@@ -22,6 +22,7 @@
  *    see positions and formulas as typed, and it places cells and converts
  *    formulas through the engine, which holds every sheet's layout.
  */
+import type { EmbedOffer } from '@calimero-apps/connect';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { accessLost, useAppEvents } from './useAppEvents';
 import { useMaybeSignedIn } from '../sessionContext';
@@ -188,6 +189,8 @@ export interface UseSpreadsheetReturn {
   publications: Publication[];
   /** Link a range to another workbook (its context id), shown there as a read-only sheet. */
   publishRange: (sheetId: string, rect: Rect, targetContext: string, name: string) => Promise<void>;
+  /** Show a range in the document that asked for one. */
+  publishEmbed: (sheetId: string, rect: Rect, offer: EmbedOffer, name: string) => Promise<void>;
   pushPublication: (id: string) => Promise<void>;
   unpublish: (id: string) => Promise<void>;
   /** Remove a linked sheet here (later pushes of it are ignored). */
@@ -1232,6 +1235,19 @@ export function useSpreadsheet({
     },
     [links, enqueue],
   );
+  const publishEmbed = useCallback(
+    async (sheetId: string, rect: Rect, { docs, embed }: EmbedOffer, name: string) => {
+      const tl = idsAt(sheetId, rect.top, rect.left);
+      const br = idsAt(sheetId, rect.bottom, rect.right);
+      if (!links || !tl || !br) throw new Error('This spreadsheet is still opening. Try again.');
+      await enqueue(() => links.publishEmbed({
+        sheetId, topRowId: tl.row_id, leftColId: tl.col_id,
+        bottomRowId: br.row_id, rightColId: br.col_id, docs, embed, name,
+      }));
+      setPublications(await links.getPublications());
+    },
+    [links, enqueue],
+  );
   const pushPublication = useCallback(
     async (id: string) => { if (links) await enqueue(() => links.relay(id)); },
     [links, enqueue],
@@ -1474,6 +1490,7 @@ export function useSpreadsheet({
     rules,
     publications,
     publishRange,
+    publishEmbed,
     pushPublication,
     unpublish,
     unlink,

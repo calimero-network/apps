@@ -34,6 +34,11 @@ final class DocumentReaderTests: XCTestCase {
         XCTAssertEqual(block.plainText, "plan.pdf")
     }
 
+    func testAnEmbedIsACardNotABlockFromANewerVersion() {
+        let row = WireBlock(id: "1", kind: "embed", attrs: ["embed": "embed-1"])
+        XCTAssertEqual(DocumentReader.blocks([row])[0].kind, .embed)
+    }
+
     func testNumberingRestartsAfterAnotherBlockAndNestsByDepth() {
         let rows = [
             WireBlock(id: "1", kind: "numberedListItem"),

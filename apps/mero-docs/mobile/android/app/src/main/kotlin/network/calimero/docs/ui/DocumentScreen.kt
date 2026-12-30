@@ -449,7 +449,8 @@ private fun BlockView(
                     .height(DocsTheme.hairline)
                     .background(DocsTheme.lineStrong),
             )
-        is BlockKind.File -> FileBlock(kind, indent)
+        is BlockKind.File -> WebCard(kind.name.ifEmpty { "File" }, kind.caption, OPEN_FILE, indent)
+        BlockKind.Embed -> WebCard("From another app", "", OPEN_EMBED, indent)
         is BlockKind.Unsupported ->
             Box(
                 indent
@@ -463,10 +464,15 @@ private fun BlockView(
     }
 }
 
-/** A file that is not a picture: its name, and where it opens. */
+private const val OPEN_FILE = "Open this file in Hyperfeed Docs on the web."
+private const val OPEN_EMBED = "Open this document in Hyperfeed Docs on the web to see it."
+
+/** What only the web app shows: its name, and where it opens. */
 @Composable
-private fun FileBlock(
-    file: BlockKind.File,
+private fun WebCard(
+    name: String,
+    caption: String,
+    where: String,
     modifier: Modifier,
 ) {
     Column(
@@ -476,9 +482,9 @@ private fun FileBlock(
             .dashed(10.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Text(file.name.ifEmpty { "File" }, style = DocsTheme.body(15))
-        if (file.caption.isNotEmpty()) Text(file.caption, style = DocsTheme.body(14, color = DocsTheme.muted))
-        Text("Open this file in Hyperfeed Docs on the web.", style = DocsTheme.body(14, color = DocsTheme.muted))
+        Text(name, style = DocsTheme.body(15))
+        if (caption.isNotEmpty()) Text(caption, style = DocsTheme.body(14, color = DocsTheme.muted))
+        Text(where, style = DocsTheme.body(14, color = DocsTheme.muted))
     }
 }
 

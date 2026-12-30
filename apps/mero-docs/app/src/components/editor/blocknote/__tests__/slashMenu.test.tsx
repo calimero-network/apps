@@ -50,6 +50,16 @@ describe('slashMenuItems', () => {
     ).toEqual(['Image']);
   });
 
+  it('finds a spreadsheet as /sheet and a board as /design, where the cluster has them', () => {
+    const pick = vi.fn();
+    const items = slashMenuItems(editorWith(''), undefined, { kinds: ['sheet', 'design'], pick });
+    const [sheet] = filterSuggestionItems(items, 'sheet');
+    expect(sheet).toMatchObject({ group: 'From other apps', title: 'Spreadsheet' });
+    expect(filterSuggestionItems(items, 'design').map((i) => i.title)).toEqual(['Design board']);
+    sheet.onItemClick();
+    expect(pick).toHaveBeenCalledExactlyOnceWith('sheet');
+  });
+
   it('offers the same pick at original quality as a second item', () => {
     const pickFiles = vi.fn();
     const original = slashMenuItems(editorWith(''), pickFiles).find(

@@ -39,12 +39,13 @@ import { EditorHeader, type TitleBinding } from './EditorHeader';
 import type { Peer } from './PeerAvatars';
 import { useTheme } from '@/components/theme/ThemeProvider';
 import { schema, type DriveEditor } from './blocknote/schema';
-import { FilesContext } from './blocknote/filesContext';
-import type { PickFiles } from './blocknote/slashMenu';
+import { EmbedPagesContext, FilesContext } from './blocknote/filesContext';
+import type { PickEmbed, PickFiles } from './blocknote/slashMenu';
 import { pastedBlocks } from './blocknote/pastedBlocks';
 import { toolbarOffset } from './blocknote/toolbarOffset';
 import { flip, offset, shift } from '@floating-ui/react';
 import type { AddFiles } from '@/hooks/useAddFiles';
+import type { EmbedPages } from '@/hooks/useEmbedPages';
 import { IMAGE_TYPES } from '@/lib/images';
 import { presencePlugin } from './presence/presencePlugin';
 import { blockDecorations, setSectionWash } from './blocknote/blockDecorations';
@@ -77,6 +78,8 @@ import {
   countCharacters,
 } from './blocknote/content';
 import type { SaveStatus } from './types';
+
+const NO_PAGES: EmbedPages = {};
 
 export interface EditorShellProps {
   documentName: string;
@@ -132,6 +135,9 @@ export interface EditorShellProps {
   filesContextId?: string | null;
   /** Offers the / menu's Media items and takes pasted or dropped files. */
   onAddFiles?: AddFiles;
+  /** The other apps' pages, where an embed is opened. */
+  embedPages?: EmbedPages;
+  pickEmbed?: PickEmbed;
 }
 
 export const EditorShell: React.FC<EditorShellProps> = ({
@@ -167,6 +173,8 @@ export const EditorShell: React.FC<EditorShellProps> = ({
   notice,
   filesContextId = null,
   onAddFiles,
+  embedPages = NO_PAGES,
+  pickEmbed,
 }) => {
   const { theme } = useTheme();
 
@@ -498,33 +506,36 @@ export const EditorShell: React.FC<EditorShellProps> = ({
                     onDropCapture={onFileDrag}
                   >
                     <FilesContext.Provider value={filesContextId}>
-                      <BlockNoteView
-                        editor={editor}
-                        editable={!readOnly}
-                        theme={theme}
-                        sideMenu={false}
-                        linkToolbar={false}
-                        slashMenu={false}
-                        emojiPicker={false}
-                        formattingToolbar={false}
-                        filePanel={false}
-                      >
-                        <SideMenuController sideMenu={BlockSideMenu} />
-                        <FormattingToolbarController
-                          formattingToolbar={BlockFormattingToolbar}
-                          floatingUIOptions={toolbarFloating}
-                        />
-                        <LinkToolbarController
-                          linkToolbar={DocAwareLinkToolbar}
-                        />
-                        <DocLinkNav navRef={linkNavRef} />
-                        <DocLinkPicker editor={editor} />
-                        <EditorSlashMenu
+                      <EmbedPagesContext.Provider value={embedPages}>
+                        <BlockNoteView
                           editor={editor}
-                          pickFiles={pickFiles}
-                        />
-                        <EmojiPicker />
-                      </BlockNoteView>
+                          editable={!readOnly}
+                          theme={theme}
+                          sideMenu={false}
+                          linkToolbar={false}
+                          slashMenu={false}
+                          emojiPicker={false}
+                          formattingToolbar={false}
+                          filePanel={false}
+                        >
+                          <SideMenuController sideMenu={BlockSideMenu} />
+                          <FormattingToolbarController
+                            formattingToolbar={BlockFormattingToolbar}
+                            floatingUIOptions={toolbarFloating}
+                          />
+                          <LinkToolbarController
+                            linkToolbar={DocAwareLinkToolbar}
+                          />
+                          <DocLinkNav navRef={linkNavRef} />
+                          <DocLinkPicker editor={editor} />
+                          <EditorSlashMenu
+                            editor={editor}
+                            pickFiles={pickFiles}
+                            pickEmbed={pickEmbed}
+                          />
+                          <EmojiPicker />
+                        </BlockNoteView>
+                      </EmbedPagesContext.Provider>
                     </FilesContext.Provider>
                   </div>
                 </DocLinkHover>

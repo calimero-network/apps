@@ -669,6 +669,39 @@
   outline: 2px solid var(--_focus);
   outline-offset: 2px;
 }
+/* A bar over the app's page, which stays usable: the person picks in it. */
+.cp-docs-picker {
+  inset: auto 16px 16px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-sizing: border-box;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 14px 16px;
+  border: 1px solid var(--_line);
+  border-radius: 18px;
+  background: var(--_surface);
+  box-shadow: var(--_shadow);
+}
+.cp-docs-picker__words { flex: 1; min-width: 0; }
+.cp-docs-picker__title {
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--_ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cp-docs-picker__text { margin: 2px 0 0; font-size: 13px; line-height: 1.4; color: var(--_muted); }
+.cp-docs-picker__text strong { color: var(--_ink); }
+.cp-docs-picker__actions { display: flex; gap: 8px; }
+.cp-docs-picker .cp-consent__primary:disabled { cursor: not-allowed; opacity: 0.55; }
+@media (max-width: 640px) {
+  .cp-docs-picker { flex-direction: column; align-items: stretch; }
+  .cp-docs-picker__actions > button { flex: 1; }
+}
 @keyframes cp-consent-fade { from { opacity: 0; } }
 @keyframes cp-consent-rise { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
 @media (max-width: 480px) {

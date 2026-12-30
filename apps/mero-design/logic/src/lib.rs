@@ -64,6 +64,11 @@ const RELEASE_GRACE_MS: u64 = 24 * 60 * 60 * 1000;
 const MAX_SHARES: usize = 100; // live snapshot links a board keeps
 const SHARE_TTL_SECS: u64 = 7 * 24 * 60 * 60; // how long a snapshot link opens
 
+const MAX_ID_LEN: usize = 128; // an embed id Docs made
+const MAX_DOCUMENT_CHARS: usize = 200;
+const MAX_EMBEDS: u64 = 100; // documents a board is shown in
+const MAX_EMBED_PICTURE_LEN: usize = 256 * 1024 / 3 * 4 + 4; // base64 of what Hyperfeed Docs takes
+
 const ROLE_ADMIN: &str = "admin";
 const ROLE_EDITOR: &str = "editor";
 const ROLE_VIEWER: &str = "viewer";
@@ -373,6 +378,27 @@ struct Share {
     expires_at: u64, // seconds
 }
 
+/// A document that shows this board, by its embed id.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct EmbedRow {
+    docs: String,
+    document: String,
+    by: String,
+}
+
+/// A document that shows this board.
+#[derive(Serialize, Clone, Debug, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct Embed {
+    pub id: String,
+    /// The Hyperfeed Docs instance the document is in.
+    pub docs: String,
+    /// The document's title when the board was put in it.
+    pub document: String,
+    /// The account that put it there.
+    pub by: String,
+}
+
 /// Where the caller's alerts go, as `myFeed` returns it to them alone: enough to
 /// connect their other boards to the same feed.
 #[derive(Debug, Clone, Serialize, Deserialize, AbiType)]
@@ -430,6 +456,8 @@ pub struct MeroDesign {
     /// Snapshot links by share id: a share names its file, so the file stays
     /// while the share lives. Revoking removes the record.
     shares: UnorderedMap<String, Share>,
+    /// Embed id → the document that shows this board as a picture.
+    embeds: UnorderedMap<String, EmbedRow>,
     /// Account → the Hyperfeed feed its comments and replies are also sent to.
     feeds: UnorderedMap<String, feed_link::Link>,
 }
@@ -939,6 +967,99 @@ impl MeroDesign {
             share_id,
             expires_at,
         })
+    }
+
+    /// Shows this board in a Hyperfeed Docs document: sends `picture`, a base64
+    /// PNG of the board of at most 256 KiB, to the Docs instance `docs` for the
+    /// embed id its `newEmbed` made. Call it again to update the picture;
+    /// `document`, the title `listEmbeds` shows, is kept from the first time. Whoever
+    /// can open the document sees it, with or without access to this board.
+    /// Editors only. Emits `EmbedsChanged` the first time.
+    // An argument, not a byte body: this contract cannot read a body's bytes
+    // while the board's public links are off, and neither could the Docs page.
+    pub fn send_embed(
+        &mut self,
+        docs: String,
+        embed: String,
+        document: String,
+        picture: String,
+    ) -> app::Result<()> {
+        let me = self.require_editor()?;
+        if picture.is_empty() || picture.len() > MAX_EMBED_PICTURE_LEN {
+            return Err(invalid("a picture is a base64 PNG of at most 256 KiB"));
+        }
+        match self.embeds.get(&embed)? {
+            Some(row) if row.docs == docs => {}
+            Some(_) => return Err(invalid("that embed is in another document")),
+            None => {
+                if embed.is_empty() || embed.len() > MAX_ID_LEN || self.embeds.len()? >= MAX_EMBEDS
+                {
+                    return Err(invalid(format!(
+                        "a board is shown in at most {MAX_EMBEDS} documents, by the embed ids they give"
+                    )));
+                }
+                let row = EmbedRow {
+                    docs: docs.clone(),
+                    document: document.chars().take(MAX_DOCUMENT_CHARS).collect(),
+                    by: me,
+                };
+                let _ = self.embeds.insert(&embed, &row)?;
+                env::emit(Event::EmbedsChanged {}, Audience::All)?;
+            }
+        }
+        env::xcall(
+            &docs,
+            "receiveEmbed",
+            &serde_json::json!({
+                "id": embed, "kind": "design", "name": self.name.get()?.unwrap_or_default(),
+                "item": "", "rows": [], "picture": picture,
+            }),
+        )
+    }
+
+    /// The documents that show this board.
+    #[app::view]
+    pub fn list_embeds(&self) -> app::Result<Vec<Embed>> {
+        self.embeds
+            .iter()
+            .map(|entry| {
+                let (id, row) = entry?;
+                Ok(Embed {
+                    id,
+                    docs: row.docs,
+                    document: row.document,
+                    by: row.by,
+                })
+            })
+            .collect()
+    }
+
+    /// Stops showing this board in a document: its picture is removed there. An
+    /// unknown id is a no-op. Editors only. Emits `EmbedsChanged`.
+    pub fn stop_embed(&mut self, embed: String) -> app::Result<()> {
+        self.require_editor()?;
+        let Some(row) = self.embeds.remove(&embed)? else {
+            return Ok(());
+        };
+        env::xcall(
+            &row.docs,
+            "embedStopped",
+            &serde_json::json!({ "id": embed }),
+        )?;
+        env::emit(Event::EmbedsChanged {}, Audience::All)
+    }
+
+    /// The document no longer shows this board: stop sending to it.
+    #[app::allow(app = "*")]
+    pub fn embed_gone(&mut self, embed: String) -> app::Result<()> {
+        let Caller::App(from) = env::caller() else {
+            return Err(invalid("only Hyperfeed Docs says this"));
+        };
+        if self.embeds.get(&embed)?.is_none_or(|row| row.docs != from) {
+            return Ok(());
+        }
+        let _ = self.embeds.remove(&embed)?;
+        env::emit(Event::EmbedsChanged {}, Audience::All)
     }
 
     /// Withdraws the caller's snapshot link `shareId`, or every one of theirs when
@@ -1769,6 +1890,8 @@ pub enum Event {
     ElementsUpdated { ids: Vec<String> },
     /// `deleteElements` ran: every id the call named.
     ElementsDeleted { ids: Vec<String> },
+    /// The documents that show this board changed: re-read `listEmbeds`.
+    EmbedsChanged {},
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────

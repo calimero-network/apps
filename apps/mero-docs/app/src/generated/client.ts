@@ -68,6 +68,19 @@ export interface DocView {
   canDelete: boolean;
 }
 
+/** The app type `EmbedView`. */
+export interface EmbedView {
+  id: string;
+  state: string;
+  kind: string;
+  source: string | null;
+  name: string;
+  item: string;
+  rows: string[][];
+  picture: string | null;
+  updatedAt: string;
+}
+
 /** The app type `FolderFileView`. */
 export interface FolderFileView {
   id: string;
@@ -243,6 +256,21 @@ export interface EditDocArgs {
   title: string;
 }
 
+/** The arguments of `embed`. */
+export interface EmbedArgs {
+  id: string;
+}
+
+/** The arguments of `embedPicture`. */
+export interface EmbedPictureArgs {
+  id: string;
+}
+
+/** The arguments of `embedStopped`. */
+export interface EmbedStoppedArgs {
+  id: string;
+}
+
 /** The arguments of `file`. */
 export interface FileArgs {
   id: string;
@@ -348,6 +376,16 @@ export interface PassageCountArgs {
   doc: string;
   block: string;
   needle: string;
+}
+
+/** The arguments of `receiveEmbed`. */
+export interface ReceiveEmbedArgs {
+  id: string;
+  kind: string;
+  name: string;
+  item: string;
+  rows: string[][];
+  picture?: string | null;
 }
 
 /** The arguments of `removeManager`. */
@@ -557,6 +595,11 @@ export interface DocUnarchivedEvent {
   id: string;
 }
 
+/** The fields of the event `EmbedChanged`. */
+export interface EmbedChangedEvent {
+  id: string;
+}
+
 /** The fields of the event `FolderFilesChanged`. */
 export interface FolderFilesChangedEvent {
   id: string;
@@ -615,6 +658,7 @@ export type AppEvent =
   | { kind: 'DocEdited'; data: DocEditedEvent }
   | { kind: 'DocTagsChanged'; data: DocTagsChangedEvent }
   | { kind: 'DocUnarchived'; data: DocUnarchivedEvent }
+  | { kind: 'EmbedChanged'; data: EmbedChangedEvent }
   | { kind: 'FolderFilesChanged'; data: FolderFilesChangedEvent }
   | { kind: 'ManagerAdded'; data: ManagerAddedEvent }
   | { kind: 'ManagerRemoved'; data: ManagerRemovedEvent }
@@ -778,6 +822,12 @@ export interface MeroDocsApi {
   editComment(args: EditCommentArgs, options?: CallOptions): Promise<null>;
   /** call `editDoc`. */
   editDoc(args: EditDocArgs, options?: CallOptions): Promise<null>;
+  /** view `embed`. */
+  embed(args: EmbedArgs, options?: ViewOptions): Promise<EmbedView>;
+  /** view `embedPicture`; answers a stream, verified as it arrives. */
+  embedPicture(args: EmbedPictureArgs, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
+  /** call `embedStopped`. */
+  embedStopped(args: EmbedStoppedArgs, options?: CallOptions): Promise<null>;
   /** call `feedClosed`. */
   feedClosed(options?: CallOptions): Promise<null>;
   /** view `file`; answers a stream, verified as it arrives. */
@@ -826,8 +876,12 @@ export interface MeroDocsApi {
   moveBlock(args: MoveBlockArgs, options?: CallOptions): Promise<null>;
   /** view `myFeed`. */
   myFeed(options?: ViewOptions): Promise<MyFeed | null>;
+  /** call `newEmbed`. */
+  newEmbed(options?: CallOptions): Promise<string>;
   /** view `passageCount`. */
   passageCount(args: PassageCountArgs, options?: ViewOptions): Promise<number>;
+  /** call `receiveEmbed`. */
+  receiveEmbed(args: ReceiveEmbedArgs, options?: CallOptions): Promise<null>;
   /** call `removeManager`. */
   removeManager(args: RemoveManagerArgs, options?: CallOptions): Promise<null>;
   /** call `removeTag`. */
@@ -913,6 +967,10 @@ export interface MeroDocsRawApi {
   editComment(args: EditCommentArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `editDoc`. */
   editDoc(args: EditDocArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** view `embed`. */
+  embed(args: EmbedArgs, options?: ViewOptions): Promise<ViewAnswer<EmbedView>>;
+  /** call `embedStopped`. */
+  embedStopped(args: EmbedStoppedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `feedClosed`. */
   feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getBlock`. */
@@ -959,8 +1017,12 @@ export interface MeroDocsRawApi {
   moveBlock(args: MoveBlockArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `myFeed`. */
   myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
+  /** call `newEmbed`. */
+  newEmbed(options?: CallOptions): Promise<CallAnswer<string>>;
   /** view `passageCount`. */
   passageCount(args: PassageCountArgs, options?: ViewOptions): Promise<ViewAnswer<number>>;
+  /** call `receiveEmbed`. */
+  receiveEmbed(args: ReceiveEmbedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `removeManager`. */
   removeManager(args: RemoveManagerArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `removeTag`. */
@@ -1038,6 +1100,8 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
       disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
       editComment: (args, options = {}) => this.#call<null>('editComment', args, options),
       editDoc: (args, options = {}) => this.#call<null>('editDoc', args, options),
+      embed: (args, options = {}) => this.#view<EmbedView>('embed', args, options),
+      embedStopped: (args, options = {}) => this.#call<null>('embedStopped', args, options),
       feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getBlock: (args, options = {}) => this.#view<Block | null>('getBlock', args, options),
       getBlockDelta: (args, options = {}) => this.#view<Span[]>('getBlockDelta', args, options),
@@ -1061,7 +1125,9 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
       mergeBlocks: (args, options = {}) => this.#call<null>('mergeBlocks', args, options),
       moveBlock: (args, options = {}) => this.#call<null>('moveBlock', args, options),
       myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
+      newEmbed: (options = {}) => this.#call<string>('newEmbed', {}, options),
       passageCount: (args, options = {}) => this.#view<number>('passageCount', args, options),
+      receiveEmbed: (args, options = {}) => this.#call<null>('receiveEmbed', args, options),
       removeManager: (args, options = {}) => this.#call<null>('removeManager', args, options),
       removeTag: (args, options = {}) => this.#call<null>('removeTag', args, options),
       renameFolderFile: (args, options = {}) => this.#call<null>('renameFolderFile', args, options),
@@ -1246,6 +1312,20 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#call<null>('editDoc', args, options)).result;
   }
 
+  /** view `embed`. */
+  async embed(args: EmbedArgs, options: ViewOptions = {}): Promise<EmbedView> {
+    return (await this.#view<EmbedView>('embed', args, options)).result;
+  }
+
+  /** view `embedPicture`; answers a stream, verified as it arrives. */
+  embedPicture(this: MeroDocsClient<AppBytesTransport>, args: EmbedPictureArgs, options: StreamOptions = {}): AsyncGenerator<Uint8Array, StreamedView> {
+    return this.#stream('embedPicture', args, options);
+  }
+  /** call `embedStopped`. */
+  async embedStopped(args: EmbedStoppedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('embedStopped', args, options)).result;
+  }
+
   /** call `feedClosed`. */
   async feedClosed(options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('feedClosed', {}, options)).result;
@@ -1365,9 +1445,19 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#view<MyFeed | null>('myFeed', {}, options)).result;
   }
 
+  /** call `newEmbed`. */
+  async newEmbed(options: CallOptions = {}): Promise<string> {
+    return (await this.#call<string>('newEmbed', {}, options)).result;
+  }
+
   /** view `passageCount`. */
   async passageCount(args: PassageCountArgs, options: ViewOptions = {}): Promise<number> {
     return (await this.#view<number>('passageCount', args, options)).result;
+  }
+
+  /** call `receiveEmbed`. */
+  async receiveEmbed(args: ReceiveEmbedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('receiveEmbed', args, options)).result;
   }
 
   /** call `removeManager`. */

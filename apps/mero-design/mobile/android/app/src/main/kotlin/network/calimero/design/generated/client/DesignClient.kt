@@ -298,6 +298,21 @@ class DesignClient private constructor(
         )
     }
 
+    /** call `embedGone`. */
+    suspend fun embedGone(
+        embed: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "embedGone",
+            buildJsonObject {
+                put("embed", encode(String.serializer(), embed))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `feedClosed`. */
     suspend fun feedClosed(
         idempotencyKey: String? = null,
@@ -488,6 +503,19 @@ class DesignClient private constructor(
         )
     }
 
+    /** view `listEmbeds`. */
+    suspend fun listEmbeds(
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): List<Embed> =
+        invokeView(
+            "listEmbeds",
+            JsonObject(emptyMap()),
+            stale,
+            minIndex,
+            ListSerializer(Embed.serializer()),
+        )
+
     /** view `listRoles`. */
     suspend fun listRoles(
         stale: Boolean = false,
@@ -557,6 +585,27 @@ class DesignClient private constructor(
         )
     }
 
+    /** call `sendEmbed`. */
+    suspend fun sendEmbed(
+        docs: String,
+        embed: String,
+        document: String,
+        picture: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "sendEmbed",
+            buildJsonObject {
+                put("docs", encode(String.serializer(), docs))
+                put("embed", encode(String.serializer(), embed))
+                put("document", encode(String.serializer(), document))
+                put("picture", encode(String.serializer(), picture))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `sendToBack`. */
     suspend fun sendToBack(
         id: String,
@@ -604,6 +653,21 @@ class DesignClient private constructor(
             idempotencyKey,
             SnapshotLink.serializer(),
         )
+
+    /** call `stopEmbed`. */
+    suspend fun stopEmbed(
+        embed: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "stopEmbed",
+            buildJsonObject {
+                put("embed", encode(String.serializer(), embed))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
 
     /** call `transferOwnership`. */
     suspend fun transferOwnership(
@@ -968,6 +1032,9 @@ class DesignClient private constructor(
             val ids: List<String>,
         ) : Event
 
+        /** The event `EmbedsChanged`. */
+        data object EmbedsChanged : Event
+
         /** The event `LayerReordered`. */
         data object LayerReordered : Event
 
@@ -1015,6 +1082,7 @@ class DesignClient private constructor(
                     "ElementsAdded" -> ElementsAdded(ids = field(data, "ids", ListSerializer(String.serializer())))
                     "ElementsDeleted" -> ElementsDeleted(ids = field(data, "ids", ListSerializer(String.serializer())))
                     "ElementsUpdated" -> ElementsUpdated(ids = field(data, "ids", ListSerializer(String.serializer())))
+                    "EmbedsChanged" -> EmbedsChanged
                     "LayerReordered" -> LayerReordered
                     "MemberJoined" -> MemberJoined(member = field(data, "member", String.serializer()))
                     "MemberUsernameUpdated" -> MemberUsernameUpdated(member = field(data, "member", String.serializer()))
@@ -1565,6 +1633,47 @@ class DesignClient private constructor(
                         stroke_width = field(fields, "stroke_width", UInt.serializer().nullable),
                         opacity = field(fields, "opacity", UByte.serializer().nullable),
                         corner_radius = field(fields, "corner_radius", UInt.serializer().nullable),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `Embed`. */
+    @Serializable(with = Embed.Companion.Wire::class)
+    data class Embed(
+        val id: String,
+        val docs: String,
+        val document: String,
+        val by: String,
+    ) {
+        companion object {
+            /** `Embed`'s JSON form. */
+            internal object Wire : KSerializer<Embed> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: Embed,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("id", encode(String.serializer(), value.id))
+                            put("docs", encode(String.serializer(), value.docs))
+                            put("document", encode(String.serializer(), value.document))
+                            put("by", encode(String.serializer(), value.by))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): Embed {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "Embed")
+                    return Embed(
+                        id = field(fields, "id", String.serializer()),
+                        docs = field(fields, "docs", String.serializer()),
+                        document = field(fields, "document", String.serializer()),
+                        by = field(fields, "by", String.serializer()),
                     )
                 }
             }

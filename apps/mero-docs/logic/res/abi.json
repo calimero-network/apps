@@ -55,6 +55,9 @@
     "DocUnarchived": {
       "id": "string"
     },
+    "EmbedChanged": {
+      "id": "string"
+    },
     "FolderFilesChanged": {
       "id": "string"
     },
@@ -447,6 +450,52 @@
       "public": false,
       "returns": null
     },
+    "embed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Shows the last view a sheet or a board sent for an embed. `NotFound` for\none this folder does not have.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "EmbedView"
+    },
+    "embedPicture": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "Answers with the picture of an embed, a PNG. `NotFound` for an embed\nwithout one.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "embedStopped": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The app that fills an embed stopped sharing it: what it sent is removed\nhere too. Ignored from any other app. Emits `EmbedChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "feedClosed": {
       "allowApps": [
         "*"
@@ -821,6 +870,15 @@
       "public": false,
       "returns": "option<MyFeed>"
     },
+    "newEmbed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Makes an empty embed and returns its id. Give the id to a Hyperfeed Sheets\nor Design instance of the same organization: the first app that sends a\nview for it fills it from then on. A block of kind `embed` shows it with\nthe attribute `embed` set to the id. One that no block names is dropped\nafter a day.",
+      "kind": "call",
+      "params": [],
+      "public": false,
+      "returns": "string"
+    },
     "passageCount": {
       "allowSystem": false,
       "confirm": false,
@@ -842,6 +900,43 @@
       ],
       "public": false,
       "returns": "u32"
+    },
+    "receiveEmbed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Another app sends the view it shares under an embed's id: the cells of a\nsheet as text (at most 2000, in at most 100 columns) or a board as a\nbase64 PNG of at most 256 KiB. The first app to use an id owns it. An app\nthat sends for one it does not own, or that is gone, is told `embedGone`.\nEmits `EmbedChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "item",
+          "string"
+        ],
+        [
+          "rows",
+          "list<list<string>>"
+        ],
+        [
+          "picture",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "removeManager": {
       "allowSystem": false,
@@ -1224,9 +1319,12 @@
       "comments": "unorderedMap",
       "docTags": "set",
       "docs": "unorderedMap",
+      "embedPictures": "unorderedMap",
+      "embeds": "unorderedMap",
       "feeds": "unorderedMap",
       "folderFiles": "unorderedMap",
       "images": "unorderedMap",
+      "looseEmbeds": "unorderedMap",
       "managers": "set",
       "order": "unorderedMap",
       "releaseFrom": "cell",
@@ -1446,6 +1544,47 @@
         [
           "canDelete",
           "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "EmbedView": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "state",
+          "string"
+        ],
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "source",
+          "option<string>"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "item",
+          "string"
+        ],
+        [
+          "rows",
+          "list<list<string>>"
+        ],
+        [
+          "picture",
+          "option<string>"
+        ],
+        [
+          "updatedAt",
+          "u64"
         ]
       ],
       "kind": "record"

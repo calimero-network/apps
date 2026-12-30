@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { v4 as uuid } from "uuid";
 import { getBlob, getNodeIdentity, uploadBlob, design, i64, readElements, wireElement } from "../api/rpc";
+import { useBoardEmbeds } from "../hooks/useBoardEmbeds";
 import { useSse } from "../hooks/useSse";
 import { usePresenceCursors } from "../hooks/usePresenceCursors";
 import { getElementsByIds } from "../api/elementBatch";
@@ -13,6 +14,7 @@ import { countRender } from "../utils/renderCount";
 import { useShallow } from "zustand/react/shallow";
 import { useCanvasStore } from "../store/canvasStore";
 import type { CanvasComment, Element, Member } from "../types";
+import { useOptionalShell } from "../components/shell/shellContext";
 import Toolbar from "../components/Toolbar";
 import FabricCanvas, { type FabricCanvasHandle } from "../components/FabricCanvas";
 import PropertiesPanel from "../components/PropertiesPanel";
@@ -23,6 +25,8 @@ import PresentationView from "../components/PresentationView";
 import { listScreens, screenForSelection } from "../utils/screens";
 import { loadStarter, type StarterId } from "../starter/starters";
 import { exportProject, importProject, validateSnapshot, type ProjectSnapshot } from "../utils/projectFile";
+import { embedPicture } from "../utils/embedPicture";
+import { NO_BOARD_HINT, useDocsPick } from "../store/docsPick";
 import { boardImageBytes } from "../utils/boardImage";
 import { savedMessage } from "../utils/saveFile";
 import { accessLost, extractErrorMessage } from "../utils/errorMessage";
@@ -392,6 +396,26 @@ export default function CanvasPage() {
     if (myIdentity) moveCursor(Math.round(e.clientX), Math.round(e.clientY));
   }
 
+  const boardPicture = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) throw new Error("The canvas is not ready yet.");
+    return embedPicture((side) => canvas.boardPng(side));
+  }, []);
+  const { embeds, reload: reloadEmbeds, add: addEmbed, stop: stopEmbed } = useBoardEmbeds(projectId ?? "", canEdit, boardPicture);
+
+  // What the shell's bar gives a document that asked for a board.
+  const shownName = useOptionalShell()?.boards.boards.find((b) => b.contextId === projectId)?.name || "This board";
+  const empty = elements.length === 0;
+  useEffect(() => {
+    if (syncStatus !== "ready") return;
+    useDocsPick.setState(
+      canEdit && !empty
+        ? { pick: { what: shownName, send: async (offer) => { await addEmbed(offer); return shownName; } }, hint: "" }
+        : { pick: null, hint: canEdit ? "This board is empty. Draw something first, or open another." : "You can only view this board. Open one you can edit." },
+    );
+    return () => useDocsPick.setState({ pick: null, hint: NO_BOARD_HINT });
+  }, [syncStatus, canEdit, empty, shownName, addEmbed]);
+
   // SSE handler — the node sends StateMutation payloads:
   // { newRoot: "...", events: [{ kind: "ElementAdded", data: u8[], handler: null }] }
   // Folded into one plan per mutation (utils/boardEvents): a batch of N element
@@ -431,13 +455,14 @@ export default function CanvasPage() {
           // access after a revoke/transfer if the refetch errors.
           .catch(() => { setCanEdit(false); setIsAdmin(false); });
       }
+      if (changes.embeds) reloadEmbeds();
       if (changes.members) {
         design(projectId).getMembers()
           .then((ms) => setMembers(Array.isArray(ms) ? ms : []))
           .catch(() => {});
       }
     },
-    [projectId, applyRemoteElements, removeRemoteElements, setElements],
+    [projectId, applyRemoteElements, removeRemoteElements, setElements, reloadEmbeds],
   );
 
   // The stream dropped and came back (the node was restarted, the machine
@@ -456,7 +481,8 @@ export default function CanvasPage() {
     design(projectId).getMembers()
       .then((ms) => setMembers(Array.isArray(ms) ? ms : []))
       .catch(() => {});
-  }, [projectId, setElements]);
+    reloadEmbeds();
+  }, [projectId, setElements, reloadEmbeds]);
 
   useSse(projectId ?? null, handleSseEvent, resyncBoard, closeLostBoard);
 
@@ -637,6 +663,8 @@ export default function CanvasPage() {
           if (!canvasRef.current) throw new Error("The canvas is not ready yet.");
           return canvasRef.current.snapshotPng();
         }}
+        embeds={embeds}
+        onStopEmbed={stopEmbed}
         onPreview={() => setPreviewMode(true)}
         onPresent={handlePresent}
         onImageUpload={handleImageUpload}

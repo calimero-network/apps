@@ -4,7 +4,7 @@ import { Outlet, useLocation, useMatch, useNavigate, useSearchParams } from "rea
 import { InstallAppIconButton } from "@calimero-apps/install";
 import { useAuth, useSessionApi } from "../../sessionContext";
 import { ManageInHomeError, isFrontendBound, refusedOnFrontend } from "@calimero-apps/connect";
-import { useHomeLink } from "@calimero-apps/passkey";
+import { DocsPicker, useHomeLink } from "@calimero-apps/passkey";
 import { PRODUCT_NAME, getNodeIdentity, teamInviteTeams } from "../../api/rpc";
 import { useTeamList } from "../../hooks/useTeamList";
 import { useBoardList } from "../../hooks/useBoardList";
@@ -13,6 +13,7 @@ import { NARROW_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { useToast } from "../../contexts/ToastContext";
 import { extractErrorMessage } from "../../utils/errorMessage";
 import { forgetBoard, rememberBoard, rememberTeam } from "../../utils/lastVisit";
+import { useDocsPick } from "../../store/docsPick";
 import { useTeamName } from "../../utils/teamName";
 import type { Project } from "../../types";
 import Logo from "../Logo";
@@ -246,6 +247,8 @@ export default function DesignShell() {
     navigate("/");
   }
 
+  const docsPick = useDocsPick();
+
   const value = useMemo<ShellValue>(
     () => ({ teamId, projectId, teams, boards, isTeamAdmin, openTeam, openBoard, openInvite, openSettings, boardSlot, deleteInHome }),
     [teamId, projectId, teams, boards, isTeamAdmin, openTeam, openBoard, openInvite, openSettings, boardSlot, deleteInHome],
@@ -351,6 +354,15 @@ export default function DesignShell() {
           )}
       </div>
 
+      {sessionApi.session.status === "signed-in" && (
+        <DocsPicker
+          {...docsPick}
+          target={sessionApi.session.target}
+          org={projectId ? teamId : null}
+          onOffer={(offer) => offer.org !== teamId && openTeam(offer.org)}
+          env={import.meta.env}
+        />
+      )}
       <ConsentReturn onChanged={teams.reload} />
       {teamId && (
         <InviteModal teamId={teamId} teamName={teamName} {...inviteTeams} open={inviteOpen} onClose={() => setInviteOpen(false)} />

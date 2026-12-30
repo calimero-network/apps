@@ -186,6 +186,12 @@ A member who connected their Hyperfeed feed is alerted there when someone commen
 The Hyperfeed and Design apps connect the two (`connectFeed`); `myFeed` reads where the caller's alerts go and `disconnectFeed` stops them.
 `feedClosed` is called by the feed itself.
 
+### Show the board in a Hyperfeed Docs document
+
+`sendEmbed` with `docs` (the Docs instance), `embed` (an id from its `newEmbed`), `document` (its title) and `picture` (a PNG of at most 256 KiB, as base64) shows the board there, to everyone who can open the document.
+Only an editor can send one. The picture does not follow edits made by calls: send it again after a change.
+`listEmbeds` lists the documents that show the board, and `stopEmbed` with `embed` takes it off one.
+
 ### Share editing rights
 
 As an admin, take the member id from `getMembers`, `listRoles` or the organization's member list, and call `grantEditor`:

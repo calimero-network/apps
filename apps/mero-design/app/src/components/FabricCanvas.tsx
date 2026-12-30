@@ -119,6 +119,8 @@ export interface FabricCanvasHandle {
   exportPng: () => Promise<void>;
   /** The board as PNG bytes, as `exportPng` renders it, for a shared snapshot. */
   snapshotPng: () => Uint8Array;
+  /** Everything on the board as a PNG data URL, whatever is in view, its longest side at most `longestSide` pixels. */
+  boardPng: (longestSide: number) => string;
   exportSvg: () => Promise<void>;
   exportSelectedPng: () => Promise<void>;
   exportSelectedSvg: () => Promise<void>;
@@ -150,6 +152,7 @@ function boardDisplayColor(background: string, theme: Theme): string {
   if (background !== "#ffffff") return background;
   return theme === "dark" ? BOARD_DARK : BOARD_LIGHT;
 }
+const EMBED_MARGIN = 20; // around what is on the board, in a document
 const BOARD_LIGHT = "#fbfbfd";
 const BOARD_DARK = "#141925";
 
@@ -302,6 +305,23 @@ const FabricCanvas = forwardRef<FabricCanvasHandle, Props>(
       snapshotPng() {
         const url = withSolidBgData(() => fabricRef.current!.toDataURL({ format: "png", multiplier: 2 }));
         return dataUrlToBytes(url);
+      },
+      boardPng(longestSide) {
+        const fc = fabricRef.current!;
+        const view = fc.viewportTransform;
+        fc.viewportTransform = [1, 0, 0, 1, 0, 0];
+        try {
+          const boxes = fc.getObjects().map((o) => o.getBoundingRect());
+          const left = Math.min(...boxes.map((b) => b.left)) - EMBED_MARGIN;
+          const top = Math.min(...boxes.map((b) => b.top)) - EMBED_MARGIN;
+          const width = Math.max(...boxes.map((b) => b.left + b.width)) + EMBED_MARGIN - left;
+          const height = Math.max(...boxes.map((b) => b.top + b.height)) + EMBED_MARGIN - top;
+          const multiplier = Math.min(2, longestSide / Math.max(width, height));
+          return withSolidBgData(() => fc.toDataURL({ format: "png", multiplier, left, top, width, height }));
+        } finally {
+          fc.viewportTransform = view;
+          fc.renderAll();
+        }
       },
       async exportSvg() {
         const svg = withSolidBgData(() => fabricRef.current!.toSVG());

@@ -35,6 +35,11 @@ export function changesFolderFiles(data: unknown): boolean {
   return variants(data).some(([kind]) => kind === 'FolderFilesChanged');
 }
 
+/** Whether a delivered SSE payload says what embed `id` shows changed. */
+export function changesEmbed(data: unknown, id: string): boolean {
+  return variants(data).some(([kind, value]) => kind === 'EmbedChanged' && asRecord(value)?.id === id);
+}
+
 /** The ids of the docs whose tags or archive state changed, from one delivered SSE payload. */
 export function parseMetaChanges(data: unknown): string[] {
   return variants(data).flatMap(([kind, value]) => {

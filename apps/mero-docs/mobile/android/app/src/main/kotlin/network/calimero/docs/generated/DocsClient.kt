@@ -422,6 +422,50 @@ class DocsClient private constructor(
         )
     }
 
+    /** view `embed`. */
+    suspend fun embed(
+        id: String,
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): EmbedView =
+        invokeView(
+            "embed",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
+            },
+            stale,
+            minIndex,
+            EmbedView.serializer(),
+        )
+
+    /** view `embedPicture`; answers a stream, verified as it arrives. */
+    fun embedPicture(
+        id: String,
+        minIndex: Long? = null,
+    ): ViewStream =
+        invokeStream(
+            "embedPicture",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
+            },
+            minIndex,
+        )
+
+    /** call `embedStopped`. */
+    suspend fun embedStopped(
+        id: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "embedStopped",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `feedClosed`. */
     suspend fun feedClosed(
         idempotencyKey: String? = null,
@@ -805,6 +849,17 @@ class DocsClient private constructor(
             MyFeed.serializer().nullable,
         )
 
+    /** call `newEmbed`. */
+    suspend fun newEmbed(
+        idempotencyKey: String? = null,
+    ): String =
+        invokeCall(
+            "newEmbed",
+            JsonObject(emptyMap()),
+            idempotencyKey,
+            String.serializer(),
+        )
+
     /** view `passageCount`. */
     suspend fun passageCount(
         doc: String,
@@ -824,6 +879,31 @@ class DocsClient private constructor(
             minIndex,
             UInt.serializer(),
         )
+
+    /** call `receiveEmbed`. */
+    suspend fun receiveEmbed(
+        id: String,
+        kind: String,
+        name: String,
+        item: String,
+        rows: List<List<String>>,
+        picture: String? = null,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "receiveEmbed",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
+                put("kind", encode(String.serializer(), kind))
+                put("name", encode(String.serializer(), name))
+                put("item", encode(String.serializer(), item))
+                put("rows", encode(ListSerializer(ListSerializer(String.serializer())), rows))
+                if (picture != null) put("picture", encode(String.serializer().nullable, picture))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
 
     /** call `removeManager`. */
     suspend fun removeManager(
@@ -1306,6 +1386,11 @@ class DocsClient private constructor(
             val id: String,
         ) : Event
 
+        /** The event `EmbedChanged`. */
+        data class EmbedChanged(
+            val id: String,
+        ) : Event
+
         /** The event `FolderFilesChanged`. */
         data class FolderFilesChanged(
             val id: String,
@@ -1375,6 +1460,7 @@ class DocsClient private constructor(
                     "DocEdited" -> DocEdited(id = field(data, "id", String.serializer()))
                     "DocTagsChanged" -> DocTagsChanged(id = field(data, "id", String.serializer()))
                     "DocUnarchived" -> DocUnarchived(id = field(data, "id", String.serializer()))
+                    "EmbedChanged" -> EmbedChanged(id = field(data, "id", String.serializer()))
                     "FolderFilesChanged" -> FolderFilesChanged(id = field(data, "id", String.serializer()))
                     "ManagerAdded" -> ManagerAdded(member = field(data, "member", String.serializer()))
                     "ManagerRemoved" -> ManagerRemoved(member = field(data, "member", String.serializer()))
@@ -1775,6 +1861,62 @@ class DocsClient private constructor(
                         createdBy = field(fields, "createdBy", String.serializer()),
                         updatedBy = field(fields, "updatedBy", String.serializer()),
                         canDelete = field(fields, "canDelete", Boolean.serializer()),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `EmbedView`. */
+    @Serializable(with = EmbedView.Companion.Wire::class)
+    data class EmbedView(
+        val id: String,
+        val state: String,
+        val kind: String,
+        val source: String? = null,
+        val name: String,
+        val item: String,
+        val rows: List<List<String>>,
+        val picture: String? = null,
+        val updatedAt: ULong,
+    ) {
+        companion object {
+            /** `EmbedView`'s JSON form. */
+            internal object Wire : KSerializer<EmbedView> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: EmbedView,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("id", encode(String.serializer(), value.id))
+                            put("state", encode(String.serializer(), value.state))
+                            put("kind", encode(String.serializer(), value.kind))
+                            put("source", encode(String.serializer().nullable, value.source))
+                            put("name", encode(String.serializer(), value.name))
+                            put("item", encode(String.serializer(), value.item))
+                            put("rows", encode(ListSerializer(ListSerializer(String.serializer())), value.rows))
+                            put("picture", encode(String.serializer().nullable, value.picture))
+                            put("updatedAt", encode(U64AsString, value.updatedAt))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): EmbedView {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "EmbedView")
+                    return EmbedView(
+                        id = field(fields, "id", String.serializer()),
+                        state = field(fields, "state", String.serializer()),
+                        kind = field(fields, "kind", String.serializer()),
+                        source = field(fields, "source", String.serializer().nullable),
+                        name = field(fields, "name", String.serializer()),
+                        item = field(fields, "item", String.serializer()),
+                        rows = field(fields, "rows", ListSerializer(ListSerializer(String.serializer()))),
+                        picture = field(fields, "picture", String.serializer().nullable),
+                        updatedAt = field(fields, "updatedAt", U64AsString),
                     )
                 }
             }

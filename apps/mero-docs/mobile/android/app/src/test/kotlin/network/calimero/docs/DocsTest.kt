@@ -80,6 +80,11 @@ class DocumentReaderTest {
         assertEquals("plan.pdf", block.plainText)
     }
 
+    @Test fun anEmbedIsACardNotABlockFromANewerVersion() {
+        val row = WireBlock("1", "embed", attrs = mapOf("embed" to "embed-1"))
+        assertEquals(BlockKind.Embed, DocumentReader.blocks(listOf(row)).single().kind)
+    }
+
     @Test fun numberingRestartsAfterAnotherBlockAndNestsByDepth() {
         val rows =
             listOf(

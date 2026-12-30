@@ -784,20 +784,29 @@ export class OrgAdmin {
 
   /** The bytes of file `blobId` of the folder's docs instance, read through its `file` view. */
   async getBlob(blobId: string, input: { contextId: string }): Promise<ArrayBuffer> {
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    for await (const part of this.client.viewStream(input.contextId, 'file', { id: blobId })) {
-      parts.push(part);
-      size += part.byteLength;
-    }
-    const bytes = new Uint8Array(size);
-    let at = 0;
-    for (const part of parts) {
-      bytes.set(part, at);
-      at += part.byteLength;
-    }
-    return bytes.buffer;
+    return allOf(this.client.viewStream(input.contextId, 'file', { id: blobId }));
   }
+
+  /** The picture embed `id` shows now, read through the `embedPicture` view. */
+  async getEmbedPicture(id: string, input: { contextId: string }): Promise<ArrayBuffer> {
+    return allOf(this.client.viewStream(input.contextId, 'embedPicture', { id }));
+  }
+}
+
+async function allOf(stream: AsyncIterable<Uint8Array>): Promise<ArrayBuffer> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of stream) {
+    parts.push(part);
+    size += part.byteLength;
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.byteLength;
+  }
+  return bytes.buffer;
 }
 
 export type FolderReader = Pick<OrgAdmin, 'getGroupInfo' | 'listSubgroups' | 'listGroupContexts'>;

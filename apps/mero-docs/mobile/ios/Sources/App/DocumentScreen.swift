@@ -337,17 +337,13 @@ struct BlockView: View {
         case .divider:
             Rectangle().fill(Theme.lineStrong).frame(height: Theme.hairline).padding(.vertical, 14)
         case .file(let name, let caption):
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name.isEmpty ? "File" : name).font(Theme.body(15))
-                if !caption.isEmpty { Text(caption).font(Theme.body(14)).foregroundStyle(Theme.muted) }
-                Text("Open this file in Hyperfeed Docs on the web.").font(Theme.body(14)).foregroundStyle(Theme.muted)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.lineStrong, lineWidth: Theme.hairline))
-            .padding(.vertical, 6)
+            WebCard(
+                name: name.isEmpty ? "File" : name, caption: caption,
+                note: "Open this file in Hyperfeed Docs on the web.")
+        case .embed:
+            WebCard(
+                name: "From another app", caption: "",
+                note: "Open this document in Hyperfeed Docs on the web to see it.")
         case .unsupported:
             Text("This block needs a newer version of Hyperfeed Docs.")
                 .font(Theme.body(14))
@@ -512,5 +508,26 @@ private struct ImageBlockView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .stroke(Theme.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+    }
+}
+
+/// What only the web app shows: its name, and where it opens.
+private struct WebCard: View {
+    let name: String
+    let caption: String
+    let note: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(Theme.body(15))
+            if !caption.isEmpty { Text(caption).font(Theme.body(14)).foregroundStyle(Theme.muted) }
+            Text(note).font(Theme.body(14)).foregroundStyle(Theme.muted)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.lineStrong, lineWidth: Theme.hairline))
+        .padding(.vertical, 6)
     }
 }

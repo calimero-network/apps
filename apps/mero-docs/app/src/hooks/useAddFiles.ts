@@ -29,7 +29,7 @@ export type AddFiles = (
 ) => Promise<void>;
 
 /** Puts `block` in place of an empty line at `near`, else after it, else at the end. */
-function place(editor: DriveEditor, near: string, block: NewBlock): string {
+export function placeBlock(editor: DriveEditor, near: string, block: NewBlock): string {
   const at: Block | undefined = editor.getBlock(near);
   if (!at) return editor.insertBlocks([block], editor.document[editor.document.length - 1], 'after')[0].id;
   const emptyLine = at.type === 'paragraph' && Array.isArray(at.content) && at.content.length === 0;
@@ -37,7 +37,7 @@ function place(editor: DriveEditor, near: string, block: NewBlock): string {
 }
 
 /** Moves the cursor to the line after `addedId`, adding one when it ends the document. */
-function resumeTypingAfter(editor: DriveEditor, addedId: string): void {
+export function resumeTypingAfter(editor: DriveEditor, addedId: string): void {
   const added = editor.getBlock(addedId);
   if (!added) return;
   const next =
@@ -81,7 +81,7 @@ export function useAddFiles(editor: DriveEditor | null, contextId: string | null
           const { blobId } = await admin.uploadBlob({ data: ready.bytes, contextId });
           const url = blobRef(blobId);
           if (!parseBlobRef(url)) throw new Error(`unusable blob id ${blobId}`);
-          anchor = place(
+          anchor = placeBlock(
             editor,
             anchor,
             ready.type === 'image'

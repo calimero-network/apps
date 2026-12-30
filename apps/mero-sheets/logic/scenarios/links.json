@@ -79,6 +79,9 @@
     "cols": 1,
     "values": [
      "6"
+    ],
+    "formats": [
+     ""
     ]
    }
   }
@@ -198,6 +201,9 @@
     "cols": 1,
     "values": [
      "#REF!"
+    ],
+    "formats": [
+     ""
     ]
    }
   }

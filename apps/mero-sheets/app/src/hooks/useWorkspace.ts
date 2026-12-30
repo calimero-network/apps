@@ -87,6 +87,8 @@ export interface UseWorkspaceReturn {
   leaveWorkspace: () => void;
   /** Land a join the invitation prompt completed: re-read and open what the link named. */
   landJoined: (landed: AcceptedInvite) => Promise<void>;
+  /** Go to an organization, where a document asked for a spreadsheet. */
+  goToOrg: (orgId: string) => void;
   /** Re-read orgs and instances from the cluster. */
   refresh: () => Promise<void>;
   /** The account's other orgs, where a spreadsheet may be added ("Connect to an existing organization"). */
@@ -260,6 +262,14 @@ export function useWorkspace(): UseWorkspaceReturn {
     [refresh, openWorkspace],
   );
 
+  const goToOrg = useCallback(
+    (orgId: string) => {
+      setJoinedNsId(orgId);
+      if (namespaceId !== orgId) leaveWorkspace();
+    },
+    [namespaceId, leaveWorkspace],
+  );
+
   // Reopen the spreadsheet open before the reload, once the cluster has
   // answered and only if this account still reaches it. A place Hyperfeed
   // pointed at comes first; the page then goes to the item in it.
@@ -319,6 +329,7 @@ export function useWorkspace(): UseWorkspaceReturn {
     clearPendingInit,
     leaveWorkspace,
     landJoined,
+    goToOrg,
     refresh,
     loadOtherOrgs,
     connectWorkspace,

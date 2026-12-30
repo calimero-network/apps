@@ -23,10 +23,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styled, { keyframes } from 'styled-components';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { appInviteTeams, appOnlyInviteNote, openAtPending, takeOpenAt, targetKey, type OtherOrg } from '@calimero-apps/connect';
+import { appInviteTeams, appOnlyInviteNote, embedPending, openAtPending, takeOpenAt, targetKey, type OtherOrg } from '@calimero-apps/connect';
 import { CreateWorkspaceDialog, InviteDialog } from '@calimero-network/mero-react';
 import { lastUsedName } from '@calimero-apps/names';
-import { ConnectExistingOrg, FeedSetting, ManageInHomeLink, NodeShield, reviewRelease, useFeedSync, useResolvedSource } from '@calimero-apps/passkey';
+import { ConnectExistingOrg, DocsPicker, FeedSetting, ManageInHomeLink, NodeShield, reviewRelease, type DocsPick, useFeedSync, useResolvedSource } from '@calimero-apps/passkey';
 import { InstallAppIconButton } from '@calimero-apps/install';
 import { useFeedApp } from '../../feed';
 import { useSessionApi, useSignedIn } from '../../sessionContext';
@@ -67,7 +67,7 @@ import LinksPanel from '../../components/LinksPanel';
 import { readXlsx, writeXlsx, type BookSheet } from '../../spreadsheet/xlsx';
 import { parseCsv } from '../../spreadsheet/csv';
 import FilterModal from '../../components/FilterModal';
-import { dataRegion, looksLikeHeader, planSort, sortOrder } from '../../spreadsheet/sort';
+import { dataRegion, filledRect, looksLikeHeader, planSort, sortOrder } from '../../spreadsheet/sort';
 import { columnValues, hiddenRows, withColumn, type FilterView } from '../../spreadsheet/filter';
 import { chartModel } from '../../spreadsheet/chart';
 import { syncView } from '../../spreadsheet/sync';
@@ -102,7 +102,27 @@ const INVITE_LABELS = {
   subtitle: 'One link joins one person to the workspace and every spreadsheet in it. Choose what they can do.',
 };
 
+interface Picking {
+  pick: DocsPick | null;
+  hint: string;
+  org: string | null;
+}
+const NOT_PICKING: Picking = { pick: null, hint: 'Open the spreadsheet to show.', org: null };
+
+/** The app page, and over it the bar that shows a range in a Hyperfeed Docs document that asked for one. */
 export default function AppPage() {
+  const { target } = useSignedIn();
+  const [picking, setPicking] = useState(NOT_PICKING);
+  const [askedOrg, setAskedOrg] = useState<string | null>(null);
+  return (
+    <>
+      <Spreadsheets onPicking={setPicking} askedOrg={askedOrg} />
+      <DocsPicker {...picking} target={target} onOffer={(offer) => setAskedOrg(offer.org)} env={import.meta.env} />
+    </>
+  );
+}
+
+function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) => void; askedOrg: string | null }) {
   const { client, signOut: endSession, passkey, after, target, accountId, source } = useSignedIn();
   const ws = useWorkspace();
   const feedApp = useFeedApp();
@@ -164,6 +184,14 @@ export default function AppPage() {
   useEffect(() => {
     if (openAtMissing) setConsentNote("Couldn't open that spreadsheet. It may be gone, or you may not have access to it.");
   }, [openAtMissing]);
+  // A document asked for a range: go to its organization, where it can be sent from.
+  const wentTo = useRef<string | null>(null);
+  const { goToOrg } = ws;
+  useEffect(() => {
+    if (!askedOrg || wentTo.current === askedOrg || ws.loading) return;
+    wentTo.current = askedOrg;
+    goToOrg(askedOrg);
+  }, [askedOrg, goToOrg, ws.loading]);
   const consentToast = consentNote && (
     <MentionToast role="status" data-testid="toast-consent">
       <span>{consentNote}</span>
@@ -1041,7 +1069,7 @@ export default function AppPage() {
               if (activeSheetId && rect) saveFilters({ ...filters, [activeSheetId]: { rect, columns: {} } });
             } },
           { label: 'Chart this range…', testId: 'open-charts', onClick: () => { setCtxMenu(null); setShowCharts(true); } },
-          { label: 'Link to another workbook…', testId: 'open-links', onClick: () => { setCtxMenu(null); setShowLinks(true); } },
+          { label: 'Links to workbooks and documents…', testId: 'open-links', onClick: () => { setCtxMenu(null); setShowLinks(true); } },
           ...(canResize ? [{ label: 'Alert when…', testId: 'open-alerts',
             onClick: () => { setCtxMenu(null); setRulesError(null); setRulesMode('alert'); } }] : []),
         ],
@@ -1080,6 +1108,28 @@ export default function AppPage() {
     const name = idToName(activeSheetId);
     return `${name ? sheetPrefix(name) : ''}${rangeRef({ row: r.top, col: r.left }, { row: r.bottom, col: r.right })}`;
   })();
+
+  const connected = ss.ready && ss.loaded;
+  // What the bar would show in a document: the selected cells, else everything on the sheet.
+  const shownRect = selectionRange ?? filledRect(ss.cells.filter((c) => c.sheet_id === activeSheetId));
+  const activeSheetName = activeSheetId ? idToName(activeSheetId) : null;
+  const shownRange = shownRect && rangeRef({ row: shownRect.top, col: shownRect.left }, { row: shownRect.bottom, col: shownRect.right });
+  const mayShow = (myRole === 'owner' || myRole === 'editor') && !isPrivateActive;
+  const spreadsheetName = ws.activeName;
+  const shownName = ss.sheets.length > 1 && activeSheetName ? `${spreadsheetName}: ${activeSheetName}` : spreadsheetName;
+  const sendShown = useRef<DocsPick['send']>(() => Promise.reject(new Error('Nothing is selected.')));
+  sendShown.current = async (offer) => {
+    if (!activeSheetId || !shownRect) throw new Error('Nothing is selected.');
+    await ss.publishEmbed(activeSheetId, shownRect, offer, shownName);
+    return shownName;
+  };
+  useEffect(() => {
+    if (!embedPending()) return;
+    if (!ws.contextId || !connected) onPicking(NOT_PICKING);
+    else if (!mayShow) onPicking({ pick: null, hint: 'You can only view this. Open a sheet you can edit.', org: ws.namespaceId });
+    else if (!shownRange) onPicking({ pick: null, hint: 'This sheet is empty. Open one with something in it.', org: ws.namespaceId });
+    else onPicking({ pick: { what: `${shownRange} of ${shownName}`, send: (offer) => sendShown.current(offer) }, hint: '', org: ws.namespaceId });
+  }, [onPicking, ws.contextId, ws.namespaceId, connected, mayShow, shownRange, shownName]);
 
   const runRules = async (fn: () => Promise<void>) => {
     setRulesSaving(true);
@@ -1575,7 +1625,6 @@ export default function AppPage() {
     memberId === ss.selfId ? 'You' : roster.get(memberId)?.label ?? namespaceDisplayName(memberId);
   const editedBy = (c: { last_editor: string; last_edited_at: number }) =>
     c.last_editor ? `Edited by ${personName(c.last_editor)}, ${ago(nsToMs(c.last_edited_at))}` : null;
-  const connected = ss.ready && ss.loaded;
 
   // Comments: the selected cell's ids, open threads on this sheet (grid
   // marks), and where a comment lives for the panel's jump links.
@@ -2032,7 +2081,7 @@ export default function AppPage() {
               id: p.id,
               name: p.name,
               canStop: p.created_by === ss.selfId || isOwner,
-              target: ws.workspaces.find((w) => w.contextId === p.target_context)?.name ?? `${p.target_context.slice(0, 8)}…`,
+              target: p.embed ? 'a Hyperfeed Docs document' : ws.workspaces.find((w) => w.contextId === p.target_context)?.name ?? `${p.target_context.slice(0, 8)}…`,
               where: a && b ? `${sheet ? sheetPrefix(sheet) : ''}${rangeRef(a, b)}` : null,
             };
           })}

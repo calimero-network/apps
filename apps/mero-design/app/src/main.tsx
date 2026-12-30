@@ -1,7 +1,7 @@
 import "@calimero-apps/glass/hyperfeed.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { captureFeedConnect } from "@calimero-apps/connect";
+import { captureEmbed, captureFeedConnect } from "@calimero-apps/connect";
 import { ConsentPopupReturn } from "@calimero-network/mero-react";
 import App from "./App";
 import { captureInvite } from "./utils/inviteLink";
@@ -21,6 +21,8 @@ captureInvite();
 captureConsentReturn();
 // Opened by Hyperfeed to connect a feed (`#connect-feed`), kept through a sign-in too.
 captureFeedConnect();
+// Opened by a Hyperfeed Docs document to pick a board (`#show-in-docs`), likewise.
+captureEmbed();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -146,6 +146,8 @@ public enum BlockKind: Equatable, Sendable {
     case image(blobId: String?, caption: String, name: String, width: Double?)
     /// A file that is not a picture: named here, opened in the web app.
     case file(name: String, caption: String)
+    /// A spreadsheet or board another app shows here: seen in the web app.
+    case embed
     case divider
     /// A kind this version does not draw; the web shows the same notice.
     case unsupported(kind: String)
@@ -249,6 +251,7 @@ public enum DocumentReader {
             return .image(
                 blobId: blobId(fromURL: a["url"] ?? ""), caption: a["caption"] ?? "", name: a["name"] ?? "",
                 width: a["previewWidth"].flatMap(Double.init))
+        case "embed": return .embed
         case "file": return .file(name: a["name"] ?? "", caption: a["caption"] ?? "")
         case "divider": return .divider
         default: return .unsupported(kind: row.kind)

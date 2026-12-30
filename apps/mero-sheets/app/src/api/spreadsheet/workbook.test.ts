@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { fromWire, u64, workbook, type Sheet } from './workbook';
+import { RESEND_MS, fromWire, u64, workbook, type Sheet } from './workbook';
 import { withRoutes } from '@calimero-apps/connect/testing';
 
 const ok = (result: unknown = null) => Promise.resolve({ index: 7, result, events: [] });
@@ -91,5 +91,40 @@ describe('linked ranges, relayed by the browser', () => {
     await workbook(client, 'app-1').unpublish('pub-1');
     expect(sent.map((s) => [s.app, s.method])).toEqual([['app-1', 'getPublications'], ['app-1', 'unpublish'], ['app-2', 'dropLink']]);
     expect(sent[2].args).toEqual({ fromContext: 'app-1', publicationId: 'pub-1' });
+  });
+});
+
+describe('ranges shown in a document', () => {
+  const SHOWN = { publication_id: 'pub-1', target_context: 'docs-1', name: 'Totals', source_name: 'Budget', rows: 1, cols: 2, values: ['1234.5', 'x'], formats: ['currency', ''] };
+  const PUB = { id: 'pub-1', sheet_id: 's1', top_row_id: '0', left_col_id: '0', bottom_row_id: '0', right_col_id: '1', target_context: 'docs-1', name: 'Totals', created_by: 'me', embed: 'embed-1' };
+  const answers = { getPublications: [PUB], pushPublication: SHOWN, publishEmbed: 'pub-1' };
+  afterEach(() => vi.useRealTimers());
+
+  it('sends the values as they look on the sheet, through this contract alone', async () => {
+    const { sent, client } = transport(answers);
+    await workbook(client, 'app-1').publishEmbed({
+      sheetId: 's1', topRowId: '0', leftColId: '0', bottomRowId: '0', rightColId: '1', docs: 'docs-1', embed: 'embed-1', name: 'Totals',
+    });
+    expect(sent.every((s) => s.app === 'app-1')).toBe(true);
+    expect(sent.at(-1)).toMatchObject({ method: 'sendEmbed', args: { id: 'pub-1', shown: ['$1,234.50', 'x'] } });
+  });
+
+  it('sends once after a burst of edits, on any sheet', async () => {
+    vi.useFakeTimers();
+    const { sent, client } = transport(answers);
+    const wb = workbook(client, 'app-1');
+    await wb.getPublications();
+    for (const sheetId of ['s1', 's2', 's2']) await wb.sheets.setCell({ sheetId, rowId: '0', colId: '0', rawValue: '1' });
+    expect(sent.some((s) => s.method === 'sendEmbed')).toBe(false);
+    await vi.advanceTimersByTimeAsync(RESEND_MS);
+    expect(sent.filter((s) => s.method === 'sendEmbed')).toHaveLength(1);
+  });
+
+  it('stops one without reaching for the document', async () => {
+    const { sent, client } = transport(answers);
+    const wb = workbook(client, 'app-1');
+    await wb.getPublications();
+    await wb.unpublish('pub-1');
+    expect(sent.map((s) => s.app)).not.toContain('docs-1');
   });
 });
