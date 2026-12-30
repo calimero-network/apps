@@ -39,25 +39,25 @@ describe('slashMenuItems', () => {
     const editor = editorWith('');
     expect(slashMenuItems(editor).map((item) => item.key)).not.toContain('image');
 
-    const pickImage = vi.fn();
-    const image = slashMenuItems(editor, pickImage).find((item) => item.key === 'image');
+    const pickFiles = vi.fn();
+    const image = slashMenuItems(editor, pickFiles).find((item) => item.key === 'image');
     expect(image).toMatchObject({ group: 'Media', title: 'Image' });
     image!.onItemClick();
-    expect(pickImage).toHaveBeenCalledOnce();
-    expect(pickImage).toHaveBeenCalledWith();
+    expect(pickFiles).toHaveBeenCalledOnce();
+    expect(pickFiles).toHaveBeenCalledWith('image');
     expect(
-      filterSuggestionItems(slashMenuItems(editor, pickImage), 'photo').map((i) => i.title),
+      filterSuggestionItems(slashMenuItems(editor, pickFiles), 'photo').map((i) => i.title),
     ).toEqual(['Image']);
   });
 
   it('offers the same pick at original quality as a second item', () => {
-    const pickImage = vi.fn();
-    const original = slashMenuItems(editorWith(''), pickImage).find(
+    const pickFiles = vi.fn();
+    const original = slashMenuItems(editorWith(''), pickFiles).find(
       (item) => item.key === 'image_original',
     );
     expect(original).toMatchObject({ group: 'Media', title: 'Image, original quality' });
     original!.onItemClick();
-    expect(pickImage).toHaveBeenCalledWith(true);
+    expect(pickFiles).toHaveBeenCalledWith('original');
   });
 
   it('names shortcuts by modifier, not by platform', () => {

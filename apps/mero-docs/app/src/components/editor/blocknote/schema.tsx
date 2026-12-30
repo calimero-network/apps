@@ -9,6 +9,7 @@ import {
   defaultStyleSpecs,
 } from '@blocknote/core';
 import { createReactBlockSpec } from '@blocknote/react';
+import { fileBlock } from './fileBlock';
 import { imageBlock } from './imageBlock';
 
 /** Stands in for a block kind from a newer version; `block` holds it verbatim. */
@@ -37,7 +38,7 @@ const unsupported = createReactBlockSpec(
 )();
 
 export const schema = BlockNoteSchema.create({
-  blockSpecs: { paragraph, heading, bulletListItem, image: imageBlock, unsupported },
+  blockSpecs: { paragraph, heading, bulletListItem, image: imageBlock, file: fileBlock, unsupported },
   styleSpecs: { bold, italic },
   inlineContentSpecs: { text, link },
 });

@@ -1,7 +1,7 @@
 // BlockNote's image block with this app's rendering: the picture is only ever
 // read from a blob, and a wait or a failure shows in the block itself.
 
-import { createContext, useContext, type ComponentProps } from 'react';
+import { useContext, type ComponentProps } from 'react';
 import { createImageBlockConfig } from '@blocknote/core';
 import {
   createReactBlockSpec,
@@ -12,12 +12,10 @@ import { ImageIcon, ImageOff, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useBlobImage, type BlobImage } from '@/hooks/useBlobImage';
 import { parseBlobRef } from '@/lib/images';
+import { FilesContext } from './filesContext';
 
 const NOTICE_WIDTH = 'min(100%, 28rem)'; // a placeholder's width until the picture sets its own
 const UNAVAILABLE = 'Image unavailable';
-
-/** The docs context an open document's images are read through. */
-export const ImageContext = createContext<string | null>(null);
 
 type Props = ReactCustomBlockRenderProps<typeof createImageBlockConfig>;
 // BlockNote types its file wrapper for the generic file block; the image block is one.
@@ -69,7 +67,7 @@ function ImageNotice({
 }
 
 function ImagePreview({ block }: Props) {
-  const contextId = useContext(ImageContext);
+  const contextId = useContext(FilesContext);
   const { image, retry } = useBlobImage(block.props.url, contextId);
   if (image.status !== 'loaded') {
     return (

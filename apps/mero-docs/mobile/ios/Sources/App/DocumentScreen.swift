@@ -336,6 +336,18 @@ struct BlockView: View {
                 .padding(.vertical, 8)
         case .divider:
             Rectangle().fill(Theme.lineStrong).frame(height: Theme.hairline).padding(.vertical, 14)
+        case .file(let name, let caption):
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name.isEmpty ? "File" : name).font(Theme.body(15))
+                if !caption.isEmpty { Text(caption).font(Theme.body(14)).foregroundStyle(Theme.muted) }
+                Text("Open this file in Hyperfeed Docs on the web.").font(Theme.body(14)).foregroundStyle(Theme.muted)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.lineStrong, lineWidth: Theme.hairline))
+            .padding(.vertical, 6)
         case .unsupported:
             Text("This block needs a newer version of Hyperfeed Docs.")
                 .font(Theme.body(14))

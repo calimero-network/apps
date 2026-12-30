@@ -162,11 +162,11 @@ vi.mock('@/components/editor/EditorShell', () => ({
     onArchive,
     onUnarchive,
     notice,
-    imageContextId,
-    onAddImages,
+    filesContextId,
+    onAddFiles,
   }: {
-    imageContextId?: string | null;
-    onAddImages?: unknown;
+    filesContextId?: string | null;
+    onAddFiles?: unknown;
     tags?: React.ReactNode;
     commentsOpen?: boolean;
     commentCount?: number;
@@ -193,8 +193,8 @@ vi.mock('@/components/editor/EditorShell', () => ({
       data-testid="shell"
       data-focus-block={focusBlock}
       data-focus-key={focusKey}
-      data-image-context={imageContextId ?? ''}
-      data-can-add-images={String(!!onAddImages)}
+      data-files-context={filesContextId ?? ''}
+      data-can-add-files={String(!!onAddFiles)}
     >
       <span data-testid="connection">
         {isOffline ? 'offline' : isAppReady ? 'ready' : 'connecting'}
@@ -370,13 +370,13 @@ describe('DocumentEditor', () => {
     expect(screen.queryByText('Delete')).toBeNull();
   });
 
-  it("lets only an editor of this folder add images, and shows them through the folder's context", async () => {
+  it("lets only an editor of this folder add files, and shows them through the folder's context", async () => {
     const { unmount } = render(
       <DocumentEditor folderId="f" docId="doc-1" onClose={() => {}} onDeleted={() => {}} />,
     );
     const shell = await screen.findByTestId('shell');
-    expect(shell.dataset.canAddImages).toBe('true');
-    expect(shell.dataset.imageContext).toBe('docs-ctx');
+    expect(shell.dataset.canAddFiles).toBe('true');
+    expect(shell.dataset.filesContext).toBe('docs-ctx');
     unmount();
 
     canEditDocs = false;
@@ -384,8 +384,8 @@ describe('DocumentEditor', () => {
       <DocumentEditor folderId="f" docId="doc-1" onClose={() => {}} onDeleted={() => {}} />,
     );
     const viewer = await screen.findByTestId('shell');
-    expect(viewer.dataset.canAddImages).toBe('false');
-    expect(viewer.dataset.imageContext).toBe('docs-ctx');
+    expect(viewer.dataset.canAddFiles).toBe('false');
+    expect(viewer.dataset.filesContext).toBe('docs-ctx');
   });
 
   it('copies the URL of this document in its folder', async () => {

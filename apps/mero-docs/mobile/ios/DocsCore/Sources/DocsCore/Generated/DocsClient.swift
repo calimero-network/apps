@@ -658,13 +658,13 @@ public struct DocsClient: Sendable {
         return result
     }
 
-    /// call `addImage`; the bytes are the request's body.
-    public func addImage(
+    /// call `addFile`; the bytes are the request's body.
+    public func addFile(
         data: Data,
         idempotencyKey: String? = nil
     ) async throws -> String {
         let args = Args()
-        let result = try await invokeCallBody("addImage", args, data: data, idempotencyKey: idempotencyKey, as: String.self)
+        let result = try await invokeCallBody("addFile", args, data: data, idempotencyKey: idempotencyKey, as: String.self)
         return result
     }
 
@@ -896,6 +896,16 @@ public struct DocsClient: Sendable {
         _ = try await invokeCall("feedClosed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// view `file`; answers a stream, verified as it arrives.
+    public func file(
+        id: String,
+        minIndex: Int? = nil
+    ) async throws -> StreamedView {
+        var args = Args()
+        args.add("id", id)
+        return try await invokeStream("file", args, minIndex: minIndex)
+    }
+
     /// view `getBlock`.
     public func getBlock(
         doc: String,
@@ -1018,16 +1028,6 @@ public struct DocsClient: Sendable {
         args.add("doc", doc)
         let result = try await invokeView("getTitleState", args, stale: stale, minIndex: minIndex, as: TitleState.self)
         return result
-    }
-
-    /// view `image`; answers a stream, verified as it arrives.
-    public func image(
-        id: String,
-        minIndex: Int? = nil
-    ) async throws -> StreamedView {
-        var args = Args()
-        args.add("id", id)
-        return try await invokeStream("image", args, minIndex: minIndex)
     }
 
     /// call `insertBlock`.

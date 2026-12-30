@@ -1,15 +1,16 @@
-// Pasted or dropped HTML loses the blocks it may not bring in: an image whose
-// url is an address rather than a blob, and the placeholder for a newer kind.
+// Pasted or dropped HTML loses the blocks it may not bring in: an image or a file
+// whose url is an address rather than a blob, and the placeholder for a newer kind.
 
 import { Plugin } from 'prosemirror-state';
 import { parseBlobRef } from '@/lib/images';
 import { UNSUPPORTED_BLOCK } from './schema';
 
-const CANDIDATES = `[data-content-type="image"], [data-content-type="${UNSUPPORTED_BLOCK}"]`;
+const STORED = ['image', 'file']; // the kinds whose url must name a blob
+const CANDIDATES = [...STORED, UNSUPPORTED_BLOCK].map((kind) => `[data-content-type="${kind}"]`).join(', ');
 const BLOCK_ELEMENT = '[data-node-type="blockOuter"]'; // one block with its children, in BlockNote's HTML
 
 const refused = (el: Element) =>
-  el.getAttribute('data-content-type') !== 'image' ||
+  !STORED.includes(el.getAttribute('data-content-type') ?? '') ||
   !parseBlobRef(el.getAttribute('data-url') ?? '');
 
 export function stripRefusedBlocks(html: string): string {

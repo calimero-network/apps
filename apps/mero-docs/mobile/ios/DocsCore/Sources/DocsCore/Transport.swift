@@ -129,18 +129,18 @@ public struct DocsDirectory: Sendable {
 
 extension MeroInstanceBackend {
     /// Image `id` of the folder's docs app instance `appId`, read whole through
-    /// its `image` stream view. Needs the node's client (a signed-in session).
+    /// its `file` stream view. Needs the node's client (a signed-in session).
     public func docsImage(id: String, appId: String) async throws -> Data {
         guard let cloud = contract as? CloudInstanceContract else { throw URLError(.resourceUnavailable) }
-        let stream = try await DocsClient(client: cloud.client, app: appId).image(id: id)
+        let stream = try await DocsClient(client: cloud.client, app: appId).file(id: id)
         var data = Data()
         for try await part in stream.bytes { data.append(part) }
         return data
     }
 }
 
-/// Image bytes stored as files of the folder's docs app instance (`addImage`),
-/// read through its `image` stream view (``MeroInstanceBackend/docsImage(id:appId:)``).
+/// Image bytes stored as files of the folder's docs app instance (`addFile`),
+/// read through its `file` stream view (``MeroInstanceBackend/docsImage(id:appId:)``).
 public protocol BlobLoading: Sendable {
     func blob(id: String, instanceId: String) async throws -> Data
 }

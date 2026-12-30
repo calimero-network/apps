@@ -7,7 +7,8 @@ import { toast } from 'sonner';
 import { schema, type DriveEditor } from '@/components/editor/blocknote/schema';
 import { MAX_IMAGE_BYTES } from '@/lib/images';
 import { shrinkImage } from '@calimero-apps/image-shrink';
-import { IMAGE_SIZE_REFUSED, IMAGE_TYPE_REFUSED, useAddImages } from '../useAddImages';
+import { MAX_FILE_BYTES } from '@/lib/files';
+import { FILE_EMPTY, FILE_SIZE_REFUSED, FILE_UNREADABLE, useAddFiles } from '../useAddFiles';
 
 const uploadBlob = vi.fn();
 const mero = { admin: { uploadBlob } };
@@ -33,12 +34,15 @@ function setup(blocks: Parameters<DriveEditor['replaceBlocks']>[1]) {
   const editor = renderHook(() => useCreateBlockNote({ schema })).result
     .current as DriveEditor;
   editor.replaceBlocks(editor.document, blocks);
-  const add = renderHook(() => useAddImages(editor, CTX)).result.current;
+  const add = renderHook(() => useAddFiles(editor, CTX)).result.current;
   return { editor, add };
 }
 
 const images = (editor: DriveEditor) =>
   editor.document.filter((b) => b.type === 'image').map((b) => b.props);
+
+const files = (editor: DriveEditor) =>
+  editor.document.filter((b) => b.type === 'file').map((b) => b.props);
 
 beforeEach(() => {
   uploadBlob.mockReset().mockResolvedValue({ blobId: ID, size: 12 });
@@ -46,7 +50,7 @@ beforeEach(() => {
   vi.mocked(shrinkImage).mockClear();
 });
 
-describe('useAddImages', () => {
+describe('useAddFiles', () => {
   it("uploads to the folder's context and puts the image in the empty line it was asked from", async () => {
     const { editor, add } = setup([{ type: 'paragraph' }]);
     await act(() => add([png()], editor.document[0].id));
@@ -71,24 +75,38 @@ describe('useAddImages', () => {
     expect(images(editor).map((p) => p.name)).toEqual(['a.png', 'b.png']);
   });
 
-  it('refuses a file that is not a PNG, JPEG, GIF or WebP whatever it is called', async () => {
+  it('adds anything that is not a picture it can show as a file, with its name and size', async () => {
     const { editor, add } = setup([{ type: 'paragraph' }]);
-    await act(() => add([svg()], editor.document[0].id));
-    expect(uploadBlob).not.toHaveBeenCalled();
+    const plan = new File(['%PDF-1.7 …'], 'plan.pdf', { type: 'application/pdf' });
+    await act(() => add([plan, svg()], editor.document[0].id));
+    expect(uploadBlob).toHaveBeenNthCalledWith(1, { data: plan, contextId: CTX });
+    expect(files(editor)).toEqual([
+      { name: 'plan.pdf', url: `blob:${ID}`, caption: '', size: plan.size },
+      { name: 'logo.png', url: `blob:${ID}`, caption: '', size: svg().size },
+    ]);
     expect(images(editor)).toEqual([]);
-    expect(toast.error).toHaveBeenCalledWith("Couldn't add logo.png", {
-      description: IMAGE_TYPE_REFUSED,
-    });
   });
 
-  it('refuses an image over the size cap', async () => {
+  it('adds a picture too large to show in the page as a file', async () => {
     const { editor, add } = setup([{ type: 'paragraph' }]);
     await act(() => add([png('huge.png', MAX_IMAGE_BYTES + 1)], editor.document[0].id));
+    expect(files(editor).map((p) => p.name)).toEqual(['huge.png']);
+  });
+
+  it('refuses what is too large, empty or a folder, and says which', async () => {
+    const { editor, add } = setup([{ type: 'paragraph' }]);
+    const folder = new File(['x'], 'Photos');
+    folder.slice = () => ({ arrayBuffer: () => Promise.reject(new Error('NotReadable')) }) as unknown as Blob;
+    const large = new File([new Uint8Array(MAX_FILE_BYTES + 1)], 'film.mov');
+    await act(() => add([large, new File([], 'blank.txt'), folder], editor.document[0].id));
     expect(uploadBlob).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith("Couldn't add huge.png", {
-      description: IMAGE_SIZE_REFUSED,
-    });
-    expect(IMAGE_SIZE_REFUSED).toBe('Images can be up to 10 MB.');
+    expect(files(editor)).toEqual([]);
+    expect(vi.mocked(toast.error).mock.calls).toEqual([
+      ["Couldn't add film.mov", { description: FILE_SIZE_REFUSED }],
+      ["Couldn't add blank.txt", { description: FILE_EMPTY }],
+      ["Couldn't add Photos", { description: FILE_UNREADABLE }],
+    ]);
+    expect(FILE_SIZE_REFUSED).toBe('Files can be up to 16 MB.');
   });
 
   it('says so when this session may not upload, and adds no block', async () => {
@@ -100,7 +118,7 @@ describe('useAddImages', () => {
     expect(images(editor)).toEqual([]);
     expect(toast.error).toHaveBeenCalledWith(
       "Couldn't add cat.png",
-      expect.objectContaining({ description: "This session can't upload images." }),
+      expect.objectContaining({ description: "This session can't upload files." }),
     );
   });
 

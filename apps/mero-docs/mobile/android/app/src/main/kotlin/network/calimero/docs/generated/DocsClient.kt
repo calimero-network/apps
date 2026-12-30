@@ -82,13 +82,13 @@ class DocsClient private constructor(
             String.serializer(),
         )
 
-    /** call `addImage`; the bytes are the request's body. */
-    suspend fun addImage(
+    /** call `addFile`; the bytes are the request's body. */
+    suspend fun addFile(
         data: ByteArray,
         idempotencyKey: String? = null,
     ): String =
         invokeCallBody(
-            "addImage",
+            "addFile",
             JsonObject(emptyMap()),
             data,
             idempotencyKey,
@@ -403,6 +403,19 @@ class DocsClient private constructor(
         )
     }
 
+    /** view `file`; answers a stream, verified as it arrives. */
+    fun file(
+        id: String,
+        minIndex: Long? = null,
+    ): ViewStream =
+        invokeStream(
+            "file",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
+            },
+            minIndex,
+        )
+
     /** view `getBlock`. */
     suspend fun getBlock(
         doc: String,
@@ -564,19 +577,6 @@ class DocsClient private constructor(
             stale,
             minIndex,
             TitleState.serializer(),
-        )
-
-    /** view `image`; answers a stream, verified as it arrives. */
-    fun image(
-        id: String,
-        minIndex: Long? = null,
-    ): ViewStream =
-        invokeStream(
-            "image",
-            buildJsonObject {
-                put("id", encode(String.serializer(), id))
-            },
-            minIndex,
         )
 
     /** call `insertBlock`. */

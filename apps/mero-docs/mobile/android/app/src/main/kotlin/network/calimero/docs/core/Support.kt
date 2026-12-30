@@ -152,13 +152,13 @@ suspend fun MeroInstanceBackend.docsImage(
 ): ByteArray {
     val cloud = contract as? CloudInstanceContract ?: throw IOException("images need a signed-in session")
     val out = ByteArrayOutputStream()
-    DocsClient(cloud.client, appId).image(id).chunks.collect { out.write(it) }
+    DocsClient(cloud.client, appId).file(id).chunks.collect { out.write(it) }
     return out.toByteArray()
 }
 
 /**
- * Image bytes stored as files of the folder's docs app instance (`addImage`),
- * read through its `image` stream view ([docsImage]).
+ * Image bytes stored as files of the folder's docs app instance (`addFile`),
+ * read through its `file` stream view ([docsImage]).
  */
 fun interface BlobLoading {
     suspend fun blob(

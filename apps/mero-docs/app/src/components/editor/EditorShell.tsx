@@ -39,11 +39,12 @@ import { EditorHeader, type TitleBinding } from './EditorHeader';
 import type { Peer } from './PeerAvatars';
 import { useTheme } from '@/components/theme/ThemeProvider';
 import { schema, type DriveEditor } from './blocknote/schema';
-import { ImageContext } from './blocknote/imageBlock';
+import { FilesContext } from './blocknote/filesContext';
+import type { PickFiles } from './blocknote/slashMenu';
 import { pastedBlocks } from './blocknote/pastedBlocks';
 import { toolbarOffset } from './blocknote/toolbarOffset';
 import { flip, offset, shift } from '@floating-ui/react';
-import type { AddImages } from '@/hooks/useAddImages';
+import type { AddFiles } from '@/hooks/useAddFiles';
 import { IMAGE_TYPES } from '@/lib/images';
 import { presencePlugin } from './presence/presencePlugin';
 import { blockDecorations, setSectionWash } from './blocknote/blockDecorations';
@@ -127,10 +128,10 @@ export interface EditorShellProps {
   onUnarchive?: () => void;
   /** A status bar under the header, such as the archived banner. */
   notice?: React.ReactNode;
-  /** The docs context images are stored in and read through. */
-  imageContextId?: string | null;
-  /** Offers the / menu's Image and takes pasted or dropped image files. */
-  onAddImages?: AddImages;
+  /** The docs context pictures and files are stored in and read through. */
+  filesContextId?: string | null;
+  /** Offers the / menu's Media items and takes pasted or dropped files. */
+  onAddFiles?: AddFiles;
 }
 
 export const EditorShell: React.FC<EditorShellProps> = ({
@@ -164,8 +165,8 @@ export const EditorShell: React.FC<EditorShellProps> = ({
   onArchive,
   onUnarchive,
   notice,
-  imageContextId = null,
-  onAddImages,
+  filesContextId = null,
+  onAddFiles,
 }) => {
   const { theme } = useTheme();
 
@@ -206,8 +207,8 @@ export const EditorShell: React.FC<EditorShellProps> = ({
 
   // The editor's link and paste handlers are fixed at creation; DocLinkNav keeps this current.
   const linkNavRef = useRef<EditorLinkNav>(null!);
-  const addImagesRef = useRef<AddImages | undefined>(undefined);
-  addImagesRef.current = onAddImages;
+  const addFilesRef = useRef<AddFiles | undefined>(undefined);
+  addFilesRef.current = onAddFiles;
 
   const editor = useCreateBlockNote({
     schema,
@@ -217,7 +218,7 @@ export const EditorShell: React.FC<EditorShellProps> = ({
     pasteHandler: ({ event, editor: target, defaultPasteHandler }) => {
       const files = [...(event.clipboardData?.files ?? [])];
       if (files.length > 0) {
-        void addImagesRef.current?.(
+        void addFilesRef.current?.(
           files,
           target.getTextCursorPosition().block.id,
         );
@@ -235,21 +236,21 @@ export const EditorShell: React.FC<EditorShellProps> = ({
     if (editor) onEditorReady?.(editor);
   }, [editor, onEditorReady]);
 
-  const pickImage = useMemo(
+  const pickFiles = useMemo<PickFiles | undefined>(
     () =>
-      onAddImages
-        ? (keepOriginal?: boolean) => {
+      onAddFiles
+        ? (what) => {
             const near = editor.getTextCursorPosition().block.id;
             const input = document.createElement('input');
             input.type = 'file';
-            input.accept = IMAGE_TYPES.join(',');
+            if (what !== 'file') input.accept = IMAGE_TYPES.join(',');
             input.multiple = true;
             input.onchange = () =>
-              void onAddImages([...(input.files ?? [])], near, { keepOriginal });
+              void onAddFiles([...(input.files ?? [])], near, { keepOriginal: what === 'original' });
             input.click();
           }
         : undefined,
-    [onAddImages, editor],
+    [onAddFiles, editor],
   );
   // Dropped files never reach BlockNote, whose handler would add any file as a block.
   const onFileDrag = useCallback((e: React.DragEvent) => {
@@ -260,7 +261,7 @@ export const EditorShell: React.FC<EditorShellProps> = ({
     const near = (e.target as Element).closest?.(
       '[data-node-type="blockOuter"]',
     );
-    void addImagesRef.current?.(
+    void addFilesRef.current?.(
       [...e.dataTransfer.files],
       near?.getAttribute('data-id') ?? '',
     );
@@ -496,7 +497,7 @@ export const EditorShell: React.FC<EditorShellProps> = ({
                     onDragOverCapture={onFileDrag}
                     onDropCapture={onFileDrag}
                   >
-                    <ImageContext.Provider value={imageContextId}>
+                    <FilesContext.Provider value={filesContextId}>
                       <BlockNoteView
                         editor={editor}
                         editable={!readOnly}
@@ -520,11 +521,11 @@ export const EditorShell: React.FC<EditorShellProps> = ({
                         <DocLinkPicker editor={editor} />
                         <EditorSlashMenu
                           editor={editor}
-                          pickImage={pickImage}
+                          pickFiles={pickFiles}
                         />
                         <EmojiPicker />
                       </BlockNoteView>
-                    </ImageContext.Provider>
+                    </FilesContext.Provider>
                   </div>
                 </DocLinkHover>
               </SectionLinksContext.Provider>

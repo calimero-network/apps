@@ -66,19 +66,19 @@ pub const MAX_DOC_SEARCH_QUERY: usize = 256;
 pub const DEFAULT_DOC_SEARCH_LIMIT: u32 = 20;
 /// The most hits one `searchDocs` page returns.
 pub const MAX_DOC_SEARCH_LIMIT: u32 = 100;
-/// The largest image `addImage` takes, in bytes.
-pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
-/// An image block's `url` attribute starts with this, then the file id.
-const IMAGE_URL_PREFIX: &str = "blob:";
-/// The attribute that names an image.
-const IMAGE_URL_KEY: &str = "url";
+/// The largest file `addFile` takes, in bytes: the most one call's body carries.
+pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// An image or file block's `url` attribute starts with this, then the file id.
+const FILE_URL_PREFIX: &str = "blob:";
+/// The attribute that names a stored file.
+const FILE_URL_KEY: &str = "url";
 /// Hex characters in a file id.
-const IMAGE_ID_LEN: usize = 64;
+const FILE_ID_LEN: usize = 64;
 /// Rows read per page when a method walks a whole collection.
 const BATCH: u32 = 1000;
 /// Candidates one write examines for release; bounds its reads.
 const SWEEP_BATCH: u32 = 100;
-/// How long an unused image stays a candidate, so undo can bring it back.
+/// How long an unused file stays a candidate, so undo can bring it back.
 const RELEASE_GRACE_MS: u64 = 24 * 60 * 60 * 1000;
 
 // ── stored records ───────────────────────────────────────────────────────────
@@ -112,7 +112,7 @@ pub struct Placed {
 pub struct BlockRow {
     pub kind: String,
     pub depth: u8,
-    /// BlockNote's own attributes (a heading's `level`, an image's blob id):
+    /// BlockNote's own attributes (a heading's `level`, an image's or a file's `url` and name):
     /// a handful per block, stored opaquely.
     pub attrs: BTreeMap<String, String>,
     /// The block's item in its document's order `List`.
@@ -311,8 +311,8 @@ pub struct MeroDocs {
     comment_docs: UnorderedMap<String, String>,
     /// Comments on live documents.
     comment_total: Counter,
-    /// file id -> the image file `addImage` stored, named by image blocks'
-    /// `url` attribute as `blob:<file id>`.
+    /// file id -> the file `addFile` stored, named by image and file blocks'
+    /// `url` attribute as `blob:<file id>`. Named for what it first held.
     images: UnorderedMap<String, BlobRef>,
     /// file id -> when no block last named it; released after `RELEASE_GRACE_MS` if still unused.
     releasing: UnorderedMap<String, u64>,
@@ -330,15 +330,15 @@ pub struct MeroDocs {
 }
 
 /// The file id an attribute names, only for `url` holding `blob:` and 64 lowercase hex.
-fn image_ref<'a>(key: &str, value: &'a str) -> Option<&'a str> {
-    let id = value.strip_prefix(IMAGE_URL_PREFIX)?;
+fn file_ref<'a>(key: &str, value: &'a str) -> Option<&'a str> {
+    let id = value.strip_prefix(FILE_URL_PREFIX)?;
     let hex = id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    (key == IMAGE_URL_KEY && id.len() == IMAGE_ID_LEN && hex).then_some(id)
+    (key == FILE_URL_KEY && id.len() == FILE_ID_LEN && hex).then_some(id)
 }
 
-/// The file ids a block's attributes name as images.
-fn image_ids(attrs: &BTreeMap<String, String>) -> impl Iterator<Item = &str> {
-    attrs.iter().filter_map(|(k, v)| image_ref(k, v))
+/// The stored files a block's attributes name.
+fn file_ids(attrs: &BTreeMap<String, String>) -> impl Iterator<Item = &str> {
+    attrs.iter().filter_map(|(k, v)| file_ref(k, v))
 }
 
 /// The text holding a document's title.
@@ -523,14 +523,14 @@ impl MeroDocs {
             .blocks
             .prefix_iter(&[KeyPart::Str(id.clone())], FindOpts::default())
             .collect::<Result<Vec<_>, _>>()?;
-        let mut images = BTreeSet::new();
+        let mut files = BTreeSet::new();
         for ((doc, block), row) in blocks {
-            images.extend(image_ids(&row.attrs).map(str::to_owned));
+            files.extend(file_ids(&row.attrs).map(str::to_owned));
             body_of(&doc, &block).clear()?;
             let _ = self.blocks.remove(&(doc, block))?;
         }
         let _ = self.order.remove(&id)?;
-        self.release_unused_images(&images)?;
+        self.release_unused_files(&files)?;
         loop {
             let page = self.doc_tags.prefix(
                 &[KeyPart::Str(id.clone())],
@@ -775,7 +775,7 @@ impl MeroDocs {
         key: String,
         value: Option<String>,
     ) -> app::Result<()> {
-        if let Some(id) = value.as_deref().and_then(|v| image_ref(&key, v)) {
+        if let Some(id) = value.as_deref().and_then(|v| file_ref(&key, v)) {
             let _ = self.releasing.remove(&id.to_owned())?;
         }
         let old_key = key.clone();
@@ -788,9 +788,9 @@ impl MeroDocs {
         })?;
         let old: BTreeSet<String> = replaced
             .iter()
-            .filter_map(|v| image_ref(&old_key, v).map(str::to_owned))
+            .filter_map(|v| file_ref(&old_key, v).map(str::to_owned))
             .collect();
-        self.release_unused_images(&old)
+        self.release_unused_files(&old)
     }
 
     /// Splits a block in two at a character. The text from `at` on moves, with
@@ -1093,35 +1093,36 @@ impl MeroDocs {
         rich::resolve(&body, &chars, &anchors)
     }
 
-    // ── images ───────────────────────────────────────────────────────────────
+    // ── files ────────────────────────────────────────────────────────────────
 
-    /// Stores the call's byte body (1 byte to 10 MiB) as an image of this
-    /// folder and returns its file id. An image block names it with the
-    /// `url` attribute `blob:<file id>`. The same bytes give the same id.
+    /// Stores the call's byte body (1 byte to 16 MiB) as a file of this folder,
+    /// whatever its type, and returns its file id. An `image` or `file` block
+    /// names it with the `url` attribute `blob:<file id>`. The same bytes give
+    /// the same id.
     #[app::accepts_body]
-    pub fn add_image(&mut self) -> app::Result<String> {
+    pub fn add_file(&mut self) -> app::Result<String> {
         let _me = account()?;
-        let Some(image) = files::body() else {
-            return Err(invalid("send the image as the call's byte body"));
+        let Some(file) = files::body() else {
+            return Err(invalid("send the file as the call's byte body"));
         };
-        let size = files::info(&image).map_or(0, |i| i.size);
-        if size == 0 || size > MAX_IMAGE_BYTES {
-            return Err(invalid(format!("an image is 1 to {MAX_IMAGE_BYTES} bytes")));
+        let size = files::info(&file).map_or(0, |i| i.size);
+        if size == 0 || size > MAX_FILE_BYTES {
+            return Err(invalid(format!("a file is 1 to {MAX_FILE_BYTES} bytes")));
         }
-        let id = image.id();
-        let _ = self.images.insert(&id, &image)?;
+        let id = file.id();
+        let _ = self.images.insert(&id, &file)?;
         let _ = self.releasing.remove(&id)?;
         self.sweep()?;
         Ok(id)
     }
 
-    /// Answers with the bytes of the image `addImage` stored as `id`.
-    /// `NotFound` for an id this folder holds no image under.
+    /// Answers with the bytes of the file `addFile` stored as `id`.
+    /// `NotFound` for an id this folder holds no file under.
     #[app::view]
     #[app::answers_stream]
-    pub fn image(&self, id: String) -> app::Result<()> {
+    pub fn file(&self, id: String) -> app::Result<()> {
         let Some(file) = self.images.get(&id)? else {
-            return Err(not_found("image", &id));
+            return Err(not_found("file", &id));
         };
         app::stream(&[files::StreamPart { file, range: None }])
     }
@@ -1640,7 +1641,7 @@ impl MeroDocs {
 
     /// Marks each of `ids` as a release candidate, then sweeps. A scan in
     /// `sweep` keeps any a block (deleted ones included, they can come back) still names.
-    fn release_unused_images(&mut self, ids: &BTreeSet<String>) -> app::Result<()> {
+    fn release_unused_files(&mut self, ids: &BTreeSet<String>) -> app::Result<()> {
         let now = env::time_now();
         for id in ids {
             let _ = self.releasing.insert(id, &now)?;
@@ -1669,7 +1670,7 @@ impl MeroDocs {
         }
         for entry in self.blocks.iter() {
             let (_, row) = entry?;
-            for id in image_ids(&row.attrs) {
+            for id in file_ids(&row.attrs) {
                 if pending.remove(id).is_some() {
                     let _ = self.releasing.remove(&id.to_owned())?;
                 }

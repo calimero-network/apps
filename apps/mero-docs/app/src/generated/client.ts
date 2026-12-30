@@ -222,6 +222,11 @@ export interface EditDocArgs {
   title: string;
 }
 
+/** The arguments of `file`. */
+export interface FileArgs {
+  id: string;
+}
+
 /** The arguments of `getBlock`. */
 export interface GetBlockArgs {
   doc: string;
@@ -268,11 +273,6 @@ export interface GetTitleArgs {
 /** The arguments of `getTitleState`. */
 export interface GetTitleStateArgs {
   doc: string;
-}
-
-/** The arguments of `image`. */
-export interface ImageArgs {
-  id: string;
 }
 
 /** The arguments of `insertBlock`. */
@@ -703,8 +703,8 @@ export interface AppBytesTransport extends AppCallTransport {
 export interface MeroDocsApi {
   /** call `addComment`. */
   addComment(args: AddCommentArgs, options?: CallOptions): Promise<string>;
-  /** call `addImage`; the bytes are the request's body. */
-  addImage(data: Uint8Array | Blob, options?: BodyCallOptions): Promise<string>;
+  /** call `addFile`; the bytes are the request's body. */
+  addFile(data: Uint8Array | Blob, options?: BodyCallOptions): Promise<string>;
   /** call `addManager`. */
   addManager(args: AddManagerArgs, options?: CallOptions): Promise<null>;
   /** call `addTag`. */
@@ -743,6 +743,8 @@ export interface MeroDocsApi {
   editDoc(args: EditDocArgs, options?: CallOptions): Promise<null>;
   /** call `feedClosed`. */
   feedClosed(options?: CallOptions): Promise<null>;
+  /** view `file`; answers a stream, verified as it arrives. */
+  file(args: FileArgs, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
   /** view `getBlock`. */
   getBlock(args: GetBlockArgs, options?: ViewOptions): Promise<Block | null>;
   /** view `getBlockDelta`. */
@@ -763,8 +765,6 @@ export interface MeroDocsApi {
   getTitle(args: GetTitleArgs, options?: ViewOptions): Promise<string>;
   /** view `getTitleState`. */
   getTitleState(args: GetTitleStateArgs, options?: ViewOptions): Promise<TitleState>;
-  /** view `image`; answers a stream, verified as it arrives. */
-  image(args: ImageArgs, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
   /** call `insertBlock`. */
   insertBlock(args: InsertBlockArgs, options?: CallOptions): Promise<string>;
   /** view `listBlocks`. */
@@ -1093,9 +1093,9 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#call<string>('addComment', args, options)).result;
   }
 
-  /** call `addImage`; the bytes are the request's body. */
-  async addImage(this: MeroDocsClient<AppBytesTransport>, data: Uint8Array | Blob, options: BodyCallOptions = {}): Promise<string> {
-    return (await this.#callBody<string>('addImage', {}, data, options)).result;
+  /** call `addFile`; the bytes are the request's body. */
+  async addFile(this: MeroDocsClient<AppBytesTransport>, data: Uint8Array | Blob, options: BodyCallOptions = {}): Promise<string> {
+    return (await this.#callBody<string>('addFile', {}, data, options)).result;
   }
   /** call `addManager`. */
   async addManager(args: AddManagerArgs, options: CallOptions = {}): Promise<null> {
@@ -1192,6 +1192,10 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#call<null>('feedClosed', {}, options)).result;
   }
 
+  /** view `file`; answers a stream, verified as it arrives. */
+  file(this: MeroDocsClient<AppBytesTransport>, args: FileArgs, options: StreamOptions = {}): AsyncGenerator<Uint8Array, StreamedView> {
+    return this.#stream('file', args, options);
+  }
   /** view `getBlock`. */
   async getBlock(args: GetBlockArgs, options: ViewOptions = {}): Promise<Block | null> {
     return (await this.#view<Block | null>('getBlock', args, options)).result;
@@ -1242,10 +1246,6 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#view<TitleState>('getTitleState', args, options)).result;
   }
 
-  /** view `image`; answers a stream, verified as it arrives. */
-  image(this: MeroDocsClient<AppBytesTransport>, args: ImageArgs, options: StreamOptions = {}): AsyncGenerator<Uint8Array, StreamedView> {
-    return this.#stream('image', args, options);
-  }
   /** call `insertBlock`. */
   async insertBlock(args: InsertBlockArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('insertBlock', args, options)).result;

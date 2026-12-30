@@ -449,6 +449,18 @@ private fun BlockView(
                     .height(DocsTheme.hairline)
                     .background(DocsTheme.lineStrong),
             )
+        is BlockKind.File ->
+            Column(
+                indent
+                    .padding(vertical = 6.dp)
+                    .fillMaxWidth()
+                    .dashed(10.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Text(kind.name.ifEmpty { "File" }, style = DocsTheme.body(15))
+                if (kind.caption.isNotEmpty()) Text(kind.caption, style = DocsTheme.body(14, color = DocsTheme.muted))
+                Text("Open this file in Hyperfeed Docs on the web.", style = DocsTheme.body(14, color = DocsTheme.muted))
+            }
         is BlockKind.Unsupported ->
             Box(
                 indent

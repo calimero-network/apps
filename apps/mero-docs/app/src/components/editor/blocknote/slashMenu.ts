@@ -10,6 +10,7 @@ import {
   ImageIcon,
   ImageUp,
   List,
+  Paperclip,
   Pilcrow,
   type LucideIcon,
 } from 'lucide-react';
@@ -52,10 +53,13 @@ const ICONS: Record<string, LucideIcon> = {
 const sentenceCase = (text: string) =>
   text.charAt(0) + text.slice(1).toLowerCase();
 
-/** `pickImage` is left out for someone who may not add images, and the item with it. */
+/** What the file chooser offers: any file, or pictures (shrunk, or as they are). */
+export type PickFiles = (what: 'file' | 'image' | 'original') => void;
+
+/** `pickFiles` is left out for someone who may not add files, and the Media items with it. */
 export function slashMenuItems(
   editor: DriveEditor,
-  pickImage?: (keepOriginal?: boolean) => void,
+  pickFiles?: PickFiles,
 ): SlashItem[] {
   const openPicker = (trigger: string) => () =>
     editor.getExtension(SuggestionMenu)?.openSuggestionMenu(trigger);
@@ -89,7 +93,7 @@ export function slashMenuItems(
       onItemClick: openPicker(SECTION_LINK_TRIGGER),
     },
     ...pick(BASIC_BLOCKS),
-    ...(pickImage
+    ...(pickFiles
       ? [
           {
             key: 'image',
@@ -97,7 +101,7 @@ export function slashMenuItems(
             group: MEDIA_GROUP,
             aliases: ['picture', 'photo', 'upload', 'img'],
             icon: ImageIcon,
-            onItemClick: () => pickImage(),
+            onItemClick: () => pickFiles('image'),
           },
           {
             key: 'image_original',
@@ -105,7 +109,15 @@ export function slashMenuItems(
             group: MEDIA_GROUP,
             aliases: ['original', 'full size', 'quality'],
             icon: ImageUp,
-            onItemClick: () => pickImage(true),
+            onItemClick: () => pickFiles('original'),
+          },
+          {
+            key: 'file',
+            title: 'File',
+            group: MEDIA_GROUP,
+            aliases: ['pdf', 'attachment', 'attach', 'upload', 'word', 'excel', 'zip', 'video'],
+            icon: Paperclip,
+            onItemClick: () => pickFiles('file'),
           },
         ]
       : []),

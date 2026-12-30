@@ -44,7 +44,7 @@ function invoke(
     >
   )[name];
   if (!method) throw new Error(`MeroDocsClient has no method ${name}`);
-  // A byte-body call (`addImage`) takes the bytes after its arguments, if any.
+  // A byte-body call (`addFile`) takes the bytes after its arguments, if any.
   const body = abi.methods[name].acceptsBody ? [new Uint8Array(1)] : [];
   const out = params.length
     ? method.call(c, Object.fromEntries(params.map(([p]) => [p, 'x'])), ...body)
@@ -78,7 +78,7 @@ describe('the generated client covers the contract', () => {
         sent.set(method, { route, args: Object.keys(args as object).sort() });
         return { index: 1, result: null, events: [] };
       };
-    // A byte-body call (`addImage`) is a call whose bytes are its body; a stream view (`image`) a view.
+    // A byte-body call (`addFile`) is a call whose bytes are its body; a stream view (`file`) a view.
     const callWithBody = vi.fn(async (app: string, method: string, args: unknown) =>
       record('call')(app, method, args),
     );
