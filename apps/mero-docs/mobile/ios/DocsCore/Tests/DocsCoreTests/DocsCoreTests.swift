@@ -27,6 +27,13 @@ final class DocumentReaderTests: XCTestCase {
         XCTAssertEqual(DocumentReader.wordCount(blocks), 9)
     }
 
+    func testAFileIsShownByItsNameAndIsNotABlankLine() {
+        let row = WireBlock(id: "1", kind: "file", attrs: ["name": "plan.pdf", "url": "blob:x", "size": "9"])
+        let block = DocumentReader.blocks([row])[0]
+        XCTAssertEqual(block.kind, .file(name: "plan.pdf", caption: ""))
+        XCTAssertEqual(block.plainText, "plan.pdf")
+    }
+
     func testNumberingRestartsAfterAnotherBlockAndNestsByDepth() {
         let rows = [
             WireBlock(id: "1", kind: "numberedListItem"),

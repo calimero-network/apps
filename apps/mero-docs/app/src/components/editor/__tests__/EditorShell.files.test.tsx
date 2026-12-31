@@ -1,4 +1,4 @@
-// Who may add images: the shell wires the / menu, paste and drop only when
+// Who may add pictures and files: the shell wires the / menu, paste and drop only when
 // handed an uploader, and swallows a file drop either way.
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,10 +6,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { EditorShell } from '../EditorShell';
 import type { DriveEditor } from '../blocknote/schema';
-import { useAddImages } from '@/hooks/useAddImages';
+import type { PickFiles } from '../blocknote/slashMenu';
+import { useAddFiles } from '@/hooks/useAddFiles';
 
 const h = vi.hoisted(() => ({
-  pickImage: undefined as (() => void) | undefined,
+  pickFiles: undefined as PickFiles | undefined,
   editor: null as DriveEditor | null,
 }));
 const uploadBlob = vi.fn();
@@ -31,8 +32,8 @@ vi.mock('@blocknote/react', async (importOriginal) => ({
 vi.mock('../blocknote/DocLinkPicker', () => ({ DocLinkPicker: () => null }));
 vi.mock('../blocknote/EmojiPicker', () => ({ EmojiPicker: () => null }));
 vi.mock('../blocknote/EditorSlashMenu', () => ({
-  EditorSlashMenu: ({ pickImage }: { pickImage?: () => void }) => {
-    h.pickImage = pickImage;
+  EditorSlashMenu: ({ pickFiles }: { pickFiles?: PickFiles }) => {
+    h.pickFiles = pickFiles;
     return null;
   },
 }));
@@ -51,25 +52,25 @@ const ID = '1a'.repeat(32);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 const png = () => new File([PNG], 'shot.png', { type: 'image/png' });
 
-/** The shell as DocumentEditor drives it: the uploader only for someone who may add images. */
-function Shell({ canAddImages }: { canAddImages: boolean }) {
+/** The shell as DocumentEditor drives it: the uploader only for someone who may add files. */
+function Shell({ canAddFiles }: { canAddFiles: boolean }) {
   const [editor, setEditor] = React.useState<DriveEditor | null>(null);
-  const addImages = useAddImages(editor, 'ctx-1');
+  const addFiles = useAddFiles(editor, 'ctx-1');
   h.editor = editor;
   return (
     <EditorShell
       documentName="Plan"
-      imageContextId="ctx-1"
-      onAddImages={canAddImages ? addImages : undefined}
+      filesContextId="ctx-1"
+      onAddFiles={canAddFiles ? addFiles : undefined}
       onEditorReady={setEditor}
     />
   );
 }
 
-async function mountShell(canAddImages: boolean): Promise<DriveEditor> {
+async function mountShell(canAddFiles: boolean): Promise<DriveEditor> {
   render(
     <MemoryRouter>
-      <Shell canAddImages={canAddImages} />
+      <Shell canAddFiles={canAddFiles} />
     </MemoryRouter>,
   );
   await vi.waitFor(() => expect(h.editor).not.toBeNull());
@@ -88,37 +89,40 @@ function pasteFile(editor: DriveEditor, file: File) {
   return event;
 }
 
+const pdf = () => new File(['%PDF-1.7'], 'plan.pdf', { type: 'application/pdf' });
+
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 const kinds = (editor: DriveEditor) => editor.document.map((b) => b.type);
 
 afterEach(() => {
   uploadBlob.mockReset();
-  h.pickImage = undefined;
+  h.pickFiles = undefined;
   h.editor = null;
 });
 
-describe('EditorShell images', () => {
-  it('lets an editor pick, paste and drop images', async () => {
+describe('EditorShell files', () => {
+  it('lets an editor pick, paste and drop pictures and files', async () => {
     uploadBlob.mockResolvedValue({ blobId: ID, size: PNG.length });
     const editor = await mountShell(true);
-    expect(h.pickImage).toBeTypeOf('function');
+    expect(h.pickFiles).toBeTypeOf('function');
 
     pasteFile(editor, png());
     await settle();
     expect(kinds(editor)).toContain('image');
 
     const drop = fireEvent.drop(screen.getByTestId('bn-view'), {
-      dataTransfer: { types: ['Files'], files: [png()] },
+      dataTransfer: { types: ['Files'], files: [pdf()] },
     });
     await settle();
     expect(drop).toBe(false);
     expect(uploadBlob).toHaveBeenCalledTimes(2);
+    expect(kinds(editor)).toContain('file');
     editor.unmount();
   });
 
-  it('offers nothing to someone who may not add images, and uploads nothing', async () => {
+  it('offers nothing to someone who may not add files, and uploads nothing', async () => {
     const editor = await mountShell(false);
-    expect(h.pickImage).toBeUndefined();
+    expect(h.pickFiles).toBeUndefined();
 
     pasteFile(editor, png());
     const drop = fireEvent.drop(screen.getByTestId('bn-view'), {

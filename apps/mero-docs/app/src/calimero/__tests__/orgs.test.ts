@@ -169,17 +169,17 @@ describe('OrgAdmin', () => {
     expect(changed).toHaveBeenCalledWith('org-2');
   });
 
-  it('sends an image as the body of addImage and keeps it by its hex file id', async () => {
+  it('sends a file as the body of addFile and keeps it by its hex file id', async () => {
     const { client, admin: a } = admin();
     const data = new Uint8Array([1, 2, 3]);
     expect(await a.uploadBlob({ data, contextId: 'docs-eng' })).toEqual({ blobId: 'a'.repeat(64) });
-    expect(client.callWithBody).toHaveBeenCalledWith('docs-eng', 'addImage', {}, data);
+    expect(client.callWithBody).toHaveBeenCalledWith('docs-eng', 'addFile', {}, data);
   });
 
-  it('reads an image whole through the image stream view', async () => {
+  it('reads a file whole through the file stream view', async () => {
     const { client, admin: a } = admin();
     const bytes = new Uint8Array(await a.getBlob('a'.repeat(64), { contextId: 'docs-eng' }));
     expect([...bytes]).toEqual([1, 2, 3]);
-    expect(client.viewStream).toHaveBeenCalledWith('docs-eng', 'image', { id: 'a'.repeat(64) });
+    expect(client.viewStream).toHaveBeenCalledWith('docs-eng', 'file', { id: 'a'.repeat(64) });
   });
 });

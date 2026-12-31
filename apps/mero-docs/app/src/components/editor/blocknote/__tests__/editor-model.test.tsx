@@ -54,6 +54,7 @@ describe('BlockNote editor model (headless)', () => {
   it('offers only the block kinds and marks the CRDT round-trips', () => {
     expect(Object.keys(schema.blockSchema).sort()).toEqual([
       'bulletListItem',
+      'file',
       'heading',
       'image',
       'paragraph',

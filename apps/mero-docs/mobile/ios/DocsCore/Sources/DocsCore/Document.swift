@@ -144,6 +144,8 @@ public enum BlockKind: Equatable, Sendable {
     case code(language: String?)
     /// `blobId` is nil when the url names no blob (the web shows it as broken).
     case image(blobId: String?, caption: String, name: String, width: Double?)
+    /// A file that is not a picture: named here, opened in the web app.
+    case file(name: String, caption: String)
     case divider
     /// A kind this version does not draw; the web shows the same notice.
     case unsupported(kind: String)
@@ -182,8 +184,10 @@ public struct DocBlock: Identifiable, Equatable, Sendable {
 
     /// The block's words, without marks.
     public var plainText: String {
-        if case .image(_, let caption, let name, _) = kind { return caption.isEmpty ? name : caption }
-        return runs.map(\.text).joined()
+        switch kind {
+        case .image(_, let caption, let name, _), .file(let name, let caption): return caption.isEmpty ? name : caption
+        default: return runs.map(\.text).joined()
+        }
     }
 
     /// Whether the block holds no words (an empty paragraph is a blank line).
@@ -245,6 +249,7 @@ public enum DocumentReader {
             return .image(
                 blobId: blobId(fromURL: a["url"] ?? ""), caption: a["caption"] ?? "", name: a["name"] ?? "",
                 width: a["previewWidth"].flatMap(Double.init))
+        case "file": return .file(name: a["name"] ?? "", caption: a["caption"] ?? "")
         case "divider": return .divider
         default: return .unsupported(kind: row.kind)
         }

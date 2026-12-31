@@ -138,6 +138,12 @@ sealed class BlockKind {
         val width: Double?,
     ) : BlockKind()
 
+    /** A file that is not a picture: named here, opened in the web app. */
+    data class File(
+        val name: String,
+        val caption: String,
+    ) : BlockKind()
+
     object Divider : BlockKind()
 
     /** A kind this version does not draw; the web shows the same notice. */
@@ -162,7 +168,12 @@ data class DocBlock(
 ) {
     /** The block's words, without marks. */
     val plainText: String
-        get() = (kind as? BlockKind.Image)?.let { it.caption.ifEmpty { it.name } } ?: runs.joinToString("") { it.text }
+        get() =
+            when (kind) {
+                is BlockKind.Image -> kind.caption.ifEmpty { kind.name }
+                is BlockKind.File -> kind.caption.ifEmpty { kind.name }
+                else -> runs.joinToString("") { it.text }
+            }
 
     /** Whether the block holds no words (an empty paragraph is a blank line). */
     val isBlank: Boolean get() = plainText.isBlank()
@@ -226,6 +237,7 @@ object DocumentReader {
                     name = a["name"] ?: "",
                     width = a["previewWidth"]?.toDoubleOrNull(),
                 )
+            "file" -> BlockKind.File(name = a["name"] ?: "", caption = a["caption"] ?: "")
             "divider" -> BlockKind.Divider
             else -> BlockKind.Unsupported(row.kind)
         }

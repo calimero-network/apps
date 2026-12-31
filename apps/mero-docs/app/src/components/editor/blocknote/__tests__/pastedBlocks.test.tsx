@@ -52,6 +52,17 @@ describe('pasting blocks', () => {
     expect(JSON.stringify(target.document)).toContain('after');
   });
 
+  it('drops a file whose url is an address and keeps one that names a blob', () => {
+    const file = (url: string, name: string) => image(url, name).replace('"image"', '"file"');
+    const target = editor();
+    target.pasteHTML(
+      copied(paragraph('text'), file('https://example.com/a.pdf', 'bad'), file(BLOB_URL, 'good.pdf')),
+      true,
+    );
+    const kept = target.document.filter((b) => b.type === 'file');
+    expect(kept.map((b) => b.props)).toMatchObject([{ url: BLOB_URL, name: 'good.pdf' }]);
+  });
+
   it('keeps an image that names a blob', () => {
     const target = editor();
     target.pasteHTML(copied(image(BLOB_URL, 'cat')), true);

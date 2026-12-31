@@ -73,6 +73,13 @@ class DocumentReaderTest {
         assertEquals(9, DocumentReader.wordCount(blocks))
     }
 
+    @Test fun aFileIsShownByItsNameAndIsNotABlankLine() {
+        val file = WireBlock("1", "file", attrs = mapOf("name" to "plan.pdf", "url" to "blob:" + "0f".repeat(32), "size" to "9"))
+        val block = DocumentReader.blocks(listOf(file)).single()
+        assertEquals(BlockKind.File("plan.pdf", ""), block.kind)
+        assertEquals("plan.pdf", block.plainText)
+    }
+
     @Test fun numberingRestartsAfterAnotherBlockAndNestsByDepth() {
         val rows =
             listOf(

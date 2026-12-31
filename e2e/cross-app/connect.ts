@@ -12,11 +12,21 @@ export async function call<T>(as: Person, app: string, method: string, args: Rec
   return (await as.client.apps.call({ app, method, args })).result as T;
 }
 
+/** The count `who`'s last page started from. */
+const started = new WeakMap<Person, number>();
+/** More ceremonies than one page runs. */
+const PAGE_CEREMONIES = 1_000;
+
 /**
  * `who`'s passkey for a page of its own. The cluster refuses a passkey whose
- * signature count went back, as a page's older copy would: each starts past the last.
+ * signature count did not go up, as a page's older copy would: each page starts
+ * past all the last one signed, however soon after it is opened.
  */
-export const passkeyOf = async (who: Person) => ({ ...(await who.passkey.toBrowser()), signCount: Number(now()) });
+export const passkeyOf = async (who: Person) => {
+  const signCount = Math.max(Number(now()), (started.get(who) ?? 0) + PAGE_CEREMONIES);
+  started.set(who, signCount);
+  return { ...(await who.passkey.toBrowser()), signCount };
+};
 
 export async function openSettings(page: Page): Promise<void> {
   await page.goto(`${ORIGINS.feed}/settings/apps`);

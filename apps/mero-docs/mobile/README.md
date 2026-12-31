@@ -65,7 +65,7 @@ platforms) and draw the blocks natively. No CRDT or web view runs on the phone.
 
 Drawn: paragraphs, headings (levels 1 to 3), bullet, numbered and check lists (with nesting and
 BlockNote's numbering), quotes, code blocks, images (the `blob:` reference read as a blob of
-the folder's app instance), dividers, alignment and BlockNote's text and background colours; inline bold,
+the folder's app instance), files that are not pictures (by name; they open on the web), dividers, alignment and BlockNote's text and background colours; inline bold,
 italic, underline, strike, code, colours and links. Any other block kind shows the web's notice,
 "This block needs a newer version of Hyperfeed Docs."
 
@@ -93,7 +93,7 @@ passkey; they run no node. `MeroAppSession` builds the SDK's `CalimeroAppBackend
 | workspace | namespace | organization |
 | folder | subgroup | team (its docs instance in team metadata `docsApp`) |
 | folder's documents | context | app instance (`/apps/{app}/views`, `/intents`, `/events`) |
-| image | file of the folder's instance | the `image` stream view (`MeroInstanceBackend.docsImage`) |
+| image | file of the folder's instance | the `file` stream view (`MeroInstanceBackend.docsImage`) |
 | invitation | `OrgInvitation` | org invite token, redeemed at `/invites/{token}/redeem` |
 
 Sign-in (`ios/Sources/App/CloudAccess.swift`, `android/…/ui/CloudAccess.kt`):

@@ -4,7 +4,7 @@
 
 Hyperfeed Docs is a shared document workspace.
 A workspace holds folders, and each folder holds rich-text documents.
-A document is a title plus an ordered list of blocks (paragraph, heading, bullet item, image), each with its own formatted text.
+A document is a title plus an ordered list of blocks (paragraph, heading, bullet item, image, file), each with its own formatted text.
 
 The package has one component, and the web app creates two kinds of app instance from it:
 
@@ -68,19 +68,21 @@ The web app refuses folders nested deeper than 8 levels and names longer than 12
 
 4. To add another block below, `insertBlock` with `after` set to the previous block's id.
 
-The web editor uses the block kinds `paragraph`, `heading` (attribute `level`, `"1"` to `"3"`), `bulletListItem` and `image`.
+The web editor uses the block kinds `paragraph`, `heading` (attribute `level`, `"1"` to `"3"`), `bulletListItem`, `image` and `file`.
 `depth` nests a block under the block above it.
 Reshape blocks with `moveBlock` (`doc`, `block`, `after`), `setKind`, `setDepth`, `setAttr`, `splitBlock` (`doc`, `block`, `at`) and `mergeBlocks` (`doc`, `first`, `second`).
 
-### Add an image
+### Add an image or a file
 
-1. `addImage` with the image as the call's byte body (at most 10 MB); it returns the image's file id.
-2. `insertBlock` with `kind` `image`, then `setAttr` with `key` `url` and `value` `blob:<file id>`, and `setAttr` with `key` `name` and the file name.
+1. `addFile` with the bytes as the call's byte body (at most 16 MB, any type); it returns the file id.
+2. `insertBlock` with `kind` `image` for a picture or `file` for anything else, such as a PDF.
+3. `setAttr` with `key` `url` and `value` `blob:<file id>`, then `setAttr` with `key` `name` and the file name.
+   For a `file` block, also set `size` to the number of bytes.
 
-The view `image` with `id` answers an image's bytes as a stream.
+The view `file` with `id` answers the bytes as a stream.
 
-The web app shows PNG, JPEG, GIF and WebP images of at most 10 MB.
-Leave an image block's text empty.
+The web app shows PNG, JPEG, GIF and WebP pictures of at most 10 MB in the page, opens a PDF in the page, and offers every other file as a download.
+Leave the text of an image or file block empty.
 
 ### Read documents
 

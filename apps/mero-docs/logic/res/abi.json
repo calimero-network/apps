@@ -99,11 +99,11 @@
       "public": false,
       "returns": "string"
     },
-    "addImage": {
+    "addFile": {
       "acceptsBody": true,
       "allowSystem": false,
       "confirm": false,
-      "doc": "Stores the call's byte body (1 byte to 10 MiB) as an image of this\nfolder and returns its file id. An image block names it with the\n`url` attribute `blob:<file id>`. The same bytes give the same id.",
+      "doc": "Stores the call's byte body (1 byte to 16 MiB) as a file of this folder,\nwhatever its type, and returns its file id. An `image` or `file` block\nnames it with the `url` attribute `blob:<file id>`. The same bytes give\nthe same id.",
       "kind": "call",
       "params": [],
       "public": false,
@@ -427,6 +427,21 @@
       "public": false,
       "returns": null
     },
+    "file": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "Answers with the bytes of the file `addFile` stored as `id`.\n`NotFound` for an id this folder holds no file under.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "getBlock": {
       "allowSystem": false,
       "confirm": false,
@@ -573,21 +588,6 @@
       ],
       "public": false,
       "returns": "TitleState"
-    },
-    "image": {
-      "allowSystem": false,
-      "answersStream": true,
-      "confirm": false,
-      "doc": "Answers with the bytes of the image `addImage` stored as `id`.\n`NotFound` for an id this folder holds no image under.",
-      "kind": "view",
-      "params": [
-        [
-          "id",
-          "string"
-        ]
-      ],
-      "public": false,
-      "returns": null
     },
     "init": {
       "allowSystem": false,

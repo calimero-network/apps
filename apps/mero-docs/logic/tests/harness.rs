@@ -1493,37 +1493,37 @@ fn bad_args_unknown_methods_and_views_are_refused() {
 }
 
 #[test]
-fn an_image_is_sent_as_a_call_body_and_streams_back() {
+fn a_file_is_sent_as_a_call_body_and_streams_back() {
     let mut t = app();
     let png = [b"\x89PNG\r\n\x1a\n".as_slice(), &[7_u8; 500]].concat();
     let id = s(&t
         .as_("bob")
-        .call_with_body("addImage", json!({}), &png)
+        .call_with_body("addFile", json!({}), &png)
         .expect("stored"));
     assert_eq!(id.len(), 64);
     assert_eq!(t.blob_refs(&id), 1);
 
     // Anyone the folder reaches reads it.
     t.as_("cy")
-        .view("image", json!({ "id": id }))
+        .view("file", json!({ "id": id }))
         .expect("streamed");
     assert_eq!(t.last_stream_bytes(), Some(png.clone()));
 
-    // The same bytes again are the same image.
+    // The same bytes again are the same file.
     let again = t
         .as_("cy")
-        .call_with_body("addImage", json!({}), &png)
+        .call_with_body("addFile", json!({}), &png)
         .expect("stored");
     assert_eq!(s(&again), id);
 
-    // Only as a byte body, never empty, and only an image this folder holds.
-    assert!(t.as_("bob").call("addImage", json!({})).is_err());
+    // Only as a byte body, never empty, and only a file this folder holds.
+    assert!(t.as_("bob").call("addFile", json!({})).is_err());
     assert_eq!(
-        code(t.as_("bob").call_with_body("addImage", json!({}), &[])),
+        code(t.as_("bob").call_with_body("addFile", json!({}), &[])),
         "Invalid"
     );
     assert_eq!(
-        code(t.as_("bob").view("image", json!({ "id": "0".repeat(64) }))),
+        code(t.as_("bob").view("file", json!({ "id": "0".repeat(64) }))),
         "NotFound"
     );
 }
@@ -1531,7 +1531,7 @@ fn an_image_is_sent_as_a_call_body_and_streams_back() {
 fn add_image(t: &mut TestApp, bytes: &[u8]) -> String {
     let png = [b"\x89PNG\r\n\x1a\n".as_slice(), bytes].concat();
     s(&t.as_("owner")
-        .call_with_body("addImage", json!({}), &png)
+        .call_with_body("addFile", json!({}), &png)
         .expect("stored"))
 }
 
@@ -1626,7 +1626,7 @@ fn deleted_and_archived_blocks_keep_their_image_for_undo() {
         "moveBlock",
         json!({ "doc": d, "block": b, "after": null }),
     );
-    view(&mut t, "bob", "image", json!({ "id": img }));
+    view(&mut t, "bob", "file", json!({ "id": img }));
 }
 
 #[test]
@@ -1640,7 +1640,7 @@ fn replacing_an_image_url_then_undoing_keeps_the_image() {
     set_url(&mut t, &d, &b, Some(format!("blob:{old}")));
     age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&old), 1);
-    view(&mut t, "bob", "image", json!({ "id": old }));
+    view(&mut t, "bob", "file", json!({ "id": old }));
 }
 
 #[test]
@@ -1697,6 +1697,27 @@ fn a_url_naming_an_unheld_file_is_stored_as_a_reference() {
     set_url(&mut t, &d, &b, Some(format!("blob:{}", "A".repeat(64))));
 }
 
+/// A PDF is kept for a `file` block as a picture is for an `image` block, up to what one call
+/// carries, which is more than the 10 MB pictures were once held to.
+#[test]
+fn a_document_holds_files_of_any_type_up_to_16_mib() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let mut pdf = b"%PDF-1.7\n".to_vec();
+    pdf.resize(16 * 1024 * 1024, 7);
+    let id = s(&t
+        .as_("owner")
+        .call_with_body("addFile", json!({}), &pdf)
+        .expect("stored"));
+    let b = block(&mut t, &d, None, "file");
+    set_url(&mut t, &d, &b, Some(format!("blob:{id}")));
+    view(&mut t, "bob", "file", json!({ "id": id }));
+    assert_eq!(t.last_stream_bytes().map(|b| b.len()), Some(pdf.len()));
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&id), 0);
+}
+
 #[test]
 fn an_upload_racing_the_last_removal_never_leaves_a_dangling_id() {
     let mut t = app();
@@ -1708,7 +1729,7 @@ fn an_upload_racing_the_last_removal_never_leaves_a_dangling_id() {
         s(&{
             let png = [b"\x89PNG\r\n\x1a\n".as_slice(), &[6; 50]].concat();
             t.as_("bob")
-                .call_with_body("addImage", json!({}), &png)
+                .call_with_body("addFile", json!({}), &png)
                 .unwrap()
         }),
         img
@@ -1719,7 +1740,7 @@ fn an_upload_racing_the_last_removal_never_leaves_a_dangling_id() {
     set_url(&mut t, &d2, &b, Some(format!("blob:{img}")));
     age_and_sweep(&mut t);
     assert_eq!(t.blob_refs(&img), 1);
-    view(&mut t, "cy", "image", json!({ "id": img }));
+    view(&mut t, "cy", "file", json!({ "id": img }));
 }
 
 #[test]
