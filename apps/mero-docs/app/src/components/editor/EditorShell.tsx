@@ -39,12 +39,15 @@ import { EditorHeader, type TitleBinding } from './EditorHeader';
 import type { Peer } from './PeerAvatars';
 import { useTheme } from '@/components/theme/ThemeProvider';
 import { schema, type DriveEditor } from './blocknote/schema';
-import { FilesContext } from './blocknote/filesContext';
-import type { PickFiles } from './blocknote/slashMenu';
+import { EmbedPagesContext, FilesContext, ShowPlaceContext } from './blocknote/filesContext';
+import type { PickEmbed, PickFiles } from './blocknote/slashMenu';
 import { pastedBlocks } from './blocknote/pastedBlocks';
 import { toolbarOffset } from './blocknote/toolbarOffset';
 import { flip, offset, shift } from '@floating-ui/react';
 import type { AddFiles } from '@/hooks/useAddFiles';
+import type { EmbedPages } from '@/hooks/useEmbedPages';
+import type { PasteEmbed } from '@/hooks/usePasteEmbed';
+import type { ShowPlace } from '@/hooks/useShowPlace';
 import { IMAGE_TYPES } from '@/lib/images';
 import { presencePlugin } from './presence/presencePlugin';
 import { blockDecorations, setSectionWash } from './blocknote/blockDecorations';
@@ -77,6 +80,8 @@ import {
   countCharacters,
 } from './blocknote/content';
 import type { SaveStatus } from './types';
+
+const NO_PAGES: EmbedPages = {};
 
 export interface EditorShellProps {
   documentName: string;
@@ -132,6 +137,13 @@ export interface EditorShellProps {
   filesContextId?: string | null;
   /** Offers the / menu's Media items and takes pasted or dropped files. */
   onAddFiles?: AddFiles;
+  /** The other apps' pages, where an embed is opened. */
+  embedPages?: EmbedPages;
+  pickEmbed?: PickEmbed;
+  /** Takes a pasted link that shows a sheet or a board. */
+  pasteEmbed?: PasteEmbed;
+  /** Shows a sheet or a board from its address, for who can edit. */
+  showPlace?: ShowPlace;
 }
 
 export const EditorShell: React.FC<EditorShellProps> = ({
@@ -167,6 +179,10 @@ export const EditorShell: React.FC<EditorShellProps> = ({
   notice,
   filesContextId = null,
   onAddFiles,
+  embedPages = NO_PAGES,
+  pickEmbed,
+  pasteEmbed,
+  showPlace,
 }) => {
   const { theme } = useTheme();
 
@@ -209,6 +225,8 @@ export const EditorShell: React.FC<EditorShellProps> = ({
   const linkNavRef = useRef<EditorLinkNav>(null!);
   const addFilesRef = useRef<AddFiles | undefined>(undefined);
   addFilesRef.current = onAddFiles;
+  const pasteEmbedRef = useRef<PasteEmbed | undefined>(undefined);
+  pasteEmbedRef.current = pasteEmbed;
 
   const editor = useCreateBlockNote({
     schema,
@@ -225,6 +243,7 @@ export const EditorShell: React.FC<EditorShellProps> = ({
         return true;
       }
       const text = event.clipboardData?.getData('text/plain') ?? '';
+      if (pasteEmbedRef.current?.(text)) return true;
       const link = pastedDocLink(text, linkNavRef.current);
       if (!link) return defaultPasteHandler();
       insertDocLink(target as DriveEditor, link);
@@ -498,33 +517,38 @@ export const EditorShell: React.FC<EditorShellProps> = ({
                     onDropCapture={onFileDrag}
                   >
                     <FilesContext.Provider value={filesContextId}>
-                      <BlockNoteView
-                        editor={editor}
-                        editable={!readOnly}
-                        theme={theme}
-                        sideMenu={false}
-                        linkToolbar={false}
-                        slashMenu={false}
-                        emojiPicker={false}
-                        formattingToolbar={false}
-                        filePanel={false}
-                      >
-                        <SideMenuController sideMenu={BlockSideMenu} />
-                        <FormattingToolbarController
-                          formattingToolbar={BlockFormattingToolbar}
-                          floatingUIOptions={toolbarFloating}
-                        />
-                        <LinkToolbarController
-                          linkToolbar={DocAwareLinkToolbar}
-                        />
-                        <DocLinkNav navRef={linkNavRef} />
-                        <DocLinkPicker editor={editor} />
-                        <EditorSlashMenu
-                          editor={editor}
-                          pickFiles={pickFiles}
-                        />
-                        <EmojiPicker />
-                      </BlockNoteView>
+                      <EmbedPagesContext.Provider value={embedPages}>
+                        <ShowPlaceContext.Provider value={showPlace}>
+                          <BlockNoteView
+                            editor={editor}
+                            editable={!readOnly}
+                            theme={theme}
+                            sideMenu={false}
+                            linkToolbar={false}
+                            slashMenu={false}
+                            emojiPicker={false}
+                            formattingToolbar={false}
+                            filePanel={false}
+                          >
+                            <SideMenuController sideMenu={BlockSideMenu} />
+                            <FormattingToolbarController
+                              formattingToolbar={BlockFormattingToolbar}
+                              floatingUIOptions={toolbarFloating}
+                            />
+                            <LinkToolbarController
+                              linkToolbar={DocAwareLinkToolbar}
+                            />
+                            <DocLinkNav navRef={linkNavRef} />
+                            <DocLinkPicker editor={editor} />
+                            <EditorSlashMenu
+                              editor={editor}
+                              pickFiles={pickFiles}
+                              pickEmbed={pickEmbed}
+                            />
+                            <EmojiPicker />
+                          </BlockNoteView>
+                        </ShowPlaceContext.Provider>
+                      </EmbedPagesContext.Provider>
                     </FilesContext.Provider>
                   </div>
                 </DocLinkHover>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   KNOWN_APP_ORIGINS,
   memberHref,
+  pageHere,
   parseDocHref,
   parseMemberHref,
 } from '../links';
@@ -170,5 +171,21 @@ describe('memberHref and parseMemberHref', () => {
 
   it('is not a doc link', () => {
     expect(parseDocHref(`/app/w1/m/${MEMBER}`, ORIGIN)).toBeNull();
+  });
+});
+
+describe('pageHere', () => {
+  it('is the page of a doc or a folder on this origin, and of nothing else', () => {
+    const at = (href: string) => pageHere(href, ORIGIN);
+    expect(at(`${ORIGIN}/app/w1/f/f1/d/d1#b=b3`)).toBe('/app/w1/f/f1/d/d1#b=b3');
+    expect(at(`${ORIGIN}/app/w1/f/f1`)).toBe('/app/w1/f/f1');
+    for (const href of [
+      `${ORIGIN}/app/w1`,
+      `${ORIGIN}/about`,
+      'https://evil.example/app/w1/f/f1',
+      '/app/w1/f/f1',
+      SCRIPT_HREF,
+    ])
+      expect(at(href)).toBeNull();
   });
 });

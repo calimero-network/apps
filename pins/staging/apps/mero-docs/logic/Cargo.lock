@@ -1117,6 +1117,7 @@ dependencies = [
 name = "mero-docs"
 version = "11.0.0"
 dependencies = [
+ "base64",
  "calimero-app-build",
  "calimero-feed-link",
  "calimero-sdk",

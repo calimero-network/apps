@@ -1514,7 +1514,7 @@ fn a_link_is_published_read_for_delivery_and_stopped_by_its_author_or_an_owner()
         push,
         json!({
             "publication_id": id, "target_context": "other-app", "name": "Rates", "source_name": "P",
-            "rows": 1, "cols": 2, "values": ["Rate", "1.5"],
+            "rows": 1, "cols": 2, "values": ["Rate", "1.5"], "formats": ["", ""],
         })
     );
     assert_eq!(
@@ -1550,6 +1550,89 @@ fn a_link_is_published_read_for_delivery_and_stopped_by_its_author_or_an_owner()
     );
     let _ = call(&mut t, "owner", "unpublish", json!({ "id": id }));
     assert_eq!(view(&mut t, "cy", "getPublications", json!({})), json!([]));
+}
+
+#[test]
+fn a_range_is_shown_in_a_document_until_it_stops_or_is_gone_there() {
+    let mut t = app();
+    let sid = workbook(&mut t);
+    let _ = set(&mut t, "bob", &sid, "0", "0", "Rent").unwrap();
+    let _ = set(&mut t, "bob", &sid, "0", "1", "=1000+200").unwrap();
+    let publish = |embed: &str, right: &str| {
+        json!({
+            "sheetId": sid, "topRowId": "0", "leftColId": "0", "bottomRowId": "1", "rightColId": right,
+            "docs": "docs-1", "embed": embed, "name": "Budget",
+        })
+    };
+    assert_eq!(
+        code(t.as_("bob").call("publishEmbed", publish("e1", "100"))),
+        "Invalid"
+    );
+    let id = s(&call(&mut t, "bob", "publishEmbed", publish("e1", "1")));
+    assert_eq!(
+        view(&mut t, "cy", "getPublications", json!({}))[0]["embed"],
+        "e1"
+    );
+
+    let _ = call(&mut t, "cy", "sendEmbed", json!({ "id": id }));
+    let shown = json!(["Rent", "$1,200", "", ""]);
+    let _ = call(
+        &mut t,
+        "cy",
+        "sendEmbed",
+        json!({ "id": id, "shown": shown }),
+    );
+    let view_of = |rows: Value| {
+        let args = json!({
+            "id": "e1", "kind": "sheet", "name": "Budget", "item": format!("{sid}:0:0"),
+            "rows": rows, "picture": null,
+        });
+        ("docs-1".to_owned(), "receiveEmbed".to_owned(), args)
+    };
+    assert_eq!(
+        sent(&mut t),
+        [
+            view_of(json!([["Rent", "1200"], ["", ""]])),
+            view_of(json!([["Rent", "$1,200"], ["", ""]]))
+        ]
+    );
+    assert_eq!(
+        code(
+            t.as_("cy")
+                .call("sendEmbed", json!({ "id": id, "shown": ["x"] }))
+        ),
+        "Invalid"
+    );
+
+    let stopped = |embed: &str| {
+        (
+            "docs-1".to_owned(),
+            "embedStopped".to_owned(),
+            json!({ "id": embed }),
+        )
+    };
+    let _ = call(&mut t, "bob", "unpublish", json!({ "id": id }));
+    assert_eq!(sent(&mut t), [stopped("e1")]);
+
+    // Only the document's own instance says it is gone.
+    let _ = call(&mut t, "bob", "publishEmbed", publish("e2", "1"));
+    let _ = t
+        .deliver("other", "embedGone", json!({ "embed": "e2" }))
+        .unwrap();
+    let count = |t: &mut TestApp| {
+        let all = view(t, "cy", "getPublications", json!({}));
+        all.as_array().unwrap().len()
+    };
+    assert_eq!(count(&mut t), 1);
+    let _ = t
+        .deliver("docs-1", "embedGone", json!({ "embed": "e2" }))
+        .unwrap();
+    assert_eq!(count(&mut t), 0);
+
+    // Deleting the sheet stops what shows it.
+    let _ = call(&mut t, "bob", "publishEmbed", publish("e3", "1"));
+    let _ = call(&mut t, "owner", "deleteSheet", json!({ "sheetId": sid }));
+    assert_eq!(sent(&mut t), [stopped("e3")]);
 }
 
 #[test]

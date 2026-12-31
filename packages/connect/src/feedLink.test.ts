@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { appLabel } from "./appHost";
+import { askForEmbed, offerEmbed } from "./embedLink";
 import { askForForms, offerForms } from "./formsLink";
 import { appOrigins } from "./pageLink";
 import { FEED_PACKAGE, askForFeed, keepFeed, offerFeed, syncFeed, type FeedMethods, type MyFeedLink } from "./feedLink";
@@ -85,6 +86,30 @@ describe("handing a Forms workspace to CRM", () => {
     const choice = { pipeline: "crm-1", pipelineName: "Sales", stage: "lead", stageName: "Lead in" };
     got?.done(choice);
     expect(chosen).toHaveBeenCalledWith(choice);
+  });
+});
+
+describe("showing something in a Docs document", () => {
+  it("names the place, and hears what was picked", async () => {
+    const { feed, app, popup, opener } = pair();
+    const place = { docs: "d1", embed: "e1", org: "o1", document: "Plan" };
+    const picked = vi.fn();
+    offerEmbed(popup, [APP_ORIGIN], place, picked, new AbortController().signal, feed.win);
+    const got = await askForEmbed(opener, [FEED_ORIGIN], 100, app.win);
+    expect(got?.offer).toEqual(place);
+    got?.done({ name: "Budget" });
+    expect(picked).toHaveBeenCalledExactlyOnceWith({ name: "Budget" });
+  });
+
+  it("names a pasted address's place, and hears why nothing came of it", async () => {
+    const { feed, app, popup, opener } = pair();
+    const place = { docs: "d1", embed: "e1", org: "o1", document: "Plan", at: "book-1/s1/A1:B2" };
+    const answered = vi.fn();
+    offerEmbed(popup, [APP_ORIGIN], place, answered, new AbortController().signal, feed.win);
+    const got = await askForEmbed(opener, [FEED_ORIGIN], 100, app.win);
+    expect(got?.offer).toEqual(place);
+    got?.done({ failed: "You can only view it." });
+    expect(answered).toHaveBeenCalledExactlyOnceWith({ failed: "You can only view it." });
   });
 });
 

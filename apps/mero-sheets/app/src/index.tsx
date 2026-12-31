@@ -6,9 +6,10 @@ import ReactDOM from 'react-dom/client';
 import '@calimero-network/mero-design/styles.css';
 import './index.css';
 import { ConsentPopupReturn } from '@calimero-network/mero-react';
-import { captureFeedConnect, captureOpenAt } from '@calimero-apps/connect';
+import { captureEmbed, captureFeedConnect } from '@calimero-apps/connect';
 import App from './App';
 import { THEME } from './config';
+import { capturePlace } from './lib/address';
 import { captureInvite } from './lib/workspaces';
 import { setupConsent } from './lib/orgConsent';
 import { applyTheme, getStoredTheme } from './theme';
@@ -26,8 +27,10 @@ applyTheme(getStoredTheme());
 captureInvite();
 // Opened by Hyperfeed to connect a feed (`#connect-feed`), kept through a sign-in too.
 captureFeedConnect();
-// Opened by Hyperfeed at a cell (`?open=`), kept through a sign-in too.
-captureOpenAt();
+// Opened by a Hyperfeed Docs document to pick a range (`#show-in-docs`), likewise.
+captureEmbed();
+// Opened by Hyperfeed at a cell (`?open=`) or at a sheet's own address, kept through a sign-in too.
+capturePlace();
 
 // Organization-wide changes from this frontend go through the node's consent
 // page: the shared handoff dialog first, and back to the app page after.

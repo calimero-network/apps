@@ -1,24 +1,19 @@
 // A file in a document that is not a picture: its name, what it is and how
-// large. A PDF opens in the page; every file can be downloaded. Its bytes are
-// only ever handed to the browser as a download or to the PDF reader, so a file
+// large. A PDF or a picture opens in the page; every file can be downloaded. Its bytes are
+// only ever handed to the browser as a download, to the PDF reader or as a
+// picture, so a file
 // a member added never runs as part of the app.
 
-import { lazy, Suspense, useContext, useRef, useState } from 'react';
+import { useContext } from 'react';
 import { createBlockConfig } from '@blocknote/core';
 import { createReactBlockSpec, type ReactCustomBlockRenderProps } from '@blocknote/react';
 import { Download, Eye, File, FileText, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useMero } from '@/calimero/react';
-import { classifyError } from '@/calimero/errors';
-import { fileKind, fileSize, isPdf, isPdfName } from '@/lib/files';
+import { useStoredFile } from '@/components/files/useStoredFile';
+import { fileKind, fileSize, isPdfName, opensInPage } from '@/lib/files';
 import { parseBlobRef } from '@/lib/images';
 import { FilesContext } from './filesContext';
 
-const PdfDialog = lazy(() => import('./PdfDialog'));
-
-const FAILED = "Couldn't get the file. Check your connection and try again.";
-const DENIED = "Files can't be opened in this session.";
-const NOT_A_PDF = "This file isn't a PDF, so it can only be downloaded.";
 const BROKEN = "This file can't be opened.";
 
 const createFileBlockConfig = createBlockConfig(
@@ -37,46 +32,11 @@ const createFileBlockConfig = createBlockConfig(
 
 type Props = ReactCustomBlockRenderProps<typeof createFileBlockConfig>;
 
-function save(bytes: ArrayBuffer, name: string): void {
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name || 'file';
-  a.click();
-  // The browser has the bytes once the click is handled; a later task is late enough.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
 function FileCard({ block }: Props) {
   const { name, url, caption, size } = block.props;
   const contextId = useContext(FilesContext);
-  const { admin } = useMero();
-  const bytes = useRef<{ id: string; data: ArrayBuffer } | null>(null);
-  const [busy, setBusy] = useState<'open' | 'download' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pdf, setPdf] = useState<ArrayBuffer | null>(null);
   const blobId = parseBlobRef(url);
-  const ready = !!blobId && !!admin && !!contextId;
-
-  const run = async (what: 'open' | 'download') => {
-    if (!blobId || !admin || !contextId) return;
-    setBusy(what);
-    setError(null);
-    try {
-      if (bytes.current?.id !== blobId) {
-        bytes.current = { id: blobId, data: await admin.getBlob(blobId, { contextId }) };
-      }
-      const { data } = bytes.current;
-      if (what === 'download') save(data, name);
-      else if (isPdf(new Uint8Array(data))) setPdf(data);
-      else setError(NOT_A_PDF);
-    } catch (cause) {
-      console.warn('[files] read failed', cause);
-      setError(classifyError(cause).kind === 'forbidden' ? DENIED : FAILED);
-    } finally {
-      setBusy(null);
-    }
-  };
+  const { ready, busy, error, run, viewer } = useStoredFile({ blobId, name, contextId });
 
   const Icon = isPdfName(name) ? FileText : File;
   const about = [fileKind(name), fileSize(size)].filter(Boolean).join(' · ');
@@ -91,7 +51,7 @@ function FileCard({ block }: Props) {
           </p>
           <p className="truncate text-xs text-muted-foreground">{about}</p>
         </div>
-        {isPdfName(name) && (
+        {opensInPage(name) && (
           <Button
             variant="outline"
             size="sm"
@@ -121,16 +81,7 @@ function FileCard({ block }: Props) {
         </p>
       )}
       {caption && <p className="mt-1 text-sm text-muted-foreground">{caption}</p>}
-      {pdf && (
-        <Suspense fallback={null}>
-          <PdfDialog
-            name={label}
-            data={pdf}
-            onDownload={() => save(pdf, name)}
-            onClose={() => setPdf(null)}
-          />
-        </Suspense>
-      )}
+      {viewer}
     </div>
   );
 }

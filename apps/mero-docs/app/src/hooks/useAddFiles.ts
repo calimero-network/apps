@@ -15,8 +15,8 @@ import { blobRef, checkImageFile, parseBlobRef } from '@/lib/images';
 export const FILE_SIZE_REFUSED = `Files can be up to ${MAX_FILE_BYTES / (1024 * 1024)} MB.`;
 export const FILE_EMPTY = 'It has nothing in it.';
 export const FILE_UNREADABLE = "It can't be read. A folder can't be added, only the files in it.";
-const UPLOAD_DENIED = "This session can't upload files.";
-const UPLOAD_FAILED = 'Check your connection and try again.';
+export const UPLOAD_DENIED = "This session can't upload files.";
+export const UPLOAD_FAILED = 'Check your connection and try again.';
 
 type Block = DriveEditor['document'][number];
 type NewBlock = Parameters<DriveEditor['insertBlocks']>[0][number];
@@ -29,19 +29,22 @@ export type AddFiles = (
 ) => Promise<void>;
 
 /** Puts `block` in place of an empty line at `near`, else after it, else at the end. */
-function place(editor: DriveEditor, near: string, block: NewBlock): string {
+export function placeBlock(editor: DriveEditor, near: string, block: NewBlock): string {
   const at: Block | undefined = editor.getBlock(near);
   if (!at) return editor.insertBlocks([block], editor.document[editor.document.length - 1], 'after')[0].id;
   const emptyLine = at.type === 'paragraph' && Array.isArray(at.content) && at.content.length === 0;
   return emptyLine ? editor.updateBlock(at, block).id : editor.insertBlocks([block], at, 'after')[0].id;
 }
 
-/** Moves the cursor to the line after `addedId`, adding one when it ends the document. */
-function resumeTypingAfter(editor: DriveEditor, addedId: string): void {
+/** Moves the cursor to the line after `addedId`, adding one when no line of text follows. */
+export function resumeTypingAfter(editor: DriveEditor, addedId: string): void {
   const added = editor.getBlock(addedId);
   if (!added) return;
-  const next =
-    editor.getNextBlock(added) ?? editor.insertBlocks([{ type: 'paragraph' }], added, 'after')[0];
+  const below = editor.getNextBlock(added);
+  // On a block without text, typing or pasting would replace it.
+  const next = Array.isArray(below?.content)
+    ? below
+    : editor.insertBlocks([{ type: 'paragraph' }], added, 'after')[0];
   editor.setTextCursorPosition(next, 'start');
 }
 
@@ -81,7 +84,7 @@ export function useAddFiles(editor: DriveEditor | null, contextId: string | null
           const { blobId } = await admin.uploadBlob({ data: ready.bytes, contextId });
           const url = blobRef(blobId);
           if (!parseBlobRef(url)) throw new Error(`unusable blob id ${blobId}`);
-          anchor = place(
+          anchor = placeBlock(
             editor,
             anchor,
             ready.type === 'image'

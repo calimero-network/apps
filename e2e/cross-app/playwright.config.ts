@@ -7,7 +7,8 @@
 // feed-apps.spec.ts the other productivity apps, and a form to a CRM pipeline.
 // sign-in.spec.ts opens each Hyperfeed app at its own sign-in.
 // design-pan.spec.ts pans a Hyperfeed Design board over a shape.
-// docs-files.spec.ts adds files to a Hyperfeed Docs document, and reads them back.
+// docs-files.spec.ts adds files to a Hyperfeed Docs document and its folder, and reads them back.
+// docs-embeds.spec.ts shows a Hyperfeed Sheets range and a Hyperfeed Design board in a document.
 //
 // Dev servers, one per app, each on its own origin (origins.ts), all
 // against `merod local` (VITE_CALIMERO_TARGET=local) and from the installed

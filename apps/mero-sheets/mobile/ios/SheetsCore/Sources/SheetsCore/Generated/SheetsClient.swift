@@ -828,6 +828,7 @@ public struct SheetsClient: Sendable {
         public var rows: UInt32
         public var cols: UInt32
         public var values: [String]
+        public var formats: [String]
 
         public init(
             publication_id: String,
@@ -836,7 +837,8 @@ public struct SheetsClient: Sendable {
             source_name: String,
             rows: UInt32,
             cols: UInt32,
-            values: [String]
+            values: [String],
+            formats: [String]
         ) {
             self.publication_id = publication_id
             self.target_context = target_context
@@ -845,6 +847,7 @@ public struct SheetsClient: Sendable {
             self.rows = rows
             self.cols = cols
             self.values = values
+            self.formats = formats
         }
 
         public init(from decoder: Decoder) throws {
@@ -856,6 +859,7 @@ public struct SheetsClient: Sendable {
             let v4 = try fields.decode(UInt32.self, forKey: Key("rows"))
             let v5 = try fields.decode(UInt32.self, forKey: Key("cols"))
             let v6 = try fields.decode([String].self, forKey: Key("values"))
+            let v7 = try fields.decode([String].self, forKey: Key("formats"))
             self.publication_id = v0
             self.target_context = v1
             self.name = v2
@@ -863,6 +867,7 @@ public struct SheetsClient: Sendable {
             self.rows = v4
             self.cols = v5
             self.values = v6
+            self.formats = v7
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -874,6 +879,7 @@ public struct SheetsClient: Sendable {
             try fields.encode(self.rows, forKey: Key("rows"))
             try fields.encode(self.cols, forKey: Key("cols"))
             try fields.encode(self.values, forKey: Key("values"))
+            try fields.encode(self.formats, forKey: Key("formats"))
         }
     }
 
@@ -1196,6 +1202,7 @@ public struct SheetsClient: Sendable {
         public var target_context: String
         public var name: String
         public var created_by: String
+        public var embed: String?
 
         public init(
             id: String,
@@ -1206,7 +1213,8 @@ public struct SheetsClient: Sendable {
             right_col_id: String,
             target_context: String,
             name: String,
-            created_by: String
+            created_by: String,
+            embed: String? = nil
         ) {
             self.id = id
             self.sheet_id = sheet_id
@@ -1217,6 +1225,7 @@ public struct SheetsClient: Sendable {
             self.target_context = target_context
             self.name = name
             self.created_by = created_by
+            self.embed = embed
         }
 
         public init(from decoder: Decoder) throws {
@@ -1230,6 +1239,7 @@ public struct SheetsClient: Sendable {
             let v6 = try fields.decode(String.self, forKey: Key("target_context"))
             let v7 = try fields.decode(String.self, forKey: Key("name"))
             let v8 = try fields.decode(String.self, forKey: Key("created_by"))
+            let v9 = try fields.decodeIfPresent(String.self, forKey: Key("embed"))
             self.id = v0
             self.sheet_id = v1
             self.top_row_id = v2
@@ -1239,6 +1249,7 @@ public struct SheetsClient: Sendable {
             self.target_context = v6
             self.name = v7
             self.created_by = v8
+            self.embed = v9
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -1252,6 +1263,7 @@ public struct SheetsClient: Sendable {
             try fields.encode(self.target_context, forKey: Key("target_context"))
             try fields.encode(self.name, forKey: Key("name"))
             try fields.encode(self.created_by, forKey: Key("created_by"))
+            try fields.encode(self.embed, forKey: Key("embed"))
         }
     }
 
@@ -1867,6 +1879,16 @@ public struct SheetsClient: Sendable {
         _ = try await invokeCall("editNote", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `embedGone`.
+    public func embedGone(
+        embed: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("embed", embed)
+        _ = try await invokeCall("embedGone", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// view `exportAll`.
     public func exportAll(
         stale: Bool = false,
@@ -2173,6 +2195,32 @@ public struct SheetsClient: Sendable {
         return result
     }
 
+    /// call `publishEmbed`.
+    @discardableResult
+    public func publishEmbed(
+        sheetId: String,
+        topRowId: String,
+        leftColId: String,
+        bottomRowId: String,
+        rightColId: String,
+        docs: String,
+        embed: String,
+        name: String,
+        idempotencyKey: String? = nil
+    ) async throws -> String {
+        var args = Args()
+        args.add("sheetId", sheetId)
+        args.add("topRowId", topRowId)
+        args.add("leftColId", leftColId)
+        args.add("bottomRowId", bottomRowId)
+        args.add("rightColId", rightColId)
+        args.add("docs", docs)
+        args.add("embed", embed)
+        args.add("name", name)
+        let result = try await invokeCall("publishEmbed", args, idempotencyKey: idempotencyKey, as: String.self)
+        return result
+    }
+
     /// call `publishRange`.
     @discardableResult
     public func publishRange(
@@ -2305,6 +2353,18 @@ public struct SheetsClient: Sendable {
         args.add("prefix", prefix)
         let result = try await invokeView("searchFunctions", args, stale: stale, minIndex: minIndex, as: [FunctionDef].self)
         return result
+    }
+
+    /// call `sendEmbed`.
+    public func sendEmbed(
+        id: String,
+        shown: [String]? = nil,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("id", id)
+        if let value = shown { args.add("shown", value) }
+        _ = try await invokeCall("sendEmbed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `setCell`.

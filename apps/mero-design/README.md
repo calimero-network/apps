@@ -24,6 +24,7 @@ development and to Calimero Cloud in production through mero-js's
 - Text elements with font controls
 - Teams: invite teammates with a link; every member sees every board in the team
 - Export canvas to PNG or SVG
+- Show the board in a Hyperfeed Docs document (`/design` there, or paste the address of the board); the page of whoever edits the board sends the new picture
 - Screens + presentation mode (Figma-style "Present"), see below
 - Live updates from the board's event stream
 - Alerts in Hyperfeed: a comment on your board, a reply in a thread you are in (answered from the feed); Team settings has the button that disconnects them

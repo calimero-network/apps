@@ -47,9 +47,9 @@ export default function LinksPanel({
 
   return (
     <Overlay onClick={onClose} role="presentation">
-      <Panel role="dialog" aria-modal="true" aria-label="Linked workbooks" onClick={(e) => e.stopPropagation()}>
+      <Panel role="dialog" aria-modal="true" aria-label="Links" onClick={(e) => e.stopPropagation()}>
         <Header>
-          <span className="title">Linked workbooks</span>
+          <span className="title">Links</span>
           <CloseBtn onClick={onClose} aria-label="Close links">×</CloseBtn>
         </Header>
         {canEdit && (

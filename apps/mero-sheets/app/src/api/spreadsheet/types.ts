@@ -339,6 +339,8 @@ export interface Publication {
   target_context: string;
   name: string;
   created_by: string;
+  /** Set for a range a Hyperfeed Docs document shows: its embed id there. */
+  embed: string | null;
 }
 
 /**

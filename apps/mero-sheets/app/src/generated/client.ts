@@ -153,6 +153,7 @@ export interface LinkPush {
   rows: number;
   cols: number;
   values: string[];
+  formats: string[];
 }
 
 /** The app type `Member`. */
@@ -223,6 +224,7 @@ export interface Publication {
   target_context: string;
   name: string;
   created_by: string;
+  embed: string | null;
 }
 
 /** The app type `Rule`. */
@@ -416,6 +418,11 @@ export interface EditNoteArgs {
   ops: NoteChange[];
 }
 
+/** The arguments of `embedGone`. */
+export interface EmbedGoneArgs {
+  embed: string;
+}
+
 /** The arguments of `getActivity`. */
 export interface GetActivityArgs {
   since: string;
@@ -453,6 +460,18 @@ export interface ProtectRangeArgs {
   rightColId: string;
   description: string;
   editors: string[];
+}
+
+/** The arguments of `publishEmbed`. */
+export interface PublishEmbedArgs {
+  sheetId: string;
+  topRowId: string;
+  leftColId: string;
+  bottomRowId: string;
+  rightColId: string;
+  docs: string;
+  embed: string;
+  name: string;
 }
 
 /** The arguments of `publishRange`. */
@@ -517,6 +536,12 @@ export interface RenameSheetArgs {
 /** The arguments of `searchFunctions`. */
 export interface SearchFunctionsArgs {
   prefix: string;
+}
+
+/** The arguments of `sendEmbed`. */
+export interface SendEmbedArgs {
+  id: string;
+  shown?: string[] | null;
 }
 
 /** The arguments of `setCell`. */
@@ -933,6 +958,8 @@ export interface MeroSheetsApi {
   editComment(args: EditCommentArgs, options?: CallOptions): Promise<null>;
   /** call `editNote`. */
   editNote(args: EditNoteArgs, options?: CallOptions): Promise<null>;
+  /** call `embedGone`. */
+  embedGone(args: EmbedGoneArgs, options?: CallOptions): Promise<null>;
   /** view `exportAll`. */
   exportAll(options?: ViewOptions): Promise<Sheet[]>;
   /** call `feedClosed`. */
@@ -989,6 +1016,8 @@ export interface MeroSheetsApi {
   myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** call `protectRange`. */
   protectRange(args: ProtectRangeArgs, options?: CallOptions): Promise<string>;
+  /** call `publishEmbed`. */
+  publishEmbed(args: PublishEmbedArgs, options?: CallOptions): Promise<string>;
   /** call `publishRange`. */
   publishRange(args: PublishRangeArgs, options?: CallOptions): Promise<string>;
   /** view `pushPublication`. */
@@ -1009,6 +1038,8 @@ export interface MeroSheetsApi {
   renameSheet(args: RenameSheetArgs, options?: CallOptions): Promise<null>;
   /** view `searchFunctions`. */
   searchFunctions(args: SearchFunctionsArgs, options?: ViewOptions): Promise<FunctionDef[]>;
+  /** call `sendEmbed`. */
+  sendEmbed(args: SendEmbedArgs, options?: CallOptions): Promise<null>;
   /** call `setCell`. */
   setCell(args: SetCellArgs, options?: CallOptions): Promise<string>;
   /** call `setCellFormat`. */
@@ -1084,6 +1115,8 @@ export interface MeroSheetsRawApi {
   editComment(args: EditCommentArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `editNote`. */
   editNote(args: EditNoteArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `embedGone`. */
+  embedGone(args: EmbedGoneArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `exportAll`. */
   exportAll(options?: ViewOptions): Promise<ViewAnswer<Sheet[]>>;
   /** call `feedClosed`. */
@@ -1140,6 +1173,8 @@ export interface MeroSheetsRawApi {
   myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** call `protectRange`. */
   protectRange(args: ProtectRangeArgs, options?: CallOptions): Promise<CallAnswer<string>>;
+  /** call `publishEmbed`. */
+  publishEmbed(args: PublishEmbedArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `publishRange`. */
   publishRange(args: PublishRangeArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** view `pushPublication`. */
@@ -1160,6 +1195,8 @@ export interface MeroSheetsRawApi {
   renameSheet(args: RenameSheetArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `searchFunctions`. */
   searchFunctions(args: SearchFunctionsArgs, options?: ViewOptions): Promise<ViewAnswer<FunctionDef[]>>;
+  /** call `sendEmbed`. */
+  sendEmbed(args: SendEmbedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setCell`. */
   setCell(args: SetCellArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** call `setCellFormat`. */
@@ -1227,6 +1264,7 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
       dropLink: (args, options = {}) => this.#call<null>('dropLink', args, options),
       editComment: (args, options = {}) => this.#call<null>('editComment', args, options),
       editNote: (args, options = {}) => this.#call<null>('editNote', args, options),
+      embedGone: (args, options = {}) => this.#call<null>('embedGone', args, options),
       exportAll: (options = {}) => this.#view<Sheet[]>('exportAll', {}, options),
       feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getActivity: (args, options = {}) => this.#view<ActivityEntry[]>('getActivity', args, options),
@@ -1255,6 +1293,7 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
       listSheets: (options = {}) => this.#view<Sheet[]>('listSheets', {}, options),
       myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       protectRange: (args, options = {}) => this.#call<string>('protectRange', args, options),
+      publishEmbed: (args, options = {}) => this.#call<string>('publishEmbed', args, options),
       publishRange: (args, options = {}) => this.#call<string>('publishRange', args, options),
       pushPublication: (args, options = {}) => this.#view<LinkPush>('pushPublication', args, options),
       receiveLink: (args, options = {}) => this.#call<null>('receiveLink', args, options),
@@ -1265,6 +1304,7 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
       renamePrivateSheet: (args, options = {}) => this.#call<null>('renamePrivateSheet', args, options),
       renameSheet: (args, options = {}) => this.#call<null>('renameSheet', args, options),
       searchFunctions: (args, options = {}) => this.#view<FunctionDef[]>('searchFunctions', args, options),
+      sendEmbed: (args, options = {}) => this.#call<null>('sendEmbed', args, options),
       setCell: (args, options = {}) => this.#call<string>('setCell', args, options),
       setCellFormat: (args, options = {}) => this.#call<string>('setCellFormat', args, options),
       setCommentResolved: (args, options = {}) => this.#call<null>('setCommentResolved', args, options),
@@ -1444,6 +1484,11 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<null>('editNote', args, options)).result;
   }
 
+  /** call `embedGone`. */
+  async embedGone(args: EmbedGoneArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('embedGone', args, options)).result;
+  }
+
   /** view `exportAll`. */
   async exportAll(options: ViewOptions = {}): Promise<Sheet[]> {
     return (await this.#view<Sheet[]>('exportAll', {}, options)).result;
@@ -1584,6 +1629,11 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<string>('protectRange', args, options)).result;
   }
 
+  /** call `publishEmbed`. */
+  async publishEmbed(args: PublishEmbedArgs, options: CallOptions = {}): Promise<string> {
+    return (await this.#call<string>('publishEmbed', args, options)).result;
+  }
+
   /** call `publishRange`. */
   async publishRange(args: PublishRangeArgs, options: CallOptions = {}): Promise<string> {
     return (await this.#call<string>('publishRange', args, options)).result;
@@ -1632,6 +1682,11 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
   /** view `searchFunctions`. */
   async searchFunctions(args: SearchFunctionsArgs, options: ViewOptions = {}): Promise<FunctionDef[]> {
     return (await this.#view<FunctionDef[]>('searchFunctions', args, options)).result;
+  }
+
+  /** call `sendEmbed`. */
+  async sendEmbed(args: SendEmbedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('sendEmbed', args, options)).result;
   }
 
   /** call `setCell`. */

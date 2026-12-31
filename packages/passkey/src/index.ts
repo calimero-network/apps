@@ -135,4 +135,5 @@ export {
   type FeedConnectProps,
   type FeedSettingProps,
 } from "./FeedConnect";
+export { DocsPicker, type DocsPick, type DocsPickerProps } from "./DocsPicker";
 export { openAsked, stopOpening } from "./openApps";

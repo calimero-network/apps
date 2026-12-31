@@ -9,6 +9,8 @@ export interface OpenAt {
   app: string;
   /** The thing in it, or empty for the instance itself. */
   item: string;
+  /** The part of that thing, where the app has such places: cells of a sheet. */
+  range?: string;
 }
 
 const KEY = "calimero:open-at";
@@ -34,8 +36,13 @@ export function captureOpenAt(): void {
   url.searchParams.delete("open");
   url.searchParams.delete("item");
   window.history.replaceState(window.history.state, "", url);
+  keepOpenAt({ app, item });
+}
+
+/** Keeps `at` for this tab as the place to open, for an app whose own address names one. */
+export function keepOpenAt(at: OpenAt): void {
   try {
-    if (APP.test(app) && item.length <= MAX_ITEM) sessionStorage.setItem(KEY, JSON.stringify({ app, item }));
+    if (APP.test(at.app) && at.item.length <= MAX_ITEM) sessionStorage.setItem(KEY, JSON.stringify(at));
   } catch {
     // No storage: the app opens on its front page.
   }
@@ -45,7 +52,8 @@ export function captureOpenAt(): void {
 export function openAtPending(): OpenAt | null {
   try {
     const at = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as Partial<OpenAt> | null;
-    return typeof at?.app === "string" && typeof at.item === "string" ? { app: at.app, item: at.item } : null;
+    if (typeof at?.app !== "string" || typeof at.item !== "string") return null;
+    return { app: at.app, item: at.item, ...(typeof at.range === "string" && at.range && { range: at.range }) };
   } catch {
     return null;
   }

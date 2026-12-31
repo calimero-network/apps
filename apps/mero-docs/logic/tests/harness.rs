@@ -1764,6 +1764,222 @@ fn a_sweep_examines_a_bounded_batch_per_call() {
     assert_eq!(held(&t), 0);
 }
 
+// ── files of the folder itself ───────────────────────────────────────────────
+
+fn add_folder_file(t: &mut TestApp, who: &str, name: &str, bytes: &[u8]) -> String {
+    s(&t.as_(who)
+        .call_with_body("addFolderFile", json!({ "name": name }), bytes)
+        .expect("added"))
+}
+
+fn folder_files(t: &mut TestApp, who: &str) -> Vec<Value> {
+    view(t, who, "listFolderFiles", json!({}))
+        .as_array()
+        .expect("a list")
+        .clone()
+}
+
+#[test]
+fn a_folder_lists_its_own_files_newest_first_and_anyone_reads_them() {
+    let mut t = app();
+    let _older = add_folder_file(&mut t, "bob", " plan.pdf ", b"%PDF-1.7 plan");
+    t.advance(1000);
+    let newer = add_folder_file(&mut t, "cy", "budget.xlsx", b"PK budget");
+    let listed = folder_files(&mut t, "bob");
+    let names: Vec<_> = listed.iter().map(|f| s(&f["name"])).collect();
+    assert_eq!(names, ["budget.xlsx", "plan.pdf"]);
+    assert_eq!(listed[1]["size"], "13");
+    assert_eq!(listed[1]["addedBy"], "bob");
+    let can: Vec<_> = listed.iter().map(|f| f["canDelete"].clone()).collect();
+    assert_eq!(can, [json!(false), json!(true)]);
+    view(&mut t, "cy", "file", json!({ "id": listed[1]["file"] }));
+    assert_eq!(
+        t.last_stream_bytes().as_deref(),
+        Some(&b"%PDF-1.7 plan"[..])
+    );
+
+    call(
+        &mut t,
+        "bob",
+        "renameFolderFile",
+        json!({ "id": newer, "name": "Budget 2027.xlsx" }),
+    );
+    assert_eq!(folder_files(&mut t, "bob")[0]["name"], "Budget 2027.xlsx");
+}
+
+fn add_link(t: &mut TestApp, who: &str, args: Value) -> String {
+    let id = t.as_(who).call("addFolderLink", args).expect("added");
+    id.as_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_folder_lists_links_with_its_files_and_the_same_people_change_them() {
+    let mut t = app();
+    let _ = add_folder_file(&mut t, "bob", "plan.pdf", b"%PDF-1.7 plan");
+    t.advance(1);
+    let url = "https://www.example.com:8443/a?b=c#d";
+    let id = add_link(&mut t, "bob", json!({ "url": url, "name": " " }));
+    let listed = folder_files(&mut t, "cy");
+    let shown = &listed[0];
+    assert_eq!(
+        json!([
+            listed.len(),
+            shown["name"],
+            shown["url"],
+            shown["embed"],
+            shown["file"],
+            shown["canDelete"]
+        ]),
+        json!([2, "example.com:8443", url, null, "", false])
+    );
+    assert_eq!(listed[1]["url"], Value::Null);
+
+    let _ = t
+        .as_("cy")
+        .call("renameFolderFile", json!({ "id": id, "name": "Venue" }))
+        .unwrap();
+    assert_eq!(folder_files(&mut t, "bob")[0]["name"], "Venue");
+    let gone = json!({ "id": id });
+    assert_eq!(
+        code(t.as_("cy").call("deleteFolderFile", gone.clone())),
+        "Forbidden"
+    );
+    let _ = t.as_("bob").call("deleteFolderFile", gone).unwrap();
+    assert_eq!(folder_files(&mut t, "bob").len(), 1);
+}
+
+#[test]
+fn a_folder_link_is_a_web_address_and_nothing_else() {
+    let mut t = app();
+    let long = format!("https://example.com/{}", "a".repeat(2048));
+    for url in [
+        "",
+        "example.com",
+        "javascript:alert(1)",
+        "JavaScript:alert(1)//https://example.com",
+        " https://example.com",
+        "data:text/html,x",
+        "file:///etc/passwd",
+        "https://",
+        "https:///path",
+        "https://?q",
+        "https://:80",
+        "https://bank.example@evil.example/",
+        "https://evil.example\\@bank.example",
+        "https://example.com/a b",
+        "https://example.com/\n",
+        "https://exämple.com",
+        &long,
+    ] {
+        let added = t
+            .as_("bob")
+            .call("addFolderLink", json!({ "url": url, "name": "" }));
+        assert_eq!(code(added), "Invalid", "{url}");
+    }
+    let made_up = json!({ "url": "https://example.com", "name": "", "embed": "embed-1" });
+    let added = t.as_("bob").call("addFolderLink", made_up);
+    assert_eq!(code(added), "NotFound");
+    assert!(folder_files(&mut t, "bob").is_empty());
+}
+
+#[test]
+fn a_folder_link_shows_a_sheet_for_as_long_as_it_is_there() {
+    let mut t = app();
+    let id = new_embed_for(&mut t, "sheets-1");
+    let url = "https://sheets.example/sheets-1/budget?range=A1:B2";
+    let args = json!({ "url": url, "name": "", "embed": id });
+    let link = add_link(&mut t, "bob", args);
+    let entry = folder_files(&mut t, "cy").remove(0);
+    assert_eq!(
+        json!([entry["name"], entry["embed"], entry["shows"]]),
+        json!(["sheets.example", id, ""])
+    );
+    let _ = t
+        .deliver("sheets-1", "receiveEmbed", sheet(&id, json!([["1"]])))
+        .unwrap();
+    let entry = folder_files(&mut t, "cy").remove(0);
+    assert_eq!(entry["shows"], "sheet");
+    assert_eq!(entry["name"], embed(&mut t, &id)["name"]);
+
+    // No block shows it, and it stays: the sweep a new embed starts leaves it.
+    t.advance(3 * GRACE);
+    let _ = new_embed(&mut t);
+    assert_eq!(embed(&mut t, &id)["state"], "live");
+    assert!(sent(&mut t).is_empty());
+
+    let _ = t
+        .as_("bob")
+        .call("deleteFolderFile", json!({ "id": link }))
+        .unwrap();
+    assert_eq!(
+        sent(&mut t),
+        [(
+            "sheets-1".to_owned(),
+            "embedGone".to_owned(),
+            json!({ "embed": id })
+        )]
+    );
+    assert_eq!(
+        code(t.as_("bob").view("embed", json!({ "id": id }))),
+        "NotFound"
+    );
+}
+
+#[test]
+fn a_folder_file_needs_a_name_and_bytes() {
+    let mut t = app();
+    for (name, bytes) in [
+        ("  ", &b"x"[..]),
+        (&"n".repeat(256), b"x"),
+        ("empty.txt", b""),
+    ] {
+        let refused = t
+            .as_("bob")
+            .call_with_body("addFolderFile", json!({ "name": name }), bytes);
+        assert_eq!(code(refused), "Invalid", "{name:?}");
+    }
+    assert!(folder_files(&mut t, "bob").is_empty());
+}
+
+#[test]
+fn only_who_added_a_folder_file_or_the_moderator_deletes_it() {
+    let mut t = app();
+    let bobs = add_folder_file(&mut t, "bob", "a.txt", b"a");
+    let bobs_other = add_folder_file(&mut t, "bob", "b.txt", b"b");
+    let refused = t.as_("cy").call("deleteFolderFile", json!({ "id": bobs }));
+    assert_eq!(code(refused), "Forbidden");
+    call(&mut t, "bob", "deleteFolderFile", json!({ "id": bobs }));
+    call(
+        &mut t,
+        "owner",
+        "deleteFolderFile",
+        json!({ "id": bobs_other }),
+    );
+    assert!(folder_files(&mut t, "bob").is_empty());
+    let gone = t.as_("bob").call("deleteFolderFile", json!({ "id": bobs }));
+    assert_eq!(code(gone), "NotFound");
+}
+
+/// The folder and a document hold the same bytes: whichever goes first, the other keeps them.
+#[test]
+fn bytes_a_folder_file_shares_with_a_document_stay_until_both_are_gone() {
+    let mut t = app();
+    let png = [b"\x89PNG\r\n\x1a\n".as_slice(), &[6; 50]].concat();
+    let kept = add_folder_file(&mut t, "bob", "logo.png", &png);
+    let d = doc(&mut t, "owner", "a");
+    let img = add_image(&mut t, &[6; 50]);
+    image_block(&mut t, &d, &img);
+    assert_eq!(folder_files(&mut t, "bob")[0]["file"], json!(img));
+
+    call(&mut t, "owner", "deleteDoc", json!({ "id": d }));
+    age_and_sweep(&mut t);
+    view(&mut t, "cy", "file", json!({ "id": img }));
+
+    call(&mut t, "bob", "deleteFolderFile", json!({ "id": kept }));
+    age_and_sweep(&mut t);
+    assert_eq!(t.blob_refs(&img), 0);
+}
+
 // ── the person's Hyperfeed feed ──────────────────────────────────────────────
 
 /// What was sent since the last look, as `(feed, method, input or args)`.
@@ -1931,4 +2147,263 @@ fn a_comment_reaches_the_feeds_of_the_documents_creator_and_earlier_commenters()
     t.remove_member("cy");
     let _ = sent(&mut t);
     assert!(say(&mut t, "owner", &d, "Anyone?").is_empty());
+}
+
+// ── embeds ───────────────────────────────────────────────────────────────────
+
+/// A PNG's signature and nothing else a decoder would read, in base64.
+const PNG: &str = "iVBORw0KGgoAAAA=";
+
+fn new_embed_for(t: &mut TestApp, source: &str) -> String {
+    s(&call(t, "bob", "newEmbed", json!({ "source": source })))
+}
+
+fn new_embed(t: &mut TestApp) -> String {
+    s(&call(t, "bob", "newEmbed", json!({})))
+}
+
+fn embed(t: &mut TestApp, id: &str) -> Value {
+    view(t, "cy", "embed", json!({ "id": id }))
+}
+
+fn embed_block(t: &mut TestApp, doc: &str, id: &str) -> String {
+    let b = block(t, doc, None, "embed");
+    let args = json!({ "doc": doc, "block": b, "key": "embed", "value": id });
+    let _ = call(t, "owner", "setAttr", args);
+    b
+}
+
+fn sheet(id: &str, rows: Value) -> Value {
+    json!({ "id": id, "kind": "sheet", "name": "Budget", "item": "s1", "rows": rows, "picture": null })
+}
+
+fn design(id: &str, picture: &str) -> Value {
+    json!({ "id": id, "kind": "design", "name": "Plan", "item": "", "rows": [], "picture": picture })
+}
+
+/// The embeds each source was told are gone.
+fn gone(t: &mut TestApp) -> Vec<(String, String)> {
+    t.take_xcalls()
+        .into_iter()
+        .filter(|x| x.method == "embedGone")
+        .map(|x| (x.app.clone(), s(&x.args["embed"])))
+        .collect()
+}
+
+#[test]
+fn the_first_app_to_use_an_embed_fills_it_and_everyone_in_the_folder_sees_it() {
+    let mut t = app();
+    let id = new_embed(&mut t);
+    assert!(id.len() >= "embed-".len() + 32, "{id}");
+    assert_eq!(embed(&mut t, &id)["state"], "waiting");
+
+    let rows = json!([["Rent", "$1,200"], ["Food", "$300"]]);
+    let _ = t
+        .deliver("sheets-1", "receiveEmbed", sheet(&id, rows.clone()))
+        .unwrap();
+    let got = embed(&mut t, &id);
+    assert_eq!(
+        json!([
+            got["state"],
+            got["kind"],
+            got["source"],
+            got["name"],
+            got["item"],
+            got["rows"]
+        ]),
+        json!(["live", "sheet", "sheets-1", "Budget", "s1", rows])
+    );
+
+    // Another app that learned the id changes nothing and hears it is not its own.
+    let _ = t
+        .deliver("other", "receiveEmbed", sheet(&id, json!([["x"]])))
+        .unwrap();
+    let _ = t
+        .deliver("other", "embedStopped", json!({ "id": id }))
+        .unwrap();
+    assert_eq!(embed(&mut t, &id), got);
+    let _ = t
+        .deliver(
+            "other",
+            "receiveEmbed",
+            sheet("embed-unknown", json!([["x"]])),
+        )
+        .unwrap();
+    assert_eq!(
+        gone(&mut t),
+        [
+            ("other".to_owned(), id.clone()),
+            ("other".to_owned(), "embed-unknown".to_owned())
+        ]
+    );
+    // A person cannot stand in for the app.
+    assert!(t
+        .as_("bob")
+        .call("receiveEmbed", sheet(&id, json!([["x"]])))
+        .is_err());
+
+    let _ = t
+        .deliver("sheets-1", "embedStopped", json!({ "id": id }))
+        .unwrap();
+    let stopped = embed(&mut t, &id);
+    assert_eq!(
+        json!([stopped["state"], stopped["rows"], stopped["name"]]),
+        json!(["stopped", [], "Budget"])
+    );
+}
+
+#[test]
+fn an_embed_made_for_one_app_is_filled_by_no_other() {
+    let mut t = app();
+    let id = new_embed_for(&mut t, "sheets-1");
+    assert_eq!(embed(&mut t, &id)["state"], "waiting");
+
+    // Another app that learned the id, and sends first, is told it is not its own.
+    let rows = json!([["Rent", "1200"]]);
+    let _ = t
+        .deliver("other", "receiveEmbed", sheet(&id, rows.clone()))
+        .unwrap();
+    assert_eq!(embed(&mut t, &id)["state"], "waiting");
+    assert_eq!(
+        sent(&mut t),
+        [(
+            "other".to_owned(),
+            "embedGone".to_owned(),
+            json!({ "embed": id })
+        )]
+    );
+    let _ = t
+        .deliver("sheets-1", "receiveEmbed", sheet(&id, rows))
+        .unwrap();
+    assert_eq!(embed(&mut t, &id)["state"], "live");
+    for source in ["", &"a".repeat(129)] {
+        let args = json!({ "source": source });
+        assert_eq!(code(t.as_("bob").call("newEmbed", args)), "Invalid");
+    }
+}
+
+#[test]
+fn an_embed_refuses_what_is_not_a_small_table_or_a_png() {
+    let mut t = app();
+    let id = new_embed(&mut t);
+    let wide = vec!["x"; 101];
+    let tall = vec![vec!["x"; 50]; 41];
+    let large = format!("iVBORw0KGgoA{}", "AAAA".repeat(90_000));
+    for bad in [
+        sheet(&id, json!([])),
+        sheet(&id, json!([["a", "b"], ["c"]])),
+        sheet(&id, json!([wide])),
+        sheet(&id, json!(tall)),
+        sheet(&id, json!([["x".repeat(257)]])),
+        json!({ "id": id, "kind": "page", "name": "", "item": "", "rows": [["x"]], "picture": null }),
+        design(&id, "R0lGODlhAQABAA=="),
+        design(&id, "not base64"),
+        design(&id, &large),
+    ] {
+        assert_eq!(
+            code(t.deliver("app-1", "receiveEmbed", bad.clone())),
+            "Invalid",
+            "{bad}"
+        );
+    }
+    assert_eq!(embed(&mut t, &id)["state"], "waiting");
+}
+
+#[test]
+fn a_boards_picture_is_replaced_by_the_next_one_and_dropped_when_it_stops() {
+    let mut t = app();
+    let id = new_embed(&mut t);
+    let _ = t
+        .deliver("board", "receiveEmbed", design(&id, PNG))
+        .unwrap();
+    let first = s(&embed(&mut t, &id)["picture"]);
+    let _ = view(&mut t, "cy", "embedPicture", json!({ "id": id }));
+    assert!(t.last_stream_bytes().unwrap().starts_with(b"\x89PNG"));
+
+    let _ = t
+        .deliver("board", "receiveEmbed", design(&id, "iVBORw0KGgoBAQE="))
+        .unwrap();
+    let second = s(&embed(&mut t, &id)["picture"]);
+    assert_eq!([t.blob_refs(&first), t.blob_refs(&second)], [0, 1]);
+
+    let _ = t
+        .deliver("board", "embedStopped", json!({ "id": id }))
+        .unwrap();
+    assert_eq!(t.blob_refs(&second), 0);
+    assert_eq!(
+        code(t.as_("cy").view("embedPicture", json!({ "id": id }))),
+        "NotFound"
+    );
+}
+
+#[test]
+fn an_embed_goes_a_day_after_the_last_block_that_shows_it() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let other = doc(&mut t, "owner", "b");
+    let (kept, dropped, never) = (new_embed(&mut t), new_embed(&mut t), new_embed(&mut t));
+    for id in [&kept, &dropped] {
+        let _ = t.deliver("board", "receiveEmbed", design(id, PNG)).unwrap();
+    }
+    let picture = s(&embed(&mut t, &dropped)["picture"]);
+    let b = embed_block(&mut t, &d, &kept);
+    let _copy = embed_block(&mut t, &other, &kept);
+    let gone_block = embed_block(&mut t, &d, &dropped);
+    let _ = call(
+        &mut t,
+        "owner",
+        "deleteBlock",
+        json!({ "doc": d, "block": b }),
+    );
+    let _ = call(
+        &mut t,
+        "owner",
+        "deleteBlock",
+        json!({ "doc": d, "block": gone_block }),
+    );
+
+    t.advance(GRACE - 1);
+    let _ = new_embed(&mut t);
+    assert_eq!(embed(&mut t, &dropped)["state"], "live");
+    t.advance(1);
+    let _ = new_embed(&mut t);
+    assert_eq!(embed(&mut t, &kept)["state"], "live");
+    for id in [&dropped, &never] {
+        assert_eq!(
+            code(t.as_("cy").view("embed", json!({ "id": id }))),
+            "NotFound"
+        );
+    }
+    // The same bytes under `kept`.
+    assert_eq!(t.blob_refs(&picture), 1);
+    assert_eq!(gone(&mut t), [("board".to_owned(), dropped)]);
+
+    let _ = call(&mut t, "owner", "deleteDoc", json!({ "id": other }));
+    t.advance(GRACE);
+    let _ = new_embed(&mut t);
+    assert_eq!(t.blob_refs(&picture), 0);
+    assert_eq!(gone(&mut t), [("board".to_owned(), kept)]);
+}
+
+#[test]
+fn undoing_a_deletion_within_a_day_keeps_the_embed() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "a");
+    let id = new_embed(&mut t);
+    let b = embed_block(&mut t, &d, &id);
+    let _ = call(
+        &mut t,
+        "owner",
+        "deleteBlock",
+        json!({ "doc": d, "block": b }),
+    );
+    let _ = call(
+        &mut t,
+        "owner",
+        "moveBlock",
+        json!({ "doc": d, "block": b, "after": null }),
+    );
+    t.advance(GRACE);
+    let _ = new_embed(&mut t);
+    assert_eq!(embed(&mut t, &id)["state"], "waiting");
 }

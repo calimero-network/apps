@@ -108,6 +108,19 @@ const confirm = vi.fn();
 vi.mock('@/components/ui/confirm-dialog', () => ({
   useConfirm: () => confirm,
 }));
+const addFiles = vi.fn();
+const addLink = vi.fn();
+let folderFiles: { id: string; name: string }[] = [];
+vi.mock('@/hooks/useFolderFiles', () => ({
+  useFolderFiles: (contextId: string | null) => ({ files: contextId ? folderFiles : [], failed: false, add: addFiles, addLink }),
+}));
+const places = vi.hoisted(() => ({ find: vi.fn(), show: vi.fn(async () => 'embed-1') }));
+vi.mock('@/hooks/useShowPlace', () => ({ useShowPlace: () => places }));
+vi.mock('@/components/files/FolderFiles', () => ({
+  FolderFiles: ({ folder }: { folder: { files: { name: string }[] } }) => (
+    <ul aria-label="Files">{folder.files.map((f) => <li key={f.name}>{f.name}</li>)}</ul>
+  ),
+}));
 vi.mock('@/hooks/usePresenceByDoc', () => ({
   usePresenceByDoc: () => presence,
 }));
@@ -219,6 +232,11 @@ beforeEach(() => {
   create.mockClear();
   presence = new Map();
   canEdit = {};
+  folderFiles = [];
+  addFiles.mockClear();
+  addLink.mockReset().mockResolvedValue(undefined);
+  places.find.mockReset();
+  places.show.mockClear();
   saveView.mockReset();
   renameTag.mockReset().mockResolvedValue(undefined);
   recolorTag.mockReset().mockResolvedValue(undefined);
@@ -281,6 +299,103 @@ describe('HomePage', () => {
     expect(screen.getByRole('heading', { name: 'Engineering' })).toBeTruthy();
     expect(titles()).toEqual(['API spec', 'Untitled']);
     expect(screen.queryByRole('button', { name: /^Folder/ })).toBeNull();
+  });
+
+  describe('files', () => {
+    const drop = (types: string[]) => {
+      const file = new File(['x'], 'plan.pdf');
+      const page = screen.getByRole('heading', { level: 1 });
+      const over = fireEvent.dragOver(page, { dataTransfer: { types } });
+      fireEvent.drop(page, { dataTransfer: { types, files: [file] } });
+      return { file, taken: !over };
+    };
+
+    it('are added to the open folder, picked or dropped on it', () => {
+      canEdit = { eng: true };
+      mount('/app/ws1/f/eng');
+      expect(chip(/^Add files$/)).toBeTruthy();
+      const { file, taken } = drop(['Files']);
+      expect(taken).toBe(true);
+      expect(addFiles).toHaveBeenCalledWith([file]);
+      const picked = new File(['y'], 'b.zip');
+      fireEvent.change(screen.getByLabelText('Add files', { selector: 'input' }), { target: { files: [picked] } });
+      expect(addFiles).toHaveBeenLastCalledWith([picked]);
+    });
+
+    const paste = (text: string, into: Element = document.body) =>
+      fireEvent.paste(into, { clipboardData: { getData: () => text } });
+
+    it('and links are added, typed in the dialog or pasted on the page', async () => {
+      canEdit = { eng: true };
+      mount('/app/ws1/f/eng');
+      const added = { name: '', embed: null };
+      paste('https://example.com/plan');
+      await waitFor(() => expect(addLink).toHaveBeenCalled());
+      expect(addLink).toHaveBeenLastCalledWith({ ...added, url: 'https://example.com/plan' });
+      paste('example.com and other words');
+      expect(addLink).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      const address = dialog.getByLabelText('Address');
+      paste('https://example.com/typed', address); // goes into the field, not to the folder
+      expect(addLink).toHaveBeenCalledTimes(1);
+      fireEvent.change(address, { target: { value: 'not a link' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Add link' }));
+      expect(dialog.getByRole('alert').textContent).toContain('Enter a web address');
+      fireEvent.change(address, { target: { value: 'example.com' } });
+      fireEvent.change(dialog.getByLabelText('Name (optional)'), { target: { value: ' Venue ' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Add link' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(addLink).toHaveBeenLastCalledWith({ ...added, url: 'https://example.com/', name: 'Venue' });
+    });
+
+    it('that go to a sheet get a place for it, asked for within the paste', async () => {
+      canEdit = { eng: true };
+      mount('/app/ws1/f/eng');
+      places.find.mockReturnValue({ href: 'https://sheets.test/mero-sheets/b/s' });
+      paste('https://sheets.test/mero-sheets/b/s?invite=x');
+      expect(places.show).toHaveBeenCalledTimes(1);
+      await waitFor(() =>
+        expect(addLink).toHaveBeenCalledWith({ url: 'https://sheets.test/mero-sheets/b/s', name: '', embed: 'embed-1' }),
+      );
+    });
+
+    it('take no pasted link where the person can only read, or on Home', () => {
+      mount('/app/ws1/f/eng');
+      expect(screen.queryByRole('button', { name: 'Add link' })).toBeNull();
+      paste('https://example.com/');
+      cleanup();
+      canEdit = { eng: true };
+      mount();
+      paste('https://example.com/');
+      expect(addLink).not.toHaveBeenCalled();
+    });
+
+    it('are not taken where the person can only read, on Home, or from dragged text', () => {
+      mount('/app/ws1/f/eng');
+      expect(screen.queryByRole('button', { name: 'Add files' })).toBeNull();
+      expect(drop(['Files']).taken).toBe(false);
+      cleanup();
+      canEdit = { eng: true, specs: true, design: true };
+      mount();
+      expect(screen.queryByRole('button', { name: 'Add files' })).toBeNull();
+      expect(drop(['Files']).taken).toBe(false);
+      cleanup();
+      mount('/app/ws1/f/eng');
+      expect(drop(['text/plain']).taken).toBe(false);
+      expect(addFiles).not.toHaveBeenCalled();
+    });
+
+    it('stand in for the empty screen of a folder with no documents', () => {
+      canEdit = { design: true };
+      settle([]);
+      folderFiles = [{ id: 'f1', name: 'logo.png' }];
+      mount('/app/ws1/f/design');
+      expect(screen.getByText('logo.png')).toBeTruthy();
+      expect(screen.queryByText('No documents yet')).toBeNull();
+      expect(chip(/^New document$/)).toBeTruthy();
+    });
   });
 
   describe('filters in the URL', () => {

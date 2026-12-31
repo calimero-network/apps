@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ToastProvider } from '@calimero-network/mero-design';
 import { FeedConnect, signInAsked, HyperfeedDoor } from '@calimero-apps/passkey';
+import { embedPending } from '@calimero-apps/connect';
 import { nodeBasename } from '@calimero-apps/node-served';
 
 import AppPage from './pages/app/AppPage';
@@ -50,7 +51,7 @@ function RedirectIfAuthed({ children }: { children: ReactNode }) {
 function FrontDoor() {
   const { session } = useSessionApi().api;
   const from = (useLocation().state as FromState)?.from;
-  const [signingIn, setSigningIn] = useState(signInAsked);
+  const [signingIn, setSigningIn] = useState(() => signInAsked() || embedPending());
   return (
     <>
       <HyperfeedDoor
@@ -129,7 +130,7 @@ export default function App({ deps }: { deps?: SessionDeps } = {}) {
             <Routes>
               <Route path="/" element={<RedirectIfAuthed><FrontDoor /></RedirectIfAuthed>} />
               <Route path="/login" element={<Navigate to="/" replace />} />
-              <Route path={APP_ROUTE} element={<RequireAuth><AppPage /></RequireAuth>} />
+              <Route path={`${APP_ROUTE}/:app?/:sheet?`} element={<RequireAuth><AppPage /></RequireAuth>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </InvitationGate>

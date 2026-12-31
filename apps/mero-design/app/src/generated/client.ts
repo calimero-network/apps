@@ -98,6 +98,14 @@ export interface ElementPatch {
   corner_radius?: number | null;
 }
 
+/** The app type `Embed`. */
+export interface Embed {
+  id: string;
+  docs: string;
+  document: string;
+  by: string;
+}
+
 /** The app type `LabelUpdate`. */
 export interface LabelUpdate {
   id: string;
@@ -200,6 +208,11 @@ export interface DeleteReplyArgs {
   replyId: string;
 }
 
+/** The arguments of `embedGone`. */
+export interface EmbedGoneArgs {
+  embed: string;
+}
+
 /** The arguments of `getElement`. */
 export interface GetElementArgs {
   id: string;
@@ -248,6 +261,14 @@ export interface RevokeSharesArgs {
   shareId?: string | null;
 }
 
+/** The arguments of `sendEmbed`. */
+export interface SendEmbedArgs {
+  docs: string;
+  embed: string;
+  document: string;
+  picture: string;
+}
+
 /** The arguments of `sendToBack`. */
 export interface SendToBackArgs {
   id: string;
@@ -263,6 +284,11 @@ export interface SetLayerIndexArgs {
 /** The arguments of `shareSnapshot`. */
 export interface ShareSnapshotArgs {
   file: string;
+}
+
+/** The arguments of `stopEmbed`. */
+export interface StopEmbedArgs {
+  embed: string;
 }
 
 /** The arguments of `transferOwnership`. */
@@ -413,6 +439,9 @@ export interface ElementsUpdatedEvent {
   ids: string[];
 }
 
+/** The fields of the event `EmbedsChanged`. */
+export type EmbedsChangedEvent = Record<string, never>;
+
 /** The fields of the event `LayerReordered`. */
 export type LayerReorderedEvent = Record<string, never>;
 
@@ -449,6 +478,7 @@ export type AppEvent =
   | { kind: 'ElementsAdded'; data: ElementsAddedEvent }
   | { kind: 'ElementsDeleted'; data: ElementsDeletedEvent }
   | { kind: 'ElementsUpdated'; data: ElementsUpdatedEvent }
+  | { kind: 'EmbedsChanged'; data: EmbedsChangedEvent }
   | { kind: 'LayerReordered'; data: LayerReorderedEvent }
   | { kind: 'MemberJoined'; data: MemberJoinedEvent }
   | { kind: 'MemberUsernameUpdated'; data: MemberUsernameUpdatedEvent }
@@ -595,6 +625,8 @@ export interface MeroDesignApi {
   deleteReply(args: DeleteReplyArgs, options?: CallOptions): Promise<null>;
   /** call `disconnectFeed`. */
   disconnectFeed(options?: CallOptions): Promise<null>;
+  /** call `embedGone`. */
+  embedGone(args: EmbedGoneArgs, options?: CallOptions): Promise<null>;
   /** call `feedClosed`. */
   feedClosed(options?: CallOptions): Promise<null>;
   /** view `getBoard`. */
@@ -621,6 +653,8 @@ export interface MeroDesignApi {
   grantEditor(args: GrantEditorArgs, options?: CallOptions): Promise<null>;
   /** call `join`. */
   join(args: JoinArgs, options?: CallOptions): Promise<null>;
+  /** view `listEmbeds`. */
+  listEmbeds(options?: ViewOptions): Promise<Embed[]>;
   /** view `listRoles`. */
   listRoles(options?: ViewOptions): Promise<MemberRole[]>;
   /** view `myFeed`. */
@@ -631,12 +665,16 @@ export interface MeroDesignApi {
   revokeEditor(args: RevokeEditorArgs, options?: CallOptions): Promise<null>;
   /** call `revokeShares`. */
   revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<null>;
+  /** call `sendEmbed`. */
+  sendEmbed(args: SendEmbedArgs, options?: CallOptions): Promise<null>;
   /** call `sendToBack`. */
   sendToBack(args: SendToBackArgs, options?: CallOptions): Promise<null>;
   /** call `setLayerIndex`. */
   setLayerIndex(args: SetLayerIndexArgs, options?: CallOptions): Promise<null>;
   /** call `shareSnapshot`. */
   shareSnapshot(args: ShareSnapshotArgs, options?: CallOptions): Promise<SnapshotLink>;
+  /** call `stopEmbed`. */
+  stopEmbed(args: StopEmbedArgs, options?: CallOptions): Promise<null>;
   /** call `transferOwnership`. */
   transferOwnership(args: TransferOwnershipArgs, options?: CallOptions): Promise<null>;
   /** call `updateBoard`. */
@@ -696,6 +734,8 @@ export interface MeroDesignRawApi {
   deleteReply(args: DeleteReplyArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `disconnectFeed`. */
   disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `embedGone`. */
+  embedGone(args: EmbedGoneArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `feedClosed`. */
   feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getBoard`. */
@@ -720,6 +760,8 @@ export interface MeroDesignRawApi {
   grantEditor(args: GrantEditorArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `join`. */
   join(args: JoinArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** view `listEmbeds`. */
+  listEmbeds(options?: ViewOptions): Promise<ViewAnswer<Embed[]>>;
   /** view `listRoles`. */
   listRoles(options?: ViewOptions): Promise<ViewAnswer<MemberRole[]>>;
   /** view `myFeed`. */
@@ -730,12 +772,16 @@ export interface MeroDesignRawApi {
   revokeEditor(args: RevokeEditorArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `revokeShares`. */
   revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `sendEmbed`. */
+  sendEmbed(args: SendEmbedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `sendToBack`. */
   sendToBack(args: SendToBackArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `setLayerIndex`. */
   setLayerIndex(args: SetLayerIndexArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `shareSnapshot`. */
   shareSnapshot(args: ShareSnapshotArgs, options?: CallOptions): Promise<CallAnswer<SnapshotLink>>;
+  /** call `stopEmbed`. */
+  stopEmbed(args: StopEmbedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `transferOwnership`. */
   transferOwnership(args: TransferOwnershipArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `updateBoard`. */
@@ -791,6 +837,7 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
       deleteElements: (args, options = {}) => this.#call<null>('deleteElements', args, options),
       deleteReply: (args, options = {}) => this.#call<null>('deleteReply', args, options),
       disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
+      embedGone: (args, options = {}) => this.#call<null>('embedGone', args, options),
       feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getBoard: (options = {}) => this.#view<BoardInfo>('getBoard', {}, options),
       getComments: (options = {}) => this.#view<Comment[]>('getComments', {}, options),
@@ -803,14 +850,17 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
       getRole: (args, options = {}) => this.#view<string>('getRole', args, options),
       grantEditor: (args, options = {}) => this.#call<null>('grantEditor', args, options),
       join: (args, options = {}) => this.#call<null>('join', args, options),
+      listEmbeds: (options = {}) => this.#view<Embed[]>('listEmbeds', {}, options),
       listRoles: (options = {}) => this.#view<MemberRole[]>('listRoles', {}, options),
       myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       myRole: (options = {}) => this.#view<string>('myRole', {}, options),
       revokeEditor: (args, options = {}) => this.#call<null>('revokeEditor', args, options),
       revokeShares: (args, options = {}) => this.#call<null>('revokeShares', args, options),
+      sendEmbed: (args, options = {}) => this.#call<null>('sendEmbed', args, options),
       sendToBack: (args, options = {}) => this.#call<null>('sendToBack', args, options),
       setLayerIndex: (args, options = {}) => this.#call<null>('setLayerIndex', args, options),
       shareSnapshot: (args, options = {}) => this.#call<SnapshotLink>('shareSnapshot', args, options),
+      stopEmbed: (args, options = {}) => this.#call<null>('stopEmbed', args, options),
       transferOwnership: (args, options = {}) => this.#call<null>('transferOwnership', args, options),
       updateBoard: (args, options = {}) => this.#call<null>('updateBoard', args, options),
       updateCursor: (args, options = {}) => this.#call<null>('updateCursor', args, options),
@@ -953,6 +1003,11 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<null>('disconnectFeed', {}, options)).result;
   }
 
+  /** call `embedGone`. */
+  async embedGone(args: EmbedGoneArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('embedGone', args, options)).result;
+  }
+
   /** call `feedClosed`. */
   async feedClosed(options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('feedClosed', {}, options)).result;
@@ -1017,6 +1072,11 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<null>('join', args, options)).result;
   }
 
+  /** view `listEmbeds`. */
+  async listEmbeds(options: ViewOptions = {}): Promise<Embed[]> {
+    return (await this.#view<Embed[]>('listEmbeds', {}, options)).result;
+  }
+
   /** view `listRoles`. */
   async listRoles(options: ViewOptions = {}): Promise<MemberRole[]> {
     return (await this.#view<MemberRole[]>('listRoles', {}, options)).result;
@@ -1042,6 +1102,11 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<null>('revokeShares', args, options)).result;
   }
 
+  /** call `sendEmbed`. */
+  async sendEmbed(args: SendEmbedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('sendEmbed', args, options)).result;
+  }
+
   /** call `sendToBack`. */
   async sendToBack(args: SendToBackArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('sendToBack', args, options)).result;
@@ -1055,6 +1120,11 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
   /** call `shareSnapshot`. */
   async shareSnapshot(args: ShareSnapshotArgs, options: CallOptions = {}): Promise<SnapshotLink> {
     return (await this.#call<SnapshotLink>('shareSnapshot', args, options)).result;
+  }
+
+  /** call `stopEmbed`. */
+  async stopEmbed(args: StopEmbedArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('stopEmbed', args, options)).result;
   }
 
   /** call `transferOwnership`. */

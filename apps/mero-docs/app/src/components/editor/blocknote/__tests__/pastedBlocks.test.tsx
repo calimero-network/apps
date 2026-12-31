@@ -63,6 +63,15 @@ describe('pasting blocks', () => {
     expect(kept.map((b) => b.props)).toMatchObject([{ url: BLOB_URL, name: 'good.pdf' }]);
   });
 
+  it('keeps an embed copied from a document, and drops one that names no embed', () => {
+    const embed = (id: string) =>
+      `<div class="bn-block-content" data-content-type="embed" data-embed="${id}"></div>`;
+    const id = `embed-${'0f'.repeat(24)}`;
+    const target = editor();
+    target.pasteHTML(copied(paragraph('text'), embed('https://example.com'), embed(id)), true);
+    expect(target.document.filter((b) => b.type === 'embed').map((b) => b.props)).toMatchObject([{ embed: id }]);
+  });
+
   it('keeps an image that names a blob', () => {
     const target = editor();
     target.pasteHTML(copied(image(BLOB_URL, 'cat')), true);

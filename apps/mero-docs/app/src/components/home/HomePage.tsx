@@ -3,13 +3,15 @@
 
 import * as React from 'react';
 import { useLocation } from 'react-router-dom';
-import { Bookmark, Plus } from 'lucide-react';
+import { Bookmark, Link2, Plus, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { hereLabel } from '@/components/common/LivePill';
 import { QuietLoading } from '@/components/ui/empty-state';
+import { AddLinkDialog, LINK_FAILED } from '@/components/files/AddLinkDialog';
+import { FolderFiles } from '@/components/files/FolderFiles';
 import { NewFolderDialog } from '@/components/folders/NewFolderDialog';
 import { NameDialog } from '@/components/tags/NameDialog';
 import { TagPageHeader } from '@/components/tags/TagPageHeader';
@@ -22,10 +24,13 @@ import { useAppRoute } from '@/hooks/useAppRoute';
 import { useCreateDocument } from '@/hooks/useCreateDocument';
 import { useDocs } from '@/hooks/useDocs';
 import { useDriveWorkspace } from '@/hooks/useDriveWorkspace';
+import { useFolderFiles } from '@/hooks/useFolderFiles';
+import { useShowPlace } from '@/hooks/useShowPlace';
 import { useFolderPermissions } from '@/hooks/useFolderPermissions';
 import { useMentionedMe } from '@/hooks/useMentionedMe';
 import { useNamespacePermissions } from '@/hooks/useNamespacePermissions';
 import { useNow } from '@/hooks/useNow';
+import { usePasteLink } from '@/hooks/usePasteLink';
 import { usePersonName } from '@/hooks/usePersonName';
 import { usePresenceByDoc } from '@/hooks/usePresenceByDoc';
 import { useTextMatch } from '@/hooks/useTextMatch';
@@ -43,6 +48,7 @@ import {
 } from '@/lib/homeQuery';
 import { namespaceLabel } from '@/lib/namespaceLabel';
 import { updatedLabel } from '@/lib/relativeTime';
+import { cn } from '@/lib/utils';
 import { docUrl } from '@/lib/routes';
 import { withoutDeletedTags } from '@/lib/tags';
 import { rowKey } from '@/lib/workspaceIndex/types';
@@ -123,8 +129,15 @@ function CreateDoc({
 
 export function HomePage({ folderId }: Props) {
   const { namespaceId, rootGroupId, namespaces } = useDriveWorkspace();
-  const { rows, folders, foldersKnown, folderStatus, refetchFolder } =
-    useWorkspaceIndexValue();
+  const {
+    rows,
+    folders,
+    foldersKnown,
+    folderStatus,
+    contextOf,
+    clientOf,
+    refetchFolder,
+  } = useWorkspaceIndexValue();
   const { byKey: tagsByKey, renameTag, recolorTag, deleteTag } = useTags();
   const confirm = useConfirm();
   const presence = usePresenceByDoc();
@@ -352,6 +365,38 @@ export function HomePage({ folderId }: Props) {
     }
   };
 
+  // --- Files ---
+  // A folder route shows that folder's own files, as New document creates there.
+  const filesContext = (folderId && contextOf(folderId)) || null;
+  const filesClient = (folderId && clientOf(folderId)) || null;
+  const files = useFolderFiles(filesContext, filesClient);
+  const showPlace = useShowPlace({
+    client: filesClient,
+    docs: filesContext,
+    org: namespaceId,
+    title,
+    where: 'folder',
+  });
+  const canAddFiles = !!filesContext && writable.length > 0;
+  const fileInput = React.useRef<HTMLInputElement>(null);
+  const [dropping, setDropping] = React.useState(false);
+  const [addingLink, setAddingLink] = React.useState(false);
+  // A sheet's or a board's address is shown live. Its window opens here, within
+  // the paste or the click, before anything is awaited.
+  const addLink = async (url: string, name = '') => {
+    const found = showPlace?.find(url);
+    const embed = found && showPlace ? await showPlace.show(found) : null;
+    await files.addLink({ url: found?.href ?? url, name, embed });
+  };
+  usePasteLink(canAddFiles, (url) => {
+    addLink(url).catch((cause: unknown) => {
+      console.warn('[files] link not added', cause);
+      toast.error(LINK_FAILED);
+    });
+  });
+  const carriesFiles = (e: React.DragEvent) =>
+    canAddFiles && e.dataTransfer.types.includes('Files');
+
   const pickerFolders = writable.map((f) => {
     const path = paths.get(f.id);
     return {
@@ -426,7 +471,8 @@ export function HomePage({ folderId }: Props) {
     />
   );
   // An empty list carries New document itself, so it is offered once.
-  const newDocumentButton = writable.length > 0 && emptyKind !== 'no-docs' && (
+  const newDocumentButton = writable.length > 0 &&
+    (emptyKind !== 'no-docs' || files.files.length > 0) && (
     <Button
       key="new-document"
       className={headerActionClass}
@@ -437,10 +483,34 @@ export function HomePage({ folderId }: Props) {
       New document
     </Button>
   );
+  const addFilesButton = canAddFiles && (
+    <Button
+      key="add-files"
+      variant="outline"
+      className={headerActionClass}
+      onClick={() => fileInput.current?.click()}
+    >
+      <Upload />
+      Add files
+    </Button>
+  );
+  const addLinkButton = canAddFiles && (
+    <Button
+      key="add-link"
+      variant="outline"
+      className={headerActionClass}
+      onClick={() => setAddingLink(true)}
+    >
+      <Link2 />
+      Add link
+    </Button>
+  );
   const headerActions =
-    saveViewButton || newDocumentButton ? (
+    saveViewButton || addFilesButton || newDocumentButton ? (
       <>
         {saveViewButton}
+        {addLinkButton}
+        {addFilesButton}
         {newDocumentButton}
       </>
     ) : undefined;
@@ -451,7 +521,7 @@ export function HomePage({ folderId }: Props) {
         onOpen={(key) => openKey(key, false)}
         onOpenInNewTab={(key) => openKey(key, true)}
       />
-    ) : emptyKind ? (
+    ) : emptyKind === 'no-docs' && files.files.length > 0 ? null : emptyKind ? (
       <HomeEmpty
         kind={emptyKind}
         body={emptyBody[emptyKind]}
@@ -462,7 +532,27 @@ export function HomePage({ folderId }: Props) {
     ) : null;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-card">
+    <div
+      className={cn(
+        'flex min-h-0 flex-1 flex-col overflow-y-auto bg-card',
+        dropping && 'ring-2 ring-inset ring-ring',
+      )}
+      onDragOver={(e) => {
+        if (!carriesFiles(e)) return;
+        e.preventDefault(); // else the browser leaves the page to show the file
+        setDropping(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          setDropping(false);
+      }}
+      onDrop={(e) => {
+        if (!carriesFiles(e)) return;
+        e.preventDefault();
+        setDropping(false);
+        void files.add([...e.dataTransfer.files]);
+      }}
+    >
       {tagPage ? (
         <TagPageHeader
           name={tagPage.name}
@@ -534,6 +624,31 @@ export function HomePage({ folderId }: Props) {
         </div>
       )}
       {body}
+      {folderId && (
+        <FolderFiles
+          places={canAddFiles ? showPlace : undefined}
+          folder={files}
+          contextId={filesContext}
+          namespaceId={namespaceId}
+          canEdit={canAddFiles}
+          now={now}
+        />
+      )}
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        aria-label="Add files"
+        onChange={(e) => {
+          const picked = [...(e.target.files ?? [])];
+          e.target.value = ''; // so the same file can be picked again
+          void files.add(picked);
+        }}
+      />
+      {addingLink && (
+        <AddLinkDialog onAdd={addLink} onClose={() => setAddingLink(false)} />
+      )}
       {namespaceId &&
         candidates.map((f) => (
           <CanCreateProbe

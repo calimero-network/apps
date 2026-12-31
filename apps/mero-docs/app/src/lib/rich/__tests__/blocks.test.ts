@@ -37,6 +37,16 @@ describe('diffBlocks', () => {
     ]);
   });
 
+  it('never makes a file added after another start as a copy of it', () => {
+    const file = (id: string, name: string, url: string) => block(id, '', { kind: 'file', attrs: { name, url } });
+    const plan = file('a', 'plan.pdf', 'blob:1');
+    expect(diffBlocks([plan], [plan, file('b', 'assets.zip', 'blob:2')])).toEqual([
+      { call: 'insert_block', after: 'a', kind: 'file', depth: 0, ref: 'new:b' },
+      { call: 'set_attr', block: 'new:b', key: 'name', value: 'assets.zip' },
+      { call: 'set_attr', block: 'new:b', key: 'url', value: 'blob:2' },
+    ]);
+  });
+
   it('splits at a scalar position, not a UTF-16 one', () => {
     const prev = [block('a', 'a\u{1F44B}b')];
     const next = [block('a', 'a\u{1F44B}'), block('b', 'b')];

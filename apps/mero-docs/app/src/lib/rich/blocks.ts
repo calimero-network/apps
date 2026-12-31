@@ -123,6 +123,9 @@ export function diffBlocks(
     if (prevIds.has(next[i].id) || !prevIds.has(next[i - 1].id)) continue;
     const at = indexOf(next[i - 1].id);
     if (at < 0) continue;
+    // Nothing to split. A copy of a file or a picture would name the new one's
+    // content wrongly until its own address is written, or for good if that never is.
+    if (textOf(work[at].inline) === '') continue;
     const headText = textOf(next[i - 1].inline);
     if (textOf(work[at].inline) !== headText + textOf(next[i].inline)) continue;
     const position = Array.from(headText).length;

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useMatch, useParams } from "react-router-dom";
 import { FeedConnect, useFeedSync, useInstanceRelease, signInAsked, HyperfeedDoor } from "@calimero-apps/passkey";
+import { embedPending } from "@calimero-apps/connect";
 import type { CalimeroClient } from "@calimero-network/mero-js";
 import { feedMethods, feedSources } from "./api/feed";
 import { APP_PACKAGE } from "./config";
@@ -80,7 +81,7 @@ function FrontDoor() {
   const { isAuthenticated, isLoading } = useAuth();
   const { session } = useSessionApi().api;
   const from = (useLocation().state as FromState)?.from;
-  const [signingIn, setSigningIn] = useState(signInAsked);
+  const [signingIn, setSigningIn] = useState(() => signInAsked() || embedPending());
   const [deferred, setDeferred] = useState(() => inviteDeferred());
   if (!isAuthenticated && !isLoading && !deferred && invites.token()) {
     return (

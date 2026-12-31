@@ -273,6 +273,13 @@ a range of one workbook to another, where it appears as a read-only sheet
   recipient's app shows it. Both cost nothing on sheets without links or
   alerts.
 
+- **In a Hyperfeed Docs document** (`/sheet` there, or a sheet's address pasted):
+  the same record, with the
+  document's embed id (`publishEmbed`). The contract sends the values itself
+  (`sendEmbed`), as the page shows them, since a page calls only its own
+  app. The page of whoever edits sends again a
+  second after the last edit; an edit made by a call alone is not sent.
+
 xcall runs on the node making the change, against a workbook that node has
 opened; a workbook this node has never opened does not receive the push
 until it is opened and the source pushes again.

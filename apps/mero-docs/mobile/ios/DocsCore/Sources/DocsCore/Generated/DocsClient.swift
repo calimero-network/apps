@@ -366,6 +366,152 @@ public struct DocsClient: Sendable {
         }
     }
 
+    /// The app type `EmbedView`.
+    public struct EmbedView: Codable, Sendable, Equatable {
+        public var id: String
+        public var state: String
+        public var kind: String
+        public var source: String?
+        public var name: String
+        public var item: String
+        public var rows: [[String]]
+        public var picture: String?
+        public var updatedAt: UInt64
+
+        public init(
+            id: String,
+            state: String,
+            kind: String,
+            source: String? = nil,
+            name: String,
+            item: String,
+            rows: [[String]],
+            picture: String? = nil,
+            updatedAt: UInt64
+        ) {
+            self.id = id
+            self.state = state
+            self.kind = kind
+            self.source = source
+            self.name = name
+            self.item = item
+            self.rows = rows
+            self.picture = picture
+            self.updatedAt = updatedAt
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("id"))
+            let v1 = try fields.decode(String.self, forKey: Key("state"))
+            let v2 = try fields.decode(String.self, forKey: Key("kind"))
+            let v3 = try fields.decodeIfPresent(String.self, forKey: Key("source"))
+            let v4 = try fields.decode(String.self, forKey: Key("name"))
+            let v5 = try fields.decode(String.self, forKey: Key("item"))
+            let v6 = try fields.decode([[String]].self, forKey: Key("rows"))
+            let v7 = try fields.decodeIfPresent(String.self, forKey: Key("picture"))
+            let v8 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("updatedAt")).value
+            self.id = v0
+            self.state = v1
+            self.kind = v2
+            self.source = v3
+            self.name = v4
+            self.item = v5
+            self.rows = v6
+            self.picture = v7
+            self.updatedAt = v8
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.id, forKey: Key("id"))
+            try fields.encode(self.state, forKey: Key("state"))
+            try fields.encode(self.kind, forKey: Key("kind"))
+            try fields.encode(self.source, forKey: Key("source"))
+            try fields.encode(self.name, forKey: Key("name"))
+            try fields.encode(self.item, forKey: Key("item"))
+            try fields.encode(self.rows, forKey: Key("rows"))
+            try fields.encode(self.picture, forKey: Key("picture"))
+            try fields.encode(DecimalString(self.updatedAt), forKey: Key("updatedAt"))
+        }
+    }
+
+    /// The app type `FolderFileView`.
+    public struct FolderFileView: Codable, Sendable, Equatable {
+        public var id: String
+        public var name: String
+        public var file: String
+        public var url: String?
+        public var embed: String?
+        public var shows: String
+        public var size: UInt64
+        public var addedBy: String
+        public var addedAt: UInt64
+        public var canDelete: Bool
+
+        public init(
+            id: String,
+            name: String,
+            file: String,
+            url: String? = nil,
+            embed: String? = nil,
+            shows: String,
+            size: UInt64,
+            addedBy: String,
+            addedAt: UInt64,
+            canDelete: Bool
+        ) {
+            self.id = id
+            self.name = name
+            self.file = file
+            self.url = url
+            self.embed = embed
+            self.shows = shows
+            self.size = size
+            self.addedBy = addedBy
+            self.addedAt = addedAt
+            self.canDelete = canDelete
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("id"))
+            let v1 = try fields.decode(String.self, forKey: Key("name"))
+            let v2 = try fields.decode(String.self, forKey: Key("file"))
+            let v3 = try fields.decodeIfPresent(String.self, forKey: Key("url"))
+            let v4 = try fields.decodeIfPresent(String.self, forKey: Key("embed"))
+            let v5 = try fields.decode(String.self, forKey: Key("shows"))
+            let v6 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("size")).value
+            let v7 = try fields.decode(String.self, forKey: Key("addedBy"))
+            let v8 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("addedAt")).value
+            let v9 = try fields.decode(Bool.self, forKey: Key("canDelete"))
+            self.id = v0
+            self.name = v1
+            self.file = v2
+            self.url = v3
+            self.embed = v4
+            self.shows = v5
+            self.size = v6
+            self.addedBy = v7
+            self.addedAt = v8
+            self.canDelete = v9
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.id, forKey: Key("id"))
+            try fields.encode(self.name, forKey: Key("name"))
+            try fields.encode(self.file, forKey: Key("file"))
+            try fields.encode(self.url, forKey: Key("url"))
+            try fields.encode(self.embed, forKey: Key("embed"))
+            try fields.encode(self.shows, forKey: Key("shows"))
+            try fields.encode(DecimalString(self.size), forKey: Key("size"))
+            try fields.encode(self.addedBy, forKey: Key("addedBy"))
+            try fields.encode(DecimalString(self.addedAt), forKey: Key("addedAt"))
+            try fields.encode(self.canDelete, forKey: Key("canDelete"))
+        }
+    }
+
     /// The app type `MyFeed`.
     public struct MyFeed: Codable, Sendable, Equatable {
         public var feed: String
@@ -668,6 +814,34 @@ public struct DocsClient: Sendable {
         return result
     }
 
+    /// call `addFolderFile`; the bytes are the request's body.
+    public func addFolderFile(
+        name: String,
+        data: Data,
+        idempotencyKey: String? = nil
+    ) async throws -> String {
+        var args = Args()
+        args.add("name", name)
+        let result = try await invokeCallBody("addFolderFile", args, data: data, idempotencyKey: idempotencyKey, as: String.self)
+        return result
+    }
+
+    /// call `addFolderLink`.
+    @discardableResult
+    public func addFolderLink(
+        url: String,
+        name: String,
+        embed: String? = nil,
+        idempotencyKey: String? = nil
+    ) async throws -> String {
+        var args = Args()
+        args.add("url", url)
+        args.add("name", name)
+        if let value = embed { args.add("embed", value) }
+        let result = try await invokeCall("addFolderLink", args, idempotencyKey: idempotencyKey, as: String.self)
+        return result
+    }
+
     /// call `addManager`.
     public func addManager(
         member: String,
@@ -836,6 +1010,16 @@ public struct DocsClient: Sendable {
         _ = try await invokeCall("deleteDoc", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `deleteFolderFile`.
+    public func deleteFolderFile(
+        id: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("id", id)
+        _ = try await invokeCall("deleteFolderFile", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// call `deleteTag`.
     public func deleteTag(
         key: String,
@@ -886,6 +1070,38 @@ public struct DocsClient: Sendable {
         args.add("id", id)
         args.add("title", title)
         _ = try await invokeCall("editDoc", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// view `embed`.
+    public func embed(
+        id: String,
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> EmbedView {
+        var args = Args()
+        args.add("id", id)
+        let result = try await invokeView("embed", args, stale: stale, minIndex: minIndex, as: EmbedView.self)
+        return result
+    }
+
+    /// view `embedPicture`; answers a stream, verified as it arrives.
+    public func embedPicture(
+        id: String,
+        minIndex: Int? = nil
+    ) async throws -> StreamedView {
+        var args = Args()
+        args.add("id", id)
+        return try await invokeStream("embedPicture", args, minIndex: minIndex)
+    }
+
+    /// call `embedStopped`.
+    public func embedStopped(
+        id: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("id", id)
+        _ = try await invokeCall("embedStopped", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `feedClosed`.
@@ -1084,6 +1300,16 @@ public struct DocsClient: Sendable {
         return result
     }
 
+    /// view `listFolderFiles`.
+    public func listFolderFiles(
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> [FolderFileView] {
+        let args = Args()
+        let result = try await invokeView("listFolderFiles", args, stale: stale, minIndex: minIndex, as: [FolderFileView].self)
+        return result
+    }
+
     /// view `listManagers`.
     public func listManagers(
         stale: Bool = false,
@@ -1174,6 +1400,18 @@ public struct DocsClient: Sendable {
         return result
     }
 
+    /// call `newEmbed`.
+    @discardableResult
+    public func newEmbed(
+        source: String? = nil,
+        idempotencyKey: String? = nil
+    ) async throws -> String {
+        var args = Args()
+        if let value = source { args.add("source", value) }
+        let result = try await invokeCall("newEmbed", args, idempotencyKey: idempotencyKey, as: String.self)
+        return result
+    }
+
     /// view `passageCount`.
     public func passageCount(
         doc: String,
@@ -1188,6 +1426,26 @@ public struct DocsClient: Sendable {
         args.add("needle", needle)
         let result = try await invokeView("passageCount", args, stale: stale, minIndex: minIndex, as: UInt32.self)
         return result
+    }
+
+    /// call `receiveEmbed`.
+    public func receiveEmbed(
+        id: String,
+        kind: String,
+        name: String,
+        item: String,
+        rows: [[String]],
+        picture: String? = nil,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("id", id)
+        args.add("kind", kind)
+        args.add("name", name)
+        args.add("item", item)
+        args.add("rows", rows)
+        if let value = picture { args.add("picture", value) }
+        _ = try await invokeCall("receiveEmbed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `removeManager`.
@@ -1210,6 +1468,18 @@ public struct DocsClient: Sendable {
         args.add("id", id)
         args.add("tag", tag)
         _ = try await invokeCall("removeTag", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `renameFolderFile`.
+    public func renameFolderFile(
+        id: String,
+        name: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("id", id)
+        args.add("name", name)
+        _ = try await invokeCall("renameFolderFile", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// view `resolveIds`.
@@ -1550,6 +1820,10 @@ public struct DocsClient: Sendable {
         case docTagsChanged(id: String)
         /// The event `DocUnarchived`.
         case docUnarchived(id: String)
+        /// The event `EmbedChanged`.
+        case embedChanged(id: String)
+        /// The event `FolderFilesChanged`.
+        case folderFilesChanged(id: String)
         /// The event `ManagerAdded`.
         case managerAdded(member: String)
         /// The event `ManagerRemoved`.
@@ -1584,6 +1858,8 @@ public struct DocsClient: Sendable {
             case "DocEdited": self = try .docEdited(id: fields.decode("id", String.self))
             case "DocTagsChanged": self = try .docTagsChanged(id: fields.decode("id", String.self))
             case "DocUnarchived": self = try .docUnarchived(id: fields.decode("id", String.self))
+            case "EmbedChanged": self = try .embedChanged(id: fields.decode("id", String.self))
+            case "FolderFilesChanged": self = try .folderFilesChanged(id: fields.decode("id", String.self))
             case "ManagerAdded": self = try .managerAdded(member: fields.decode("member", String.self))
             case "ManagerRemoved": self = try .managerRemoved(member: fields.decode("member", String.self))
             case "MarkApplied": self = try .markApplied(block: fields.decode("block", String.self), doc: fields.decode("doc", String.self), markId: fields.decode("markId", String.self))

@@ -40,6 +40,7 @@
     "ElementsUpdated": {
       "ids": "list<string>"
     },
+    "EmbedsChanged": {},
     "LayerReordered": {},
     "MemberJoined": {
       "member": "string"
@@ -290,6 +291,23 @@
       "public": false,
       "returns": null
     },
+    "embedGone": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The document no longer shows this board: stop sending to it.",
+      "kind": "call",
+      "params": [
+        [
+          "embed",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "feedClosed": {
       "allowApps": [
         "*"
@@ -468,6 +486,15 @@
       "public": false,
       "returns": null
     },
+    "listEmbeds": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The documents that show this board.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Embed>"
+    },
     "listRoles": {
       "allowSystem": false,
       "confirm": false,
@@ -523,6 +550,32 @@
       "public": false,
       "returns": null
     },
+    "sendEmbed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Shows this board in a Hyperfeed Docs document: sends `picture`, a base64\nPNG of the board of at most 256 KiB, to the Docs instance `docs` for the\nembed id its `newEmbed` made. Call it again to update the picture;\n`document`, the title `listEmbeds` shows, is kept from the first time. Whoever\ncan open the document sees it, with or without access to this board.\nEditors only. Emits `EmbedsChanged` the first time.",
+      "kind": "call",
+      "params": [
+        [
+          "docs",
+          "string"
+        ],
+        [
+          "embed",
+          "string"
+        ],
+        [
+          "document",
+          "string"
+        ],
+        [
+          "picture",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "sendToBack": {
       "allowSystem": false,
       "confirm": false,
@@ -572,6 +625,20 @@
       ],
       "public": false,
       "returns": "SnapshotLink"
+    },
+    "stopEmbed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops showing this board in a document: its picture is removed there. An\nunknown id is a no-op. Editors only. Emits `EmbedsChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "embed",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "transferOwnership": {
       "allowSystem": false,
@@ -860,6 +927,7 @@
       "description": "cell",
       "editors": "set",
       "elements": "unorderedMap",
+      "embeds": "unorderedMap",
       "feeds": "unorderedMap",
       "files": "unorderedMap",
       "layers": "set",
@@ -1288,6 +1356,27 @@
           {
             "optional": true
           }
+        ]
+      ],
+      "kind": "record"
+    },
+    "Embed": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "docs",
+          "string"
+        ],
+        [
+          "document",
+          "string"
+        ],
+        [
+          "by",
+          "string"
         ]
       ],
       "kind": "record"

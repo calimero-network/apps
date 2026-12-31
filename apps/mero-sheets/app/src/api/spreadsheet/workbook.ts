@@ -16,8 +16,13 @@
  * link is made (`publishRange`), on "push now" (`relay`), and after its own
  * edits to a linked sheet. The person relaying must be an editor in both
  * workbooks. A failed relay never fails the edit that triggered it.
+ *
+ * A range shown in a Hyperfeed Docs document is a link too, but the contract
+ * sends that one itself (`sendEmbed`), since a page calls only its own app.
+ * This page only says when, and how the values look.
  */
-import { MeroSheetsClient, type AppTransport, type PublishRangeArgs } from '../../generated/client';
+import { MeroSheetsClient, type AppTransport, type PublishEmbedArgs, type PublishRangeArgs } from '../../generated/client';
+import { formatValue } from '../../spreadsheet/format';
 import type { Publication } from './types';
 
 export * from './types';
@@ -33,6 +38,8 @@ export interface LinkPush {
   rows: number;
   cols: number;
   values: string[];
+  /** Each value's display format. */
+  formats: string[];
 }
 
 /** Answer fields that are 64-bit integers: decimal strings on the wire. */
@@ -68,6 +75,9 @@ export function read<T>(answer: Promise<unknown>): Promise<T> {
 /** The methods whose writes can change a sheet a link reads from. */
 const EDITS = new Set(['setCell', 'setCellFormat', 'clearCell', 'applyCellOps', 'applyAxisOps']);
 
+/** How long after this page's last edit the documents get the new values. */
+export const RESEND_MS = 1000;
+
 /** A workbook: its contract, and the link relay around it. */
 export interface Workbook {
   /** The contract, every answer's 64-bit fields as numbers, linked sheets relayed after an edit. */
@@ -76,6 +86,8 @@ export interface Workbook {
   getPublications(): Promise<Publication[]>;
   /** Link a range to another workbook, and hand it its first values. */
   publishRange(args: PublishRangeArgs): Promise<string>;
+  /** Show a range in a document, and send it the first values. */
+  publishEmbed(args: PublishEmbedArgs): Promise<void>;
   /** Hand one link's current values to its workbook ("push now"). Throws on failure. */
   relay(id: string): Promise<void>;
   /** Stop a link, and take its sheet out of the other workbook (best effort). */
@@ -118,6 +130,10 @@ export function workbook(client: AppTransport, app: string, after?: () => void):
 
   async function relay(id: string): Promise<void> {
     const push = await read<LinkPush>(sheets.pushPublication({ id }));
+    if (publications?.find((p) => p.id === id)?.embed) {
+      await sheets.sendEmbed({ id, shown: push.values.map((v, i) => formatValue(v, push.formats[i] ?? '')) });
+      return;
+    }
     await other(push.target_context).receiveLink({
       fromContext: app,
       publicationId: push.publication_id,
@@ -129,11 +145,19 @@ export function workbook(client: AppTransport, app: string, after?: () => void):
     });
   }
 
+  const relayAll = (pubs: Publication[]) => Promise.all(pubs.map((p) => relay(p.id).catch(() => {})));
+  let resend: ReturnType<typeof setTimeout> | undefined;
+
   /** Relay every link from `sheetId`, after an edit to it. Never throws. */
   async function relaySheet(sheetId: string): Promise<void> {
     try {
       const pubs = publications ?? (await getPublications());
-      await Promise.all(pubs.filter((p) => p.sheet_id === sheetId).map((p) => relay(p.id).catch(() => {})));
+      // A formula in a range shown may read any sheet, so any edit sends those.
+      if (pubs.some((p) => p.embed)) {
+        clearTimeout(resend);
+        resend = setTimeout(() => void relayAll((publications ?? []).filter((p) => p.embed)), RESEND_MS);
+      }
+      await relayAll(pubs.filter((p) => !p.embed && p.sheet_id === sheetId));
     } catch {
       // The edit stands; the link catches up on the next edit or "push now".
     }
@@ -148,12 +172,17 @@ export function workbook(client: AppTransport, app: string, after?: () => void):
       await relay(id);
       return id;
     },
+    async publishEmbed(args) {
+      const id = (await sheets.publishEmbed(args)) as string;
+      await getPublications();
+      await relay(id);
+    },
     relay,
     async unpublish(id) {
       const pub = (publications ?? (await getPublications())).find((p) => p.id === id);
       await sheets.unpublish({ id });
       publications = null;
-      if (pub) {
+      if (pub && !pub.embed) {
         try {
           await other(pub.target_context).dropLink({ fromContext: app, publicationId: pub.id });
         } catch {

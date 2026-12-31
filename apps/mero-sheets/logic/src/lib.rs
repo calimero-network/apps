@@ -61,6 +61,10 @@ pub const MAX_ATTACHMENT_BYTES: u64 = 50 * 1024 * 1024;
 pub const MAX_ATTACHMENT_PARTS: u32 = 4;
 /// The most cells one link carries, and the longest value.
 pub const MAX_LINK_CELLS: u32 = 2000;
+/// Columns a range shown in a document may have, as Hyperfeed Docs takes it.
+pub const MAX_EMBED_COLUMNS: u32 = 100;
+const MAX_EMBED_NAME_CHARS: usize = 200;
+const MAX_EMBED_ID_LEN: usize = 128;
 const MAX_LINK_VALUE_CHARS: usize = 256;
 /// The most rows and columns a sheet can freeze.
 pub const MAX_FROZEN: u32 = 20;
@@ -216,10 +220,14 @@ pub struct PublicationData {
     pub left_col_id: String,
     pub bottom_row_id: String,
     pub right_col_id: String,
-    /// The receiving workbook (an app instance id).
+    /// The receiving workbook (an app instance id), or the Hyperfeed Docs
+    /// instance of the document that shows it.
     pub target_context: String,
     pub name: String,
     pub created_by: String,
+    /// The embed id of the document that shows it; none for another workbook.
+    #[serde(default)]
+    pub embed: Option<String>,
 }
 
 /// A range pushed here from another workbook (the receiving side), shown as a
@@ -434,6 +442,8 @@ pub struct Publication {
     pub target_context: String,
     pub name: String,
     pub created_by: String,
+    /// Set for a range a Hyperfeed Docs document shows: its embed id there.
+    pub embed: Option<String>,
 }
 
 /// What a link pushes to its workbook: the client delivers it there with
@@ -447,6 +457,8 @@ pub struct LinkPush {
     pub rows: u32,
     pub cols: u32,
     pub values: Vec<String>,
+    /// Each value's display format, for a document that shows it as it looks here.
+    pub formats: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, AbiType)]
@@ -1792,40 +1804,95 @@ impl Spreadsheet {
         target_context: String,
         name: String,
     ) -> app::Result<String> {
-        self.require_role(Role::Editor)?;
-        self.require_sheet(&sheet_id)?;
-        for c in [&top_row_id, &left_col_id, &bottom_row_id, &right_col_id] {
-            check_id(c)?;
-        }
-        check_workbook_id(&target_context)?;
-        if target_context == env::app_id() {
-            return Err(invalid("a workbook cannot link to itself"));
-        }
-        validate_sheet_name(&name).map_err(types_err)?;
-        let id = generate_id("pub", now(), &nonce());
-        let publication = PublicationData {
-            sheet_id: sheet_id.clone(),
+        self.publish(PublicationData {
+            sheet_id,
             top_row_id,
             left_col_id,
             bottom_row_id,
             right_col_id,
             target_context,
-            name: name.clone(),
+            name,
             created_by: me()?,
+            embed: None,
+        })
+    }
+
+    /// Show a range as `name` in a Hyperfeed Docs document: `embed` is the id
+    /// `newEmbed` of the Docs instance `docs` made. Whoever can open the document
+    /// sees it, with or without access to this workbook. Editors. Returns the
+    /// link's id: `sendEmbed` sends the values, now and after each change, and
+    /// `unpublish` stops it.
+    pub fn publish_embed(
+        &mut self,
+        sheet_id: String,
+        top_row_id: String,
+        left_col_id: String,
+        bottom_row_id: String,
+        right_col_id: String,
+        docs: String,
+        embed: String,
+        name: String,
+    ) -> app::Result<String> {
+        if embed.is_empty() || embed.len() > MAX_EMBED_ID_LEN {
+            return Err(invalid("that is not an embed id"));
+        }
+        self.publish(PublicationData {
+            sheet_id,
+            top_row_id,
+            left_col_id,
+            bottom_row_id,
+            right_col_id,
+            target_context: docs,
+            name,
+            created_by: me()?,
+            embed: Some(embed),
+        })
+    }
+
+    /// Send a range's current values to the document that shows it. `shown` is
+    /// each value as this workbook displays it, row by row; without it the plain
+    /// values go. Editors.
+    pub fn send_embed(&mut self, id: String, shown: Option<Vec<String>>) -> app::Result<()> {
+        self.require_role(Role::Editor)?;
+        let p = self.live_publication(&id)?;
+        let Some(embed) = &p.embed else {
+            return Err(invalid("that link goes to a workbook"));
         };
-        // Refuses a range whose rows are gone or that is too large, as v1's
-        // first push did.
-        let _ = self.link_push(&id, &publication)?;
-        let _ = self.publications.insert(&id, &publication)?;
-        self.log(
-            &sheet_id,
-            "link",
-            format!("linked a range as {name:?}"),
-            0,
-            Vec::new(),
-        )?;
-        emit(Event::PublicationsChanged { sheet_id })?;
-        Ok(id)
+        let push = self.link_push(&id, &p)?;
+        let mut values = shown.unwrap_or(push.values);
+        if values.len() != (push.rows * push.cols) as usize {
+            return Err(invalid("the range changed: read it again"));
+        }
+        for v in &mut values {
+            *v = v.chars().take(MAX_LINK_VALUE_CHARS).collect();
+        }
+        let rows: Vec<&[String]> = values.chunks(push.cols as usize).collect();
+        env::xcall(
+            &p.target_context,
+            "receiveEmbed",
+            &serde_json::json!({
+                "id": embed, "kind": "sheet", "name": p.name,
+                "item": format!("{}:{}:{}", p.sheet_id, p.top_row_id, p.left_col_id),
+                "rows": rows, "picture": null,
+            }),
+        )
+    }
+
+    /// The document no longer shows a range: stop sending it there.
+    #[app::allow(app = "*")]
+    pub fn embed_gone(&mut self, embed: String) -> app::Result<()> {
+        let Caller::App(from) = env::caller() else {
+            return Err(invalid("only Hyperfeed Docs says this"));
+        };
+        for (id, p) in all(|o| self.publications.page(o))? {
+            if p.target_context == from && p.embed.as_ref() == Some(&embed) {
+                let _ = self.publications.remove(&id)?;
+                emit(Event::PublicationsChanged {
+                    sheet_id: p.sheet_id,
+                })?;
+            }
+        }
+        Ok(())
     }
 
     /// A link's current values, for the client to deliver to its workbook
@@ -1849,6 +1916,7 @@ impl Spreadsheet {
             ));
         }
         let _ = self.publications.remove(&id)?;
+        stop_embed(&p)?;
         emit(Event::PublicationsChanged {
             sheet_id: p.sheet_id,
         })
@@ -1872,6 +1940,7 @@ impl Spreadsheet {
                 target_context: p.target_context,
                 name: p.name,
                 created_by: p.created_by,
+                embed: p.embed,
             });
         }
         Ok(out)
@@ -2774,6 +2843,11 @@ impl Spreadsheet {
         done &= remove_where(&mut self.protections, budget, 1, |p| on(&p.sheet_id))?.1;
         done &= remove_where(&mut self.charts, budget, 1, |c| on(&c.sheet_id))?.1;
         done &= remove_where(&mut self.attachments, budget, 1, |a| on(&a.sheet_id))?.1;
+        for (_, p) in all(|o| self.publications.page(o))? {
+            if on(&p.sheet_id) {
+                stop_embed(&p)?;
+            }
+        }
         done &= remove_where(&mut self.publications, budget, 1, |p| on(&p.sheet_id))?.1;
         if *budget == 0 {
             return Ok(false);
@@ -3362,6 +3436,55 @@ impl Spreadsheet {
         })
     }
 
+    /// Keeps a new link, and answers its id.
+    fn publish(&mut self, publication: PublicationData) -> app::Result<String> {
+        self.require_role(Role::Editor)?;
+        self.require_sheet(&publication.sheet_id)?;
+        for c in [
+            &publication.top_row_id,
+            &publication.left_col_id,
+            &publication.bottom_row_id,
+            &publication.right_col_id,
+        ] {
+            check_id(c)?;
+        }
+        check_workbook_id(&publication.target_context)?;
+        if publication.target_context == env::app_id() {
+            return Err(invalid("a workbook cannot link to itself"));
+        }
+        // A document shows the name as text; in a workbook it names a sheet.
+        if publication.embed.is_none() {
+            validate_sheet_name(&publication.name).map_err(types_err)?;
+        } else if !(1..=MAX_EMBED_NAME_CHARS).contains(&publication.name.chars().count()) {
+            return Err(invalid(format!(
+                "a name is 1 to {MAX_EMBED_NAME_CHARS} characters"
+            )));
+        }
+        let id = generate_id("pub", now(), &nonce());
+        // Refuses a range whose rows are gone or that is too large, as v1's
+        // first push did.
+        let push = self.link_push(&id, &publication)?;
+        if publication.embed.is_some() && push.cols > MAX_EMBED_COLUMNS {
+            return Err(invalid(format!(
+                "a document shows at most {MAX_EMBED_COLUMNS} columns"
+            )));
+        }
+        let _ = self.publications.insert(&id, &publication)?;
+        let (sheet_id, name) = (publication.sheet_id, publication.name);
+        self.log(
+            &sheet_id,
+            "link",
+            match publication.embed {
+                Some(_) => format!("showed a range in a document as {name:?}"),
+                None => format!("linked a range as {name:?}"),
+            },
+            0,
+            Vec::new(),
+        )?;
+        emit(Event::PublicationsChanged { sheet_id })?;
+        Ok(id)
+    }
+
     /// A link's current values, as v1 pushed them.
     fn link_push(&self, id: &str, p: &PublicationData) -> app::Result<LinkPush> {
         let sheet = self.sheet_values(&p.sheet_id)?;
@@ -3383,6 +3506,7 @@ impl Spreadsheet {
             )));
         }
         let mut values = Vec::with_capacity((rows * cols) as usize);
+        let mut formats = Vec::with_capacity((rows * cols) as usize);
         for r in rect.top..=rect.bottom {
             for c in rect.left..=rect.right {
                 let key = (
@@ -3399,6 +3523,13 @@ impl Spreadsheet {
                         .map(|x| x.into_owned())
                         .unwrap_or_default(),
                 );
+                let cell = cell_key(&p.sheet_id, &key.0, &key.1);
+                formats.push(
+                    self.formats
+                        .get(&cell)?
+                        .map(|f| f.format)
+                        .unwrap_or_default(),
+                );
                 values.push(link_value(
                     sheet.values.get(&key).map(String::as_str).unwrap_or(""),
                 ));
@@ -3412,6 +3543,7 @@ impl Spreadsheet {
             rows,
             cols,
             values,
+            formats,
         })
     }
 
@@ -4023,6 +4155,18 @@ fn link_id(from: &str, publication_id: &str) -> String {
         .take(12)
         .collect();
     format!("link-{short}-{publication_id}")
+}
+
+/// Tells the document that shows a range that it stopped being shared.
+fn stop_embed(p: &PublicationData) -> app::Result<()> {
+    match &p.embed {
+        Some(embed) => env::xcall(
+            &p.target_context,
+            "embedStopped",
+            &serde_json::json!({ "id": embed }),
+        ),
+        None => Ok(()),
+    }
 }
 
 /// A value as a linked sheet keeps it: a literal, at most 256 characters.

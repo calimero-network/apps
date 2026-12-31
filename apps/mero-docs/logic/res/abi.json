@@ -55,6 +55,12 @@
     "DocUnarchived": {
       "id": "string"
     },
+    "EmbedChanged": {
+      "id": "string"
+    },
+    "FolderFilesChanged": {
+      "id": "string"
+    },
     "ManagerAdded": {
       "member": "string"
     },
@@ -106,6 +112,43 @@
       "doc": "Stores the call's byte body (1 byte to 16 MiB) as a file of this folder,\nwhatever its type, and returns its file id. An `image` or `file` block\nnames it with the `url` attribute `blob:<file id>`. The same bytes give\nthe same id.",
       "kind": "call",
       "params": [],
+      "public": false,
+      "returns": "string"
+    },
+    "addFolderFile": {
+      "acceptsBody": true,
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Adds the call's byte body (1 byte to 16 MiB) to the folder itself, beside\nits documents, as a file called `name` (1 to 255 characters). Two files\nmay share a name. Returns its id. Emits `FolderFilesChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "addFolderLink": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Adds a link to the folder itself, in the list of its files: `url` is an\n`http` or `https` address of at most 2048 characters, and `name` what it\nis called (up to 255 characters; empty for the name of what it shows, or\nof its site). To show the sheet or the board it goes to, pass an id from\n`newEmbed` as `embed`: once that app sent a view, whoever can open the\nfolder sees it. Returns the link's id. Emits `FolderFilesChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "url",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "embed",
+          "option<string>"
+        ]
+      ],
       "public": false,
       "returns": "string"
     },
@@ -342,6 +385,20 @@
       "public": false,
       "returns": null
     },
+    "deleteFolderFile": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Deletes a file or a link of the folder. Only who added it or the folder's\nmoderator (whoever created this instance) may (`Forbidden`). Its bytes\nstay while a document or another file of the folder uses them, and what a\nlink showed goes with it unless a document shows it too. Emits\n`FolderFilesChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "deleteTag": {
       "allowSystem": false,
       "confirm": false,
@@ -409,6 +466,52 @@
         ],
         [
           "title",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "embed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Shows the last view a sheet or a board sent for an embed. `NotFound` for\none this folder does not have.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "EmbedView"
+    },
+    "embedPicture": {
+      "allowSystem": false,
+      "answersStream": true,
+      "confirm": false,
+      "doc": "Answers with the picture of an embed, a PNG. `NotFound` for an embed\nwithout one.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "embedStopped": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The app that fills an embed stopped sharing it: what it sent is removed\nhere too. Ignored from any other app. Emits `EmbedChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
           "string"
         ]
       ],
@@ -666,6 +769,15 @@
       "public": false,
       "returns": "list<DocView>"
     },
+    "listFolderFiles": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Lists the files and links kept in the folder itself, newest first. A file\ninside a document is one of its blocks and is not listed. The view `file`\nwith an entry's `file` answers its bytes, and `embed` with its `embed`\nwhat a link to a sheet or a board shows.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<FolderFileView>"
+    },
     "listManagers": {
       "allowSystem": false,
       "confirm": false,
@@ -780,6 +892,20 @@
       "public": false,
       "returns": "option<MyFeed>"
     },
+    "newEmbed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Makes an empty embed and returns its id. Give the id to a Hyperfeed Sheets\nor Design instance of the same organization, which sends views for it: the\napp instance `source`, or without one the first that sends a view. A block\nof kind `embed` shows it with the attribute `embed` set to the id, and a\nlink of the folder by naming it (`addFolderLink`). One that neither names\nis dropped after a day.",
+      "kind": "call",
+      "params": [
+        [
+          "source",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
     "passageCount": {
       "allowSystem": false,
       "confirm": false,
@@ -801,6 +927,43 @@
       ],
       "public": false,
       "returns": "u32"
+    },
+    "receiveEmbed": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Another app sends the view it shares under an embed's id: the cells of a\nsheet as text (at most 2000, in at most 100 columns) or a board as a\nbase64 PNG of at most 256 KiB. The first app to use an id owns it. An app\nthat sends for one it does not own, or that is gone, is told `embedGone`.\nEmits `EmbedChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "item",
+          "string"
+        ],
+        [
+          "rows",
+          "list<list<string>>"
+        ],
+        [
+          "picture",
+          "option<string>"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "removeManager": {
       "allowSystem": false,
@@ -828,6 +991,24 @@
         ],
         [
           "tag",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "renameFolderFile": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Renames a file or a link of the folder (1 to 255 characters). `NotFound` for a\nmissing file. Emits `FolderFilesChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "name",
           "string"
         ]
       ],
@@ -1165,8 +1346,12 @@
       "comments": "unorderedMap",
       "docTags": "set",
       "docs": "unorderedMap",
+      "embedPictures": "unorderedMap",
+      "embeds": "unorderedMap",
       "feeds": "unorderedMap",
+      "folderFiles": "unorderedMap",
       "images": "unorderedMap",
+      "looseEmbeds": "unorderedMap",
       "managers": "set",
       "order": "unorderedMap",
       "releaseFrom": "cell",
@@ -1382,6 +1567,92 @@
         [
           "updatedBy",
           "string"
+        ],
+        [
+          "canDelete",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
+    "EmbedView": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "state",
+          "string"
+        ],
+        [
+          "kind",
+          "string"
+        ],
+        [
+          "source",
+          "option<string>"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "item",
+          "string"
+        ],
+        [
+          "rows",
+          "list<list<string>>"
+        ],
+        [
+          "picture",
+          "option<string>"
+        ],
+        [
+          "updatedAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "FolderFileView": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ],
+        [
+          "file",
+          "string"
+        ],
+        [
+          "url",
+          "option<string>"
+        ],
+        [
+          "embed",
+          "option<string>"
+        ],
+        [
+          "shows",
+          "string"
+        ],
+        [
+          "size",
+          "u64"
+        ],
+        [
+          "addedBy",
+          "string"
+        ],
+        [
+          "addedAt",
+          "u64"
         ],
         [
           "canDelete",

@@ -23,6 +23,8 @@ export interface BoardChanges {
   members: boolean;
   /** A role or ownership change — our own may have flipped. */
   role: boolean;
+  /** The documents that show the board changed. */
+  embeds: boolean;
 }
 
 interface RawEvent {
@@ -56,7 +58,7 @@ function idsOf(value: unknown): string[] {
 export function collectBoardChanges(raw: unknown): BoardChanges {
   const out: BoardChanges = {
     fetch: [], remove: [], layers: false, comments: false,
-    removedComments: [], cursors: false, members: false, role: false,
+    removedComments: [], cursors: false, members: false, role: false, embeds: false,
   };
   if (typeof raw !== "object" || raw === null) return out;
   const events = (raw as { events?: RawEvent[] }).events;
@@ -77,6 +79,7 @@ export function collectBoardChanges(raw: unknown): BoardChanges {
       case "ElementsDeleted":
         for (const id of idsOf(value)) { remove.add(id); fetch.delete(id); }
         break;
+      case "EmbedsChanged": out.embeds = true; break;
       case "LayerReordered": out.layers = true; break;
       case "CommentAdded":
       case "CommentUpdated": out.comments = true; break;

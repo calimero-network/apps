@@ -437,6 +437,21 @@ class SheetsClient private constructor(
         )
     }
 
+    /** call `embedGone`. */
+    suspend fun embedGone(
+        embed: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "embedGone",
+            buildJsonObject {
+                put("embed", encode(String.serializer(), embed))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** view `exportAll`. */
     suspend fun exportAll(
         stale: Boolean = false,
@@ -831,6 +846,34 @@ class SheetsClient private constructor(
             String.serializer(),
         )
 
+    /** call `publishEmbed`. */
+    suspend fun publishEmbed(
+        sheetId: String,
+        topRowId: String,
+        leftColId: String,
+        bottomRowId: String,
+        rightColId: String,
+        docs: String,
+        embed: String,
+        name: String,
+        idempotencyKey: String? = null,
+    ): String =
+        invokeCall(
+            "publishEmbed",
+            buildJsonObject {
+                put("sheetId", encode(String.serializer(), sheetId))
+                put("topRowId", encode(String.serializer(), topRowId))
+                put("leftColId", encode(String.serializer(), leftColId))
+                put("bottomRowId", encode(String.serializer(), bottomRowId))
+                put("rightColId", encode(String.serializer(), rightColId))
+                put("docs", encode(String.serializer(), docs))
+                put("embed", encode(String.serializer(), embed))
+                put("name", encode(String.serializer(), name))
+            },
+            idempotencyKey,
+            String.serializer(),
+        )
+
     /** call `publishRange`. */
     suspend fun publishRange(
         sheetId: String,
@@ -1009,6 +1052,23 @@ class SheetsClient private constructor(
             minIndex,
             ListSerializer(FunctionDef.serializer()),
         )
+
+    /** call `sendEmbed`. */
+    suspend fun sendEmbed(
+        id: String,
+        shown: List<String>? = null,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "sendEmbed",
+            buildJsonObject {
+                put("id", encode(String.serializer(), id))
+                if (shown != null) put("shown", encode(ListSerializer(String.serializer()).nullable, shown))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
 
     /** call `setCell`. */
     suspend fun setCell(
@@ -2357,6 +2417,7 @@ class SheetsClient private constructor(
         val rows: UInt,
         val cols: UInt,
         val values: List<String>,
+        val formats: List<String>,
     ) {
         companion object {
             /** `LinkPush`'s JSON form. */
@@ -2376,6 +2437,7 @@ class SheetsClient private constructor(
                             put("rows", encode(UInt.serializer(), value.rows))
                             put("cols", encode(UInt.serializer(), value.cols))
                             put("values", encode(ListSerializer(String.serializer()), value.values))
+                            put("formats", encode(ListSerializer(String.serializer()), value.formats))
                         },
                     )
                 }
@@ -2391,6 +2453,7 @@ class SheetsClient private constructor(
                         rows = field(fields, "rows", UInt.serializer()),
                         cols = field(fields, "cols", UInt.serializer()),
                         values = field(fields, "values", ListSerializer(String.serializer())),
+                        formats = field(fields, "formats", ListSerializer(String.serializer())),
                     )
                 }
             }
@@ -2736,6 +2799,7 @@ class SheetsClient private constructor(
         val target_context: String,
         val name: String,
         val created_by: String,
+        val embed: String? = null,
     ) {
         companion object {
             /** `Publication`'s JSON form. */
@@ -2757,6 +2821,7 @@ class SheetsClient private constructor(
                             put("target_context", encode(String.serializer(), value.target_context))
                             put("name", encode(String.serializer(), value.name))
                             put("created_by", encode(String.serializer(), value.created_by))
+                            put("embed", encode(String.serializer().nullable, value.embed))
                         },
                     )
                 }
@@ -2774,6 +2839,7 @@ class SheetsClient private constructor(
                         target_context = field(fields, "target_context", String.serializer()),
                         name = field(fields, "name", String.serializer()),
                         created_by = field(fields, "created_by", String.serializer()),
+                        embed = field(fields, "embed", String.serializer().nullable),
                     )
                 }
             }

@@ -156,11 +156,25 @@ function rethrow(err: unknown): never {
  */
 const transport: AppTransport = {
   apps: {
-    call: async (args, options) => getApi().client.apps.call(args, options).catch(rethrow),
+    call: async (args, options) => {
+      const answer = await getApi().client.apps.call(args, options).catch(rethrow);
+      if (DRAWS.test(args.method)) drawn.forEach((hear) => hear(args.app));
+      return answer;
+    },
     view: async (args, options) => getApi().client.apps.view(args, options).catch(rethrow),
   },
   events: (app, from, signal) => getApi().client.events(app, from, signal),
 };
+
+/** The methods that change how a board looks. */
+const DRAWS = /Element|TextStyle|Shadow|^(setLayerIndex|bringToFront|sendToBack|updateBoard)$/;
+const drawn = new Set<(app: string) => void>();
+
+/** Tells `hear` each time this page changed how a board looks. Returns the way to stop. */
+export function onBoardDrawn(hear: (app: string) => void): () => void {
+  drawn.add(hear);
+  return () => drawn.delete(hear);
+}
 
 /** The contract of the board `app` (an app instance id), through the signed-in client. */
 export function design(app: string): MeroDesignClient {

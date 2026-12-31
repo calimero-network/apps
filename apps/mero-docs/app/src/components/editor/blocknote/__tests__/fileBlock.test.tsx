@@ -11,7 +11,7 @@ import { schema } from '../schema';
 const getBlob = vi.fn();
 const mero = { admin: { getBlob } };
 vi.mock('@/calimero/react', () => ({ useMero: () => ({ mero, admin: mero.admin }) }));
-vi.mock('../PdfDialog', () => ({
+vi.mock('@/components/files/PdfDialog', () => ({
   default: ({ name }: { name: string }) => <div role="dialog">{name}</div>,
 }));
 

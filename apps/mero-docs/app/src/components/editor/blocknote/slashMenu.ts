@@ -11,7 +11,9 @@ import {
   ImageUp,
   List,
   Paperclip,
+  PenTool,
   Pilcrow,
+  Table2,
   type LucideIcon,
 } from 'lucide-react';
 import type { Dictionary } from '@blocknote/core';
@@ -24,6 +26,7 @@ import {
   type BlockTypeSelectItem,
 } from '@blocknote/react';
 import type { SlashMenuItem } from '@/components/editor/SlashMenu';
+import type { EmbedKind } from '@/lib/embeds';
 import { DOC_LINK_TRIGGER } from './docLinks';
 import type { DriveEditor } from './schema';
 
@@ -31,6 +34,7 @@ export const SLASH_TRIGGER = '/';
 export const SECTION_LINK_TRIGGER = '#'; // the section picker's menu; typing # never opens it
 const LINKS_GROUP = 'Links';
 const MEDIA_GROUP = 'Media';
+const APPS_GROUP = 'From other apps';
 // The blocks offered anywhere, by BlockNote's slash_menu key; the schema allows more than the app shows.
 const HEADING_BLOCKS = ['heading', 'heading_2', 'heading_3'] as const;
 const BASIC_BLOCKS = ['bullet_list', 'paragraph'] as const;
@@ -56,10 +60,22 @@ const sentenceCase = (text: string) =>
 /** What the file chooser offers: any file, or pictures (shrunk, or as they are). */
 export type PickFiles = (what: 'file' | 'image' | 'original') => void;
 
-/** `pickFiles` is left out for someone who may not add files, and the Media items with it. */
+/** Picks something of another app to show, for the apps this cluster has. */
+export interface PickEmbed {
+  kinds: EmbedKind[];
+  pick: (kind: EmbedKind) => void;
+}
+
+const EMBED_ITEMS: Record<EmbedKind, Pick<SlashItem, 'title' | 'aliases' | 'icon'>> = {
+  sheet: { title: 'Spreadsheet', aliases: ['sheet', 'sheets', 'table', 'cells', 'embed'], icon: Table2 },
+  design: { title: 'Design board', aliases: ['design', 'board', 'drawing', 'canvas', 'embed'], icon: PenTool },
+};
+
+/** `pickFiles` and `pickEmbed` are left out for someone who may not add those, and their items with them. */
 export function slashMenuItems(
   editor: DriveEditor,
   pickFiles?: PickFiles,
+  pickEmbed?: PickEmbed,
 ): SlashItem[] {
   const openPicker = (trigger: string) => () =>
     editor.getExtension(SuggestionMenu)?.openSuggestionMenu(trigger);
@@ -121,6 +137,12 @@ export function slashMenuItems(
           },
         ]
       : []),
+    ...(pickEmbed?.kinds ?? []).map((kind) => ({
+      key: kind,
+      group: APPS_GROUP,
+      ...EMBED_ITEMS[kind],
+      onItemClick: () => pickEmbed?.pick(kind),
+    })),
   ];
 }
 

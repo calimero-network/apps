@@ -98,6 +98,18 @@ export function dataRegion(at: CellCoord, rows: number, cols: number, filled: (r
   return r;
 }
 
+/** The smallest range holding every cell with a value; `null` for none. */
+export function filledRect(cells: readonly (CellCoord & { computed_value: string })[]): Rect | null {
+  const filled = cells.filter((c) => c.computed_value !== '');
+  if (filled.length === 0) return null;
+  const rows = filled.map((c) => c.row);
+  const cols = filled.map((c) => c.col);
+  return {
+    top: rows.reduce((a, b) => Math.min(a, b)), left: cols.reduce((a, b) => Math.min(a, b)),
+    bottom: rows.reduce((a, b) => Math.max(a, b)), right: cols.reduce((a, b) => Math.max(a, b)),
+  };
+}
+
 /**
  * Whether the range's first row reads as a header: every cell in it is text
  * (not a number, not blank) and the key column has a number below it.

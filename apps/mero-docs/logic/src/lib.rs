@@ -38,7 +38,9 @@
 //! "What changed in the port".
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 
+use base64::prelude::{Engine as _, BASE64_STANDARD};
 use calimero_feed_link as feed_link;
 use calimero_sdk::env::Caller;
 use calimero_sdk::files;
@@ -68,12 +70,32 @@ pub const DEFAULT_DOC_SEARCH_LIMIT: u32 = 20;
 pub const MAX_DOC_SEARCH_LIMIT: u32 = 100;
 /// The largest file `addFile` takes, in bytes: the most one call's body carries.
 pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// The longest name a file of a folder may have, in characters.
+pub const MAX_FILE_NAME_LEN: usize = 255;
+/// The longest address of a link in a folder, in bytes.
+const MAX_URL_LEN: usize = 2048;
 /// An image or file block's `url` attribute starts with this, then the file id.
 const FILE_URL_PREFIX: &str = "blob:";
 /// The attribute that names a stored file.
 const FILE_URL_KEY: &str = "url";
 /// Hex characters in a file id.
 const FILE_ID_LEN: usize = 64;
+/// Cells the table of an embed may have.
+pub const MAX_EMBED_CELLS: usize = 2000;
+/// Columns the table of an embed may have.
+pub const MAX_EMBED_COLUMNS: usize = 100;
+/// The longest text in one cell of an embed, in characters.
+pub const MAX_EMBED_CELL_LEN: usize = 256;
+/// The largest picture of an embed. It travels in a message's arguments, which hold 512 KiB.
+pub const MAX_EMBED_PICTURE_BYTES: usize = 256 * 1024;
+/// The attribute of a block that names an embed.
+const EMBED_KEY: &str = "embed";
+/// What a file must start with to be a PNG.
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+/// The longest id of an app instance, in bytes.
+const MAX_APP_ID_LEN: usize = 128;
+/// The method of a source app told that an embed it fills is gone.
+const EMBED_GONE: &str = "embedGone";
 /// Rows read per page when a method walks a whole collection.
 const BATCH: u32 = 1000;
 /// Candidates one write examines for release; bounds its reads.
@@ -149,6 +171,41 @@ pub struct ViewRow {
     pub created_by: String,
 }
 
+/// A file or a link kept in the folder itself, beside its documents.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FolderFileRow {
+    /// Empty for a link nobody named.
+    pub name: String,
+    /// The stored bytes: an id the `file` view answers. Empty for a link.
+    pub file: String,
+    pub size: u64,
+    /// The address of a link.
+    pub url: Option<String>,
+    /// The embed a link to a sheet or a board shows.
+    pub embed: Option<String>,
+    pub added_by: String,
+    pub added_at: u64,
+}
+
+/// A view of a sheet or a board of another app, kept here so everyone who opens
+/// the document sees it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct EmbedRow {
+    /// The app instance that fills it: the one it was made for, else the first one that sent it a view.
+    pub source: Option<String>,
+    /// `sheet` or `design`; empty until the first view.
+    pub kind: String,
+    pub name: String,
+    /// What to open in the source: the `item` of its `?open=` link.
+    pub item: String,
+    pub rows: Vec<Vec<String>>,
+    /// The stored picture's file id.
+    pub picture: Option<String>,
+    pub updated_at: u64,
+    /// The source stopped sharing it.
+    pub stopped: bool,
+}
+
 // ── results ──────────────────────────────────────────────────────────────────
 
 /// A document's header as callers see it. The body is read through
@@ -170,6 +227,32 @@ pub struct DocView {
     pub created_by: String,
     pub updated_by: String,
     /// Whether the caller may delete it: the rule `deleteDoc` enforces.
+    pub can_delete: bool,
+}
+
+/// A file or a link kept in the folder itself, as callers see it.
+#[derive(Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderFileView {
+    pub id: String,
+    /// A link nobody named has the name of the sheet or board it shows, else its site's.
+    pub name: String,
+    /// The stored bytes: the id to read with the `file` view. Empty for a link.
+    pub file: String,
+    /// Where a link goes; null for a file.
+    pub url: Option<String>,
+    /// The embed a link to a sheet or a board shows: the id to read with `embed`.
+    pub embed: Option<String>,
+    /// What that embed shows, `sheet` or `design`; empty before its first view, or without one.
+    pub shows: String,
+    /// Bytes, a decimal string on the wire.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub size: u64,
+    pub added_by: String,
+    /// Unix milliseconds, a decimal string on the wire.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub added_at: u64,
+    /// Whether the caller may delete it: the rule `deleteFolderFile` enforces.
     pub can_delete: bool,
 }
 
@@ -290,6 +373,30 @@ pub struct MyFeed {
     pub until: u64,
 }
 
+/// A view of a sheet or a board of another app, as callers see it.
+#[derive(Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct EmbedView {
+    pub id: String,
+    /// `waiting` until the first view arrives, `live`, or `stopped` once its
+    /// source no longer shares it.
+    pub state: String,
+    /// `sheet` or `design`; empty while waiting.
+    pub kind: String,
+    /// The app instance it comes from.
+    pub source: Option<String>,
+    pub name: String,
+    /// What to open in the source.
+    pub item: String,
+    /// A sheet's cells, row by row, as text.
+    pub rows: Vec<Vec<String>>,
+    /// The picture's file id, when there is one: `embedPicture` answers its bytes.
+    pub picture: Option<String>,
+    /// Unix milliseconds, a decimal string on the wire.
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub updated_at: u64,
+}
+
 // ── state ────────────────────────────────────────────────────────────────────
 
 /// One instance: a folder's documents, or a workspace's registry.
@@ -314,10 +421,18 @@ pub struct MeroDocs {
     /// file id -> the file `addFile` stored, named by image and file blocks'
     /// `url` attribute as `blob:<file id>`. Named for what it first held.
     images: UnorderedMap<String, BlobRef>,
-    /// file id -> when no block last named it; released after `RELEASE_GRACE_MS` if still unused.
+    /// file id -> when nothing last named it; released after `RELEASE_GRACE_MS` if still unused.
     releasing: UnorderedMap<String, u64>,
     /// Where the next sweep of `releasing` resumes; empty = the start.
     release_from: Cell<String>,
+    /// folder file id -> a file kept in the folder itself, beside its documents.
+    folder_files: UnorderedMap<String, FolderFileRow>,
+    /// embed id -> the last view another app sent for it.
+    embeds: UnorderedMap<String, EmbedRow>,
+    /// embed id -> its picture: replaced with the next one, so it is not in `images`.
+    embed_pictures: UnorderedMap<String, BlobRef>,
+    /// embed id -> when no block last named it; dropped after `RELEASE_GRACE_MS` if still unused.
+    loose_embeds: UnorderedMap<String, u64>,
     /// Account → the Hyperfeed feed that comments for them are also sent to.
     feeds: UnorderedMap<String, feed_link::Link>,
     // ---- a workspace's registry
@@ -339,6 +454,11 @@ fn file_ref<'a>(key: &str, value: &'a str) -> Option<&'a str> {
 /// The stored files a block's attributes name.
 fn file_ids(attrs: &BTreeMap<String, String>) -> impl Iterator<Item = &str> {
     attrs.iter().filter_map(|(k, v)| file_ref(k, v))
+}
+
+/// The embed a block's attributes name.
+fn embed_id(attrs: &BTreeMap<String, String>) -> Option<&String> {
+    attrs.get(EMBED_KEY).filter(|id| !id.is_empty())
 }
 
 /// The text holding a document's title.
@@ -524,13 +644,16 @@ impl MeroDocs {
             .prefix_iter(&[KeyPart::Str(id.clone())], FindOpts::default())
             .collect::<Result<Vec<_>, _>>()?;
         let mut files = BTreeSet::new();
+        let mut embeds = BTreeSet::new();
         for ((doc, block), row) in blocks {
             files.extend(file_ids(&row.attrs).map(str::to_owned));
+            embeds.extend(embed_id(&row.attrs).cloned());
             body_of(&doc, &block).clear()?;
             let _ = self.blocks.remove(&(doc, block))?;
         }
         let _ = self.order.remove(&id)?;
         self.release_unused_files(&files)?;
+        self.loosen_embeds(&embeds)?;
         loop {
             let page = self.doc_tags.prefix(
                 &[KeyPart::Str(id.clone())],
@@ -790,6 +913,9 @@ impl MeroDocs {
             .iter()
             .filter_map(|v| file_ref(&old_key, v).map(str::to_owned))
             .collect();
+        if old_key == EMBED_KEY {
+            self.loosen_embeds(&replaced.into_iter().collect())?;
+        }
         self.release_unused_files(&old)
     }
 
@@ -1102,18 +1228,7 @@ impl MeroDocs {
     #[app::accepts_body]
     pub fn add_file(&mut self) -> app::Result<String> {
         let _me = account()?;
-        let Some(file) = files::body() else {
-            return Err(invalid("send the file as the call's byte body"));
-        };
-        let size = files::info(&file).map_or(0, |i| i.size);
-        if size == 0 || size > MAX_FILE_BYTES {
-            return Err(invalid(format!("a file is 1 to {MAX_FILE_BYTES} bytes")));
-        }
-        let id = file.id();
-        let _ = self.images.insert(&id, &file)?;
-        let _ = self.releasing.remove(&id)?;
-        self.sweep()?;
-        Ok(id)
+        Ok(self.store_body()?.0)
     }
 
     /// Answers with the bytes of the file `addFile` stored as `id`.
@@ -1125,6 +1240,270 @@ impl MeroDocs {
             return Err(not_found("file", &id));
         };
         app::stream(&[files::StreamPart { file, range: None }])
+    }
+
+    /// Adds the call's byte body (1 byte to 16 MiB) to the folder itself, beside
+    /// its documents, as a file called `name` (1 to 255 characters). Two files
+    /// may share a name. Returns its id. Emits `FolderFilesChanged`.
+    #[app::accepts_body]
+    pub fn add_folder_file(&mut self, name: String) -> app::Result<String> {
+        let me = account()?;
+        let name = file_name(&name)?;
+        let (file, size) = self.store_body()?;
+        let id = fresh_id("file");
+        let row = FolderFileRow {
+            name,
+            file,
+            size,
+            url: None,
+            embed: None,
+            added_by: me,
+            added_at: env::time_now(),
+        };
+        let _ = self.folder_files.insert(&id, &row)?;
+        env::emit(Event::FolderFilesChanged { id: id.clone() }, Audience::All)?;
+        Ok(id)
+    }
+
+    /// Adds a link to the folder itself, in the list of its files: `url` is an
+    /// `http` or `https` address of at most 2048 characters, and `name` what it
+    /// is called (up to 255 characters; empty for the name of what it shows, or
+    /// of its site). To show the sheet or the board it goes to, pass an id from
+    /// `newEmbed` as `embed`: once that app sent a view, whoever can open the
+    /// folder sees it. Returns the link's id. Emits `FolderFilesChanged`.
+    pub fn add_folder_link(
+        &mut self,
+        url: String,
+        name: String,
+        embed: Option<String>,
+    ) -> app::Result<String> {
+        let me = account()?;
+        let _site = link_site(&url)?;
+        let name = name.trim().to_owned();
+        check_chars("name", &name, MAX_FILE_NAME_LEN)?;
+        if let Some(embed) = &embed {
+            let _ = self.embed_row(embed)?;
+        }
+        let id = fresh_id("link");
+        let row = FolderFileRow {
+            name,
+            file: String::new(),
+            size: 0,
+            url: Some(url),
+            embed,
+            added_by: me,
+            added_at: env::time_now(),
+        };
+        let _ = self.folder_files.insert(&id, &row)?;
+        env::emit(Event::FolderFilesChanged { id: id.clone() }, Audience::All)?;
+        Ok(id)
+    }
+
+    /// Lists the files and links kept in the folder itself, newest first. A file
+    /// inside a document is one of its blocks and is not listed. The view `file`
+    /// with an entry's `file` answers its bytes, and `embed` with its `embed`
+    /// what a link to a sheet or a board shows.
+    #[app::view]
+    pub fn list_folder_files(&self) -> app::Result<Vec<FolderFileView>> {
+        let mut out = Vec::new();
+        for entry in self.folder_files.iter() {
+            let (id, row) = entry?;
+            let shown = match &row.embed {
+                Some(embed) => self.embeds.get(embed)?.unwrap_or_default(),
+                None => EmbedRow::default(),
+            };
+            let name = match &row.url {
+                Some(url) if row.name.is_empty() && shown.name.is_empty() => {
+                    link_site(url)?.to_owned()
+                }
+                Some(_) if row.name.is_empty() => shown.name,
+                _ => row.name,
+            };
+            out.push(FolderFileView {
+                can_delete: may_delete(&row.added_by)?,
+                id,
+                name,
+                file: row.file,
+                url: row.url,
+                embed: row.embed,
+                shows: shown.kind,
+                size: row.size,
+                added_by: row.added_by,
+                added_at: row.added_at,
+            });
+        }
+        out.sort_by(|a, b| b.added_at.cmp(&a.added_at).then_with(|| a.id.cmp(&b.id)));
+        Ok(out)
+    }
+
+    /// Renames a file or a link of the folder (1 to 255 characters). `NotFound` for a
+    /// missing file. Emits `FolderFilesChanged`.
+    pub fn rename_folder_file(&mut self, id: String, name: String) -> app::Result<()> {
+        let _me = account()?;
+        let mut row = self.folder_file(&id)?;
+        row.name = file_name(&name)?;
+        let _ = self.folder_files.insert(&id, &row)?;
+        env::emit(Event::FolderFilesChanged { id }, Audience::All)?;
+        Ok(())
+    }
+
+    /// Deletes a file or a link of the folder. Only who added it or the folder's
+    /// moderator (whoever created this instance) may (`Forbidden`). Its bytes
+    /// stay while a document or another file of the folder uses them, and what a
+    /// link showed goes with it unless a document shows it too. Emits
+    /// `FolderFilesChanged`.
+    pub fn delete_folder_file(&mut self, id: String) -> app::Result<()> {
+        let row = self.folder_file(&id)?;
+        if !may_delete(&row.added_by)? {
+            return Err(forbidden(format!(
+                "only who added {id} or a moderator may delete it"
+            )));
+        }
+        let _ = self.folder_files.remove(&id)?;
+        if row.url.is_none() {
+            self.release_unused_files(&BTreeSet::from([row.file]))?;
+        }
+        if let Some(embed) = row.embed {
+            let _ = self.loose_embeds.remove(&embed)?;
+            self.drop_unused_embeds(BTreeSet::from([embed]))?;
+        }
+        env::emit(Event::FolderFilesChanged { id }, Audience::All)?;
+        Ok(())
+    }
+
+    // ── embeds ───────────────────────────────────────────────────────────────
+
+    /// Makes an empty embed and returns its id. Give the id to a Hyperfeed Sheets
+    /// or Design instance of the same organization, which sends views for it: the
+    /// app instance `source`, or without one the first that sends a view. A block
+    /// of kind `embed` shows it with the attribute `embed` set to the id, and a
+    /// link of the folder by naming it (`addFolderLink`). One that neither names
+    /// is dropped after a day.
+    pub fn new_embed(&mut self, source: Option<String>) -> app::Result<String> {
+        let _me = account()?;
+        if source
+            .as_ref()
+            .is_some_and(|id| id.is_empty() || id.len() > MAX_APP_ID_LEN)
+        {
+            return Err(invalid("that is not the id of an app instance"));
+        }
+        self.sweep_embeds()?;
+        // Knowing the id is what lets an app fill one without a source, so it
+        // must not be guessable.
+        let hex: String = env::random_bytes(24)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let id = format!("embed-{hex}");
+        let row = EmbedRow {
+            source,
+            ..EmbedRow::default()
+        };
+        let _ = self.embeds.insert(&id, &row)?;
+        let _ = self.loose_embeds.insert(&id, &env::time_now())?;
+        Ok(id)
+    }
+
+    /// Shows the last view a sheet or a board sent for an embed. `NotFound` for
+    /// one this folder does not have.
+    #[app::view]
+    pub fn embed(&self, id: String) -> app::Result<EmbedView> {
+        let row = self.embed_row(&id)?;
+        let state = match &row {
+            r if r.stopped => "stopped",
+            r if r.kind.is_empty() => "waiting",
+            _ => "live",
+        };
+        Ok(EmbedView {
+            id,
+            state: state.to_owned(),
+            kind: row.kind,
+            source: row.source,
+            name: row.name,
+            item: row.item,
+            rows: row.rows,
+            picture: row.picture,
+            updated_at: row.updated_at,
+        })
+    }
+
+    /// Answers with the picture of an embed, a PNG. `NotFound` for an embed
+    /// without one.
+    #[app::view]
+    #[app::answers_stream]
+    pub fn embed_picture(&self, id: String) -> app::Result<()> {
+        let Some(file) = self.embed_pictures.get(&id)? else {
+            return Err(not_found("picture of embed", &id));
+        };
+        app::stream(&[files::StreamPart { file, range: None }])
+    }
+
+    /// Another app sends the view it shares under an embed's id: the cells of a
+    /// sheet as text (at most 2000, in at most 100 columns) or a board as a
+    /// base64 PNG of at most 256 KiB. The first app to use an id owns it. An app
+    /// that sends for one it does not own, or that is gone, is told `embedGone`.
+    /// Emits `EmbedChanged`.
+    #[app::allow(app = "*")]
+    pub fn receive_embed(
+        &mut self,
+        id: String,
+        kind: String,
+        name: String,
+        item: String,
+        rows: Vec<Vec<String>>,
+        picture: Option<String>,
+    ) -> app::Result<()> {
+        let from = source_app()?;
+        let row = self.embeds.get(&id)?;
+        let Some(mut row) = row.filter(|r| r.source.as_ref().is_none_or(|s| *s == from)) else {
+            return env::xcall(&from, EMBED_GONE, &serde_json::json!({ "embed": id }));
+        };
+        check_chars("name", &name, MAX_FILE_NAME_LEN)?;
+        check_chars("item", &item, MAX_FILE_NAME_LEN)?;
+        match kind.as_str() {
+            "sheet" if picture.is_none() => check_table(&rows)?,
+            "design" if rows.is_empty() && picture.is_some() => {}
+            _ => return Err(invalid("a sheet sends rows, a design sends a picture")),
+        }
+        row.picture = match picture {
+            Some(picture) => {
+                let file = store_png(&picture)?;
+                let _ = self.embed_pictures.insert(&id, &file)?;
+                Some(file.id())
+            }
+            None => None,
+        };
+        if row.picture.is_none() {
+            let _ = self.embed_pictures.remove(&id)?;
+        }
+        row.source = Some(from);
+        row.kind = kind;
+        row.name = name;
+        row.item = item;
+        row.rows = rows;
+        row.updated_at = env::time_now();
+        row.stopped = false;
+        let _ = self.embeds.insert(&id, &row)?;
+        env::emit(Event::EmbedChanged { id }, Audience::All)
+    }
+
+    /// The app that fills an embed stopped sharing it: what it sent is removed
+    /// here too. Ignored from any other app. Emits `EmbedChanged`.
+    #[app::allow(app = "*")]
+    pub fn embed_stopped(&mut self, id: String) -> app::Result<()> {
+        let from = source_app()?;
+        let Some(mut row) = self.embeds.get(&id)? else {
+            return Ok(());
+        };
+        if row.source.as_ref() != Some(&from) {
+            return Ok(());
+        }
+        row.stopped = true;
+        row.rows = Vec::new();
+        row.picture = None;
+        let _ = self.embed_pictures.remove(&id)?;
+        let _ = self.embeds.insert(&id, &row)?;
+        env::emit(Event::EmbedChanged { id }, Audience::All)
     }
 
     // ── comments ─────────────────────────────────────────────────────────────
@@ -1549,6 +1928,12 @@ pub enum Event {
         block: String,
         mark_id: String,
     },
+    FolderFilesChanged {
+        id: String,
+    },
+    EmbedChanged {
+        id: String,
+    },
     CommentAdded {
         id: String,
     },
@@ -1575,6 +1960,91 @@ pub enum Event {
 // ── private helpers ──────────────────────────────────────────────────────────
 
 impl MeroDocs {
+    /// Stores the call's byte body; answers its file id and size.
+    fn store_body(&mut self) -> app::Result<(String, u64)> {
+        let Some(file) = files::body() else {
+            return Err(invalid("send the file as the call's byte body"));
+        };
+        let size = files::info(&file).map_or(0, |i| i.size);
+        if size == 0 || size > MAX_FILE_BYTES {
+            return Err(invalid(format!("a file is 1 to {MAX_FILE_BYTES} bytes")));
+        }
+        let id = file.id();
+        let _ = self.images.insert(&id, &file)?;
+        let _ = self.releasing.remove(&id)?;
+        self.sweep()?;
+        Ok((id, size))
+    }
+
+    fn embed_row(&self, id: &str) -> app::Result<EmbedRow> {
+        self.embeds
+            .get(&id.to_owned())?
+            .ok_or_else(|| not_found("embed", id))
+    }
+
+    /// Marks each of `ids` as an embed a block may have stopped naming, then sweeps.
+    fn loosen_embeds(&mut self, ids: &BTreeSet<String>) -> app::Result<()> {
+        let now = env::time_now();
+        for id in ids {
+            if self.embeds.contains(id)? {
+                let _ = self.loose_embeds.insert(id, &now)?;
+            }
+        }
+        self.sweep_embeds()
+    }
+
+    /// Drops every loose embed no block or link has shown for `RELEASE_GRACE_MS`, with its
+    /// picture, and tells its source. A deleted block counts as gone: undo has the
+    /// grace to bring it back.
+    fn sweep_embeds(&mut self) -> app::Result<()> {
+        let now = env::time_now();
+        let page = self
+            .loose_embeds
+            .page(FindOpts::default().limit(SWEEP_BATCH))?;
+        let aged: BTreeSet<String> = page
+            .items
+            .into_iter()
+            .filter(|(_, at)| now.saturating_sub(*at) >= RELEASE_GRACE_MS)
+            .map(|(id, _)| id)
+            .collect();
+        if aged.is_empty() {
+            return Ok(());
+        }
+        for id in &aged {
+            let _ = self.loose_embeds.remove(id)?;
+        }
+        self.drop_unused_embeds(aged)
+    }
+
+    /// Drops each of `ids` that no block and no link of the folder shows, with its
+    /// picture, and tells its source.
+    fn drop_unused_embeds(&mut self, mut ids: BTreeSet<String>) -> app::Result<()> {
+        for entry in self.blocks.iter() {
+            let (_, row) = entry?;
+            if let Some(id) = embed_id(&row.attrs).filter(|_| !row.deleted) {
+                let _ = ids.remove(id);
+            }
+        }
+        for entry in self.folder_files.iter() {
+            if let Some(id) = entry?.1.embed {
+                let _ = ids.remove(&id);
+            }
+        }
+        for id in ids {
+            let _ = self.embed_pictures.remove(&id)?;
+            if let Some(source) = self.embeds.remove(&id)?.and_then(|row| row.source) {
+                env::xcall(&source, EMBED_GONE, &serde_json::json!({ "embed": id }))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn folder_file(&self, id: &str) -> app::Result<FolderFileRow> {
+        self.folder_files
+            .get(&id.to_owned())?
+            .ok_or_else(|| not_found("file", id))
+    }
+
     fn meta(&self, id: &str) -> app::Result<DocMeta> {
         self.docs
             .get(&id.to_owned())?
@@ -1640,7 +2110,8 @@ impl MeroDocs {
     }
 
     /// Marks each of `ids` as a release candidate, then sweeps. A scan in
-    /// `sweep` keeps any a block (deleted ones included, they can come back) still names.
+    /// `sweep` keeps any a block (deleted ones included, they can come back) or a
+    /// file of the folder still names.
     fn release_unused_files(&mut self, ids: &BTreeSet<String>) -> app::Result<()> {
         let now = env::time_now();
         for id in ids {
@@ -1674,6 +2145,12 @@ impl MeroDocs {
                 if pending.remove(id).is_some() {
                     let _ = self.releasing.remove(&id.to_owned())?;
                 }
+            }
+        }
+        for entry in self.folder_files.iter() {
+            let (_, row) = entry?;
+            if pending.remove(&row.file).is_some() {
+                let _ = self.releasing.remove(&row.file)?;
             }
         }
         for (id, aged) in pending {
@@ -1739,7 +2216,10 @@ impl MeroDocs {
         let _ = self
             .blocks
             .insert(&(doc.to_owned(), block.to_owned()), row)?;
-        Ok(())
+        match embed_id(&row.attrs) {
+            Some(id) if deleted => self.loosen_embeds(&BTreeSet::from([id.clone()])),
+            _ => Ok(()),
+        }
     }
 
     fn change_block(
@@ -1923,6 +2403,85 @@ fn person() -> app::Result<String> {
 fn may_delete(creator: &str) -> app::Result<bool> {
     let me = account()?;
     Ok(me == creator || me == env::app_owner())
+}
+
+/// The app that sent this message; `Invalid` for a person.
+fn source_app() -> app::Result<String> {
+    match env::caller() {
+        Caller::App(app) => Ok(app),
+        _ => Err(invalid("only another app says this")),
+    }
+}
+
+/// The table of an embed: rows of one width, within the limits.
+fn check_table(rows: &[Vec<String>]) -> app::Result<()> {
+    let columns = rows.first().map_or(0, Vec::len);
+    if columns == 0
+        || columns > MAX_EMBED_COLUMNS
+        || rows.len() * columns > MAX_EMBED_CELLS
+        || rows.iter().any(|row| row.len() != columns)
+    {
+        return Err(invalid(format!(
+            "an embed is 1 to {MAX_EMBED_CELLS} cells, in rows of the same width"
+        )));
+    }
+    for cell in rows.iter().flatten() {
+        check_chars("cell", cell, MAX_EMBED_CELL_LEN)?;
+    }
+    Ok(())
+}
+
+/// Stores a base64 PNG of an embed as a file.
+fn store_png(base64: &str) -> app::Result<BlobRef> {
+    let too_large = || {
+        invalid(format!(
+            "a picture is at most {MAX_EMBED_PICTURE_BYTES} bytes"
+        ))
+    };
+    if base64.len() > MAX_EMBED_PICTURE_BYTES * 4 / 3 + 4 {
+        return Err(too_large());
+    }
+    let bytes = BASE64_STANDARD
+        .decode(base64)
+        .map_err(|_| invalid("the picture is not base64"))?;
+    if bytes.len() > MAX_EMBED_PICTURE_BYTES {
+        return Err(too_large());
+    }
+    if !bytes.starts_with(PNG_SIGNATURE) {
+        return Err(invalid("the picture is not a PNG"));
+    }
+    let mut file = files::create_typed("image/png")?;
+    file.write_all(&bytes)?;
+    file.finish()
+}
+
+/// A folder file's name without the spaces around it, or `Invalid`.
+fn file_name(name: &str) -> app::Result<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(invalid("a file needs a name"));
+    }
+    check_chars("name", name, MAX_FILE_NAME_LEN)?;
+    Ok(name.to_owned())
+}
+
+/// The site a link goes to: what follows `http://` or `https://`, up to the path.
+/// Refuses every other scheme, and an address that is not what it seems: one with
+/// a name before `@`, a backslash, a space or a character to be escaped.
+fn link_site(url: &str) -> app::Result<&str> {
+    if url.len() > MAX_URL_LEN {
+        return Err(invalid(format!(
+            "an address is at most {MAX_URL_LEN} characters"
+        )));
+    }
+    let site = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .filter(|_| url.bytes().all(|b| b.is_ascii_graphic() && b != b'\\'))
+        .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .filter(|site| !site.is_empty() && !site.starts_with(':') && !site.contains('@'))
+        .ok_or_else(|| invalid("a link is an http or https address"))?;
+    Ok(site.strip_prefix("www.").unwrap_or(site))
 }
 
 /// `<kind>-<16 hex>`: 8 random bytes of the run.

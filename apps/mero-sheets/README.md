@@ -4,7 +4,8 @@ A collaborative spreadsheet: live cursors, multiple sheet tabs, a formula engine
 (94 functions — lookups, conditional aggregates, text and dates — plus
 cross-sheet references), named ranges, styles, conditional formats and
 validations, charts, comments, notes, attachments, workbook roles, protected
-ranges, an activity log, private sheets and linked workbooks.
+ranges, an activity log, private sheets, linked workbooks and ranges shown in
+Hyperfeed Docs documents.
 
 A component app on Calimero 1.0: the contract is on core's component SDK
 (`calimero-sdk`, `wasm32-wasip2`), local development runs on `merod local`,
@@ -70,6 +71,14 @@ and the alert rules that name them (`connect_feed` in `logic/src/lib.rs`,
 `app/src/feed.ts`). A comment is answered there with a reply, except by a viewer,
 who may not comment. Opened from the feed (`?open=<spreadsheet>&item=<sheet>` or
 `<sheet>:<row>:<column>`, as ids), the page goes to that cell and its comments.
+
+## Addresses
+
+While a workbook is open the address bar names it, its sheet, and the selected
+cells when there is more than one: `/mero-sheets/<workbook>/<sheet>?range=A1:C5`
+(`app/src/lib/address.ts`). Opening one goes there, after a sign-in too, for
+whoever reaches the workbook. Pasted in a Hyperfeed Docs document or folder, it
+becomes the live view of those cells, or of the whole sheet without a range.
 
 ## Run it
 

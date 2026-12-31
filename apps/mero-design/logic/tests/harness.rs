@@ -1803,3 +1803,89 @@ fn a_key_of_the_owners_cannot_redirect_the_owners_feed() {
         "feed-owner"
     );
 }
+
+// ── the documents that show the board ────────────────────────────────────────
+
+fn send_embed(
+    t: &mut TestApp,
+    who: &str,
+    docs: &str,
+    embed: &str,
+    png: &str,
+) -> Result<Value, Failure> {
+    let args = json!({ "docs": docs, "embed": embed, "document": "Launch", "picture": png });
+    t.as_(who).call("sendEmbed", args)
+}
+
+#[test]
+fn an_editor_shows_the_board_in_a_document_until_they_stop_or_it_is_gone_there() {
+    let mut t = app();
+    call(
+        &mut t,
+        "owner",
+        "updateBoard",
+        json!({ "name": "Plan", "description": null }),
+    );
+    assert_eq!(
+        code(send_embed(&mut t, "bob", "docs", "embed-1", "cG5n")),
+        "Forbidden"
+    );
+    for bad in [String::new(), "A".repeat(350_000)] {
+        assert_eq!(
+            code(send_embed(&mut t, "owner", "docs", "embed-1", &bad)),
+            "Invalid"
+        );
+    }
+    send_embed(&mut t, "owner", "docs", "embed-1", "cG5n").expect("sent");
+    // Another editor's page sends the next picture.
+    send_embed(&mut t, "ada", "docs", "embed-1", "bmV3").expect("sent");
+    let view_of = |picture: &str| {
+        let args = json!({
+            "id": "embed-1", "kind": "design", "name": "Plan", "item": "", "rows": [], "picture": picture,
+        });
+        ("docs".to_owned(), "receiveEmbed".to_owned(), args)
+    };
+    assert_eq!(sent(&mut t), [view_of("cG5n"), view_of("bmV3")]);
+    assert_eq!(
+        view(&mut t, "bob", "listEmbeds", json!({})),
+        json!([{ "id": "embed-1", "docs": "docs", "document": "Launch", "by": "owner" }])
+    );
+    assert_eq!(
+        code(send_embed(&mut t, "owner", "other", "embed-1", "cG5n")),
+        "Invalid"
+    );
+
+    assert_eq!(
+        code(
+            t.as_("bob")
+                .call("stopEmbed", json!({ "embed": "embed-1" }))
+        ),
+        "Forbidden"
+    );
+    call(&mut t, "ada", "stopEmbed", json!({ "embed": "embed-1" }));
+    assert_eq!(
+        sent(&mut t),
+        [(
+            "docs".to_owned(),
+            "embedStopped".to_owned(),
+            json!({ "id": "embed-1" })
+        )]
+    );
+
+    // Only the document's own instance says it is gone.
+    send_embed(&mut t, "owner", "docs", "embed-2", "cG5n").expect("sent");
+    let _ = t
+        .deliver("other", "embedGone", json!({ "embed": "embed-2" }))
+        .unwrap();
+    assert_eq!(
+        view(&mut t, "bob", "listEmbeds", json!({}))
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let _ = t
+        .deliver("docs", "embedGone", json!({ "embed": "embed-2" }))
+        .unwrap();
+    assert_eq!(view(&mut t, "bob", "listEmbeds", json!({})), json!([]));
+}

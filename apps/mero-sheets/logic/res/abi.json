@@ -514,6 +514,23 @@
       "public": false,
       "returns": null
     },
+    "embedGone": {
+      "allowApps": [
+        "*"
+      ],
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The document no longer shows a range: stop sending it there.",
+      "kind": "call",
+      "params": [
+        [
+          "embed",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "exportAll": {
       "allowSystem": false,
       "confirm": false,
@@ -844,6 +861,48 @@
       "public": false,
       "returns": "string"
     },
+    "publishEmbed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Show a range as `name` in a Hyperfeed Docs document: `embed` is the id\n`newEmbed` of the Docs instance `docs` made. Whoever can open the document\nsees it, with or without access to this workbook. Editors. Returns the\nlink's id: `sendEmbed` sends the values, now and after each change, and\n`unpublish` stops it.",
+      "kind": "call",
+      "params": [
+        [
+          "sheetId",
+          "string"
+        ],
+        [
+          "topRowId",
+          "string"
+        ],
+        [
+          "leftColId",
+          "string"
+        ],
+        [
+          "bottomRowId",
+          "string"
+        ],
+        [
+          "rightColId",
+          "string"
+        ],
+        [
+          "docs",
+          "string"
+        ],
+        [
+          "embed",
+          "string"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
     "publishRange": {
       "allowSystem": false,
       "confirm": false,
@@ -1039,6 +1098,24 @@
       ],
       "public": false,
       "returns": "list<FunctionDef>"
+    },
+    "sendEmbed": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Send a range's current values to the document that shows it. `shown` is\neach value as this workbook displays it, row by row; without it the plain\nvalues go. Editors.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "shown",
+          "option<list<string>>"
+        ]
+      ],
+      "public": false,
+      "returns": null
     },
     "setCell": {
       "allowSystem": false,
@@ -1837,6 +1914,10 @@
         [
           "values",
           "list<string>"
+        ],
+        [
+          "formats",
+          "list<string>"
         ]
       ],
       "kind": "record"
@@ -2063,6 +2144,10 @@
         [
           "created_by",
           "string"
+        ],
+        [
+          "embed",
+          "option<string>"
         ]
       ],
       "kind": "record"
