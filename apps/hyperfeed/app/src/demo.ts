@@ -108,6 +108,8 @@ const SESSION_GRANT = "Allow for this session";
 export const STOPPED_BY_YOU = "Stopped by you";
 const GRANT_WINDOW_MS = 12 * 60 * MINUTE;
 
+const CHANGED_SINCE = "your agent changed this since you were shown it: look at it again";
+
 export class DemoBackend implements FeedBackend {
   readonly kind = "demo" as const;
   private items = new Map<string, FeedItem>();
@@ -625,10 +627,11 @@ export class DemoBackend implements FeedBackend {
     return [...this.lensRows.values()].sort((a, b) => b.updated_at - a.updated_at).map((l) => ({ ...l }));
   }
 
-  async decideLens(appKey: string, applicationId: string, decision: "approve" | "reject"): Promise<LensView> {
+  async decideLens(appKey: string, applicationId: string, decision: "approve" | "reject", seenAt: number): Promise<LensView> {
     const key = `${appKey}@${applicationId}`;
     const lens = this.lensRows.get(key);
     if (!lens) throw new Error(`no lens for ${appKey} at ${applicationId}`);
+    if (lens.updated_at !== seenAt) throw new Error(CHANGED_SINCE);
     const next = { ...lens, status: decision === "approve" ? "approved" : "rejected", updated_at: this.tick() };
     this.lensRows.set(key, next);
     this.changed();
@@ -659,10 +662,11 @@ export class DemoBackend implements FeedBackend {
     return copySet(set);
   }
 
-  async decideActions(appKey: string, applicationId: string, decision: "approve" | "reject"): Promise<ActionSetView> {
+  async decideActions(appKey: string, applicationId: string, decision: "approve" | "reject", seenAt: number): Promise<ActionSetView> {
     const key = `${appKey}@${applicationId}`;
     const set = this.actionRows.get(key);
     if (!set) throw new Error(`no actions for ${appKey} at ${applicationId}`);
+    if (set.updated_at !== seenAt) throw new Error(CHANGED_SINCE);
     const next = { ...set, status: decision === "approve" ? "approved" : "rejected", updated_at: this.tick() };
     this.actionRows.set(key, next);
     this.changed();

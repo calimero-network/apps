@@ -92,6 +92,17 @@ export function forgetFeed(org: string, storage: KeyValueStorage | null = local(
   }
 }
 
+/** Signed out: this browser keeps no feed's connect code. */
+export function forgetFeeds(): void {
+  try {
+    const storage = globalThis.localStorage;
+    const all = Array.from({ length: storage.length }, (_, i) => storage.key(i));
+    for (const k of all) if (k?.startsWith(KEPT)) storage.removeItem(k);
+  } catch {
+    // No storage: nothing was kept.
+  }
+}
+
 /**
  * The feed's page: answers the app's page in `popup` with `offer`, until
  * `signal` aborts. `onDone` hears how many of its chats or boards connected.

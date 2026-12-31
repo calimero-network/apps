@@ -509,9 +509,18 @@ impl Hyperfeed {
             .skip(rows.len().saturating_sub(AI_ROWS))
             .map(|i| row(i, i.id == lead))
             .collect();
-        let others: Vec<Value> = self
-            .feed_page("needs_you", "", 0, 0)?
-            .items
+        // A draft goes to whoever wrote the row, whose words may ask for more
+        // than their own thread: it is written without your other apps' text.
+        let drafts = kind == Kind::Brief
+            && rows
+                .iter()
+                .any(|r| r["answer_this"] == true && r["takes"] == "reply");
+        let waiting = if drafts {
+            Vec::new()
+        } else {
+            self.feed_page("needs_you", "", 0, 0)?.items
+        };
+        let others: Vec<Value> = waiting
             .iter()
             .filter(|i| i.chain != chain && !hidden.contains(&i.app))
             .take(AI_OTHERS)

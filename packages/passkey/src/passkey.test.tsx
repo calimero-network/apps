@@ -81,7 +81,9 @@ describe("usePasskeySession", () => {
     expect(client.signUp).toHaveBeenCalledWith(expect.anything(), "");
     expect(result.current.session).toMatchObject({ status: "signed-in", accountId: "acct-new" });
 
+    localStorage.setItem("calimero:feed:o1", JSON.stringify({ code: "c1" }));
     await act(() => result.current.signOut());
+    expect(localStorage.getItem("calimero:feed:o1")).toBeNull();
     expect(result.current.session.status).toBe("signed-out");
   });
 

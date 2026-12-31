@@ -426,8 +426,9 @@ fn propose(t: &mut TestApp, spec: &str) -> Value {
     )
 }
 
-fn decide_lens(app_id: &str, decision: &str) -> Value {
-    json!({ "appKey": "chat", "applicationId": app_id, "decision": decision })
+fn decide_lens(t: &mut TestApp, app_id: &str, decision: &str) -> Value {
+    let at = seen(t, "lenses", app_id);
+    json!({ "appKey": "chat", "applicationId": app_id, "decision": decision, "seenAt": at })
 }
 
 #[test]
@@ -437,7 +438,8 @@ fn a_lens_waits_for_you_then_is_approved() {
     let l = propose(&mut t, r#"{"events":{}}"#);
     assert_eq!(l["status"], "proposed");
     assert_eq!(events_since(&t, n), ["LensChanged"]);
-    let l = call(&mut t, "decideLens", decide_lens("app-1", "approve"));
+    let args = decide_lens(&mut t, "app-1", "approve");
+    let l = call(&mut t, "decideLens", args);
     assert_eq!(l["status"], "approved");
     // Proposing the same lens again changes nothing.
     assert_eq!(propose(&mut t, r#"{"events":{}}"#)["status"], "approved");
@@ -464,7 +466,8 @@ fn each_app_version_has_its_own_lens() {
         view(&mut t, "lenses", json!({})).as_array().unwrap().len(),
         2
     );
-    let f = fail(&mut t, "decideLens", decide_lens("app-9", "approve"));
+    let args = decide_lens(&mut t, "app-9", "approve");
+    let f = fail(&mut t, "decideLens", args);
     assert_invalid(&f, "no lens");
 }
 
@@ -478,14 +481,11 @@ fn a_lens_is_checked_and_only_the_owner_handles_lenses() {
     );
     assert_invalid(&f, "spec must be a JSON object");
     propose(&mut t, "{}");
-    let f = fail(&mut t, "decideLens", decide_lens("app-1", "maybe"));
+    let args = decide_lens(&mut t, "app-1", "maybe");
+    let f = fail(&mut t, "decideLens", args);
     assert_invalid(&f, "");
-    let f = fail_as(
-        &mut t,
-        STRANGER,
-        "decideLens",
-        decide_lens("app-1", "approve"),
-    );
+    let args = decide_lens(&mut t, "app-1", "approve");
+    let f = fail_as(&mut t, STRANGER, "decideLens", args);
     assert_forbidden(&f);
     let f = fail_as(
         &mut t,

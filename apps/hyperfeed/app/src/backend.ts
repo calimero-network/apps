@@ -59,10 +59,11 @@ export interface FeedBackend {
   callApp(app: string, method: string, args: Record<string, unknown>): Promise<unknown>;
   /** What your agent learned for each app version, and what you decided. */
   lenses(): Promise<LensView[]>;
-  decideLens(appKey: string, applicationId: string, decision: "approve" | "reject"): Promise<LensView>;
+  /** `seenAt`: the `updated_at` of the one shown; one replaced since is refused. */
+  decideLens(appKey: string, applicationId: string, decision: "approve" | "reject", seenAt: number): Promise<LensView>;
   /** What your agent can do in each app version, as it learned it, and what you decided; [] when the feed predates actions. */
   actionSets?(): Promise<ActionSetView[]>;
-  decideActions?(appKey: string, applicationId: string, decision: "approve" | "reject"): Promise<ActionSetView>;
+  decideActions?(appKey: string, applicationId: string, decision: "approve" | "reject", seenAt: number): Promise<ActionSetView>;
   /** Set one action apart from its app's mode: "act", "ask", "off", or "" to follow the app again. */
   setActionMode?(appKey: string, action: string, mode: ActionMode): Promise<void>;
   /** Every row in a chain, oldest first. */
@@ -203,10 +204,10 @@ export function clusterBackend(client: HyperfeedClient, apps: OtherApps, images:
     completeAction: (id, outcome, note) => as(client.completeAction({ id, outcome, note })),
     callApp: (app, method, args) => apps.call(app, method, args),
     lenses: () => client.lenses(),
-    decideLens: (appKey, applicationId, decision) => client.decideLens({ appKey, applicationId, decision }),
+    decideLens: (appKey, applicationId, decision, seenAt) => client.decideLens({ appKey, applicationId, decision, seenAt: u64(seenAt) }),
     actionSets: () => client.actionSets(),
-    decideActions: (appKey, applicationId, decision) =>
-      as(client.decideActions({ appKey, applicationId, decision })),
+    decideActions: (appKey, applicationId, decision, seenAt) =>
+      as(client.decideActions({ appKey, applicationId, decision, seenAt: u64(seenAt) })),
     setActionMode: (appKey, action, mode) => client.setActionMode({ appKey, action, mode }).then(() => undefined),
     chain: (chain) => as(client.chain({ chain })),
     checkpoint: (chain) => client.checkpoint({ chain }).then((c) => c ?? null),

@@ -129,8 +129,10 @@ approves them, then can set each one to act, ask first, or off, apart from the a
 - Give an action a guard `category` only when every call is covered by it (`delete_message`: `delete`).
   Leave it `""` when it depends on the call, such as sending to someone new: then the category you pass to `checkAction` stands.
 - Cover every method but `init`. One you leave out asks the user every time.
-- `proposeActions` with `app_key`, `application_id`, the actions (`[{ id, label, description, category, writes, methods }]`)
-  and one sentence for the user. It waits for their approval; the set in force stays meanwhile. Propose again for a new app version.
+- `proposeActions` takes `app_key`, `application_id`, the actions (`[{ id, label, description, category, writes, methods }]`)
+  and one sentence for the user. Only the user, signed in, may call it: give them the list. It then waits for their approval;
+  the set in force stays meanwhile. A new app version needs its own.
+- `callApp` refuses a write no approved action covers, also while the app has no approved actions. Draft it for the user to send.
 - The node itself is the app key `node`: your node tools (installing apps, spaces, invitations) are its methods,
   named as the tool is (`install_application`, `leave_namespace`), and pass them as `method` to `checkAction`.
   Its actions ship with Hyperfeed and mero-bot; propose them under `application_id` `node-v1`, and a changed list under the next one.
@@ -208,5 +210,5 @@ Merge a PR only when it is open, not a draft, free of conflicts, every check pas
 
 ### Never
 
-Never call `say`, `resolveAction`, `answerNotification`, `decideLens`, `setPolicy`, `setGuard`, `setPaused`, `addRule`, `removeRule`, `addAgentRule`, `removeAgentRule`, `approveRule`, `dismissRule`, `archive`, `unarchive`, `markSeen`, `markAllSeen` or `stopAutorun`. Do call `agentSeen(name)` about every 30 seconds while you run.
+Never call `say`, `resolveAction`, `answerNotification`, `decideLens`, `setPolicy`, `setGuard`, `setPaused`, `addRule`, `removeRule`, `addAgentRule`, `removeAgentRule`, `approveRule`, `dismissRule`, `archive`, `unarchive`, `markSeen`, `markAllSeen`, `stopAutorun`, `proposeActions`, `decideActions` or `removePushDevice`. Do call `agentSeen(name)` about every 30 seconds while you run.
 Those are the user's decisions, and the contract refuses them to you.

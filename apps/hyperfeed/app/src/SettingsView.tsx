@@ -567,7 +567,7 @@ function ActionApp({
               type="button"
               className="primary small"
               disabled={feed.busy}
-              onClick={() => void feed.decideActions(s.app, s.application_id, "approve")}
+              onClick={() => void feed.decideActions(s.app, s.application_id, "approve", s.updated_at)}
             >
               Approve
             </button>
@@ -575,7 +575,7 @@ function ActionApp({
               type="button"
               className="ghost small"
               disabled={feed.busy}
-              onClick={() => void feed.decideActions(s.app, s.application_id, "reject")}
+              onClick={() => void feed.decideActions(s.app, s.application_id, "reject", s.updated_at)}
             >
               Turn down
             </button>
@@ -1519,7 +1519,7 @@ function LensRow({ lens, feed, preview }: { lens: LensView; feed: Feed; preview?
             type="button"
             className="primary small"
             disabled={feed.busy}
-            onClick={() => void feed.decideLens(lens.app, lens.application_id, "approve")}
+            onClick={() => void feed.decideLens(lens.app, lens.application_id, "approve", lens.updated_at)}
           >
             Approve
           </button>
@@ -1529,7 +1529,7 @@ function LensRow({ lens, feed, preview }: { lens: LensView; feed: Feed; preview?
             type="button"
             className="ghost small"
             disabled={feed.busy}
-            onClick={() => void feed.decideLens(lens.app, lens.application_id, "reject")}
+            onClick={() => void feed.decideLens(lens.app, lens.application_id, "reject", lens.updated_at)}
           >
             {lens.status === "approved" ? "Stop using it" : "Turn down"}
           </button>

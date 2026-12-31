@@ -236,6 +236,7 @@ export {
   readFeedOffer,
   keepFeed,
   forgetFeed,
+  forgetFeeds,
   FEED_KEPT_EVENT,
   type AskedFeed,
   type Connected,

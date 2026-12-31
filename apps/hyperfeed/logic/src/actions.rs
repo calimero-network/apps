@@ -286,6 +286,7 @@ impl Hyperfeed {
         app_key: String,
         application_id: String,
         decision: String,
+        seen_at: Option<u64>,
     ) -> app::Result<ActionSetView> {
         self.require_owner()?;
         Self::check_one_of("decision", &decision, &["approve", "reject"])?;
@@ -294,6 +295,7 @@ impl Hyperfeed {
             .action_sets
             .get(&key)?
             .ok_or_else(|| invalid(format!("no actions for {app_key} at {application_id}")))?;
+        Self::check_seen(seen_at, set.updated_at)?;
         set.status = if decision == "approve" {
             LENS_APPROVED
         } else {

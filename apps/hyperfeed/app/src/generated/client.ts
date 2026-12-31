@@ -781,6 +781,7 @@ export interface DecideActionsArgs {
   appKey: string;
   applicationId: string;
   decision: string;
+  seenAt?: string | null;
 }
 
 /** The arguments of `decideLens`. */
@@ -788,6 +789,7 @@ export interface DecideLensArgs {
   appKey: string;
   applicationId: string;
   decision: string;
+  seenAt?: string | null;
 }
 
 /** The arguments of `disconnectApp`. */

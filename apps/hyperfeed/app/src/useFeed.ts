@@ -65,8 +65,8 @@ export interface Feed {
    * other answer waits for your agent.
    */
   answer: (id: string, answer: string) => Promise<void>;
-  decideLens: (appKey: string, applicationId: string, decision: "approve" | "reject") => Promise<void>;
-  decideActions: (appKey: string, applicationId: string, decision: "approve" | "reject") => Promise<void>;
+  decideLens: (appKey: string, applicationId: string, decision: "approve" | "reject", seenAt: number) => Promise<void>;
+  decideActions: (appKey: string, applicationId: string, decision: "approve" | "reject", seenAt: number) => Promise<void>;
   /** Set one action apart from its app's mode; absent on a feed made before actions. */
   setActionMode?: (appKey: string, action: string, mode: ActionMode) => Promise<void>;
   /**
@@ -410,12 +410,12 @@ export function useFeed(backend: FeedBackend | null, nudge: number, onGone?: () 
       [run],
     ),
     decideLens: useCallback(
-      (appKey, applicationId, decision) => run((b) => b.decideLens(appKey, applicationId, decision)),
+      (appKey, applicationId, decision, seenAt) => run((b) => b.decideLens(appKey, applicationId, decision, seenAt)),
       [run],
     ),
     decideActions: useCallback(
-      (appKey, applicationId, decision) =>
-        run((b) => (b.decideActions ? b.decideActions(appKey, applicationId, decision) : Promise.resolve())),
+      (appKey, applicationId, decision, seenAt) =>
+        run((b) => (b.decideActions ? b.decideActions(appKey, applicationId, decision, seenAt) : Promise.resolve())),
       [run],
     ),
     setActionMode: backend?.setActionMode ? setActionMode : undefined,

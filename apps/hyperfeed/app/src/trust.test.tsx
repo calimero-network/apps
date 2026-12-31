@@ -58,6 +58,13 @@ describe("what an agent wrote for you", () => {
     await expect(b.recordAction(draft({ method: "send_message", args: { message: "I quit" } }))).rejects.toThrow("=answer");
   });
 
+  it("puts an app's words above a button that says what it does", () => {
+    const item = { id: "n1", ask: { kind: "confirm", prompt: "Just mark as read", options: [], draft: "" }, reply_call: "" } as unknown as FeedItem;
+    render(<Resolver item={item} feed={feed} />);
+    expect(screen.getByRole("button")).toHaveTextContent(/^Confirm$/);
+    expect(screen.getByText("Just mark as read").tagName).toBe("P");
+  });
+
   it("never reads as you, or as the app alone", async () => {
     const b = new DemoBackend(false, 0);
     const chat = await b.say("", "Plan");
