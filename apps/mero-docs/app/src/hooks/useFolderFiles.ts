@@ -42,6 +42,10 @@ async function refusal(file: File): Promise<string | null> {
   return file.size === 0 ? FILE_EMPTY : null;
 }
 
+/** Whether `data` says that what one of `files` shows changed. */
+const showsChanged = (files: FolderFile[], data: unknown) =>
+  files.some((f) => f.embed && changesEmbed(data, f.embed));
+
 export function useFolderFiles(
   contextId: string | null,
   client: MeroDocsClient | null,
@@ -50,23 +54,34 @@ export function useFolderFiles(
   const [files, setFiles] = useState<FolderFile[]>([]);
   const [failed, setFailed] = useState(false);
   const asked = useRef(0); // only the newest read's answer is shown
+  const listing = useRef<FolderFile[]>([]);
+  // What was said while the list was being read: it may be of a link only that answer has.
+  const heard = useRef<unknown[] | null>(null);
 
   const refetch = useCallback(async () => {
     if (!client) return;
     const mine = ++asked.current;
     try {
-      const listed = await client.listFolderFiles();
-      if (mine !== asked.current) return;
-      setFiles(listed);
+      for (let stale = true; stale; ) {
+        const during: unknown[] = (heard.current = []);
+        const listed = await client.listFolderFiles();
+        if (mine !== asked.current) return;
+        listing.current = listed;
+        setFiles(listed);
+        stale = during.some((data) => showsChanged(listed, data));
+      }
+      heard.current = null;
       setFailed(false);
     } catch (cause) {
       if (mine !== asked.current) return;
+      heard.current = null;
       console.warn('[files] folder list failed', cause);
       setFailed(true);
     }
   }, [client]);
 
   useEffect(() => {
+    listing.current = [];
     setFiles([]);
     setFailed(false);
     void refetch();
@@ -81,7 +96,8 @@ export function useFolderFiles(
       // No event: the stream was reconnected, and a change may have been missed.
       if (!event || changesFolderFiles(event.data)) return void refetch();
       // A link nobody named has the name of what it shows.
-      if (files.some((f) => f.embed && changesEmbed(event.data, f.embed))) void refetch();
+      if (showsChanged(listing.current, event.data)) void refetch();
+      else heard.current?.push(event.data);
     },
     { strict: true },
   );

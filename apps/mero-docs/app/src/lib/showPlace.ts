@@ -43,6 +43,8 @@ export type Showing =
 /** Long enough to sign in there first. */
 export const ANSWER_MS = 180_000;
 const CLOSED_CHECK_MS = 1_000;
+/** How long it still counts as on its way once sent: this page has yet to read it. */
+const LANDS_MS = 5_000;
 const WINDOW = 'popup,width=520,height=640';
 
 const showing = new Map<string, Showing>();
@@ -81,9 +83,10 @@ export function showPlace(
         set(embed, { state: 'blocked', app });
         return embed;
       }
-      set(embed, { state: 'asking', app });
+      const asking: Showing = { state: 'asking', app };
+      set(embed, asking);
       const ended = new AbortController();
-      const end = (now: Showing | null) => {
+      const end = (now: Showing) => {
         if (ended.signal.aborted) return;
         ended.abort();
         clearInterval(closed);
@@ -102,7 +105,8 @@ export function showPlace(
         { docs: spot.docs, embed, org: spot.org, document: spot.title, at: placeKey(place) },
         (answer) => {
           if ('failed' in answer) return failed(answer.failed);
-          end(null);
+          end(asking);
+          setTimeout(() => showing.get(embed) === asking && set(embed, null), LANDS_MS);
           onShown(answer.name, embed);
         },
         ended.signal,

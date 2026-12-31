@@ -83,6 +83,7 @@ describe('usePasteEmbed', () => {
 
     await says(done({ name: 'Budget' }));
     await says(done({ name: 'Budget' }));
+    await wait(5_000); // while the page reads what was sent
     expect(result.current.showing).toBeUndefined();
     expect(toast).toHaveBeenCalledExactlyOnceWith('Budget is shown live', {
       description: 'Everyone who can open this document sees it.',
