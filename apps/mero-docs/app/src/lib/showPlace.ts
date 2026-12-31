@@ -43,6 +43,8 @@ export type Showing =
 /** Long enough to sign in there first. */
 export const ANSWER_MS = 180_000;
 const CLOSED_CHECK_MS = 1_000;
+/** The window closes itself right after it answers: on a busy page it is seen closed before that answer is read. */
+const LAST_WORDS_MS = 2_000;
 /** How long it still counts as on its way once sent: this page has yet to read it. */
 const LANDS_MS = 5_000;
 const WINDOW = 'popup,width=520,height=640';
@@ -91,10 +93,16 @@ export function showPlace(
         ended.abort();
         clearInterval(closed);
         clearTimeout(late);
+        clearTimeout(unanswered);
         set(embed, now);
       };
       const failed = (why: string) => end({ state: 'failed', app, why });
-      const closed = setInterval(() => popup.closed && failed(`${app} was closed before it could show this.`), CLOSED_CHECK_MS);
+      let unanswered: ReturnType<typeof setTimeout> | undefined;
+      const closed = setInterval(() => {
+        if (!popup.closed) return;
+        clearInterval(closed);
+        unanswered = setTimeout(() => failed(`${app} was closed before it could show this.`), LAST_WORDS_MS);
+      }, CLOSED_CHECK_MS);
       const late = setTimeout(() => {
         failed(`${app} did not answer.`);
         popup.close();

@@ -52,12 +52,22 @@ describe('showPlace', () => {
     expect(result.current).toMatchObject({ state: 'failed', why: 'You can only view it.' });
     await show('b');
     popup.closed = true;
-    act(() => void vi.advanceTimersByTime(1_000));
+    act(() => void vi.advanceTimersByTime(3_000));
     expect(result.current).toMatchObject({ why: 'Hyperfeed Sheets was closed before it could show this.' });
     popup.closed = false;
     await show('b');
     act(() => void vi.advanceTimersByTime(180_000));
     expect(result.current).toMatchObject({ why: 'Hyperfeed Sheets did not answer.' });
     expect(onShown).not.toHaveBeenCalled();
+  });
+
+  it('hears an answer that lands after the window is seen closed', async () => {
+    const { result } = renderHook(() => useShowing('c'));
+    await show('c');
+    popup.closed = true;
+    act(() => void vi.advanceTimersByTime(1_000));
+    act(() => app.answer({ failed: 'You can only view it.' }));
+    act(() => void vi.advanceTimersByTime(3_000));
+    expect(result.current).toMatchObject({ state: 'failed', why: 'You can only view it.' });
   });
 });

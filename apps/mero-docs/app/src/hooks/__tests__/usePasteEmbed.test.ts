@@ -138,7 +138,7 @@ describe('usePasteEmbed', () => {
     await act(async () => void (await places!.show(places!.find(LINK)!, { embed: EMBED() })));
     expect(newEmbed).toHaveBeenCalledTimes(1);
     popup.closed = true;
-    await wait(1_000);
+    await wait(3_000);
     expect(why(refused.result)).toMatch(/was closed before/);
 
     popup.closed = false;
