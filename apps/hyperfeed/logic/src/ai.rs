@@ -24,6 +24,7 @@ use crate::brief::{
     SituationInput, MAX_SITUATION_DRAFT, MAX_SITUATION_HEADLINE, MAX_SITUATION_REASON,
     MAX_SITUATION_RECOMMEND, MAX_SITUATION_SCORE, MAX_SITUATION_SUMMARY,
 };
+use crate::index::Brief;
 use crate::store::{emit, forbidden, invalid};
 use crate::uses::inference as pi;
 use crate::{
@@ -408,14 +409,9 @@ impl Hyperfeed {
     /// Your message in `chain` the model would answer: the newest one waiting.
     fn ai_question(&self, chain: &str) -> app::Result<Option<Message>> {
         Ok(self
-            .messages
-            .entries()?
-            .map(|(_, m)| m)
-            .filter(|m| {
-                m.chain == chain
-                    && m.from == FROM_YOU
-                    && current(&m.history).status == STATUS_WAITING
-            })
+            .chain_messages(chain, Brief::underway)?
+            .into_iter()
+            .filter(|m| current(&m.history).status == STATUS_WAITING)
             .max_by_key(|m| m.created_at))
     }
 

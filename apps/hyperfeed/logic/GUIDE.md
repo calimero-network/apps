@@ -170,10 +170,10 @@ The user's brief shows the few things that need them, most pressing first. Help 
 
 ### Let a proposal go ahead unless the user stops it (a default)
 
-For a routine proposal the user would almost surely approve, you may set a time it goes ahead: `scheduleAutorun(id, at)`, `at` in ms, at most a week ahead. The user sees "Goes ahead by itself at 17:00" with Stop it.
+For a routine proposal the user would almost surely approve, you may set a time it goes ahead: `scheduleAutorun(id, at)`, `at` in ms, at least 10 minutes and at most a week ahead. The user sees "Goes ahead by itself at 17:00" with Stop it.
 
-- Only for a proposal you can undo (`undoable`), behind no guard, in an app where you may write, while you are not paused, that is not a draft the user sends (`send_call`), and whose ask is none, a confirm, or a reply with a draft. Anything else is refused.
-- When the time comes, call `fireAutorun(id)`. It approves the proposal with its draft as the answer (the row's `note`), and you carry it out as any approval. The contract checks everything again first: if the user paused you, turned the app to read or set a guard since, it is refused and the proposal waits for them.
+- Only for one of the app's actions the user approved (`proposeActions`), a proposal you can undo (`undoable`), behind no guard, in an app where you may write, while you are not paused, that is not a draft the user sends (`send_call`), and whose ask is none, a confirm, or a reply with a draft. Anything else is refused.
+- When the time comes, call `fireAutorun(id)`. It approves the proposal with its draft as the answer (the row's `note`), and you carry it out as any approval, but it is never a grant for the session. The contract checks everything again first: if the user paused you, turned the app to read or set a guard since, it is refused and the proposal waits for them.
 - `stopAutorun` is the user's. Once stopped it never goes ahead, and you may not set it again. Read `autoruns()` when you start; `AutorunChanged` tells you when one changed.
 
 ### Split a chat into tasks

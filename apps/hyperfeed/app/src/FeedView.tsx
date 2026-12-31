@@ -1,3 +1,4 @@
+import { clearLine } from "./brief";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { FeedItem, LinkView } from "./hyperfeedTypes";
 import type { Feed } from "./useFeed";
@@ -310,7 +311,7 @@ export function FeedView({
                 <span className="lane-count">{lanes.todo.length}</span>
               </header>
               {lanes.todo.length === 0 ? (
-                <p className="needs-clear">You're clear. Nothing is waiting on you.</p>
+                <p className="needs-clear">{clearLine(page.counts.needs_you)}</p>
               ) : (
                 <ul className="needs-cards">
                   {lanes.todo.map((item) => (

@@ -37,6 +37,8 @@ pub const MAX_SITUATION_DRAFT: usize = 2_000;
 pub const MAX_SITUATIONS: usize = 200;
 /// How far ahead a default may be set.
 pub const MAX_AUTORUN_AHEAD_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+/// How soon at the earliest: the time you have to see it and stop it.
+pub const MIN_AUTORUN_AHEAD_MS: u64 = 10 * 60 * 1000;
 
 /// One chain's situation, kept by chain id. A new one replaces it whole: last
 /// writer wins.

@@ -36,3 +36,7 @@ mod connections;
 /// Hyperfeed's own thinking, on a mocked Confidential Inference.
 #[path = "harness/ai.rs"]
 mod ai;
+
+/// A feed at its size limit: what still opens, and what goes to make room.
+#[path = "harness/index.rs"]
+mod index;

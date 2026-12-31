@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FeedBackend } from "./backend";
+import { DemoBackend } from "./demo";
 import { GONE_CONFIRMATIONS, POLL_MS, useFeed } from "./useFeed";
 import { visibleInterval } from "./visibleInterval";
 
@@ -104,5 +105,48 @@ describe("useFeed", () => {
     rerender({ nudge: 2 });
     await flush();
     expect(onGone).not.toHaveBeenCalled();
+  });
+
+  it("shows what you changed the filter to, when a read was already under way", async () => {
+    const waiting: (() => void)[] = [];
+    const { backend, reads } = backendWith(async () => page);
+    reads.mockImplementation(((filter: string) =>
+      new Promise((done) => waiting.push(() => done({ items: [], filter })))) as never);
+    const { result } = renderHook(() => useFeed(backend, 0));
+    act(() => result.current.setFilter("archived"));
+    await act(async () => waiting.shift()!());
+    // What was asked before you changed it is never shown under the new filter.
+    expect(result.current.page).toBeNull();
+    await act(async () => waiting.shift()!());
+    expect(result.current.page).toMatchObject({ filter: "archived" });
+  });
+
+  it("holds what waits for you however old it is", async () => {
+    let at = Date.now();
+    const b = new DemoBackend(false, 0, () => (at += 1_000));
+    const from = { app: "chat", source_context: "", source_label: "#launch", event: "", item_type: "", fields: "", reply_call: "" };
+    const record = (key: string, needs_you: boolean) =>
+      b.recordNotification({
+        ...from,
+        key,
+        needs_you,
+        from: "Maya",
+        title: key,
+        body: "",
+        chain: "",
+        ask: { kind: "", prompt: "", options: [], draft: "" },
+      });
+    await record("waits", true);
+    for (let i = 0; i < 60; i++) await record(`news-${i}`, false);
+    // As the contract answers it: a page, and the counts of the whole feed.
+    const whole = b.feed.bind(b);
+    b.feed = async (filter, app) => {
+      const p = await whole(filter, app);
+      return { ...p, items: p.items.slice(0, 50) };
+    };
+    const { result } = renderHook(() => useFeed(b, 0));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    expect(result.current.page?.items.filter((i) => i.needs_you).map((i) => i.title)).toEqual(["waits"]);
+    expect(result.current.page?.items).toHaveLength(51);
   });
 });

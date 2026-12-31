@@ -14,13 +14,13 @@
 
 use calimero_sdk::prelude::*;
 
+use crate::index::Kind;
 use crate::store::{emit, invalid};
 use serde::{Deserialize, Serialize};
 
 use crate::members::Caller;
 use crate::{
-    headline, now_ms, reply_subject, Ev, FeedItem, Hyperfeed, FROM_YOU, MAX_KEY, MAX_TITLE,
-    STATUS_WAITING,
+    headline, now_ms, Ev, FeedItem, Hyperfeed, FROM_YOU, MAX_KEY, MAX_TITLE, STATUS_WAITING,
 };
 
 /// Links kept on one task; the agent's past that are not added.
@@ -252,12 +252,15 @@ impl Hyperfeed {
     /// What a chain is about, as one line: the headline or first line of its
     /// first message; `""` for a chain that starts with something else.
     fn chain_goal(&self, chain: &str) -> app::Result<String> {
-        let first = self
-            .messages
-            .entries()?
-            .filter(|(_, m)| m.chain == chain)
-            .min_by(|(_, a), (_, b)| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)))
-            .map(|(_, m)| m.clone());
+        let rows = self.chain_rows(chain)?;
+        let first = rows
+            .iter()
+            .filter(|b| b.kind() == Kind::Message)
+            .min_by(|a, b| (a.at(), a.id()).cmp(&(b.at(), b.id())));
+        let first = match first {
+            Some(b) => self.messages.get(b.id())?,
+            None => None,
+        };
         let Some(m) = first else {
             return Ok(String::new());
         };
@@ -294,15 +297,13 @@ impl Hyperfeed {
     pub(crate) fn link_list(&self, chain: &str) -> app::Result<Vec<LinkView>> {
         // What teammates did there: the chain's notifications whose reply goes to it.
         let mut seen: Vec<(String, u64)> = Vec::new();
-        for (_, n) in self.notifications.entries()? {
-            if n.chain != chain {
+        for row in self.chain_rows(chain)? {
+            if row.kind() != Kind::Notification {
                 continue;
             }
-            if let Some(t) = self.typed.get(&n.id)? {
-                let s = reply_subject(&n.app, &n.source_context, &t.reply_call);
-                if !s.is_empty() {
-                    seen.push((s, n.created_at));
-                }
+            let item = self.row(&row)?;
+            if !item.subject.is_empty() {
+                seen.push((item.subject, item.at));
             }
         }
         let mut out: Vec<LinkView> = Vec::new();

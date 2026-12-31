@@ -97,6 +97,19 @@ describe("Needs you, behind the bell", () => {
     render(<Harness backend={new DemoBackend(false, 0)} />);
     expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
   });
+
+  it("never says nothing needs you when it could not check", async () => {
+    const backend = new DemoBackend(false, 0);
+    await approvalInChat(backend);
+    const read = backend.feed.bind(backend);
+    backend.feed = async (filter, app) => {
+      if (filter === "needs_you") throw new Error("Failed to fetch");
+      return read(filter, app);
+    };
+    render(<Harness backend={backend} />);
+    expect(await screen.findByText(/Couldn't check what needs you/)).toBeInTheDocument();
+    expect(screen.queryByText("Nothing needs you.")).toBeNull();
+  });
 });
 
 describe("where a row opens", () => {

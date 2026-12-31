@@ -15,12 +15,15 @@
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::index::{Brief, Kind};
 use crate::store::{forbidden, invalid};
 use crate::{Hyperfeed, MAX_KEY, MAX_SHORT};
 
 /// App instances connected at once. A chat is one per channel.
 pub const MAX_CONNECTIONS: usize = 500;
 
+/// Rows of an app read to tell whether it once sent here itself: its newest.
+const SENT_LOOKED_AT: usize = 100;
 /// Messages one run may send: the platform's limit.
 const MAX_XCALLS: usize = 100;
 
@@ -103,12 +106,21 @@ impl Hyperfeed {
     /// Whether an instance of this kind once sent here. With no code left you disconnected it
     /// before the feed kept [`Hyperfeed::apps_off`]: that counts as turned off.
     fn sent_before(&self, app_key: &str) -> app::Result<bool> {
-        for entry in self.notifications.iter() {
-            let (id, n) = entry?;
+        let mut rows: Vec<Brief> = self
+            .all_chains()?
+            .into_iter()
+            .flat_map(|(_, rows)| rows)
+            .filter(|b| b.kind() == Kind::Notification && b.app() == app_key)
+            .collect();
+        rows.sort_by_key(|b| std::cmp::Reverse(b.at()));
+        for row in rows.iter().take(SENT_LOOKED_AT) {
+            let Some(n) = self.notifications.get(row.id())? else {
+                continue;
+            };
             // Only `post_from_app` keys a row by the app it came from.
-            if n.app == app_key
-                && !n.source_context.is_empty()
-                && id
+            if !n.source_context.is_empty()
+                && row
+                    .id()
                     .strip_prefix(n.source_context.as_str())
                     .is_some_and(|rest| rest.starts_with(':'))
             {

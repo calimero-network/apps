@@ -52,6 +52,25 @@ describe("chat with your agent", () => {
     clearGithubCache();
   });
 
+  it("keeps the chat you read, and says so, when a read fails", async () => {
+    const backend = new DemoBackend(false, 0);
+    const said = await backend.say("", "Draft the launch post");
+    render(<Harness backend={backend} start={said.chain} />);
+    expect(await screen.findByRole("log")).toHaveTextContent("Draft the launch post");
+
+    const lost = async () => {
+      throw new Error("Failed to fetch");
+    };
+    backend.chain = lost;
+    const read = backend.feed.bind(backend);
+    backend.feed = async (filter, app) => (filter === "all" && app === "" ? read(filter, app) : lost());
+    await act(async () => void (await backend.say("", "Another one")));
+
+    expect(await screen.findByText(/Couldn't load this chat/)).toBeInTheDocument();
+    expect(thread()).toHaveTextContent("Draft the launch post");
+    expect(screen.queryByText(/No chats yet/)).toBeNull();
+  });
+
   it("starts a chat, keeps it going, and shows your agent's answers", async () => {
     const backend = new DemoBackend(false, 0);
     render(<Harness backend={backend} />);

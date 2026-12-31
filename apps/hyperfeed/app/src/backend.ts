@@ -165,8 +165,12 @@ export interface FeedBackend {
   recordAction(input: ActionInput): Promise<FeedItem>;
 }
 
-/** Rows per read. The contract's own default; the feed pages beyond it. */
+/** Rows per read. The contract's own default. */
 export const PAGE_SIZE = 50;
+/** What waits for you is read further: the most one read of the contract answers. */
+export const WAITING_SIZE = 200;
+/** How many one `markAllSeen` marks, at most. */
+const SEEN_SIZE = 200;
 
 /** A 64-bit integer argument (`u64`) as the contract takes it: a decimal string. */
 export function u64(n: number): string {
@@ -191,7 +195,7 @@ export function clusterBackend(client: HyperfeedClient, apps: OtherApps, images:
   return {
     kind: "node",
     images,
-    feed: (filter, appKey) => as(client.feed({ filter, appKey, limit: PAGE_SIZE, before: u64(0) })),
+    feed: (filter, appKey) => as(client.feed({ filter, appKey, limit: filter === "needs_you" ? WAITING_SIZE : PAGE_SIZE, before: u64(0) })),
     settings: () => as(client.settings()),
     resolveAction: (id, decision, answer = "") => as(client.resolveAction({ id, decision, answer })),
     answerNotification: (id, answer) => as(client.answerNotification({ id, answer })),
@@ -234,7 +238,14 @@ export function clusterBackend(client: HyperfeedClient, apps: OtherApps, images:
     answerAsk: (id, _chain, text) => as(client.answerAsk({ id, text })),
     stop: (id) => as(client.stop({ id })),
     markSeen: (ids) => client.markSeen({ ids }),
-    markAllSeen: () => client.markAllSeen(),
+    markAllSeen: async () => {
+      let all = 0;
+      for (;;) {
+        const marked = await client.markAllSeen();
+        all += marked;
+        if (marked < SEEN_SIZE) return all;
+      }
+    },
     setPolicy: (appKey, agent, notifications) => client.setPolicy({ appKey, agent, notifications }),
     setGuard: (category, enabled) => as(client.setGuard({ category, enabled })),
     setPaused: (paused) => as(client.setPaused({ paused })),
