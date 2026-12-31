@@ -338,6 +338,7 @@ impl Hyperfeed {
             Kind::Notification => {
                 self.notifications.remove(id)?;
                 self.typed.remove(id)?;
+                self.authors.remove(id)?;
             }
             Kind::Message => {
                 self.messages.remove(id)?;
@@ -348,6 +349,7 @@ impl Hyperfeed {
                 self.stops.remove(id)?;
                 self.headlines.remove(id)?;
                 self.modes.remove(id)?;
+                self.authors.remove(id)?;
                 if let Some(sent) = self.attachments.remove(id)? {
                     for image in sent.items {
                         // The same picture may be on another message: a file is its bytes.

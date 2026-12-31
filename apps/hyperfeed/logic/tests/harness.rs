@@ -40,3 +40,7 @@ mod ai;
 /// A feed at its size limit: what still opens, and what goes to make room.
 #[path = "harness/index.rs"]
 mod index;
+
+/// Who may read, decide and speak as whom, and what a draft may send.
+#[path = "harness/trust.rs"]
+mod trust;

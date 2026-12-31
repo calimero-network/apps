@@ -5,7 +5,7 @@ import type { BlobStore } from "./attachments";
 import { AttachButton, PickedImages, useImagePicker } from "./ImagePicker";
 import { Choices, NewFeedButton, Resolver, type NewFeed } from "./FeedView";
 import { RuleSuggestion } from "./SettingsView";
-import { choicesFor, heldLine, laneOf, localCommand, REPLACED, resolvable, statusOf, timeLabel, writeText } from "./format";
+import { choicesFor, heldLine, laneOf, localCommand, REPLACED, resolvable, statusOf, timeLabel, writeText, writtenBy } from "./format";
 import { Markdown } from "./markdown";
 import { RefCards, useMergeContext, type MergeContext } from "./RefCards";
 import { agentLive, notPickedUp } from "./theme";
@@ -172,7 +172,7 @@ export function ChatView({
       }}
     >
       <span className="chat-item-text">
-        {c.from === "agent" ? "" : "You: "}
+        {c.from === "agent" ? "" : `${writtenBy(c) || "You"}: `}
         {c.headline || c.body || c.title}
       </span>
       <span className="chat-item-meta">{timeLabel(c.chain_at)}</span>
@@ -449,8 +449,12 @@ function Thread({
         <Fragment key={m.id}>
           {m.kind === "message" ? (
           <Fragment>
-            <div className={`bubble ${m.from === "agent" ? "from-agent" : "from-you"}`}>
-              <span className="sr-only">{m.from === "agent" ? "Your agent:" : "You:"}</span>
+            <div className={`bubble ${m.from === "agent" || m.by ? "from-agent" : "from-you"}`}>
+              {m.by ? (
+                <span className="bubble-by">{writtenBy(m)} started this task</span>
+              ) : (
+                <span className="sr-only">{m.from === "agent" ? "Your agent:" : "You:"}</span>
+              )}
               {m.attachments?.length > 0 && <BubbleImages attachments={m.attachments} store={images} />}
               {/* The body as markdown, built as elements: no HTML from the message reaches the page. */}
               {m.body && <Markdown className="bubble-body" text={m.body} />}

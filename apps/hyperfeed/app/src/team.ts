@@ -1,5 +1,5 @@
 import type { FeedItem } from "./hyperfeedTypes";
-import { fieldsOf, headlineOfMessage, laneOf, rowTitle } from "./format";
+import { fieldsOf, headlineOfMessage, laneOf, rowTitle, saidBy, writtenBy } from "./format";
 
 /**
  * The team view: the feed told the way a workplace feed tells it. People
@@ -44,13 +44,15 @@ function asVerb(title: string): string {
 export function headlineOf(item: FeedItem, appName: (key: string) => string): Headline {
   if (item.kind === "notification") {
     const f = fieldsOf(item);
-    const who = text(f.from) || item.from || appName(item.app);
+    const from = text(f.from) || item.from;
+    const who = saidBy(item, from || appName(item.app));
     const subject = line(text(f.what) || text(f.question) || text(f.text) || text(f.game) || line(item.body));
     // "Assigned HF-31 to you" already says what: no second line repeating it.
     const object = subject && item.title.toLowerCase().includes(subject.toLowerCase()) ? "" : subject;
-    return { who, initials: initialsOf(who), verb: asVerb(item.title), object, person: Boolean(text(f.from) || item.from) };
+    return { who, initials: initialsOf(from || who), verb: asVerb(item.title), object, person: Boolean(from) && !item.by };
   }
   if (item.kind === "message") {
+    if (item.by) return { who: writtenBy(item), initials: "AI", verb: "started a task", object: headlineOfMessage(item), person: false };
     if (item.from === "you") return { who: "You", initials: "You", verb: "asked your agent", object: headlineOfMessage(item), person: false };
     // A question still open asks; anything else it said answered you.
     const verb = item.status === "asked" ? "asks you" : "answered";

@@ -641,6 +641,12 @@ export interface FeedItem {
    * to; see [`subject_key`]. `""` for nothing in particular.
    */
   subject: string;
+  /**
+   * On a message of yours or an app's notification that an agent wrote: its
+   * name, or "your agent" for one with an API key of yours. `""`, or absent on
+   * an older feed, when it is from who it says.
+   */
+  by?: string;
 }
 
 export interface FeedPage {

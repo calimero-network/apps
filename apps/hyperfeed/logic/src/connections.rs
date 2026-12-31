@@ -16,6 +16,7 @@ use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::index::{Brief, Kind};
+use crate::members::Caller;
 use crate::store::{forbidden, invalid};
 use crate::{Hyperfeed, MAX_KEY, MAX_SHORT};
 
@@ -220,6 +221,20 @@ impl Hyperfeed {
             .collect())
     }
 
+    /// Refuses a row of `app` answered in `context`, when that is a connected
+    /// app of another kind: it would act somewhere else than it says. Answers
+    /// the name that app connected with, for a row to say where it goes in the
+    /// app's own words.
+    pub(crate) fn check_target(&self, app: &str, context: &str) -> app::Result<Option<String>> {
+        match self.connections.get(context)? {
+            Some(c) if c.app != app => Err(invalid(format!(
+                "that is an instance of {}, not of {app}",
+                c.app
+            ))),
+            c => Ok(c.map(|c| c.name).filter(|name| !name.is_empty())),
+        }
+    }
+
     /// Whether this caller may use the app connected as `app`: you may; an
     /// agent with a key of yours only where your rules let it act by itself.
     pub(crate) fn may_use(&self, app: &str, method: &str, writes: bool) -> app::Result<()> {
@@ -227,9 +242,13 @@ impl Hyperfeed {
             .connections
             .get(app)?
             .ok_or_else(|| invalid("that app is not connected to this feed"))?;
-        self.require_owner()?;
-        if matches!(env::caller(), env::Caller::Account(_)) {
-            return Ok(());
+        match self.require_agent()? {
+            Caller::Owner => return Ok(()),
+            Caller::Key => {}
+            // Its own account is what it uses there, not yours.
+            Caller::Agent(_) => {
+                return Err(forbidden("only the feed's owner uses its connected apps"))
+            }
         }
         let call = self.resolve_call(&connection.app, method, "", writes)?;
         let verdict = self.verdict_for(&connection.app, &call)?;

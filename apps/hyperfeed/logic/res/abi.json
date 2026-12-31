@@ -1913,6 +1913,7 @@
       "asks": "unorderedMap",
       "assignments": "unorderedMap",
       "attachments": "unorderedMap",
+      "authors": "unorderedMap",
       "autoruns": "unorderedMap",
       "chains": "unorderedMap",
       "checkpoints": "unorderedMap",
@@ -2726,6 +2727,13 @@
         ],
         [
           "subject",
+          "string",
+          {
+            "optional": true
+          }
+        ],
+        [
+          "by",
           "string",
           {
             "optional": true

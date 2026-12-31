@@ -19,6 +19,11 @@
 //! as itself: wherever a method names an agent, an added agent may name only
 //! the name you added it under.
 //!
+//! An API key of yours is an agent too: it works in your name on your own
+//! computer or a server. It makes the agent's side of the feed, under any name,
+//! and decides nothing for you. What an agent writes that would read as yours
+//! (a task it starts) or an app's (a notification it reports) carries its name.
+//!
 //! ## Drafts you send
 //!
 //! An agent that may do a whole thing on its own (draft a document, fill a
@@ -38,7 +43,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::store::{emit, forbidden, invalid};
 
-use crate::{now_ms, Ev, Hyperfeed, MAX_FIELDS, MAX_KEY};
+use crate::{now_ms, Ask, Ev, Hyperfeed, MAX_FIELDS, MAX_KEY};
 
 /// At most this many agent accounts on one feed.
 pub const MAX_AGENT_ACCOUNTS: usize = 16;
@@ -75,8 +80,25 @@ pub struct SendCall {
 pub(crate) enum Caller {
     /// You, on any of your devices.
     Owner,
+    /// An API key of yours: an agent that works in your name.
+    Key,
     /// An agent account you added, and the name you added it under.
     Agent(String),
+}
+
+/// What [`crate::FeedItem::by`] says for an agent with an API key of yours,
+/// which has no name of its own.
+pub const YOUR_KEY: &str = "your agent";
+
+impl Caller {
+    /// Who wrote a row that would otherwise read as yours or an app's.
+    pub(crate) fn author(self) -> Option<String> {
+        match self {
+            Self::Owner => None,
+            Self::Key => Some(YOUR_KEY.to_owned()),
+            Self::Agent(name) => Some(name),
+        }
+    }
 }
 
 impl Hyperfeed {
@@ -84,7 +106,10 @@ impl Hyperfeed {
     pub(crate) fn require_agent(&self) -> app::Result<Caller> {
         let caller = Self::caller();
         if env::app_owner() == caller {
-            return Ok(Caller::Owner);
+            return Ok(match env::caller() {
+                env::Caller::ApiKey { .. } => Caller::Key,
+                _ => Caller::Owner,
+            });
         }
         match self.agent_accounts.get(&caller)? {
             Some(a) if !a.removed => Ok(Caller::Agent(a.name.clone())),
@@ -172,6 +197,18 @@ impl Hyperfeed {
         Ok(())
     }
 
+    /// The accounts that may read the feed: yours and your agents'.
+    pub(crate) fn readers(&self) -> app::Result<Vec<String>> {
+        let agents = self.agent_accounts.entries()?;
+        Ok(std::iter::once(env::app_owner())
+            .chain(
+                agents
+                    .filter(|(_, a)| !a.removed)
+                    .map(|(account, _)| account),
+            )
+            .collect())
+    }
+
     fn next_account_at(&self, account: &str) -> app::Result<u64> {
         Ok(match self.agent_accounts.get(account)? {
             Some(a) => now_ms().max(a.at + 1),
@@ -195,8 +232,10 @@ impl Hyperfeed {
         Ok(out)
     }
 
-    /// A draft's send call: a JSON object naming a `method` and its `args`.
-    pub(crate) fn check_send_call(call: &str) -> app::Result<()> {
+    /// A draft's send call: a JSON object naming a `method` and its `args`. It
+    /// is the call you are shown and the rules were asked about, `shown`, and
+    /// it sends what you approve.
+    pub(crate) fn check_send_call(call: &str, shown: &str, ask: &Ask) -> app::Result<()> {
         Self::check_len("send_call", call, MAX_FIELDS, true)?;
         let value: serde_json::Value = serde_json::from_str(call)
             .map_err(|e| invalid(format!("send_call is not JSON: {e}")))?;
@@ -207,8 +246,34 @@ impl Hyperfeed {
         if method.trim().is_empty() {
             return Err(invalid("send_call names no method"));
         }
+        if method != shown {
+            return Err(invalid(format!(
+                "send_call calls {method:?}, but the proposal says {shown:?}"
+            )));
+        }
         if !value.get("args").is_some_and(serde_json::Value::is_object) {
             return Err(invalid("send_call's args must be an object"));
+        }
+        Self::check_carries_answer(call, ask)
+    }
+
+    /// Where you are asked for a reply, the call has your words in it: an
+    /// argument written from `answer`. Otherwise it would send something else.
+    pub(crate) fn check_carries_answer(call: &str, ask: &Ask) -> app::Result<()> {
+        fn has_answer(v: &serde_json::Value) -> bool {
+            match v {
+                serde_json::Value::String(s) => s.starts_with('=') && s.contains("answer"),
+                serde_json::Value::Array(all) => all.iter().any(has_answer),
+                serde_json::Value::Object(all) => all.values().any(has_answer),
+                _ => false,
+            }
+        }
+        let call: serde_json::Value =
+            serde_json::from_str(call).map_err(|e| invalid(format!("not JSON: {e}")))?;
+        if ask.kind == "reply" && !has_answer(&call["args"]) {
+            return Err(invalid(
+                "the call does not send the reply: write \"=answer\" where it goes",
+            ));
         }
         Ok(())
     }

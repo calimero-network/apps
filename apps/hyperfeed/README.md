@@ -643,9 +643,8 @@ ask); `answerNotification(id, answer)`; `setPolicy(app_key, agent, notifications
 `decideActions(app_key, application_id, decision)`; `setActionMode(app_key, action, mode)` (`act`, `ask`,
 `off`, or `""` to follow the app); `markSeen(ids)` and
 `markAllSeen()`; `archive(chains, until)` (`until` 0 = until something new happens, else ms
-for "later") and `unarchive(chains)`; `feed("archived", …)` lists what is put away. An agent kit can call them too, since it
-writes as you, but `resolveAction`, `answerNotification`, `decideLens` and `say` are your decisions and your
-words, and an agent should never call them for itself. The agent's side of lenses is
+for "later") and `unarchive(chains)`; `feed("archived", …)` lists what is put away. But for `recordNotification`, they are your
+decisions and your words, so the contract refuses them to an agent, one with an API key of yours included. The agent's side of lenses is
 `proposeLens(app_key, application_id, spec, summary)` and `lenses()`; of actions,
 `proposeActions(app_key, application_id, actions, summary)` and `actionSets()`.
 
@@ -656,9 +655,15 @@ words, and an agent should never call them for itself. The agent's side of lense
   cloud agents you add; a cloud agent is attested code, which is why it is trusted with the agent's
   side. Merge-time enforcement (a writer set) is the step to take before a feed is shared with
   anyone else.
-- **An agent on your own computer cannot be told from you.** It acts as your account, so approvals
-  record *your decision* and the hard boundary is the agent itself, which must not sign a warrant
-  for something waiting on you.
+- **An API key of yours is your agent, not you.** A local agent works with one. It makes the agent's
+  side of the feed under any name, and approves nothing, says nothing for you and changes no rule:
+  that takes you, signed in. An agent given your signed-in session instead cannot be told from you,
+  so never give it one.
+- **What an agent writes carries its name.** A task it starts and a notification it reports would
+  otherwise read as yours or the app's; `FeedItem.by` says which agent it was ("your agent" for a
+  key), and the app shows it.
+- **Only you and your agents read the feed.** Every view and event is refused to anyone else, also
+  where the app instance was made open to its whole organization.
 - **A cloud agent can.** It has an account of its own, which you add with
   `addAgentAccount(account, name)` (and take off with `removeAgentAccount(account)`); it must
   also be invited to the feed's context. It may make only the agent's side of the feed (record
@@ -669,7 +674,9 @@ words, and an agent should never call them for itself. The agent's side of lense
 - **Drafts you send.** An action proposed with a `send_call` (`{"method", "args"}`, `"=answer"`
   for your edit of its draft) is sent by your client, as you, when you approve it, and reported by
   your client with `completeAction`; the agent can neither send nor report one. Since the write
-  is yours, an app where your agent may only read still takes drafts.
+  is yours, an app where your agent may only read still takes drafts. The call must be the `method`
+  the proposal shows, go to an app of the kind it names, and carry your reply where it asks for one;
+  a connected app is named as it named itself. You see the exact call before you approve it.
 - **A default is an approval you gave by not stopping it.** `fireAutorun` is the agent's call, so
   it is the one place the agent's side moves a proposal to `approved`. It is bound to what you could
   have stopped: only an undoable action you approved for its app, behind no guard, at least
@@ -716,9 +723,9 @@ component SDK. What a client sees differently:
 | Results and struct arguments | snake_case fields, numbers | unchanged |
 | Reads | any method | `actionSets`, `ai`, `autoruns`, `chain`, `chainLease`, `checkAction`, `checkpoint`, `feed`, `item`, `lenses`, `links`, `memos`, `openQuestions`, `prs`, `pushDevices`, `pushKey`, `settings`, `situations`, `watches` are views; calling a write as a view is `NotAView` |
 | Errors | a string (`FunctionCallError`) | `{ code: "Invalid" \| "Forbidden", fields: { message } }`, the same message; owner/agent refusals are `Forbidden` |
-| Events | the same 22 events and fields | unchanged; sent to everyone the feed reaches (`Audience::All`), guests included |
+| Events | the same 22 events and fields | unchanged; sent to the owner and the agents they added |
 | Owner | the context's creator, stored | the app's owner (`env::app_owner()`); `settings.owner` is that account |
-| Who may write | the owner's node identity (any device), agent accounts added | the owner (any device or API key), agent accounts added and put on the feed's team; anyone else the feed reaches is `Forbidden`, outsiders `404`, anonymous `401` |
+| Who may write | the owner's node identity (any device), agent accounts added | the owner, signed in on any device; for the agent's side also the owner's API keys and agent accounts added and put on the feed's team; anyone else the feed reaches is `Forbidden`, outsiders `404`, anonymous `401` |
 | Time | `env::time_now()` in ns, divided | ms, the log entry's time |
 | Ids | random bytes from the host | `env::random_bytes`, seeded per logged run |
 | Storage | 42 `UnorderedMap`s of mergeable records with last-writer-wins merges | 42 `UnorderedMap<String, _>` of plain records (one leader orders every write, so the merge rules are gone); whole-map reads page through 1,000 rows at a time. Every list inside a stored record is bounded and checked where it is written; a row's history keeps its first step and its latest 63 (v1 trimmed it this way only when merging copies, so a history could grow without bound on one node) |

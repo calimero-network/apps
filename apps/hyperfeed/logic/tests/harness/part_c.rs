@@ -610,14 +610,15 @@ fn only_the_owner_sets_the_key_or_adds_devices() {
         json!({ "input": phone("https://push.example/s", VAPID) }),
     );
     assert_forbidden(&f);
-    // The owner's phone is the owner: v1's second device of the owner's
-    // account is an API key acting for it.
-    t.api_key("phone", OWNER)
+    // Nor a key of yours: pushes go to the phones you add.
+    let f = t
+        .api_key("agent", OWNER)
         .call(
             "addPushDevice",
             json!({ "input": phone("https://push.example/p", VAPID) }),
         )
-        .expect("the owner's phone adds itself");
+        .unwrap_err();
+    assert_forbidden(&f);
 }
 
 #[test]

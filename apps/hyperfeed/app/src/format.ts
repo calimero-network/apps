@@ -271,6 +271,16 @@ export function choicesFor(item: FeedItem): { approve?: string; decline: boolean
   };
 }
 
+/** The agent that wrote a row which would otherwise read as yours or an app's; `""` when nobody did. */
+export function writtenBy(item: FeedItem): string {
+  return item.by ? item.by.charAt(0).toUpperCase() + item.by.slice(1) : "";
+}
+
+/** `who` a notification is from, and who says so when an agent reported it. */
+export function saidBy(item: FeedItem, who: string): string {
+  return item.by ? `${who} (reported by ${item.by})` : who;
+}
+
 /** Whether the row should show its in-place resolver right now. */
 export function resolvable(item: FeedItem): boolean {
   if (!item.ask.kind) return false;
@@ -311,10 +321,11 @@ export function stepsOf(item: FeedItem, appName: string): FlowStep[] {
   item.history.forEach((step, i) => {
     const note = step.note;
     if (item.kind === "message") {
-      const mine = item.from === "you";
+      const mine = item.from === "you" && !item.by;
+      const agent = writtenBy(item) || "Your agent";
       // A long message, written with a headline, is told by it: its row and the chat have the whole text.
-      if (i === 0 && item.headline) add(i, mine ? "you" : "agent", mine ? "You" : "Your agent", item.headline, quoteOf(item.body), step.at, mine ? "plain" : "good");
-      else if (i === 0) add(i, mine ? "you" : "agent", mine ? "You" : "Your agent", item.body, "", step.at, mine ? "plain" : "good");
+      if (i === 0 && item.headline) add(i, mine ? "you" : "agent", mine ? "You" : agent, item.headline, quoteOf(item.body), step.at, mine ? "plain" : "good");
+      else if (i === 0) add(i, mine ? "you" : "agent", mine ? "You" : agent, item.body, "", step.at, mine ? "plain" : "good");
       // Picking it up only matters while nothing else has happened; the
       // answer is a message of its own.
       else if (step.status === "thinking" && i === item.history.length - 1)
@@ -325,7 +336,7 @@ export function stepsOf(item: FeedItem, appName: string): FlowStep[] {
     if (item.kind === "notification") {
       switch (step.status) {
         case "received":
-          add(i, "app", item.from || appName, item.title, item.body, step.at, "plain");
+          add(i, "app", saidBy(item, item.from || appName), item.title, item.body, step.at, "plain");
           break;
         case "answered": {
           const text =

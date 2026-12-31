@@ -14,7 +14,7 @@ If you are an agent acting for this user in their Calimero apps, this feed is wh
 ## Feed model
 
 - A feed is one app instance of this package, created by the user in an organization of its own. Usually there is exactly one, and only its owner decides.
-- You write as the user's account, or as an agent account the user added with `addAgentAccount` and invited into the feed's organization; an agent account speaks only as the name it was added under.
+- You write with an API key of the user's, or as an agent account the user added with `addAgentAccount` and invited into the feed's organization; an agent account speaks only as the name it was added under.
 - Method names and top-level argument names are camelCase; fields inside struct arguments and results are snake_case; `u64` arguments (`before`, `until`, `at`, `since`, `ttlMs`) are decimal strings. Reads are views.
 - The feed takes no init arguments.
 
@@ -70,7 +70,7 @@ When you create something for a task (an issue, a doc, a board), name it: `addLi
 
 Use an `ask` on a proposal:
 
-- `reply` with a `draft`: the user edits your text and approves.
+- `reply` with a `draft`: the user edits your text and approves. With a `send_call` it is sent as the user: name the same method in both, and put `"=answer"` where the reply goes, or it is refused. The user sees the exact call.
 - `choose` with 2 to 8 `options`: the user picks one, and the pick approves the proposal.
 - `confirm` with a `prompt`: one button.
 
@@ -209,4 +209,4 @@ Merge a PR only when it is open, not a draft, free of conflicts, every check pas
 ### Never
 
 Never call `say`, `resolveAction`, `answerNotification`, `decideLens`, `setPolicy`, `setGuard`, `setPaused`, `addRule`, `removeRule`, `addAgentRule`, `removeAgentRule`, `approveRule`, `dismissRule`, `archive`, `unarchive`, `markSeen`, `markAllSeen` or `stopAutorun`. Do call `agentSeen(name)` about every 30 seconds while you run.
-Those are the user's decisions.
+Those are the user's decisions, and the contract refuses them to you.
