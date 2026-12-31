@@ -162,9 +162,7 @@ export interface AddFolderFileArgs {
 export interface AddFolderLinkArgs {
   url: string;
   name: string;
-  source?: string | null;
-  ticket?: string | null;
-  place?: string | null;
+  embed?: string | null;
 }
 
 /** The arguments of `addManager`. */
@@ -273,20 +271,8 @@ export interface EmbedArgs {
   id: string;
 }
 
-/** The arguments of `embedLink`. */
-export interface EmbedLinkArgs {
-  source: string;
-  ticket: string;
-  place: string;
-}
-
 /** The arguments of `embedPicture`. */
 export interface EmbedPictureArgs {
-  id: string;
-}
-
-/** The arguments of `embedRefused`. */
-export interface EmbedRefusedArgs {
   id: string;
 }
 
@@ -395,11 +381,9 @@ export interface MoveBlockArgs {
   after?: string | null;
 }
 
-/** The arguments of `onXcallFailed`. */
-export interface OnXcallFailedArgs {
-  app: string;
-  method: string;
-  reason: string;
+/** The arguments of `newEmbed`. */
+export interface NewEmbedArgs {
+  source?: string | null;
 }
 
 /** The arguments of `passageCount`. */
@@ -857,12 +841,8 @@ export interface MeroDocsApi {
   editDoc(args: EditDocArgs, options?: CallOptions): Promise<null>;
   /** view `embed`. */
   embed(args: EmbedArgs, options?: ViewOptions): Promise<EmbedView>;
-  /** call `embedLink`. */
-  embedLink(args: EmbedLinkArgs, options?: CallOptions): Promise<string>;
   /** view `embedPicture`; answers a stream, verified as it arrives. */
   embedPicture(args: EmbedPictureArgs, options?: StreamOptions): AsyncGenerator<Uint8Array, StreamedView>;
-  /** call `embedRefused`. */
-  embedRefused(args: EmbedRefusedArgs, options?: CallOptions): Promise<null>;
   /** call `embedStopped`. */
   embedStopped(args: EmbedStoppedArgs, options?: CallOptions): Promise<null>;
   /** call `feedClosed`. */
@@ -914,9 +894,7 @@ export interface MeroDocsApi {
   /** view `myFeed`. */
   myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** call `newEmbed`. */
-  newEmbed(options?: CallOptions): Promise<string>;
-  /** call `onXcallFailed`. */
-  onXcallFailed(args: OnXcallFailedArgs, options?: CallOptions): Promise<null>;
+  newEmbed(args: NewEmbedArgs, options?: CallOptions): Promise<string>;
   /** view `passageCount`. */
   passageCount(args: PassageCountArgs, options?: ViewOptions): Promise<number>;
   /** call `receiveEmbed`. */
@@ -1010,10 +988,6 @@ export interface MeroDocsRawApi {
   editDoc(args: EditDocArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `embed`. */
   embed(args: EmbedArgs, options?: ViewOptions): Promise<ViewAnswer<EmbedView>>;
-  /** call `embedLink`. */
-  embedLink(args: EmbedLinkArgs, options?: CallOptions): Promise<CallAnswer<string>>;
-  /** call `embedRefused`. */
-  embedRefused(args: EmbedRefusedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `embedStopped`. */
   embedStopped(args: EmbedStoppedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `feedClosed`. */
@@ -1063,9 +1037,7 @@ export interface MeroDocsRawApi {
   /** view `myFeed`. */
   myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** call `newEmbed`. */
-  newEmbed(options?: CallOptions): Promise<CallAnswer<string>>;
-  /** call `onXcallFailed`. */
-  onXcallFailed(args: OnXcallFailedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  newEmbed(args: NewEmbedArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** view `passageCount`. */
   passageCount(args: PassageCountArgs, options?: ViewOptions): Promise<ViewAnswer<number>>;
   /** call `receiveEmbed`. */
@@ -1149,8 +1121,6 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
       editComment: (args, options = {}) => this.#call<null>('editComment', args, options),
       editDoc: (args, options = {}) => this.#call<null>('editDoc', args, options),
       embed: (args, options = {}) => this.#view<EmbedView>('embed', args, options),
-      embedLink: (args, options = {}) => this.#call<string>('embedLink', args, options),
-      embedRefused: (args, options = {}) => this.#call<null>('embedRefused', args, options),
       embedStopped: (args, options = {}) => this.#call<null>('embedStopped', args, options),
       feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getBlock: (args, options = {}) => this.#view<Block | null>('getBlock', args, options),
@@ -1175,8 +1145,7 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
       mergeBlocks: (args, options = {}) => this.#call<null>('mergeBlocks', args, options),
       moveBlock: (args, options = {}) => this.#call<null>('moveBlock', args, options),
       myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
-      newEmbed: (options = {}) => this.#call<string>('newEmbed', {}, options),
-      onXcallFailed: (args, options = {}) => this.#call<null>('onXcallFailed', args, options),
+      newEmbed: (args, options = {}) => this.#call<string>('newEmbed', args, options),
       passageCount: (args, options = {}) => this.#view<number>('passageCount', args, options),
       receiveEmbed: (args, options = {}) => this.#call<null>('receiveEmbed', args, options),
       removeManager: (args, options = {}) => this.#call<null>('removeManager', args, options),
@@ -1373,20 +1342,10 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#view<EmbedView>('embed', args, options)).result;
   }
 
-  /** call `embedLink`. */
-  async embedLink(args: EmbedLinkArgs, options: CallOptions = {}): Promise<string> {
-    return (await this.#call<string>('embedLink', args, options)).result;
-  }
-
   /** view `embedPicture`; answers a stream, verified as it arrives. */
   embedPicture(this: MeroDocsClient<AppBytesTransport>, args: EmbedPictureArgs, options: StreamOptions = {}): AsyncGenerator<Uint8Array, StreamedView> {
     return this.#stream('embedPicture', args, options);
   }
-  /** call `embedRefused`. */
-  async embedRefused(args: EmbedRefusedArgs, options: CallOptions = {}): Promise<null> {
-    return (await this.#call<null>('embedRefused', args, options)).result;
-  }
-
   /** call `embedStopped`. */
   async embedStopped(args: EmbedStoppedArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('embedStopped', args, options)).result;
@@ -1512,13 +1471,8 @@ export class MeroDocsClient<T extends AppCallTransport = AppTransport> implement
   }
 
   /** call `newEmbed`. */
-  async newEmbed(options: CallOptions = {}): Promise<string> {
-    return (await this.#call<string>('newEmbed', {}, options)).result;
-  }
-
-  /** call `onXcallFailed`. */
-  async onXcallFailed(args: OnXcallFailedArgs, options: CallOptions = {}): Promise<null> {
-    return (await this.#call<null>('onXcallFailed', args, options)).result;
+  async newEmbed(args: NewEmbedArgs, options: CallOptions = {}): Promise<string> {
+    return (await this.#call<string>('newEmbed', args, options)).result;
   }
 
   /** view `passageCount`. */

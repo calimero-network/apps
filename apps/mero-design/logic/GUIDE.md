@@ -192,9 +192,6 @@ The Hyperfeed and Design apps connect the two (`connectFeed`); `myFeed` reads wh
 Only an editor can send one. The picture does not follow edits made by calls: send it again after a change.
 `listEmbeds` lists the documents that show the board, and `stopEmbed` with `embed` takes it off one.
 
-`makeEmbedLink` with such a `picture` returns the ticket of a link instead: `<the board's address>#show-ticket=<ticket>`. Anyone in the organization with the link can show the board in a document by pasting it there, and everyone who can open that document sees it, so ask before you give it out. An account has one link per board. `updateLinkPicture` replaces the picture that new documents start with.
-`listEmbedLinks` lists the links without their tickets, and `revokeEmbedLink` with `id` withdraws one (its maker, or the board's owner): every document it was used in stops showing the board. `embedFromLink` is for Hyperfeed Docs, not for a person.
-
 ### Share editing rights
 
 As an admin, take the member id from `getMembers`, `listRoles` or the organization's member list, and call `grantEditor`:

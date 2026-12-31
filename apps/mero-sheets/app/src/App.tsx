@@ -130,7 +130,7 @@ export default function App({ deps }: { deps?: SessionDeps } = {}) {
             <Routes>
               <Route path="/" element={<RedirectIfAuthed><FrontDoor /></RedirectIfAuthed>} />
               <Route path="/login" element={<Navigate to="/" replace />} />
-              <Route path={APP_ROUTE} element={<RequireAuth><AppPage /></RequireAuth>} />
+              <Route path={`${APP_ROUTE}/:app?/:sheet?`} element={<RequireAuth><AppPage /></RequireAuth>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </InvitationGate>

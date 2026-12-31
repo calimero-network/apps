@@ -3,10 +3,10 @@
 // is edited there shows here.
 import { readFileSync } from "node:fs";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { ORG_CAPABILITIES, passkeyConfirm } from "@calimero-network/mero-js";
 
-import { LOCAL_NODES, signUp } from "../../packages/merod-local/src/cluster.ts";
+import { LOCAL_NODES, signUp, type Person } from "../../packages/merod-local/src/cluster.ts";
 
 import { holdPasskey } from "./browsing.ts";
 import { call, openAs, passkeyOf, signIn } from "./connect.ts";
@@ -40,10 +40,11 @@ async function office() {
   const board = await make("mero-design", "Logo", finance);
   await call(ivy, board, "updateBoard", { name: "Logo", description: "" });
   await call(ivy, book, "initProject", { name: "Budget" });
-  const doc = await call<string>(ivy, docs, "createDoc", { title: "Launch plan" });
-  const address = `${ORIGINS.docs}/app/${org}/f/${folder}/d/${doc}`;
+  const newDoc = async (title: string) =>
+    `${ORIGINS.docs}/app/${org}/f/${folder}/d/${await call<string>(ivy, docs, "createDoc", { title })}`;
+  const address = await newDoc("Launch plan");
   await expect(call(jon, book, "listSheets", {})).rejects.toThrow();
-  return { ivy, jon, org, folder, book, board, address };
+  return { ivy, jon, org, folder, book, board, address, newDoc };
 }
 
 const cell = (on: Page, row: number, col: number) => on.locator(`td[data-row="${row}"][data-col="${col}"]`);
@@ -136,46 +137,56 @@ test("a sheet and a board show in a document, also to someone who can open neith
   await his.context.close();
 });
 
-test("a link copied in a sheet or a board becomes what it links to in a document, and shows it in a folder", async ({ browser }) => {
-  const { ivy, jon, org, folder, book, board, address } = await office();
-  const copied = (on: Page) => on.evaluate(() => navigator.clipboard.readText());
+/** Puts `text` on the clipboard, as copying the address bar does, and pastes it with the keyboard. */
+async function paste(on: Page, text: string) {
+  await on.evaluate((t) => navigator.clipboard.writeText(t), text);
+  await on.keyboard.press("ControlOrMeta+v");
+}
+/** Pastes `address` and lets the window it opens do the rest: it takes no click there, only a sign-in the first time. */
+async function pasteLive(on: Page, address: string, who: Person, signedIn = true) {
+  const [popup] = await Promise.all([on.waitForEvent("popup"), paste(on, address)]);
+  const closed = popup.isClosed() ? Promise.resolve() : popup.waitForEvent("close");
+  if (!signedIn) {
+    await holdPasskey(popup, await passkeyOf(who));
+    await signIn(popup);
+  }
+  await closed;
+}
+const canPaste = (context: BrowserContext) => context.grantPermissions(["clipboard-read", "clipboard-write"]);
 
+test("the address of a sheet or a board, pasted in a document or a folder, becomes what it names", async ({ browser }) => {
+  const { ivy, jon, org, folder, book, board, address } = await office();
+
+  // Each address is the one in the address bar.
   const books = await openAs(browser, ivy, ORIGINS.sheets);
-  await books.context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await books.page.goto(`${ORIGINS.sheets}/?open=${book}`);
   await write(books.page, 0, 0, "Rent");
   await write(books.page, 0, 1, "1200");
-  await cell(books.page, 0, 0).click({ button: "right" });
-  await books.page.getByTestId("action-copy-link").click();
-  await expect(books.page.getByText(/copied\. Anyone in this organization/)).toBeVisible();
-  const range = await copied(books.page);
-  expect(range).toMatch(new RegExp(`^${ORIGINS.sheets}/\\?open=${book}&item=.+#show-ticket=[0-9a-f]{48}$`));
+  await write(books.page, 1, 0, "Not shown");
+  await expect(books.page).toHaveURL(new RegExp(`/mero-sheets/${book}/[\\w-]+$`));
+  await cell(books.page, 0, 0).click();
+  await cell(books.page, 0, 1).click({ modifiers: ["Shift"] });
+  await expect(books.page).toHaveURL(/\?range=A1:B1$/);
+  const range = books.page.url();
 
   const boards = await openAs(browser, ivy, ORIGINS.design);
-  await boards.context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await boards.page.goto(`${ORIGINS.design}/boards/${board}`);
   await boards.page.getByTestId("fabric-canvas").waitFor();
   await note(boards.page, "Logo", -250);
-  await boards.page.getByTestId("options-btn").click();
-  await boards.page.getByTestId("copy-embed-link").click();
-  await expect(boards.page.getByText(/^Link copied/)).toBeVisible();
-  const drawing = await copied(boards.page);
-  // Its page is closed: the board itself answers.
+  await expect(boards.page).toHaveURL(`${ORIGINS.design}/teams/${org}/projects/${board}`);
+  const drawing = boards.page.url();
   await boards.context.close();
 
   const { page, context } = await openAs(browser, ivy, ORIGINS.docs);
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await canPaste(context);
   await page.goto(address);
   const body = page.locator(".bn-editor[contenteditable=true]");
   await body.click();
-  const paste = async (text: string) => {
-    await page.evaluate((t) => navigator.clipboard.writeText(t), text);
-    await page.keyboard.press("ControlOrMeta+v");
-  };
-  await paste(range);
+  await pasteLive(page, range, ivy, false);
   const table = page.getByRole("table", { name: "Budget" });
   await expect(table.getByRole("cell")).toHaveText(["Rent", "1200"]);
-  await paste(drawing);
+  await expect(page.getByText("Everyone who can open this document sees it.")).toBeVisible();
+  await pasteLive(page, drawing, ivy, false);
   const picture = page.getByRole("img", { name: "Logo" });
   await expect(picture).toBeVisible();
   expect(context.pages()).toHaveLength(1);
@@ -189,12 +200,20 @@ test("a link copied in a sheet or a board becomes what it links to in a document
   await write(books.page, 0, 1, "1350");
   await expect(hisTable.getByRole("cell")).toHaveText(["Rent", "1350"]);
 
-  // The folder keeps links beside its files: the same one, pasted on its page, and any address.
+  // Undone, it is the address again.
+  await page.keyboard.press("ControlOrMeta+End");
+  await pasteLive(page, range, ivy);
+  await expect(table).toHaveCount(2);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(table).toHaveCount(1);
+  await expect(body.getByRole("link", { name: range })).toBeVisible();
+
+  // The folder shows them too, pasted on its page or added in the dialog, beside any other link.
   const plans = `${ORIGINS.docs}/app/${org}/f/${folder}`;
   await page.goto(plans);
   await expect(page.getByRole("button", { name: "Add link" })).toBeVisible();
   const kept = page.getByTestId("folder-link");
-  await page.keyboard.press("ControlOrMeta+v"); // the clipboard holds the board
+  await pasteLive(page, drawing, ivy);
   await expect(kept).toHaveText(/Logo.*Hyperfeed Design/);
   const add = async (link: string, name: string) => {
     await page.getByRole("button", { name: "Add link" }).click();
@@ -205,13 +224,11 @@ test("a link copied in a sheet or a board becomes what it links to in a document
     await expect(dialog).toHaveCount(0);
   };
   await add(range, "");
+  await expect(kept.first()).toHaveText(/Budget.*Hyperfeed Sheets/);
   await add("example.com/venue", "Venue");
   await add(address, "The plan");
   await expect(kept).toHaveText([/The plan/, /Venue.*example\.com/, /Budget.*Hyperfeed Sheets/, /Logo/]);
   await expect(page.getByRole("link", { name: "Venue" })).toHaveAttribute("rel", "noopener noreferrer");
-  await page.getByRole("link", { name: "The plan" }).click();
-  await expect(page).toHaveURL(address);
-  await expect(page.getByRole("img", { name: "Logo" })).toBeVisible();
 
   await his.page.goto(plans);
   await his.page.getByRole("button", { name: "Logo", exact: true }).click();
@@ -219,33 +236,65 @@ test("a link copied in a sheet or a board becomes what it links to in a document
   await his.page.keyboard.press("Escape");
   await his.page.getByRole("button", { name: "Budget", exact: true }).click();
   await expect(his.page.getByRole("dialog").getByRole("cell")).toHaveText(["Rent", "1350"]);
-
-  // Opened as a page, the link is the place it names, and its secret is off the address.
-  await books.page.goto(range);
-  await expect(cell(books.page, 0, 0)).toHaveText("Rent");
-  expect(books.page.url()).not.toContain("show-ticket");
-
-  // Revoked, it is taken off the document, and works nowhere new.
-  await cell(books.page, 0, 0).click({ button: "right" });
-  await books.page.getByTestId("action-open-links").click();
-  await books.page.getByTestId("item-EmbedLink").getByRole("button", { name: "Revoke" }).click();
-  await expect(his.page.getByRole("dialog").getByText(/Someone stopped it/)).toBeVisible();
-  await expect(page.getByText(/Someone stopped it/)).toBeVisible();
-  await expect(table).toHaveCount(0);
-  await body.press("ControlOrMeta+End");
-  await page.keyboard.press("Enter");
-  await paste(range);
-  await expect(page.getByText(/This link no longer works/)).toBeVisible();
-
-  // A link from another organization shows nothing, says so, and still gives the link.
-  const { orgId } = await ivy.client.orgs.create({ name: "Contoso" });
-  const { appId: theirs } = await ivy.client.apps.create({ package: "com.calimero.mero-design", name: "Theirs", org: orgId });
-  const elsewhere = `${ORIGINS.design}/boards/${theirs}`;
-  await paste(`${elsewhere}#show-ticket=${"0f".repeat(24)}`);
-  await expect(page.getByText(/goes to another organization/)).toBeVisible();
-  await expect(body.getByRole("link", { name: elsewhere })).toBeVisible();
-  // What was pasted around it is still there.
-  await expect(picture).toBeVisible();
   await his.context.close();
   await books.context.close();
+});
+
+test("a pasted address stays a link, and says why, when it can't be shown", async ({ browser }) => {
+  const { ivy, jon, book, board, address, newDoc } = await office();
+  // Jon may read the board, and not the workbook.
+  const reads = { kind: "account", account: jon.client.session!.accountId } as const;
+  const { grants } = await ivy.client.apps.get({ app: board });
+  await ivy.client.apps.access({ app: board, grants: [...grants, reads] }, { confirm: passkeyConfirm(ivy.passkey) });
+  const sheet = await call<string>(ivy, book, "createSheet", { name: "Sheet 1" });
+  await call(ivy, book, "setCell", { sheetId: sheet, rowId: "0", colId: "0", rawValue: "Rent" });
+  const budget = `${ORIGINS.sheets}/mero-sheets/${book}/${sheet}`;
+
+  const his = await openAs(browser, jon, ORIGINS.docs);
+  await canPaste(his.context);
+  await his.page.goto(address);
+  const body = his.page.locator(".bn-editor[contenteditable=true]");
+  await body.click();
+  await pasteLive(his.page, budget, jon, false);
+  await expect(body.getByText(/This stays a link\. .*don't have access to it/)).toBeVisible();
+  await expect(body.getByRole("link", { name: budget })).toBeVisible();
+  await pasteLive(his.page, `${ORIGINS.design}/boards/${board}`, jon, false);
+  await expect(body.getByText(/You can only view this board/)).toBeVisible();
+  await his.context.close();
+
+  const { page, context } = await openAs(browser, ivy, ORIGINS.docs);
+  await canPaste(context);
+  await page.goto(await newDoc("Budget review"));
+  const hers = page.locator(".bn-editor[contenteditable=true]");
+  await hers.click();
+  // Of another organization.
+  const { orgId } = await ivy.client.orgs.create({ name: "Contoso" });
+  const { appId: theirs } = await ivy.client.apps.create({ package: "com.calimero.mero-sheets", name: "Theirs", org: orgId });
+  await call(ivy, theirs, "initProject", { name: "Theirs" });
+  const first = await call<string>(ivy, theirs, "createSheet", { name: "Sheet 1" });
+  await call(ivy, theirs, "setCell", { sheetId: first, rowId: "0", colId: "0", rawValue: "Secret" });
+  await pasteLive(page, `${ORIGINS.sheets}/mero-sheets/${theirs}/${first}`, ivy, false);
+  await expect(hers.getByText(/It is in another organization/)).toBeVisible();
+
+  // A browser that opens no window from a paste: one click shows it, in the same place.
+  await page.evaluate(() => {
+    const open = window.open.bind(window);
+    window.open = (...args) => {
+      window.open = open;
+      return args.length > 9 ? open(...args) : null;
+    };
+  });
+  await paste(page, budget);
+  await expect(hers.getByText(/Your browser kept Hyperfeed Sheets from opening/)).toBeVisible();
+  const [popup] = await Promise.all([page.waitForEvent("popup"), hers.getByTestId("show-live").last().click()]);
+  if (!popup.isClosed()) await popup.waitForEvent("close");
+  await expect(page.getByRole("table", { name: "Budget" }).getByRole("cell")).toHaveText(["Rent"]);
+  await expect(hers.getByText("Secret")).toHaveCount(0);
+
+  // The same addresses, opened by hand as if a document had asked, send nothing.
+  const alone = await context.newPage();
+  await alone.goto(`${budget}#show-in-docs`);
+  await expect(alone.getByText(/Hyperfeed Docs did not answer/)).toBeVisible();
+  expect(await call<unknown[]>(ivy, book, "getPublications", {})).toHaveLength(1);
+  await context.close();
 });

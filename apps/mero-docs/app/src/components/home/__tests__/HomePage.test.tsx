@@ -114,6 +114,8 @@ let folderFiles: { id: string; name: string }[] = [];
 vi.mock('@/hooks/useFolderFiles', () => ({
   useFolderFiles: (contextId: string | null) => ({ files: contextId ? folderFiles : [], failed: false, add: addFiles, addLink }),
 }));
+const places = vi.hoisted(() => ({ find: vi.fn(), show: vi.fn(async () => 'embed-1') }));
+vi.mock('@/hooks/useShowPlace', () => ({ useShowPlace: () => places }));
 vi.mock('@/components/files/FolderFiles', () => ({
   FolderFiles: ({ folder }: { folder: { files: { name: string }[] } }) => (
     <ul aria-label="Files">{folder.files.map((f) => <li key={f.name}>{f.name}</li>)}</ul>
@@ -233,6 +235,8 @@ beforeEach(() => {
   folderFiles = [];
   addFiles.mockClear();
   addLink.mockReset().mockResolvedValue(undefined);
+  places.find.mockReset();
+  places.show.mockClear();
   saveView.mockReset();
   renameTag.mockReset().mockResolvedValue(undefined);
   recolorTag.mockReset().mockResolvedValue(undefined);
@@ -324,8 +328,9 @@ describe('HomePage', () => {
     it('and links are added, typed in the dialog or pasted on the page', async () => {
       canEdit = { eng: true };
       mount('/app/ws1/f/eng');
-      const added = { name: '', place: 'Engineering' };
+      const added = { name: '', embed: null };
       paste('https://example.com/plan');
+      await waitFor(() => expect(addLink).toHaveBeenCalled());
       expect(addLink).toHaveBeenLastCalledWith({ ...added, url: 'https://example.com/plan' });
       paste('example.com and other words');
       expect(addLink).toHaveBeenCalledTimes(1);
@@ -343,6 +348,17 @@ describe('HomePage', () => {
       fireEvent.click(dialog.getByRole('button', { name: 'Add link' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(addLink).toHaveBeenLastCalledWith({ ...added, url: 'https://example.com/', name: 'Venue' });
+    });
+
+    it('that go to a sheet get a place for it, asked for within the paste', async () => {
+      canEdit = { eng: true };
+      mount('/app/ws1/f/eng');
+      places.find.mockReturnValue({ href: 'https://sheets.test/mero-sheets/b/s' });
+      paste('https://sheets.test/mero-sheets/b/s?invite=x');
+      expect(places.show).toHaveBeenCalledTimes(1);
+      await waitFor(() =>
+        expect(addLink).toHaveBeenCalledWith({ url: 'https://sheets.test/mero-sheets/b/s', name: '', embed: 'embed-1' }),
+      );
     });
 
     it('take no pasted link where the person can only read, or on Home', () => {

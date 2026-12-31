@@ -30,11 +30,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import type { FolderFile, FolderFiles as Files } from '@/hooks/useFolderFiles';
+import type { ShowPlace } from '@/hooks/useShowPlace';
 import { EMBED_APPS, webLink } from '@/lib/embeds';
 import { fileKind, fileSize, isPdfName, opensInPage } from '@/lib/files';
 import { pageHere } from '@/lib/links';
 import { updatedLabel } from '@/lib/relativeTime';
 import { nodeUrl } from '@/lib/servedByNode';
+import { useShowing } from '@/lib/showPlace';
 import { useStoredFile } from './useStoredFile';
 
 const EmbedDialog = lazy(() => import('./EmbedDialog'));
@@ -48,6 +50,8 @@ interface Props {
   contextId: string | null;
   namespaceId: string | null;
   canEdit: boolean;
+  /** Shows a sheet or a board from its address, for who can add to the folder. */
+  places?: ShowPlace;
   now: number;
 }
 
@@ -57,7 +61,7 @@ interface RowProps extends Omit<Props, 'folder'> {
   onDelete: () => Promise<void>;
 }
 
-export function FolderFiles({ folder, contextId, namespaceId, canEdit, now }: Props) {
+export function FolderFiles({ folder, contextId, namespaceId, canEdit, places, now }: Props) {
   if (folder.files.length === 0 && !folder.failed) return null;
   return (
     <section aria-labelledby="folder-files" className="px-2 pb-6 pt-5 md:px-4">
@@ -85,6 +89,7 @@ export function FolderFiles({ folder, contextId, namespaceId, canEdit, now }: Pr
               contextId={contextId}
               namespaceId={namespaceId}
               canEdit={canEdit}
+              places={places}
               now={now}
               onRename={(name) => folder.rename(file.id, name)}
               onDelete={() => folder.remove(file.id)}
@@ -161,8 +166,12 @@ const SHOWN_ICONS = { sheet: Table2, design: PenTool };
 const isShown = (kind: string): kind is keyof typeof SHOWN_ICONS => kind in SHOWN_ICONS;
 
 function LinkRow(props: RowProps) {
-  const { file, contextId } = props;
-  const { name, embed, shows } = file;
+  const { file, contextId, places } = props;
+  const { name, shows } = file;
+  // Until a view came, it is an ordinary link.
+  const embed = isShown(shows) ? file.embed : null;
+  const showing = useShowing(embed ? '' : (file.embed ?? ''));
+  const found = file.embed && !embed && showing?.state !== 'asking' ? places?.find(file.url ?? '') : null;
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const href = webLink(file.url ?? '');
@@ -177,7 +186,7 @@ function LinkRow(props: RowProps) {
       {...props}
       noun="link"
       Icon={isShown(shows) ? SHOWN_ICONS[shows] : here ? FileText : Link2}
-      about={isShown(shows) ? EMBED_APPS[shows] : here ? 'In this workspace' : href ? new URL(href).host : 'Link'}
+      about={showing?.state === 'asking' ? 'Getting the live view…' : isShown(shows) ? EMBED_APPS[shows] : here ? 'In this workspace' : href ? new URL(href).host : 'Link'}
       title={
         embed ? (
           <button type="button" className={OPENS} data-testid="folder-file-name" title={name} onClick={() => setOpen(true)}>
@@ -198,10 +207,35 @@ function LinkRow(props: RowProps) {
           )
         )
       }
+      actions={
+        found &&
+        places && (
+          <Button
+            variant="outline"
+            size="sm"
+            title="Everyone who can open this folder sees it"
+            data-testid="show-live"
+            onClick={() => {
+              places
+                .show(found, { embed: file.embed ?? undefined })
+                .catch((cause: unknown) => console.warn('[embeds] not shown', cause));
+            }}
+          >
+            Show live view
+          </Button>
+        )
+      }
+      error={
+        showing?.state === 'failed'
+          ? `This stays a link. ${showing.why}`
+          : showing?.state === 'blocked'
+            ? `Your browser kept ${showing.app} from opening.`
+            : null
+      }
     >
       {open && embed && (
         <Suspense fallback={null}>
-          <EmbedDialog id={embed} name={name} link={file.url ?? ''} contextId={contextId} onClose={() => setOpen(false)} />
+          <EmbedDialog id={embed} name={name} link={file.url ?? ''} contextId={contextId} places={places} onClose={() => setOpen(false)} />
         </Suspense>
       )}
     </EntryRow>
@@ -223,7 +257,7 @@ function EntryRow({
   now,
   onRename,
   onDelete,
-}: Omit<RowProps, 'contextId'> & {
+}: Omit<RowProps, 'contextId' | 'places'> & {
   noun: 'file' | 'link';
   Icon: LucideIcon;
   /** Its name as what opens it; without one the name is text. */

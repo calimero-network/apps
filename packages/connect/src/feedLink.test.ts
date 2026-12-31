@@ -98,7 +98,18 @@ describe("showing something in a Docs document", () => {
     const got = await askForEmbed(opener, [FEED_ORIGIN], 100, app.win);
     expect(got?.offer).toEqual(place);
     got?.done({ name: "Budget" });
-    expect(picked).toHaveBeenCalledExactlyOnceWith("Budget");
+    expect(picked).toHaveBeenCalledExactlyOnceWith({ name: "Budget" });
+  });
+
+  it("names a pasted address's place, and hears why nothing came of it", async () => {
+    const { feed, app, popup, opener } = pair();
+    const place = { docs: "d1", embed: "e1", org: "o1", document: "Plan", at: "book-1/s1/A1:B2" };
+    const answered = vi.fn();
+    offerEmbed(popup, [APP_ORIGIN], place, answered, new AbortController().signal, feed.win);
+    const got = await askForEmbed(opener, [FEED_ORIGIN], 100, app.win);
+    expect(got?.offer).toEqual(place);
+    got?.done({ failed: "You can only view it." });
+    expect(answered).toHaveBeenCalledExactlyOnceWith({ failed: "You can only view it." });
   });
 });
 

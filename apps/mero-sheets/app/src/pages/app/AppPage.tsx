@@ -23,11 +23,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styled, { keyframes } from 'styled-components';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { SHEETS_PACKAGE, appInviteTeams, appOnlyInviteNote, embedPending, openAtPending, shownLink, takeOpenAt, targetKey, type OtherOrg } from '@calimero-apps/connect';
+import { appInviteTeams, appOnlyInviteNote, embedPending, openAtPending, placeKey, takeOpenAt, targetKey, type OtherOrg } from '@calimero-apps/connect';
 import { CreateWorkspaceDialog, InviteDialog } from '@calimero-network/mero-react';
 import { lastUsedName } from '@calimero-apps/names';
 import { ConnectExistingOrg, DocsPicker, FeedSetting, ManageInHomeLink, NodeShield, reviewRelease, type DocsPick, useFeedSync, useResolvedSource } from '@calimero-apps/passkey';
-import { nodeBasename } from '@calimero-apps/node-served';
 import { InstallAppIconButton } from '@calimero-apps/install';
 import { useFeedApp } from '../../feed';
 import { useSessionApi, useSignedIn } from '../../sessionContext';
@@ -38,12 +37,13 @@ import InviteQr from '../../components/InviteQr';
 import { field, primaryPill, secondaryPill } from '../../components/glass';
 import { APP_DISPLAY_NAME, APP_PACKAGE } from '../../config';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { addressOf } from '../../lib/address';
 import { inviteBase, leaveWorkspace, leaveWorkspaceOrg, removeFromWorkspace } from '../../lib/workspaces';
 import { useSpreadsheet } from '../../hooks/useSpreadsheet';
 import { describeError } from '../../utils/errors';
 import { cellRef } from '../../components/FormulaBar';
 import { isFormula, insertReference, type AutoRef } from '../../spreadsheet/formulaEdit';
-import { columnLabel, normalizeRect, rangeRef, sheetPrefix, rectCells, type CellCoord, type Rect } from '../../spreadsheet/refs';
+import { columnLabel, normalizeRect, parseRange, rangeRef, sheetPrefix, rectCells, type CellCoord, type Rect } from '../../spreadsheet/refs';
 import { planFill } from '../../spreadsheet/fill';
 import { toTSV, fromTSV } from '../../spreadsheet/clipboard';
 import { planPaste, type ClipPayload, type ClipCell, type PasteWrite } from '../../spreadsheet/paste';
@@ -64,7 +64,7 @@ import FormatBar from '../../components/FormatBar';
 import RulesModal, { conditionLabel } from '../../components/RulesModal';
 import ChartsPanel from '../../components/ChartsPanel';
 import AttachmentsPanel from '../../components/AttachmentsPanel';
-import LinksPanel, { COPY_LINK_NOTE } from '../../components/LinksPanel';
+import LinksPanel from '../../components/LinksPanel';
 import { readXlsx, writeXlsx, type BookSheet } from '../../spreadsheet/xlsx';
 import { parseCsv } from '../../spreadsheet/csv';
 import FilterModal from '../../components/FilterModal';
@@ -107,7 +107,23 @@ interface Picking {
   pick: DocsPick | null;
   hint: string;
   org: string | null;
+  /** The place the address named, while it is what is open and selected. */
+  place?: string | null;
+  /** Why that place can't be shown in a document. */
+  refusal?: string | null;
 }
+/** Where the address this tab opened at led. */
+interface Landed {
+  app: string;
+  key: string;
+  sheetId: string;
+  cells: Rect | null;
+  /** What of it is not there any more. */
+  gone: string | null;
+}
+const rangeKey = (r: Rect | null) => r && `${r.top}:${r.left}:${r.bottom}:${r.right}`;
+/** A selection being dragged settles before the address follows; browsers also refuse too many changes of it. */
+const ADDRESS_SETTLES_MS = 200;
 const NOT_PICKING: Picking = { pick: null, hint: 'Open the spreadsheet to show.', org: null };
 
 /** The app page, and over it the bar that shows a range in a Hyperfeed Docs document that asked for one. */
@@ -118,7 +134,7 @@ export default function AppPage() {
   return (
     <>
       <Spreadsheets onPicking={setPicking} askedOrg={askedOrg} />
-      <DocsPicker {...picking} target={target} onOffer={(offer) => setAskedOrg(offer.org)} env={import.meta.env} />
+      <DocsPicker {...picking} target={target} onOffer={(offer) => !offer.at && setAskedOrg(offer.org)} env={import.meta.env} />
     </>
   );
 }
@@ -455,17 +471,27 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
   // the cell's comments when it has any. Taken only here, since opening the
   // spreadsheet may reload the page onto the release it runs.
   const { placed: located, refOf, comments, error: loadFailed } = ss;
+  const [landed, setLanded] = useState<Landed | null>(null);
   useEffect(() => {
     const at = openAtPending();
     if (!at || at.app !== ws.contextId || !located || loadFailed) return;
     takeOpenAt();
-    if (!at.item) return;
-    const [sheetId, rowId, colId] = at.item.split(':');
-    if (!ss.sheets.some((x) => x.id === sheetId)) {
-      setConsentNote('That sheet is no longer in this spreadsheet.');
-      return;
-    }
+    const [named, rowId, colId] = at.item.split(':');
+    const sheetId = named || (ss.sheets[0]?.id ?? '');
+    const range = at.range ?? '';
+    const cells = range ? parseRange(range, GRID_ROWS, GRID_COLS) : null;
+    const known = allSheets.some((x) => x.id === sheetId);
+    const gone = !known
+      ? 'That sheet is no longer in this spreadsheet.'
+      : range && !cells ? 'The address names cells that are not in this sheet.' : null;
+    setLanded({ app: at.app, key: placeKey({ app: at.app, item: named, range }), sheetId, cells, gone });
+    if (gone && (named || range)) setConsentNote(gone);
+    if (!known) return;
     setActiveSheetId(sheetId);
+    if (cells) {
+      setSelectedCell({ row: cells.top, col: cells.left });
+      setSelectionRange(cells);
+    }
     if (!rowId || !colId) return;
     const cell = refOf(sheetId, rowId, colId);
     if (!cell) {
@@ -474,7 +500,18 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
     }
     setSelectedCell(cell);
     setShowComments(comments.some((c) => c.sheet_id === sheetId && c.row_id === rowId && c.col_id === colId));
-  }, [ws.contextId, located, loadFailed, ss.sheets, refOf, comments]);
+  }, [ws.contextId, located, loadFailed, ss.sheets, allSheets, refOf, comments]);
+
+  // The address bar names what is open, for the person to copy. Replaced, never
+  // pushed: Back leaves the app rather than stepping through selections. Not
+  // while the page is still on its way to the place an address named.
+  const address = addressOf(ws.contextId, activeSheetId, selectionRange);
+  const { resuming } = ws;
+  useEffect(() => {
+    if (resuming || joined || openAtPending() || address === location.pathname + location.search) return;
+    const settled = setTimeout(() => navigate(address, { replace: true }), ADDRESS_SETTLES_MS);
+    return () => clearTimeout(settled);
+  }, [resuming, joined, address, navigate, location.pathname, location.search]);
 
   // Sync formula bar when selected cell or cells data changes
   const prevCellRef = useRef<string | null>(null);
@@ -1007,20 +1044,6 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
   const rows = (r: Rect) => r.bottom - r.top + 1;
   const cols = (r: Rect) => r.right - r.left + 1;
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  // What a link or the bar would show in a document: the selected cells, else everything on the sheet.
-  const shownRect = selectionRange ?? filledRect(ss.cells.filter((c) => c.sheet_id === activeSheetId));
-  const activeSheetName = activeSheetId ? idToName(activeSheetId) : null;
-  const shownRange = shownRect && rangeRef({ row: shownRect.top, col: shownRect.left }, { row: shownRect.bottom, col: shownRect.right });
-  const mayShow = (myRole === 'owner' || myRole === 'editor') && !isPrivateActive;
-  const spreadsheetName = ws.activeName;
-  const shownName = ss.sheets.length > 1 && activeSheetName ? `${spreadsheetName}: ${activeSheetName}` : spreadsheetName;
-  const copyShownLink = async () => {
-    const book = ws.contextId;
-    if (!book || !activeSheetId || !shownRect) throw new Error('Nothing is selected.');
-    const place = await ss.makeEmbedLink(activeSheetId, shownRect, shownName);
-    const page = window.location.origin + nodeBasename(new URL(window.location.href), '/');
-    await navigator.clipboard.writeText(shownLink(page, SHEETS_PACKAGE, { app: book, ...place }));
-  };
   const menuSections = (() => {
     const r = menuRect();
     // A private sheet has fixed rows and columns, and nothing to share.
@@ -1084,13 +1107,6 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
               if (activeSheetId && rect) saveFilters({ ...filters, [activeSheetId]: { rect, columns: {} } });
             } },
           { label: 'Chart this range…', testId: 'open-charts', onClick: () => { setCtxMenu(null); setShowCharts(true); } },
-          ...(mayShow && shownRange ? [{ label: 'Copy link for a document', testId: 'copy-link', onClick: () => {
-            setCtxMenu(null);
-            copyShownLink().then(
-              () => setConsentNote(`Link to ${shownRange} copied. ${COPY_LINK_NOTE}`),
-              (err: unknown) => setConsentNote(describeError(err)),
-            );
-          } }] : []),
           { label: 'Links to workbooks and documents…', testId: 'open-links', onClick: () => { setCtxMenu(null); setShowLinks(true); } },
           ...(canResize ? [{ label: 'Alert when…', testId: 'open-alerts',
             onClick: () => { setCtxMenu(null); setRulesError(null); setRulesMode('alert'); } }] : []),
@@ -1132,19 +1148,39 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
   })();
 
   const connected = ss.ready && ss.loaded;
+  // What the bar would show in a document: the selected cells, else everything on the sheet.
+  const shownRect = selectionRange ?? filledRect(ss.cells.filter((c) => c.sheet_id === activeSheetId));
+  const activeSheetName = activeSheetId ? idToName(activeSheetId) : null;
+  const shownRange = shownRect && rangeRef({ row: shownRect.top, col: shownRect.left }, { row: shownRect.bottom, col: shownRect.right });
+  const mayShow = (myRole === 'owner' || myRole === 'editor') && !isPrivateActive;
+  const spreadsheetName = ws.activeName;
+  const shownName = ss.sheets.length > 1 && activeSheetName ? `${spreadsheetName}: ${activeSheetName}` : spreadsheetName;
   const sendShown = useRef<DocsPick['send']>(() => Promise.reject(new Error('Nothing is selected.')));
   sendShown.current = async (offer) => {
     if (!activeSheetId || !shownRect) throw new Error('Nothing is selected.');
     await ss.publishEmbed(activeSheetId, shownRect, offer, shownName);
     return shownName;
   };
+  // Where the address named, once everything of it is on the page: sent only as that.
+  const there = landed && !landed.gone && connected
+    && landed.app === ws.contextId && landed.sheetId === activeSheetId && ss.cellsSheet === activeSheetId
+    && (landed.cells ? rangeKey(landed.cells) === rangeKey(selectionRange) : !selectionRange)
+    ? landed.key : null;
+  const refusal = openAtMissing
+    ? "This spreadsheet is gone, or you don't have access to it."
+    : landed?.gone ?? (!there ? null
+      : isPrivateActive ? 'This is a private sheet. Only you can see it.'
+        : !mayShow ? 'You can only view this spreadsheet. Someone who can edit it can show it here.'
+          : !shownRange ? 'This sheet is empty.' : null);
   useEffect(() => {
     if (!embedPending()) return;
-    if (!ws.contextId || !connected) onPicking(NOT_PICKING);
-    else if (!mayShow) onPicking({ pick: null, hint: 'You can only view this. Open a sheet you can edit.', org: ws.namespaceId });
-    else if (!shownRange) onPicking({ pick: null, hint: 'This sheet is empty. Open one with something in it.', org: ws.namespaceId });
-    else onPicking({ pick: { what: `${shownRange} of ${shownName}`, send: (offer) => sendShown.current(offer) }, hint: '', org: ws.namespaceId });
-  }, [onPicking, ws.contextId, ws.namespaceId, connected, mayShow, shownRange, shownName]);
+    const about = { org: ws.namespaceId, place: there, refusal };
+    if (refusal) onPicking({ pick: null, hint: refusal, ...about, org: null });
+    else if (!ws.contextId || !connected) onPicking(NOT_PICKING);
+    else if (!mayShow) onPicking({ pick: null, hint: 'You can only view this. Open a sheet you can edit.', ...about });
+    else if (!shownRange) onPicking({ pick: null, hint: 'This sheet is empty. Open one with something in it.', ...about });
+    else onPicking({ pick: { what: `${shownRange} of ${shownName}`, send: (offer) => sendShown.current(offer) }, hint: '', ...about });
+  }, [onPicking, ws.contextId, ws.namespaceId, connected, mayShow, shownRange, shownName, there, refusal]);
 
   const runRules = async (fn: () => Promise<void>) => {
     setRulesSaving(true);
@@ -2096,25 +2132,10 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
               id: p.id,
               name: p.name,
               canStop: p.created_by === ss.selfId || isOwner,
-              target: p.embed ? p.document || 'a Hyperfeed Docs document' : ws.workspaces.find((w) => w.contextId === p.target_context)?.name ?? `${p.target_context.slice(0, 8)}…`,
+              target: p.embed ? 'a Hyperfeed Docs document' : ws.workspaces.find((w) => w.contextId === p.target_context)?.name ?? `${p.target_context.slice(0, 8)}…`,
               where: a && b ? `${sheet ? sheetPrefix(sheet) : ''}${rangeRef(a, b)}` : null,
             };
           })}
-          shown={mayShow && !activeLinkedFrom ? shownRange : null}
-          copied={ss.embedLinks.map((l) => {
-            const sheet = idToName(l.sheet_id);
-            const a = ss.refOf(l.sheet_id, l.top_row_id, l.left_col_id);
-            const b = ss.refOf(l.sheet_id, l.bottom_row_id, l.right_col_id);
-            return {
-              id: l.id,
-              name: l.name,
-              where: a && b ? `${sheet ? sheetPrefix(sheet) : ''}${rangeRef(a, b)}` : null,
-              by: l.created_by === ss.selfId ? 'you' : personName(l.created_by),
-              canRevoke: l.created_by === ss.selfId || isOwner,
-            };
-          })}
-          onCopyLink={copyShownLink}
-          onRevoke={ss.revokeEmbedLink}
           incoming={ss.sheets.filter((x) => x.linked_from).map((x) => ({ sheetId: x.id, name: x.name, from: x.linked_from }))}
           canEdit={myRole === 'owner' || myRole === 'editor'}
           onPublish={async (target, name) => {

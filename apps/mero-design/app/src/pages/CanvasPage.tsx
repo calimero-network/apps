@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { placeKey, type EmbedOffer } from "@calimero-apps/connect";
 import { v4 as uuid } from "uuid";
 import { getBlob, getNodeIdentity, uploadBlob, design, i64, readElements, wireElement } from "../api/rpc";
 import { useBoardEmbeds } from "../hooks/useBoardEmbeds";
@@ -16,7 +17,6 @@ import { useCanvasStore } from "../store/canvasStore";
 import type { CanvasComment, Element, Member } from "../types";
 import { useOptionalShell } from "../components/shell/shellContext";
 import Toolbar from "../components/Toolbar";
-import ShownInDocuments from "../components/ShownInDocuments";
 import FabricCanvas, { type FabricCanvasHandle } from "../components/FabricCanvas";
 import PropertiesPanel from "../components/PropertiesPanel";
 import CommentsOverlay from "../components/CommentsOverlay";
@@ -27,12 +27,16 @@ import { listScreens, screenForSelection } from "../utils/screens";
 import { loadStarter, type StarterId } from "../starter/starters";
 import { exportProject, importProject, validateSnapshot, type ProjectSnapshot } from "../utils/projectFile";
 import { embedPicture } from "../utils/embedPicture";
-import { NO_BOARD_HINT, useDocsPick } from "../store/docsPick";
+import { BOARD_EMPTY, BOARD_OUT_OF_REACH, BOARD_VIEW_ONLY, NOTHING_OPEN, useDocsPick } from "../store/docsPick";
 import { boardImageBytes } from "../utils/boardImage";
 import { savedMessage } from "../utils/saveFile";
 import { accessLost, extractErrorMessage } from "../utils/errorMessage";
 import { useToast } from "../contexts/ToastContext";
 import styles from "./CanvasPage.module.css";
+
+/** How long a picture for a document waits for the board's images. */
+const IMAGES_WAIT_MS = 10_000;
+const IMAGES_CHECK_MS = 100;
 
 export default function CanvasPage() {
   countRender("CanvasPage");
@@ -73,6 +77,7 @@ export default function CanvasPage() {
     if (closedRef.current) return;
     closedRef.current = true;
     showToast("This board is no longer available to you.", "info");
+    useDocsPick.setState({ ...NOTHING_OPEN, refusal: BOARD_OUT_OF_REACH });
     navigate(teamId ? `/teams/${teamId}/projects` : "/teams", { replace: true });
   }, [navigate, showToast, teamId]);
 
@@ -108,6 +113,8 @@ export default function CanvasPage() {
   // Effective canvas permission for this identity (admin/editor → true, viewer → false).
   // The contract enforces this at merge; this flag is for read-only UX.
   const [canEdit, setCanEdit] = useState(true);
+  // Until the board said so, `canEdit` is a default and no reason to refuse anything.
+  const [roleKnown, setRoleKnown] = useState(false);
   // Whether this identity is the board admin/owner. Admin-only board ops
   // (clear, project import which replaces the board) are gated on this.
   const [isAdmin, setIsAdmin] = useState(false);
@@ -226,6 +233,7 @@ export default function CanvasPage() {
     // on a view-only project before this project's role resolves. Default to
     // read-only on switch; the role effect re-grants edit/admin access if held.
     setCanEdit(false);
+    setRoleKnown(false);
     setIsAdmin(false);
     syncRetryCountRef.current = 0;
     // Guard all async work against project navigation: a slow read from a
@@ -387,6 +395,7 @@ export default function CanvasPage() {
       .then((role) => {
         if (cancelled) return;
         setCanEdit(role !== "viewer");
+        setRoleKnown(true);
         setIsAdmin(role === "admin");
       })
       .catch(() => { if (!cancelled) { setCanEdit(false); setIsAdmin(false); } });
@@ -402,22 +411,29 @@ export default function CanvasPage() {
     if (!canvas) throw new Error("The canvas is not ready yet.");
     return embedPicture((side) => canvas.boardPng(side));
   }, []);
-  const boardEmbeds = useBoardEmbeds(projectId ?? "", canEdit, boardPicture);
-  const { reload: reloadEmbeds, add: addEmbed } = boardEmbeds;
+  const { embeds, reload: reloadEmbeds, add: addEmbed, stop: stopEmbed } = useBoardEmbeds(projectId ?? "", canEdit, boardPicture);
 
   // What the shell's bar gives a document that asked for a board.
-  const listed = useOptionalShell()?.boards.boards.find((b) => b.contextId === projectId);
-  const shownName = listed?.name || "This board";
+  const shownName = useOptionalShell()?.boards.boards.find((b) => b.contextId === projectId)?.name || "This board";
   const empty = elements.length === 0;
   useEffect(() => {
-    if (syncStatus !== "ready") return;
-    useDocsPick.setState(
-      canEdit && !empty
-        ? { pick: { what: shownName, send: async (offer) => { await addEmbed(offer); return shownName; } }, hint: "" }
-        : { pick: null, hint: canEdit ? "This board is empty. Draw something first, or open another." : "You can only view this board. Open one you can edit." },
-    );
-    return () => useDocsPick.setState({ pick: null, hint: NO_BOARD_HINT });
-  }, [syncStatus, canEdit, empty, shownName, addEmbed]);
+    if (syncStatus !== "ready" || !projectId || !roleKnown) return;
+    const send = async (offer: EmbedOffer) => {
+      for (let waited = 0; waited < IMAGES_WAIT_MS && canvasRef.current?.loadingImages(); waited += IMAGES_CHECK_MS)
+        await new Promise((r) => setTimeout(r, IMAGES_CHECK_MS));
+      await addEmbed(offer);
+      return shownName;
+    };
+    useDocsPick.setState({
+      place: placeKey({ app: projectId, item: "", range: "" }),
+      ...(canEdit && !empty
+        ? { pick: { what: shownName, send }, hint: "", refusal: null }
+        : canEdit
+          ? { pick: null, hint: "This board is empty. Draw something first, or open another.", refusal: BOARD_EMPTY }
+          : { pick: null, hint: "You can only view this board. Open one you can edit.", refusal: BOARD_VIEW_ONLY }),
+    });
+    return () => useDocsPick.setState(NOTHING_OPEN);
+  }, [syncStatus, projectId, roleKnown, canEdit, empty, shownName, addEmbed]);
 
   // SSE handler — the node sends StateMutation payloads:
   // { newRoot: "...", events: [{ kind: "ElementAdded", data: u8[], handler: null }] }
@@ -666,16 +682,8 @@ export default function CanvasPage() {
           if (!canvasRef.current) throw new Error("The canvas is not ready yet.");
           return canvasRef.current.snapshotPng();
         }}
-        shownInDocuments={
-          <ShownInDocuments
-            {...boardEmbeds}
-            board={projectId ?? ""}
-            me={myAccount}
-            owned={!!myAccount && listed?.owner === myAccount}
-            nothing={empty}
-            nameOf={(id) => members.find((m) => m.id === id)?.username || teamNames.nameOf(id) || "someone else"}
-          />
-        }
+        embeds={embeds}
+        onStopEmbed={stopEmbed}
         onPreview={() => setPreviewMode(true)}
         onPresent={handlePresent}
         onImageUpload={handleImageUpload}

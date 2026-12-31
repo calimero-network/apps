@@ -2,7 +2,7 @@
  * LinksPanel — ranges this workbook pushes to other workbooks in the
  * workspace, and sheets pushed here from them. A link arrives as a read-only
  * sheet the other workbook's formulas can use, and is pushed again whenever a
- * cell on its sheet changes. Also the copied links that show ranges in documents.
+ * cell on its sheet changes.
  */
 import React, { useEffect, useState } from 'react';
 import styled from 'styled-components';
@@ -13,30 +13,19 @@ import { closeButton, overlay, sheetHeader, sideSheet } from './glass';
 export interface LinkOut { id: string; name: string; where: string | null; target: string; canStop: boolean }
 export interface LinkIn { sheetId: string; name: string; from: string }
 
-/** A copied link that shows a range in documents. `canRevoke`: whoever copied it, or an owner. */
-export interface CopiedLink { id: string; name: string; where: string | null; by: string; canRevoke: boolean }
-
-/** What copying a link allows, said wherever one is copied. */
-export const COPY_LINK_NOTE = 'Anyone in this organization with the link can show it in a document, and everyone who can open that document sees it.';
-
 export default function LinksPanel({
-  selection, shown, workbooks, outgoing, incoming, copied, canEdit, onPublish, onPush, onUnpublish, onUnlink, onCopyLink, onRevoke, onClose,
+  selection, workbooks, outgoing, incoming, canEdit, onPublish, onPush, onUnpublish, onUnlink, onClose,
 }: {
   selection: string | null;
-  /** What a copied link would show; none when nothing here can be. */
-  shown: string | null;
   /** Other workbooks in the workspace. */
   workbooks: { contextId: string; name: string }[];
   outgoing: LinkOut[];
   incoming: LinkIn[];
-  copied: CopiedLink[];
   canEdit: boolean;
   onPublish: (target: string, name: string) => Promise<void>;
   onPush: (id: string) => Promise<void>;
   onUnpublish: (id: string) => Promise<void>;
   onUnlink: (sheetId: string) => Promise<void>;
-  onCopyLink: () => Promise<void>;
-  onRevoke: (id: string) => Promise<void>;
   onClose: () => void;
 }) {
   const [target, setTarget] = useState(workbooks[0]?.contextId ?? '');
@@ -87,15 +76,6 @@ export default function LinksPanel({
             )}
           </Form>
         )}
-        {canEdit && shown && (
-          <Form>
-            <p>Show <code>{shown}</code> in a Hyperfeed Docs document: copy a link and paste it there. {COPY_LINK_NOTE}</p>
-            <button type="button" disabled={busy} data-testid="action-copy-link"
-              onClick={() => void run(onCopyLink, 'Link copied. Paste it on an empty line of a document.')}>
-              Copy link
-            </button>
-          </Form>
-        )}
         {note && <Note role="status">{note}</Note>}
         <Body>
           <h4>From this workbook</h4>
@@ -110,19 +90,6 @@ export default function LinksPanel({
                   {l.canStop && (
                     <button type="button" disabled={busy} onClick={() => void run(() => onUnpublish(l.id))}>Stop</button>
                   )}
-                </div>
-              )}
-            </Item>
-          ))}
-          {copied.length > 0 && <h4>Copied links</h4>}
-          {copied.map((l) => (
-            <Item key={l.id} data-testid="item-EmbedLink">
-              <div><strong>{l.name}</strong> copied by {l.by}</div>
-              <div className="meta">{l.where ?? '(range removed)'}</div>
-              {l.canRevoke && (
-                <div className="actions">
-                  <button type="button" disabled={busy}
-                    onClick={() => void run(() => onRevoke(l.id), 'Revoked. The documents it was used in no longer show it.')}>Revoke</button>
                 </div>
               )}
             </Item>

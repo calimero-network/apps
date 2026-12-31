@@ -5,14 +5,9 @@
 import {
   DESIGN_PACKAGE,
   SHEETS_PACKAGE,
-  appOrigins,
   devOrigins,
-  parseShownLink,
   placeUrl,
-  withoutTicket,
   type DevOrigins,
-  type ShownLink,
-  type Target,
 } from '@calimero-apps/connect';
 
 export const EMBED_KINDS = ['sheet', 'design'] as const;
@@ -33,20 +28,7 @@ export function embedSource(page: string, { kind, source, item }: { kind: string
   return placeUrl(page, kind === 'design' ? DESIGN_PACKAGE : SHEETS_PACKAGE, { app: source, item });
 }
 
-/** What a link copied in one of the apps shows, when `text` is exactly one, from this cluster. */
-export function readShownLink(text: string, target: Target | null): { kind: EmbedKind; link: ShownLink } | null {
-  for (const kind of EMBED_KINDS) {
-    const pkg = EMBED_PACKAGES[kind];
-    const link = parseShownLink(text, pkg, appOrigins(pkg, window.location.href, target, devPages()));
-    if (link) return { kind, link };
-  }
-  return null;
-}
-
 const MAX_LINK = 2048; // the contract's MAX_URL_LEN
-
-/** The address of a copied link, without what lets a document show it. */
-export const plainLink = withoutTicket;
 
 /** What someone typed or pasted as a web address, `https://` added where they left it out; null when it is none. */
 export function typedLink(text: string): string | null {

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  parseRange,
   columnLabel,
   cellRef,
   rangeRef,
@@ -95,5 +96,19 @@ describe('rectCells', () => {
     expect(rectCells({ top: 5, left: 0, bottom: 5, right: 2 })).toEqual([
       { row: 5, col: 0 }, { row: 5, col: 1 }, { row: 5, col: 2 },
     ]);
+  });
+});
+
+describe('parseRange', () => {
+  const read = (text: string) => parseRange(text, 1000, 702);
+
+  it('reads what rangeRef writes, corners in any order', () => {
+    expect(read('B2:AA10')).toEqual({ top: 1, left: 1, bottom: 9, right: 26 });
+    expect(read('C5:A1')).toEqual(read('A1:C5'));
+    expect(read('B2')).toEqual({ top: 1, left: 1, bottom: 1, right: 1 });
+  });
+
+  it('is null for what names no cells of the sheet', () => {
+    for (const text of ['', 'A0', 'A1:', '1:3', 'a1', 'A1001', 'ZZZ1', 'A1:B2:C3', "Data!A1"]) expect(read(text)).toBeNull();
   });
 });

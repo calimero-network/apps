@@ -45,7 +45,6 @@ use serde::{Deserialize, Serialize};
 use mero_sheets_recalc::{formula, layout, recalc, rules};
 use mero_sheets_types::{generate_id, validate_label, validate_sheet_name};
 
-mod format;
 mod notes;
 pub use notes::{NoteChange, NoteDoc, Span};
 
@@ -64,12 +63,6 @@ pub const MAX_ATTACHMENT_PARTS: u32 = 4;
 pub const MAX_LINK_CELLS: u32 = 2000;
 /// Columns a range shown in a document may have, as Hyperfeed Docs takes it.
 pub const MAX_EMBED_COLUMNS: u32 = 100;
-/// Documents that show a range of this workbook at once.
-pub const MAX_EMBEDS: usize = 90;
-/// Copied links that work at once.
-pub const MAX_EMBED_LINKS: usize = 100;
-const TICKET_BYTES: usize = 24; // random bytes in the secret of a copied link
-const LINK_ID_LEN: usize = 16; // how much of a ticket names its link in lists
 const MAX_EMBED_NAME_CHARS: usize = 200;
 const MAX_EMBED_ID_LEN: usize = 128;
 const MAX_LINK_VALUE_CHARS: usize = 256;
@@ -235,21 +228,6 @@ pub struct PublicationData {
     /// The embed id of the document that shows it; none for another workbook.
     #[serde(default)]
     pub embed: Option<String>,
-    /// The copied link the embed was made from.
-    #[serde(default)]
-    pub link: Option<String>,
-    /// The title of that embed's document.
-    #[serde(default)]
-    pub document: Option<String>,
-}
-
-/// A copied link that shows a range in documents. Its id is the start of the
-/// ticket; the rest is known only to whoever holds the link.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct EmbedLinkData {
-    pub ticket: String,
-    /// The range and its name, as each embed made from it starts with.
-    pub range: PublicationData,
 }
 
 /// A range pushed here from another workbook (the receiving side), shown as a
@@ -466,23 +444,6 @@ pub struct Publication {
     pub created_by: String,
     /// Set for a range a Hyperfeed Docs document shows: its embed id there.
     pub embed: Option<String>,
-    /// The `getEmbedLinks` id of the copied link that made it.
-    pub link: Option<String>,
-    /// The title of that document, where it is known.
-    pub document: Option<String>,
-}
-
-/// A copied link that shows a range in documents, without its secret.
-#[derive(Clone, Debug, Serialize, AbiType)]
-pub struct EmbedLink {
-    pub id: String,
-    pub sheet_id: String,
-    pub top_row_id: String,
-    pub left_col_id: String,
-    pub bottom_row_id: String,
-    pub right_col_id: String,
-    pub name: String,
-    pub created_by: String,
 }
 
 /// What a link pushes to its workbook: the client delivers it there with
@@ -729,8 +690,6 @@ pub struct Spreadsheet {
     /// account is attaching to that cell, until `addAttachment` takes it.
     attachment_parts: UnorderedMap<String, BlobRef>,
     publications: UnorderedMap<String, PublicationData>,
-    /// Link id -> a copied link that shows a range in documents.
-    embed_links: UnorderedMap<String, EmbedLinkData>,
     linked: UnorderedMap<String, LinkedData>,
     alert_state: UnorderedMap<String, AlertState>,
     /// Each account's private sheets, `(account, sheet id)`.
@@ -1855,8 +1814,6 @@ impl Spreadsheet {
             name,
             created_by: me()?,
             embed: None,
-            link: None,
-            document: None,
         })
     }
 
@@ -1889,151 +1846,7 @@ impl Spreadsheet {
             name,
             created_by: me()?,
             embed: Some(embed),
-            link: None,
-            document: None,
         })
-    }
-
-    /// Make a link that shows a range as `name` in documents, and answer its
-    /// ticket: the secret `embedFromLink` takes. Anyone in the organization who
-    /// has it can put the range in a document, and whoever can open that
-    /// document sees it, with or without access to this workbook. Asked again
-    /// for the same range, a caller gets their ticket back. Editors.
-    pub fn make_embed_link(
-        &mut self,
-        sheet_id: String,
-        top_row_id: String,
-        left_col_id: String,
-        bottom_row_id: String,
-        right_col_id: String,
-        name: String,
-    ) -> app::Result<String> {
-        self.require_role(Role::Editor)?;
-        let range = PublicationData {
-            sheet_id,
-            top_row_id,
-            left_col_id,
-            bottom_row_id,
-            right_col_id,
-            target_context: String::new(),
-            name,
-            created_by: me()?,
-            embed: None,
-            link: None,
-            document: None,
-        };
-        self.check_embed_range(&range)?;
-        let links = all(|o| self.embed_links.page(o))?;
-        let count = links.len();
-        for (id, mut link) in links {
-            if same_range(&link.range, &range) && link.range.created_by == range.created_by {
-                let ticket = link.ticket.clone();
-                if link.range.name != range.name {
-                    link.range.name = range.name;
-                    let _ = self.embed_links.insert(&id, &link)?;
-                }
-                return Ok(ticket);
-            }
-        }
-        if count >= MAX_EMBED_LINKS {
-            return Err(invalid(format!(
-                "a workbook has at most {MAX_EMBED_LINKS} links to show in documents; revoke some first"
-            )));
-        }
-        let ticket = hex(&env::random_bytes(TICKET_BYTES));
-        let sheet_id = range.sheet_id.clone();
-        let link = EmbedLinkData {
-            ticket: ticket.clone(),
-            range,
-        };
-        let _ = self.embed_links.insert(&embed_link_id(&ticket), &link)?;
-        emit(Event::PublicationsChanged { sheet_id })?;
-        Ok(ticket)
-    }
-
-    /// The copied links that show ranges in documents, without their secret.
-    #[app::view]
-    pub fn get_embed_links(&self) -> app::Result<Vec<EmbedLink>> {
-        Ok(all(|o| self.embed_links.page(o))?
-            .into_iter()
-            .map(|(id, l)| EmbedLink {
-                id,
-                sheet_id: l.range.sheet_id,
-                top_row_id: l.range.top_row_id,
-                left_col_id: l.range.left_col_id,
-                bottom_row_id: l.range.bottom_row_id,
-                right_col_id: l.range.right_col_id,
-                name: l.range.name,
-                created_by: l.range.created_by,
-            })
-            .collect())
-    }
-
-    /// Withdraw a copied link by its `getEmbedLinks` id: it shows the range
-    /// nowhere new, and every document it was used in stops showing it. Whoever
-    /// copied it, or an owner, may.
-    pub fn revoke_embed_link(&mut self, id: String) -> app::Result<()> {
-        let me = me()?;
-        let Some(link) = self.embed_links.get(&id)? else {
-            return Err(not_found(id));
-        };
-        if link.range.created_by != me && !self.owners.contains(&me)? {
-            return Err(forbidden(
-                "only whoever copied a link, or an owner, can revoke it",
-            ));
-        }
-        let _ = self.embed_links.remove(&id)?;
-        for (publication, p) in all(|o| self.publications.page(o))? {
-            if p.link.as_ref() == Some(&id) {
-                let _ = self.publications.remove(&publication)?;
-                stop_embed(&p)?;
-            }
-        }
-        emit(Event::PublicationsChanged {
-            sheet_id: link.range.sheet_id,
-        })
-    }
-
-    /// A Docs instance asks for a range with the ticket of a copied link, to
-    /// show it as `embed`; `document` is its title. It is answered with a
-    /// message: the values, or that the link does not work, when the ticket is
-    /// unknown or revoked, whoever copied it may no longer edit, the range is
-    /// gone, or the workbook is shown in too many documents.
-    #[app::allow(app = "*")]
-    pub fn embed_from_link(
-        &mut self,
-        ticket: String,
-        embed: String,
-        document: String,
-    ) -> app::Result<()> {
-        let Caller::App(docs) = env::caller() else {
-            return Err(invalid("only Hyperfeed Docs asks this"));
-        };
-        let id = embed_link_id(&ticket);
-        let link = self.embed_links.get(&id)?.filter(|l| l.ticket == ticket);
-        if let Some(link) = link {
-            let p = PublicationData {
-                target_context: docs.clone(),
-                embed: Some(embed.clone()),
-                link: Some(id),
-                document: Some(document.chars().take(MAX_EMBED_NAME_CHARS).collect()),
-                ..link.range
-            };
-            if let Some(push) = self.embed_push(&p)? {
-                let _ = self.publications.insert(&push.publication_id, &p)?;
-                let shown = push
-                    .values
-                    .iter()
-                    .zip(&push.formats)
-                    .map(|(v, f)| format::format_value(v, f))
-                    .collect();
-                send_view(&p, &push, shown)?;
-                return emit(Event::PublicationsChanged {
-                    sheet_id: p.sheet_id,
-                });
-            }
-        }
-        env::xcall(&docs, "embedRefused", &serde_json::json!({ "id": embed }))
     }
 
     /// Send a range's current values to the document that shows it. `shown` is
@@ -2042,15 +1855,27 @@ impl Spreadsheet {
     pub fn send_embed(&mut self, id: String, shown: Option<Vec<String>>) -> app::Result<()> {
         self.require_role(Role::Editor)?;
         let p = self.live_publication(&id)?;
-        if p.embed.is_none() {
+        let Some(embed) = &p.embed else {
             return Err(invalid("that link goes to a workbook"));
-        }
+        };
         let push = self.link_push(&id, &p)?;
-        let values = shown.unwrap_or_else(|| push.values.clone());
+        let mut values = shown.unwrap_or(push.values);
         if values.len() != (push.rows * push.cols) as usize {
             return Err(invalid("the range changed: read it again"));
         }
-        send_view(&p, &push, values)
+        for v in &mut values {
+            *v = v.chars().take(MAX_LINK_VALUE_CHARS).collect();
+        }
+        let rows: Vec<&[String]> = values.chunks(push.cols as usize).collect();
+        env::xcall(
+            &p.target_context,
+            "receiveEmbed",
+            &serde_json::json!({
+                "id": embed, "kind": "sheet", "name": p.name,
+                "item": format!("{}:{}:{}", p.sheet_id, p.top_row_id, p.left_col_id),
+                "rows": rows, "picture": null,
+            }),
+        )
     }
 
     /// The document no longer shows a range: stop sending it there.
@@ -2116,8 +1941,6 @@ impl Spreadsheet {
                 name: p.name,
                 created_by: p.created_by,
                 embed: p.embed,
-                link: p.link,
-                document: p.document,
             });
         }
         Ok(out)
@@ -3026,7 +2849,6 @@ impl Spreadsheet {
             }
         }
         done &= remove_where(&mut self.publications, budget, 1, |p| on(&p.sheet_id))?.1;
-        done &= remove_where(&mut self.embed_links, budget, 1, |l| on(&l.range.sheet_id))?.1;
         if *budget == 0 {
             return Ok(false);
         }
@@ -3614,86 +3436,38 @@ impl Spreadsheet {
         })
     }
 
-    /// Refuses a range that is not of this workbook, or that a document cannot show.
-    fn check_embed_range(&self, range: &PublicationData) -> app::Result<()> {
-        self.check_range(range)?;
-        if !(1..=MAX_EMBED_NAME_CHARS).contains(&range.name.chars().count()) {
-            return Err(invalid(format!(
-                "a name is 1 to {MAX_EMBED_NAME_CHARS} characters"
-            )));
-        }
-        if self.link_push("", range)?.cols > MAX_EMBED_COLUMNS {
-            return Err(invalid(format!(
-                "a document shows at most {MAX_EMBED_COLUMNS} columns"
-            )));
-        }
-        Ok(())
-    }
-
-    fn check_range(&self, range: &PublicationData) -> app::Result<()> {
-        self.require_sheet(&range.sheet_id)?;
-        for c in [
-            &range.top_row_id,
-            &range.left_col_id,
-            &range.bottom_row_id,
-            &range.right_col_id,
-        ] {
-            check_id(c)?;
-        }
-        Ok(())
-    }
-
-    /// Whether one more document may show a range here, as `embed`.
-    fn may_embed(&self, embed: &str) -> app::Result<bool> {
-        let shown = all(|o| self.publications.page(o))?;
-        let embeds = || shown.iter().filter_map(|(_, p)| p.embed.as_ref());
-        Ok(!embed.is_empty()
-            && embed.len() <= MAX_EMBED_ID_LEN
-            && embeds().count() < MAX_EMBEDS
-            && !embeds().any(|e| e == embed))
-    }
-
-    /// The first values of an embed made from a copied link, under the id it is
-    /// to be kept by; none when it cannot be shown.
-    fn embed_push(&self, p: &PublicationData) -> app::Result<Option<LinkPush>> {
-        // Someone who left the organization keeps their role here.
-        if env::org_role(&p.created_by).is_none()
-            || self.role_of(&p.created_by)? < Role::Editor
-            || !self.may_embed(p.embed.as_deref().unwrap_or_default())?
-        {
-            return Ok(None);
-        }
-        let id = generate_id("pub", now(), &nonce());
-        // Its rows may be gone, or have grown past what a document takes.
-        let push = self.link_push(&id, p).ok();
-        Ok(push.filter(|push| push.cols <= MAX_EMBED_COLUMNS))
-    }
-
     /// Keeps a new link, and answers its id.
     fn publish(&mut self, publication: PublicationData) -> app::Result<String> {
         self.require_role(Role::Editor)?;
+        self.require_sheet(&publication.sheet_id)?;
+        for c in [
+            &publication.top_row_id,
+            &publication.left_col_id,
+            &publication.bottom_row_id,
+            &publication.right_col_id,
+        ] {
+            check_id(c)?;
+        }
         check_workbook_id(&publication.target_context)?;
         if publication.target_context == env::app_id() {
             return Err(invalid("a workbook cannot link to itself"));
         }
+        // A document shows the name as text; in a workbook it names a sheet.
+        if publication.embed.is_none() {
+            validate_sheet_name(&publication.name).map_err(types_err)?;
+        } else if !(1..=MAX_EMBED_NAME_CHARS).contains(&publication.name.chars().count()) {
+            return Err(invalid(format!(
+                "a name is 1 to {MAX_EMBED_NAME_CHARS} characters"
+            )));
+        }
         let id = generate_id("pub", now(), &nonce());
-        match &publication.embed {
-            // A document shows the name as text; in a workbook it names a sheet.
-            None => {
-                self.check_range(&publication)?;
-                validate_sheet_name(&publication.name).map_err(types_err)?;
-                // Refuses a range whose rows are gone or that is too large, as
-                // v1's first push did.
-                let _ = self.link_push(&id, &publication)?;
-            }
-            Some(embed) => {
-                self.check_embed_range(&publication)?;
-                if !self.may_embed(embed)? {
-                    return Err(invalid(format!(
-                        "a workbook is shown in at most {MAX_EMBEDS} documents, by the embed ids they give"
-                    )));
-                }
-            }
+        // Refuses a range whose rows are gone or that is too large, as v1's
+        // first push did.
+        let push = self.link_push(&id, &publication)?;
+        if publication.embed.is_some() && push.cols > MAX_EMBED_COLUMNS {
+            return Err(invalid(format!(
+                "a document shows at most {MAX_EMBED_COLUMNS} columns"
+            )));
         }
         let _ = self.publications.insert(&id, &publication)?;
         let (sheet_id, name) = (publication.sheet_id, publication.name);
@@ -4381,36 +4155,6 @@ fn link_id(from: &str, publication_id: &str) -> String {
         .take(12)
         .collect();
     format!("link-{short}-{publication_id}")
-}
-
-/// The part of a ticket its link is listed by.
-fn embed_link_id(ticket: &str) -> String {
-    ticket.chars().take(LINK_ID_LEN).collect()
-}
-
-fn same_range(a: &PublicationData, b: &PublicationData) -> bool {
-    a.sheet_id == b.sheet_id
-        && a.top_row_id == b.top_row_id
-        && a.left_col_id == b.left_col_id
-        && a.bottom_row_id == b.bottom_row_id
-        && a.right_col_id == b.right_col_id
-}
-
-/// Sends a range's values, row by row in `values`, to the document that shows it.
-fn send_view(p: &PublicationData, push: &LinkPush, mut values: Vec<String>) -> app::Result<()> {
-    for v in &mut values {
-        *v = v.chars().take(MAX_LINK_VALUE_CHARS).collect();
-    }
-    let rows: Vec<&[String]> = values.chunks(push.cols as usize).collect();
-    env::xcall(
-        &p.target_context,
-        "receiveEmbed",
-        &serde_json::json!({
-            "id": p.embed, "kind": "sheet", "name": p.name,
-            "item": format!("{}:{}:{}", p.sheet_id, p.top_row_id, p.left_col_id),
-            "rows": rows, "picture": null,
-        }),
-    )
 }
 
 /// Tells the document that shows a range that it stopped being shared.

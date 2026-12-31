@@ -133,7 +133,7 @@
     "addFolderLink": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Adds a link to the folder itself, in the list of its files: `url` is an\n`http` or `https` address of at most 2048 characters, and `name` what it\nis called (up to 255 characters; empty for the name of what it shows, or\nof its site). For a link someone copied in Hyperfeed Sheets or Design,\npass its app instance as `source`, the secret in it as `ticket` and the\nfolder's name as `place`, as for `embedLink`: whoever can open the folder\nthen sees the sheet or the board. Leave the secret out of `url`, which\neveryone in the folder can read. Returns its id. Emits\n`FolderFilesChanged`.",
+      "doc": "Adds a link to the folder itself, in the list of its files: `url` is an\n`http` or `https` address of at most 2048 characters, and `name` what it\nis called (up to 255 characters; empty for the name of what it shows, or\nof its site). To show the sheet or the board it goes to, pass an id from\n`newEmbed` as `embed`: once that app sent a view, whoever can open the\nfolder sees it. Returns the link's id. Emits `FolderFilesChanged`.",
       "kind": "call",
       "params": [
         [
@@ -145,15 +145,7 @@
           "string"
         ],
         [
-          "source",
-          "option<string>"
-        ],
-        [
-          "ticket",
-          "option<string>"
-        ],
-        [
-          "place",
+          "embed",
           "option<string>"
         ]
       ],
@@ -494,51 +486,12 @@
       "public": false,
       "returns": "EmbedView"
     },
-    "embedLink": {
-      "allowSystem": false,
-      "confirm": false,
-      "doc": "Makes an embed from a link someone copied in Hyperfeed Sheets or Design:\n`source` is the app instance the link names and `ticket` the secret in\nit. Only that app can fill the embed. It is asked at once and answers by\nitself, with a view or that the link no longer works; until then the\nembed is `waiting`. `place`, the document's title, is what that app lists\nit under. Returns the embed's id, for a block as with `newEmbed`. Refused\nfor an app of another organization.",
-      "kind": "call",
-      "params": [
-        [
-          "source",
-          "string"
-        ],
-        [
-          "ticket",
-          "string"
-        ],
-        [
-          "place",
-          "string"
-        ]
-      ],
-      "public": false,
-      "returns": "string"
-    },
     "embedPicture": {
       "allowSystem": false,
       "answersStream": true,
       "confirm": false,
       "doc": "Answers with the picture of an embed, a PNG. `NotFound` for an embed\nwithout one.",
       "kind": "view",
-      "params": [
-        [
-          "id",
-          "string"
-        ]
-      ],
-      "public": false,
-      "returns": null
-    },
-    "embedRefused": {
-      "allowApps": [
-        "*"
-      ],
-      "allowSystem": false,
-      "confirm": false,
-      "doc": "The app a link named does not know its ticket, or no longer honours it.\nIgnored from any other app, and once a view arrived. Emits `EmbedChanged`.",
-      "kind": "call",
       "params": [
         [
           "id",
@@ -942,33 +895,16 @@
     "newEmbed": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Makes an empty embed and returns its id. Give the id to a Hyperfeed Sheets\nor Design instance of the same organization: the first app that sends a\nview for it fills it from then on. A block of kind `embed` shows it with\nthe attribute `embed` set to the id. One that no block names is dropped\nafter a day.",
-      "kind": "call",
-      "params": [],
-      "public": false,
-      "returns": "string"
-    },
-    "onXcallFailed": {
-      "allowSystem": true,
-      "confirm": false,
-      "doc": "The platform gave up on a message to another app. When it asked for what a\nlink shows, the embeds still waiting for that app are `unreachable`.\nEmits `EmbedChanged` for each.",
+      "doc": "Makes an empty embed and returns its id. Give the id to a Hyperfeed Sheets\nor Design instance of the same organization, which sends views for it: the\napp instance `source`, or without one the first that sends a view. A block\nof kind `embed` shows it with the attribute `embed` set to the id, and a\nlink of the folder by naming it (`addFolderLink`). One that neither names\nis dropped after a day.",
       "kind": "call",
       "params": [
         [
-          "app",
-          "string"
-        ],
-        [
-          "method",
-          "string"
-        ],
-        [
-          "reason",
-          "string"
+          "source",
+          "option<string>"
         ]
       ],
       "public": false,
-      "returns": null
+      "returns": "string"
     },
     "passageCount": {
       "allowSystem": false,

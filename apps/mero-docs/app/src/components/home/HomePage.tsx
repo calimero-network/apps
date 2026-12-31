@@ -25,6 +25,7 @@ import { useCreateDocument } from '@/hooks/useCreateDocument';
 import { useDocs } from '@/hooks/useDocs';
 import { useDriveWorkspace } from '@/hooks/useDriveWorkspace';
 import { useFolderFiles } from '@/hooks/useFolderFiles';
+import { useShowPlace } from '@/hooks/useShowPlace';
 import { useFolderPermissions } from '@/hooks/useFolderPermissions';
 import { useMentionedMe } from '@/hooks/useMentionedMe';
 import { useNamespacePermissions } from '@/hooks/useNamespacePermissions';
@@ -367,16 +368,26 @@ export function HomePage({ folderId }: Props) {
   // --- Files ---
   // A folder route shows that folder's own files, as New document creates there.
   const filesContext = (folderId && contextOf(folderId)) || null;
-  const files = useFolderFiles(
-    filesContext,
-    (folderId && clientOf(folderId)) || null,
-  );
+  const filesClient = (folderId && clientOf(folderId)) || null;
+  const files = useFolderFiles(filesContext, filesClient);
+  const showPlace = useShowPlace({
+    client: filesClient,
+    docs: filesContext,
+    org: namespaceId,
+    title,
+    where: 'folder',
+  });
   const canAddFiles = !!filesContext && writable.length > 0;
   const fileInput = React.useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = React.useState(false);
   const [addingLink, setAddingLink] = React.useState(false);
-  const addLink = (url: string, name = '') =>
-    files.addLink({ url, name, place: title });
+  // A sheet's or a board's address is shown live. Its window opens here, within
+  // the paste or the click, before anything is awaited.
+  const addLink = async (url: string, name = '') => {
+    const found = showPlace?.find(url);
+    const embed = found && showPlace ? await showPlace.show(found) : null;
+    await files.addLink({ url: found?.href ?? url, name, embed });
+  };
   usePasteLink(canAddFiles, (url) => {
     addLink(url).catch((cause: unknown) => {
       console.warn('[files] link not added', cause);
@@ -615,6 +626,7 @@ export function HomePage({ folderId }: Props) {
       {body}
       {folderId && (
         <FolderFiles
+          places={canAddFiles ? showPlace : undefined}
           folder={files}
           contextId={filesContext}
           namespaceId={namespaceId}

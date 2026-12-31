@@ -358,8 +358,8 @@ export default function DesignShell() {
         <DocsPicker
           {...docsPick}
           target={sessionApi.session.target}
-          org={projectId ? teamId : null}
-          onOffer={(offer) => offer.org !== teamId && openTeam(offer.org)}
+          org={projectId && docsPick.pick ? teamId : null}
+          onOffer={(offer) => !offer.at && offer.org !== teamId && openTeam(offer.org)}
           env={import.meta.env}
         />
       )}

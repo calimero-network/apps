@@ -67,9 +67,6 @@ const SHARE_TTL_SECS: u64 = 7 * 24 * 60 * 60; // how long a snapshot link opens
 const MAX_ID_LEN: usize = 128; // an embed id Docs made
 const MAX_DOCUMENT_CHARS: usize = 200;
 const MAX_EMBEDS: u64 = 100; // documents a board is shown in
-const MAX_LINKS: u64 = 100; // links to show the board that work at once
-const TICKET_BYTES: usize = 24; // random bytes in the secret of such a link
-const LINK_ID_LEN: usize = 16; // how much of a ticket names its link in lists
 const MAX_EMBED_PICTURE_LEN: usize = 256 * 1024 / 3 * 4 + 4; // base64 of what Hyperfeed Docs takes
 
 const ROLE_ADMIN: &str = "admin";
@@ -387,29 +384,6 @@ struct EmbedRow {
     docs: String,
     document: String,
     by: String,
-    /// The link it was made from.
-    link: Option<String>,
-}
-
-/// A copied link that shows this board in documents. Its id is the start of the
-/// ticket; the rest is known only to whoever holds the link.
-#[derive(Serialize, Deserialize, Clone, Debug)]
-struct LinkRow {
-    ticket: String,
-    by: String,
-    at: u64,
-}
-
-/// A copied link that shows this board in documents, without its secret.
-#[derive(Serialize, Clone, Debug, AbiType)]
-#[serde(rename_all = "camelCase")]
-pub struct EmbedLink {
-    pub id: String,
-    /// The account that copied it.
-    pub by: String,
-    /// When: Unix milliseconds, a decimal string on the wire.
-    #[serde(with = "calimero_sdk::json::u64_str")]
-    pub at: u64,
 }
 
 /// A document that shows this board.
@@ -421,10 +395,8 @@ pub struct Embed {
     pub docs: String,
     /// The document's title when the board was put in it.
     pub document: String,
-    /// The account that put it there, or that copied the link it was made from.
+    /// The account that put it there.
     pub by: String,
-    /// The `listEmbedLinks` id of the link it was made from.
-    pub link: Option<String>,
 }
 
 /// Where the caller's alerts go, as `myFeed` returns it to them alone: enough to
@@ -486,10 +458,6 @@ pub struct MeroDesign {
     shares: UnorderedMap<String, Share>,
     /// Embed id → the document that shows this board as a picture.
     embeds: UnorderedMap<String, EmbedRow>,
-    /// Link id → a copied link that shows this board in documents.
-    links: UnorderedMap<String, LinkRow>,
-    /// The board as a base64 PNG, for `links` to show with no page open; empty without one.
-    link_picture: Cell<String>,
     /// Account → the Hyperfeed feed its comments and replies are also sent to.
     feeds: UnorderedMap<String, feed_link::Link>,
 }
@@ -1017,12 +985,15 @@ impl MeroDesign {
         picture: String,
     ) -> app::Result<()> {
         let me = self.require_editor()?;
-        check_embed_picture(&picture)?;
+        if picture.is_empty() || picture.len() > MAX_EMBED_PICTURE_LEN {
+            return Err(invalid("a picture is a base64 PNG of at most 256 KiB"));
+        }
         match self.embeds.get(&embed)? {
             Some(row) if row.docs == docs => {}
             Some(_) => return Err(invalid("that embed is in another document")),
             None => {
-                if !self.may_embed(&embed)? {
+                if embed.is_empty() || embed.len() > MAX_ID_LEN || self.embeds.len()? >= MAX_EMBEDS
+                {
                     return Err(invalid(format!(
                         "a board is shown in at most {MAX_EMBEDS} documents, by the embed ids they give"
                     )));
@@ -1031,144 +1002,19 @@ impl MeroDesign {
                     docs: docs.clone(),
                     document: document.chars().take(MAX_DOCUMENT_CHARS).collect(),
                     by: me,
-                    link: None,
                 };
-                self.keep_embed(&embed, &row)?;
+                let _ = self.embeds.insert(&embed, &row)?;
+                env::emit(Event::EmbedsChanged {}, Audience::All)?;
             }
         }
-        self.show_in(&docs, &embed, &picture)
-    }
-
-    /// Makes a link that shows this board in documents, and answers its ticket:
-    /// the secret `embedFromLink` takes. Anyone in the organization who has it
-    /// can put the board in a document, and whoever can open that document sees
-    /// it, with or without access to this board. `picture`, a base64 PNG of the
-    /// board of at most 256 KiB, is kept so the link works with no page open;
-    /// `updateLinkPicture` replaces it. Asked again, a caller gets their ticket
-    /// back. Editors only. Emits `EmbedsChanged` for a new link.
-    pub fn make_embed_link(&mut self, picture: String) -> app::Result<String> {
-        let me = self.require_editor()?;
-        check_embed_picture(&picture)?;
-        self.link_picture.set(&picture)?;
-        for entry in self.links.iter() {
-            let (_, row) = entry?;
-            if row.by == me {
-                return Ok(row.ticket);
-            }
-        }
-        if self.links.len()? >= MAX_LINKS {
-            return Err(invalid(format!(
-                "a board has at most {MAX_LINKS} links; revoke some first"
-            )));
-        }
-        let ticket = hex(&env::random_bytes(TICKET_BYTES));
-        let row = LinkRow {
-            ticket: ticket.clone(),
-            by: me,
-            at: env::time_now(),
-        };
-        let _ = self.links.insert(&link_id(&ticket), &row)?;
-        env::emit(Event::EmbedsChanged {}, Audience::All)?;
-        Ok(ticket)
-    }
-
-    /// Replaces the picture a link shows first, after an edit. A no-op while the
-    /// board has no link. Editors only.
-    pub fn update_link_picture(&mut self, picture: String) -> app::Result<()> {
-        self.require_editor()?;
-        check_embed_picture(&picture)?;
-        if self.links.len()? > 0 {
-            self.link_picture.set(&picture)?;
-        }
-        Ok(())
-    }
-
-    /// The links that show this board in documents, without their secret.
-    #[app::view]
-    pub fn list_embed_links(&self) -> app::Result<Vec<EmbedLink>> {
-        self.links
-            .iter()
-            .map(|entry| {
-                let (id, row) = entry?;
-                Ok(EmbedLink {
-                    id,
-                    by: row.by,
-                    at: row.at,
-                })
-            })
-            .collect()
-    }
-
-    /// Withdraws a link by its `listEmbedLinks` id: it shows the board nowhere
-    /// new, and every document it was used in stops showing it. An unknown id is
-    /// a no-op. Only whoever copied it, or the board's owner. Emits
-    /// `EmbedsChanged`.
-    pub fn revoke_embed_link(&mut self, id: String) -> app::Result<()> {
-        let me = caller()?;
-        let Some(link) = self.links.get(&id)? else {
-            return Ok(());
-        };
-        if link.by != me && self.owner.get()?.as_ref() != Some(&me) {
-            return Err(forbidden(
-                "only whoever copied a link, or the board's owner, can revoke it",
-            ));
-        }
-        let _ = self.links.remove(&id)?;
-        if self.links.len()? == 0 {
-            self.link_picture.set(&String::new())?;
-        }
-        let mut shown = Vec::new();
-        for entry in self.embeds.iter() {
-            let (embed, row) = entry?;
-            if row.link.as_ref() == Some(&id) {
-                shown.push((embed, row.docs));
-            }
-        }
-        for (embed, docs) in shown {
-            let _ = self.embeds.remove(&embed)?;
-            stop_showing(&docs, &embed)?;
-        }
-        env::emit(Event::EmbedsChanged {}, Audience::All)
-    }
-
-    /// A Docs instance asks for the board with the ticket of a link, to show it
-    /// as `embed` in `document`. It is answered with a message: the picture, or
-    /// that the link does not work, when the ticket is unknown or revoked, whoever
-    /// copied it may no longer edit, or the board is in too many documents.
-    #[app::allow(app = "*")]
-    pub fn embed_from_link(
-        &mut self,
-        ticket: String,
-        embed: String,
-        document: String,
-    ) -> app::Result<()> {
-        let Caller::App(docs) = env::caller() else {
-            return Err(invalid("only Hyperfeed Docs asks this"));
-        };
-        let id = link_id(&ticket);
-        let link = self.links.get(&id)?.filter(|l| l.ticket == ticket);
-        let by = match link {
-            // Someone who left the organization keeps what they were granted here.
-            Some(link)
-                if env::org_role(&link.by).is_some()
-                    && self.is_editor(&link.by)?
-                    && self.may_embed(&embed)? =>
-            {
-                link.by
-            }
-            _ => {
-                return env::xcall(&docs, "embedRefused", &serde_json::json!({ "id": embed }));
-            }
-        };
-        let row = EmbedRow {
-            docs: docs.clone(),
-            document: document.chars().take(MAX_DOCUMENT_CHARS).collect(),
-            by,
-            link: Some(id),
-        };
-        self.keep_embed(&embed, &row)?;
-        let picture = self.link_picture.get()?.unwrap_or_default();
-        self.show_in(&docs, &embed, &picture)
+        env::xcall(
+            &docs,
+            "receiveEmbed",
+            &serde_json::json!({
+                "id": embed, "kind": "design", "name": self.name.get()?.unwrap_or_default(),
+                "item": "", "rows": [], "picture": picture,
+            }),
+        )
     }
 
     /// The documents that show this board.
@@ -1183,7 +1029,6 @@ impl MeroDesign {
                     docs: row.docs,
                     document: row.document,
                     by: row.by,
-                    link: row.link,
                 })
             })
             .collect()
@@ -1196,7 +1041,11 @@ impl MeroDesign {
         let Some(row) = self.embeds.remove(&embed)? else {
             return Ok(());
         };
-        stop_showing(&row.docs, &embed)?;
+        env::xcall(
+            &row.docs,
+            "embedStopped",
+            &serde_json::json!({ "id": embed }),
+        )?;
         env::emit(Event::EmbedsChanged {}, Audience::All)
     }
 
@@ -1951,31 +1800,6 @@ impl MeroDesign {
         env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))
     }
 
-    /// Whether `embed` can be one more document this board is shown in.
-    fn may_embed(&self, embed: &String) -> app::Result<bool> {
-        Ok(!embed.is_empty()
-            && embed.len() <= MAX_ID_LEN
-            && self.embeds.len()? < MAX_EMBEDS
-            && !self.embeds.contains(embed)?)
-    }
-
-    fn keep_embed(&mut self, embed: &String, row: &EmbedRow) -> app::Result<()> {
-        let _ = self.embeds.insert(embed, row)?;
-        env::emit(Event::EmbedsChanged {}, Audience::All)
-    }
-
-    /// Sends `picture` to a document that shows this board.
-    fn show_in(&self, docs: &str, embed: &str, picture: &str) -> app::Result<()> {
-        env::xcall(
-            docs,
-            "receiveEmbed",
-            &serde_json::json!({
-                "id": embed, "kind": "design", "name": self.name.get()?.unwrap_or_default(),
-                "item": "", "rows": [], "picture": picture,
-            }),
-        )
-    }
-
     fn require_owner(&self) -> app::Result<String> {
         let me = caller()?;
         if self.owner.get()?.as_deref() != Some(me.as_str()) {
@@ -2066,8 +1890,7 @@ pub enum Event {
     ElementsUpdated { ids: Vec<String> },
     /// `deleteElements` ran: every id the call named.
     ElementsDeleted { ids: Vec<String> },
-    /// The documents that show this board, or the links that can, changed:
-    /// re-read `listEmbeds` and `listEmbedLinks`.
+    /// The documents that show this board changed: re-read `listEmbeds`.
     EmbedsChanged {},
 }
 
@@ -2126,23 +1949,6 @@ fn require_batch(len: usize) -> app::Result<()> {
 
 fn count(n: u64) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
-}
-
-/// The part of a ticket its link is listed by.
-fn link_id(ticket: &str) -> String {
-    ticket.chars().take(LINK_ID_LEN).collect()
-}
-
-fn check_embed_picture(picture: &str) -> app::Result<()> {
-    if picture.is_empty() || picture.len() > MAX_EMBED_PICTURE_LEN {
-        return Err(invalid("a picture is a base64 PNG of at most 256 KiB"));
-    }
-    Ok(())
-}
-
-/// Tells a document that this board is no longer shown there.
-fn stop_showing(docs: &str, embed: &str) -> app::Result<()> {
-    env::xcall(docs, "embedStopped", &serde_json::json!({ "id": embed }))
 }
 
 fn hex(bytes: &[u8]) -> String {

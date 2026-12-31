@@ -68,7 +68,7 @@ export function AddLinkDialog({ onAdd, onClose }: Props) {
             role={error ? 'alert' : undefined}
             className={`mb-3 mt-1.5 text-xs ${error ? 'text-destructive' : 'text-muted-foreground'}`}
           >
-            {error ?? 'A link copied in Hyperfeed Sheets or Design shows it live to everyone who can open this folder.'}
+            {error ?? 'The address of a sheet or a board shows it live to everyone who can open this folder.'}
           </p>
           <label htmlFor={`${id}-name`} className={label}>
             Name (optional)

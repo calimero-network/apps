@@ -9,7 +9,7 @@ const createEmbedBlockConfig = createBlockConfig(
   () =>
     ({
       type: 'embed',
-      // `link`: the address it was pasted as, without what lets a document show it.
+      // `link`: the address it was pasted as, for when there is no view of it.
       propSchema: { embed: { default: '' }, link: { default: '' } },
       content: 'none',
     }) as const,

@@ -84,3 +84,18 @@ export function sheetPrefix(sheetName: string): string {
   }
   return `'${sheetName.replace(/'/g, "''")}'!`;
 }
+
+const RANGE_REF = /^([A-Z]{1,3})([0-9]{1,7})(?::([A-Z]{1,3})([0-9]{1,7}))?$/;
+
+/** The rectangle `A1:C5` or `A1` names within `rows` by `cols`; null for anything else. */
+export function parseRange(text: string, rows: number, cols: number): Rect | null {
+  const found = RANGE_REF.exec(text);
+  if (!found) return null;
+  const at = (letters: string, digits: string): CellCoord => ({
+    row: Number(digits) - 1,
+    col: [...letters].reduce((n, l) => n * 26 + l.charCodeAt(0) - 64, 0) - 1,
+  });
+  const from = at(found[1], found[2]);
+  const rect = normalizeRect(from, found[3] ? at(found[3], found[4]) : from);
+  return rect.top >= 0 && rect.bottom < rows && rect.right < cols ? rect : null;
+}

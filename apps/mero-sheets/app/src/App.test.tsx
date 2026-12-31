@@ -2,12 +2,13 @@
 import type { ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CalimeroError, type AppInfo, type CalimeroClient, type CalimeroSession } from '@calimero-network/mero-js';
-import { FEED_CONNECT_KEY, SessionStore, captureOpenAt, openAtPending, resolveTarget } from '@calimero-apps/connect';
+import { EMBED_KEY, FEED_CONNECT_KEY, SessionStore, captureOpenAt, openAtPending, resolveTarget } from '@calimero-apps/connect';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from './App';
 import { APP, type SessionDeps } from './session';
 import { APP_PACKAGE } from './config';
+import { capturePlace } from './lib/address';
 import { invites, migrateLegacyInvite } from './lib/workspaces';
 import { withRoutes } from '@calimero-apps/connect/testing';
 
@@ -591,6 +592,10 @@ describe('a place Hyperfeed opens', () => {
     id: 'cmt-1', sheet_id: 'sheet-b', row_id: '2', col_id: '1', author: 'acct-bob', text: 'Is this right?',
     mentions: [], parent: '', created_at: '1', updated_at: '1', resolved: false,
   };
+  const CELL = {
+    sheet_id: 'sheet-b', row_id: '0', col_id: '0', raw_value: 'Rent', computed_value: 'Rent', format: '',
+    last_editor: ME, last_edited_at: '1',
+  };
   /** The page at `?open=…`, as `index.tsx` starts it, for someone in two organizations. */
   function openedAt(app: string, item: string) {
     window.history.replaceState(null, '', `/?${new URLSearchParams({ open: app, item })}`);
@@ -631,6 +636,84 @@ describe('a place Hyperfeed opens', () => {
     await waitFor(() => expect(activeTab()).toContain('Costs'), BOOT);
     expect(openAtPending()).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'Comments' })).toBeNull();
+  }, 20_000);
+
+  /** The page at a sheet's own address, likewise. */
+  function openedOn(address: string) {
+    const client = openedAt('', '');
+    window.history.replaceState(null, '', address);
+    capturePlace();
+    return client;
+  }
+  const here = () => window.location.pathname + window.location.search;
+
+  it('keeps the address of the open sheet in the address bar, without a step to go back through', async () => {
+    remember();
+    const steps = window.history.length;
+    render(<App deps={deps(openedAt('sheet-2', 'sheet-b'))} />);
+    await waitFor(() => expect(here()).toBe('/mero-sheets/sheet-2/sheet-b'), BOOT);
+    fireEvent.click(screen.getByRole('tab', { name: /Sheet 1/ }));
+    await waitFor(() => expect(here()).toBe('/mero-sheets/sheet-2/sheet-a'));
+    expect(window.history.length).toBe(steps);
+  }, 20_000);
+
+  it('opens a copied address at its sheet and cells, after signing in too', async () => {
+    const address = '/mero-sheets/sheet-2/sheet-b?range=B2:C3';
+    render(<App deps={deps(openedOn(address))} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+    fireEvent.click(await screen.findByTestId('signin-passkey'));
+    await waitFor(() => expect(activeTab()).toContain('Costs'), BOOT);
+    // It follows the sheet and the selection, so it stays only where both are what it named.
+    await new Promise((r) => setTimeout(r, 400));
+    expect(here()).toBe(address);
+  }, 20_000);
+
+  it('goes to the sheet, and says so, when the address names no cells of it', async () => {
+    remember();
+    render(<App deps={deps(openedOn('/mero-sheets/sheet-2/sheet-b?range=ZZZ0'))} />);
+    expect((await screen.findByText(/names cells that are not in this sheet/, {}, BOOT))).toBeTruthy();
+    expect(activeTab()).toContain('Costs');
+    await waitFor(() => expect(here()).toBe('/mero-sheets/sheet-2/sheet-b'));
+  }, 20_000);
+
+  it('sends what the address names, once, to the document that opened it there', async () => {
+    remember();
+    sessionStorage.setItem(EMBED_KEY, '1');
+    const DOCS = 'http://docs.test';
+    vi.stubEnv('VITE_CALIMERO_APP_ORIGINS', JSON.stringify({ 'com.calimero.mero-drive-docs': DOCS }));
+    const opener = { postMessage: vi.fn() };
+    Object.defineProperty(window, 'opener', { configurable: true, value: opener });
+    vi.spyOn(window, 'close').mockImplementation(() => {});
+    const client = openedOn('/mero-sheets/sheet-2/sheet-b');
+    const answered = client.view.getMockImplementation()!;
+    // Only the sheet the address names holds anything: what the page passes on its way there is no answer.
+    client.view.mockImplementation(async (app: string, method: string) =>
+      method === 'getAllCells' ? { index: 1, result: [CELL] } : answered(app, method),
+    );
+    const offer = { docs: 'docs-1', embed: 'embed-1', org: 'org-2', document: 'Plan', at: 'sheet-2/sheet-b/' };
+    render(<App deps={deps(client)} />);
+    await waitFor(() => expect(opener.postMessage).toHaveBeenCalled(), BOOT);
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: DOCS, source: opener as never, data: { type: 'calimero:embed-offer', ...offer },
+    }));
+    const said = () => opener.postMessage.mock.calls.map(([m]) => m).filter((m) => m.type === 'calimero:embed-done');
+    await waitFor(() => expect(said()).toEqual([{ type: 'calimero:embed-done', name: 'Elsewhere: Costs' }]), BOOT);
+    expect(client.call.mock.calls.filter(([, method]) => method === 'publishEmbed')).toEqual([
+      ['sheet-2', 'publishEmbed', expect.objectContaining({ sheetId: 'sheet-b', topRowId: '0', bottomRowId: '0', docs: 'docs-1', embed: 'embed-1' })],
+    ]);
+    Object.defineProperty(window, 'opener', { configurable: true, value: null });
+    vi.unstubAllEnvs();
+  }, 20_000);
+
+  it('sends nothing of a sheet whose address was opened as if by a document, with no document there', async () => {
+    remember();
+    sessionStorage.setItem(EMBED_KEY, '1');
+    const client = openedOn('/mero-sheets/sheet-2/sheet-b?range=A1:B2');
+    render(<App deps={deps(client)} />);
+    await waitFor(() => expect(activeTab()).toContain('Costs'), BOOT);
+    expect(await screen.findByText(/Hyperfeed Docs did not answer/, {}, BOOT)).toBeTruthy();
+    expect(client.call).not.toHaveBeenCalledWith(expect.anything(), 'publishEmbed', expect.anything());
+    sessionStorage.clear();
   }, 20_000);
 
   it('says so on the list of spreadsheets when the person does not reach it', async () => {

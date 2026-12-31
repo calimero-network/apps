@@ -1,12 +1,11 @@
 // An embed as a reader meets it: what the other app sent, and each way there is nothing to show.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
 import type { SubscriptionEventData } from '@/calimero/react';
-import { EmbedPagesContext, FilesContext } from '../filesContext';
+import { EmbedPagesContext, FilesContext, ShowPlaceContext } from '../filesContext';
 import { contractErrorFixture } from '@/lib/__tests__/contractErrorFixture';
-import { ANSWER_MS } from '@/components/embeds/EmbedView';
 import { schema } from '../schema';
 
 const ID = `embed-${'0f'.repeat(24)}`;
@@ -98,40 +97,34 @@ describe('an embed block', () => {
     expect(view).not.toHaveBeenCalled();
   });
 
-  it('says when the link it was pasted as shows nothing, and still gives the link', async () => {
-    const link = 'https://sheets.test/?open=book-1';
-    const given = () => screen.getByRole('link').getAttribute('href');
-    for (const [state, says] of [
-      ['refused', /This link no longer works/],
-      ['unreachable', /another organization/],
-    ] as const) {
-      answers({ ...SHEET, state, kind: '', name: '', rows: [] });
-      const { unmount } = render(<Doc link={link} />);
-      expect(await screen.findByText(says)).toBeTruthy();
-      expect(given()).toBe(link);
-      unmount();
-    }
-
-    const asking = { ...SHEET, state: 'waiting', kind: '', name: '', rows: [] };
-    answers(asking);
+  it('keeps the address it was pasted as until a view comes, and lets who can edit get it', async () => {
+    const link = 'https://sheets.test/mero-sheets/book-1/s1';
+    answers({ ...SHEET, state: 'waiting', kind: '', name: '', rows: [] });
     const { unmount } = render(<Doc link={link} />);
-    expect(await screen.findByText(/Getting what this link shows/)).toBeTruthy();
+    expect(await screen.findByText(/isn't shown live yet/)).toBeTruthy();
+    expect(screen.getByRole('link').getAttribute('href')).toBe(link);
+    expect(screen.queryByTestId('show-live')).toBeNull();
     unmount();
-    answers({ ...asking, updatedAt: String(Date.now() - ANSWER_MS) });
-    render(<Doc link={link} />);
-    expect(await screen.findByText(/did not answer/)).toBeTruthy();
-    expect(given()).toBe(link);
-    // An answer that comes after all is shown.
+
+    const found = { kind: 'sheet' as const, place: { app: 'book-1', item: 's1', range: '' }, href: link };
+    const places = { find: () => found, show: vi.fn(async () => ID) };
+    render(
+      <ShowPlaceContext.Provider value={places}>
+        <Doc link={link} />
+      </ShowPlaceContext.Provider>,
+    );
+    fireEvent.click(await screen.findByTestId('show-live'));
+    expect(places.show).toHaveBeenCalledExactlyOnceWith(found, { embed: ID });
     answers(SHEET);
     act(() => h.hear?.(changed(ID)));
     expect(await screen.findByRole('cell', { name: '$1,200.00' })).toBeTruthy();
   });
 
   it('never links to what is not a web address', async () => {
-    answers({ ...SHEET, state: 'refused', kind: '', rows: [] });
+    answers({ ...SHEET, state: 'waiting', kind: '', rows: [] });
     // eslint-disable-next-line no-script-url -- what a hostile document could hold
     render(<Doc link="javascript:alert(1)" />);
-    expect(await screen.findByText(/This link no longer works/)).toBeTruthy();
+    expect(await screen.findByText(/isn't shown live yet/)).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
   });
 });

@@ -1852,7 +1852,6 @@ fn a_folder_lists_links_with_its_files_and_the_same_people_change_them() {
 fn a_folder_link_is_a_web_address_and_nothing_else() {
     let mut t = app();
     let long = format!("https://example.com/{}", "a".repeat(2048));
-    let secret = format!("https://example.com/#show-ticket={}", "0f".repeat(24));
     for url in [
         "",
         "example.com",
@@ -1871,39 +1870,30 @@ fn a_folder_link_is_a_web_address_and_nothing_else() {
         "https://example.com/\n",
         "https://exämple.com",
         &long,
-        &secret,
     ] {
         let added = t
             .as_("bob")
             .call("addFolderLink", json!({ "url": url, "name": "" }));
         assert_eq!(code(added), "Invalid", "{url}");
     }
-    let half = json!({ "url": "https://example.com", "name": "", "source": "sheets-1" });
-    assert_eq!(code(t.as_("bob").call("addFolderLink", half)), "Invalid");
+    let made_up = json!({ "url": "https://example.com", "name": "", "embed": "embed-1" });
+    let added = t.as_("bob").call("addFolderLink", made_up);
+    assert_eq!(code(added), "NotFound");
     assert!(folder_files(&mut t, "bob").is_empty());
 }
 
 #[test]
 fn a_folder_link_shows_a_sheet_for_as_long_as_it_is_there() {
     let mut t = app();
-    let url = "https://sheets.example/?open=sheets-1";
-    let args = json!({ "url": url, "name": "", "source": "sheets-1", "ticket": "secret", "place": "Plans" });
+    let id = new_embed_for(&mut t, "sheets-1");
+    let url = "https://sheets.example/sheets-1/budget?range=A1:B2";
+    let args = json!({ "url": url, "name": "", "embed": id });
     let link = add_link(&mut t, "bob", args);
     let entry = folder_files(&mut t, "cy").remove(0);
-    let id = entry["embed"].as_str().unwrap().to_owned();
     assert_eq!(
-        sent(&mut t),
-        [(
-            "sheets-1".to_owned(),
-            "embedFromLink".to_owned(),
-            json!({ "ticket": "secret", "embed": id, "document": "Plans" })
-        )]
+        json!([entry["name"], entry["embed"], entry["shows"]]),
+        json!(["sheets.example", id, ""])
     );
-    assert_eq!(
-        json!([entry["name"], entry["shows"]]),
-        json!(["sheets.example", ""])
-    );
-    assert!(!entry.to_string().contains("secret"));
     let _ = t
         .deliver("sheets-1", "receiveEmbed", sheet(&id, json!([["1"]])))
         .unwrap();
@@ -2164,6 +2154,10 @@ fn a_comment_reaches_the_feeds_of_the_documents_creator_and_earlier_commenters()
 /// A PNG's signature and nothing else a decoder would read, in base64.
 const PNG: &str = "iVBORw0KGgoAAAA=";
 
+fn new_embed_for(t: &mut TestApp, source: &str) -> String {
+    s(&call(t, "bob", "newEmbed", json!({ "source": source })))
+}
+
 fn new_embed(t: &mut TestApp) -> String {
     s(&call(t, "bob", "newEmbed", json!({})))
 }
@@ -2258,97 +2252,34 @@ fn the_first_app_to_use_an_embed_fills_it_and_everyone_in_the_folder_sees_it() {
     );
 }
 
-fn embed_link(t: &mut TestApp, source: &str) -> String {
-    let args = json!({ "source": source, "ticket": "t1", "place": "Launch plan" });
-    s(&call(t, "bob", "embedLink", args))
-}
-
 #[test]
-fn a_link_asks_the_app_it_names_and_only_that_app_answers() {
+fn an_embed_made_for_one_app_is_filled_by_no_other() {
     let mut t = app();
-    let id = embed_link(&mut t, "sheets-1");
-    let asked: Vec<_> = t
-        .take_xcalls()
-        .into_iter()
-        .map(|x| (x.app, x.method, x.args))
-        .collect();
-    let args = json!({ "ticket": "t1", "embed": id, "document": "Launch plan" });
-    assert_eq!(
-        asked,
-        [("sheets-1".to_owned(), "embedFromLink".to_owned(), args)]
-    );
+    let id = new_embed_for(&mut t, "sheets-1");
     assert_eq!(embed(&mut t, &id)["state"], "waiting");
 
-    // Another app that learned the id neither fills nor refuses it.
+    // Another app that learned the id, and sends first, is told it is not its own.
     let rows = json!([["Rent", "1200"]]);
-    for (method, args) in [
-        ("receiveEmbed", sheet(&id, rows.clone())),
-        ("embedRefused", json!({ "id": id })),
-        ("embedStopped", json!({ "id": id })),
-    ] {
-        let _ = t.deliver("other", method, args).unwrap();
-        assert_eq!(embed(&mut t, &id)["state"], "waiting", "{method}");
-    }
+    let _ = t
+        .deliver("other", "receiveEmbed", sheet(&id, rows.clone()))
+        .unwrap();
+    assert_eq!(embed(&mut t, &id)["state"], "waiting");
+    assert_eq!(
+        sent(&mut t),
+        [(
+            "other".to_owned(),
+            "embedGone".to_owned(),
+            json!({ "embed": id })
+        )]
+    );
     let _ = t
         .deliver("sheets-1", "receiveEmbed", sheet(&id, rows))
         .unwrap();
     assert_eq!(embed(&mut t, &id)["state"], "live");
-    // A late refusal does not take a view away.
-    let _ = t
-        .deliver("sheets-1", "embedRefused", json!({ "id": id }))
-        .unwrap();
-    assert_eq!(embed(&mut t, &id)["state"], "live");
-}
-
-#[test]
-fn a_link_that_no_longer_works_says_so() {
-    let mut t = app();
-    let id = embed_link(&mut t, "sheets-1");
-    let _ = t
-        .deliver("sheets-1", "embedRefused", json!({ "id": id }))
-        .unwrap();
-    assert_eq!(embed(&mut t, &id)["state"], "refused");
-    assert!(t
-        .as_("bob")
-        .call("embedRefused", json!({ "id": id }))
-        .is_err());
-    for (source, ticket) in [("", "t"), ("sheets-1", ""), ("sheets-1", &"t".repeat(129))] {
-        let args = json!({ "source": source, "ticket": ticket, "place": "" });
-        assert_eq!(code(t.as_("bob").call("embedLink", args)), "Invalid");
+    for source in ["", &"a".repeat(129)] {
+        let args = json!({ "source": source });
+        assert_eq!(code(t.as_("bob").call("newEmbed", args)), "Invalid");
     }
-}
-
-#[test]
-fn a_link_to_an_app_no_message_reaches_says_so_and_a_late_view_still_shows() {
-    let mut t = app();
-    let (away, asked, shown) = (
-        embed_link(&mut t, "away"),
-        embed_link(&mut t, "sheets-1"),
-        embed_link(&mut t, "away"),
-    );
-    let _ = t
-        .deliver("away", "receiveEmbed", sheet(&shown, json!([["1"]])))
-        .unwrap();
-    let failed = |method: &str| json!({ "app": "away", "method": method, "reason": "outside the organization" });
-    let refused = t.as_("bob").call("onXcallFailed", failed("embedFromLink"));
-    assert!(refused.is_err());
-    let _ = t
-        .system()
-        .call("onXcallFailed", failed("embedGone"))
-        .unwrap();
-    assert_eq!(embed(&mut t, &away)["state"], "waiting");
-    let _ = t
-        .system()
-        .call("onXcallFailed", failed("embedFromLink"))
-        .unwrap();
-    let state = |t: &mut TestApp, id: &str| embed(t, id)["state"].as_str().unwrap().to_owned();
-    assert_eq!(state(&mut t, &away), "unreachable");
-    assert_eq!(state(&mut t, &asked), "waiting");
-    assert_eq!(state(&mut t, &shown), "live");
-    let _ = t
-        .deliver("away", "receiveEmbed", sheet(&away, json!([["1"]])))
-        .unwrap();
-    assert_eq!(state(&mut t, &away), "live");
 }
 
 #[test]

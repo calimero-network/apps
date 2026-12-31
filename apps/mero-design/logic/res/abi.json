@@ -291,31 +291,6 @@
       "public": false,
       "returns": null
     },
-    "embedFromLink": {
-      "allowApps": [
-        "*"
-      ],
-      "allowSystem": false,
-      "confirm": false,
-      "doc": "A Docs instance asks for the board with the ticket of a link, to show it\nas `embed` in `document`. It is answered with a message: the picture, or\nthat the link does not work, when the ticket is unknown or revoked, whoever\ncopied it may no longer edit, or the board is in too many documents.",
-      "kind": "call",
-      "params": [
-        [
-          "ticket",
-          "string"
-        ],
-        [
-          "embed",
-          "string"
-        ],
-        [
-          "document",
-          "string"
-        ]
-      ],
-      "public": false,
-      "returns": null
-    },
     "embedGone": {
       "allowApps": [
         "*"
@@ -511,15 +486,6 @@
       "public": false,
       "returns": null
     },
-    "listEmbedLinks": {
-      "allowSystem": false,
-      "confirm": false,
-      "doc": "The links that show this board in documents, without their secret.",
-      "kind": "view",
-      "params": [],
-      "public": false,
-      "returns": "list<EmbedLink>"
-    },
     "listEmbeds": {
       "allowSystem": false,
       "confirm": false,
@@ -537,20 +503,6 @@
       "params": [],
       "public": false,
       "returns": "list<MemberRole>"
-    },
-    "makeEmbedLink": {
-      "allowSystem": false,
-      "confirm": false,
-      "doc": "Makes a link that shows this board in documents, and answers its ticket:\nthe secret `embedFromLink` takes. Anyone in the organization who has it\ncan put the board in a document, and whoever can open that document sees\nit, with or without access to this board. `picture`, a base64 PNG of the\nboard of at most 256 KiB, is kept so the link works with no page open;\n`updateLinkPicture` replaces it. Asked again, a caller gets their ticket\nback. Editors only. Emits `EmbedsChanged` for a new link.",
-      "kind": "call",
-      "params": [
-        [
-          "picture",
-          "string"
-        ]
-      ],
-      "public": false,
-      "returns": "string"
     },
     "myFeed": {
       "allowSystem": false,
@@ -578,20 +530,6 @@
       "params": [
         [
           "member",
-          "string"
-        ]
-      ],
-      "public": false,
-      "returns": null
-    },
-    "revokeEmbedLink": {
-      "allowSystem": false,
-      "confirm": false,
-      "doc": "Withdraws a link by its `listEmbedLinks` id: it shows the board nowhere\nnew, and every document it was used in stops showing it. An unknown id is\na no-op. Only whoever copied it, or the board's owner. Emits\n`EmbedsChanged`.",
-      "kind": "call",
-      "params": [
-        [
-          "id",
           "string"
         ]
       ],
@@ -872,20 +810,6 @@
       "public": false,
       "returns": null
     },
-    "updateLinkPicture": {
-      "allowSystem": false,
-      "confirm": false,
-      "doc": "Replaces the picture a link shows first, after an edit. A no-op while the\nboard has no link. Editors only.",
-      "kind": "call",
-      "params": [
-        [
-          "picture",
-          "string"
-        ]
-      ],
-      "public": false,
-      "returns": null
-    },
     "updateMemberUsername": {
       "allowSystem": false,
       "confirm": false,
@@ -1007,8 +931,6 @@
       "feeds": "unorderedMap",
       "files": "unorderedMap",
       "layers": "set",
-      "linkPicture": "cell",
-      "links": "unorderedMap",
       "members": "unorderedMap",
       "name": "cell",
       "owner": "cell",
@@ -1455,27 +1377,6 @@
         [
           "by",
           "string"
-        ],
-        [
-          "link",
-          "option<string>"
-        ]
-      ],
-      "kind": "record"
-    },
-    "EmbedLink": {
-      "fields": [
-        [
-          "id",
-          "string"
-        ],
-        [
-          "by",
-          "string"
-        ],
-        [
-          "at",
-          "u64"
         ]
       ],
       "kind": "record"

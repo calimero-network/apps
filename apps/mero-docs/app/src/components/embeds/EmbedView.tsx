@@ -1,27 +1,22 @@
 // What another app shows here, a range of a spreadsheet or a board, and each
 // way there is nothing to show. A document's block and a folder's link use it.
 
-import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import { ArrowUpRight, PenTool, Table2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { EmbedPagesContext, FilesContext } from '@/components/editor/blocknote/filesContext';
+import { EmbedPagesContext, FilesContext, ShowPlaceContext } from '@/components/editor/blocknote/filesContext';
 import type { EmbedView as View } from '@/generated/client';
 import { useEmbed, useEmbedPicture } from '@/hooks/useEmbed';
 import { useNow } from '@/hooks/useNow';
 import { EMBED_APPS, embedSource, isEmbedId, webLink, type EmbedKind } from '@/lib/embeds';
 import { whenLabel } from '@/lib/relativeTime';
+import { useShowing } from '@/lib/showPlace';
 
 const WAITING = 'Waiting for the first view of this.';
-const ASKING = 'Getting what this link shows…';
-const NO_ANSWER = 'The app this links to did not answer.';
-const REFUSED = "This link no longer works, so what it links to can't be shown here.";
-const UNREACHABLE = "This link goes to another organization or to something that is gone, so it can't be shown here.";
+const NOT_SHOWN = "This isn't shown live yet.";
 const MISSING = 'This is no longer shown here. Add it again to see it.';
 const FAILED = "This can't be loaded right now.";
 const STOPPED = 'No longer shown here. Someone stopped it where it is edited.';
-
-/** How long the app a link names has to answer. One that comes later still shows. */
-export const ANSWER_MS = 15_000;
 
 const isKind = (kind: string): kind is EmbedKind => kind in EMBED_APPS;
 
@@ -48,23 +43,48 @@ export function EmbedView({ id, link = '', tall = false }: { id: string; link?: 
     );
   }
   const { view } = embed;
-  if (view.state === 'refused') return <Notice state="refused" link={link}>{REFUSED}</Notice>;
-  if (view.state === 'unreachable') return <Notice state="unreachable" link={link}>{UNREACHABLE}</Notice>;
-  if (view.state === 'waiting') {
-    // Without a source, a person is still picking what to show on the other app's page.
-    return view.source ? <Asking since={Number(view.updatedAt)} link={link} /> : <Notice state="waiting">{WAITING}</Notice>;
-  }
+  if (view.state === 'waiting') return <Waiting id={id} link={link} />;
   return <Shown view={view} contextId={contextId} tall={tall} />;
 }
 
-function Asking({ since, link }: { since: number; link: string }) {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    const left = Math.min(ANSWER_MS, Math.max(0, since + ANSWER_MS - Date.now()));
-    const timer = setTimeout(() => setLate(true), left);
-    return () => clearTimeout(timer);
-  }, [since]);
-  return late ? <Notice state="no-answer" link={link}>{NO_ANSWER}</Notice> : <Notice state="waiting">{ASKING}</Notice>;
+/** Nothing came yet: how getting it goes, and a way to get it for who can edit here. */
+function Waiting({ id, link }: { id: string; link: string }) {
+  const places = useContext(ShowPlaceContext);
+  const showing = useShowing(id);
+  const found = link ? places?.find(link) : null;
+  if (showing?.state === 'asking') {
+    return (
+      <Notice state="asking" link={link}>
+        Getting the live view from {showing.app}…
+      </Notice>
+    );
+  }
+  if (!link) return <Notice state="waiting">{WAITING}</Notice>;
+  const why = {
+    failed: showing?.state === 'failed' ? `This stays a link. ${showing.why}` : '',
+    blocked: `Your browser kept ${showing?.app} from opening.`,
+  };
+  const show = () => {
+    if (!found || !places) return;
+    places.show(found, { embed: id }).catch((cause: unknown) => console.warn('[embeds] not shown', cause));
+  };
+  return (
+    <Notice state={showing?.state ?? 'waiting'} link={link}>
+      {showing ? why[showing.state] : NOT_SHOWN}
+      {found && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-2"
+          title="Everyone who can open this sees it"
+          data-testid="show-live"
+          onClick={show}
+        >
+          Show live view
+        </Button>
+      )}
+    </Notice>
+  );
 }
 
 function Notice({ state, link = '', children }: { state: string; link?: string; children: ReactNode }) {

@@ -39,7 +39,7 @@ import { EditorHeader, type TitleBinding } from './EditorHeader';
 import type { Peer } from './PeerAvatars';
 import { useTheme } from '@/components/theme/ThemeProvider';
 import { schema, type DriveEditor } from './blocknote/schema';
-import { EmbedPagesContext, FilesContext } from './blocknote/filesContext';
+import { EmbedPagesContext, FilesContext, ShowPlaceContext } from './blocknote/filesContext';
 import type { PickEmbed, PickFiles } from './blocknote/slashMenu';
 import { pastedBlocks } from './blocknote/pastedBlocks';
 import { toolbarOffset } from './blocknote/toolbarOffset';
@@ -47,6 +47,7 @@ import { flip, offset, shift } from '@floating-ui/react';
 import type { AddFiles } from '@/hooks/useAddFiles';
 import type { EmbedPages } from '@/hooks/useEmbedPages';
 import type { PasteEmbed } from '@/hooks/usePasteEmbed';
+import type { ShowPlace } from '@/hooks/useShowPlace';
 import { IMAGE_TYPES } from '@/lib/images';
 import { presencePlugin } from './presence/presencePlugin';
 import { blockDecorations, setSectionWash } from './blocknote/blockDecorations';
@@ -141,6 +142,8 @@ export interface EditorShellProps {
   pickEmbed?: PickEmbed;
   /** Takes a pasted link that shows a sheet or a board. */
   pasteEmbed?: PasteEmbed;
+  /** Shows a sheet or a board from its address, for who can edit. */
+  showPlace?: ShowPlace;
 }
 
 export const EditorShell: React.FC<EditorShellProps> = ({
@@ -179,6 +182,7 @@ export const EditorShell: React.FC<EditorShellProps> = ({
   embedPages = NO_PAGES,
   pickEmbed,
   pasteEmbed,
+  showPlace,
 }) => {
   const { theme } = useTheme();
 
@@ -514,34 +518,36 @@ export const EditorShell: React.FC<EditorShellProps> = ({
                   >
                     <FilesContext.Provider value={filesContextId}>
                       <EmbedPagesContext.Provider value={embedPages}>
-                        <BlockNoteView
-                          editor={editor}
-                          editable={!readOnly}
-                          theme={theme}
-                          sideMenu={false}
-                          linkToolbar={false}
-                          slashMenu={false}
-                          emojiPicker={false}
-                          formattingToolbar={false}
-                          filePanel={false}
-                        >
-                          <SideMenuController sideMenu={BlockSideMenu} />
-                          <FormattingToolbarController
-                            formattingToolbar={BlockFormattingToolbar}
-                            floatingUIOptions={toolbarFloating}
-                          />
-                          <LinkToolbarController
-                            linkToolbar={DocAwareLinkToolbar}
-                          />
-                          <DocLinkNav navRef={linkNavRef} />
-                          <DocLinkPicker editor={editor} />
-                          <EditorSlashMenu
+                        <ShowPlaceContext.Provider value={showPlace}>
+                          <BlockNoteView
                             editor={editor}
-                            pickFiles={pickFiles}
-                            pickEmbed={pickEmbed}
-                          />
-                          <EmojiPicker />
-                        </BlockNoteView>
+                            editable={!readOnly}
+                            theme={theme}
+                            sideMenu={false}
+                            linkToolbar={false}
+                            slashMenu={false}
+                            emojiPicker={false}
+                            formattingToolbar={false}
+                            filePanel={false}
+                          >
+                            <SideMenuController sideMenu={BlockSideMenu} />
+                            <FormattingToolbarController
+                              formattingToolbar={BlockFormattingToolbar}
+                              floatingUIOptions={toolbarFloating}
+                            />
+                            <LinkToolbarController
+                              linkToolbar={DocAwareLinkToolbar}
+                            />
+                            <DocLinkNav navRef={linkNavRef} />
+                            <DocLinkPicker editor={editor} />
+                            <EditorSlashMenu
+                              editor={editor}
+                              pickFiles={pickFiles}
+                              pickEmbed={pickEmbed}
+                            />
+                            <EmojiPicker />
+                          </BlockNoteView>
+                        </ShowPlaceContext.Provider>
                       </EmbedPagesContext.Provider>
                     </FilesContext.Provider>
                   </div>

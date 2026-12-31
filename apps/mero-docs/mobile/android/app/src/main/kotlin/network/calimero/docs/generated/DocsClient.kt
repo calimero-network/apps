@@ -115,9 +115,7 @@ class DocsClient private constructor(
     suspend fun addFolderLink(
         url: String,
         name: String,
-        source: String? = null,
-        ticket: String? = null,
-        place: String? = null,
+        embed: String? = null,
         idempotencyKey: String? = null,
     ): String =
         invokeCall(
@@ -125,9 +123,7 @@ class DocsClient private constructor(
             buildJsonObject {
                 put("url", encode(String.serializer(), url))
                 put("name", encode(String.serializer(), name))
-                if (source != null) put("source", encode(String.serializer().nullable, source))
-                if (ticket != null) put("ticket", encode(String.serializer().nullable, ticket))
-                if (place != null) put("place", encode(String.serializer().nullable, place))
+                if (embed != null) put("embed", encode(String.serializer().nullable, embed))
             },
             idempotencyKey,
             String.serializer(),
@@ -460,24 +456,6 @@ class DocsClient private constructor(
             EmbedView.serializer(),
         )
 
-    /** call `embedLink`. */
-    suspend fun embedLink(
-        source: String,
-        ticket: String,
-        place: String,
-        idempotencyKey: String? = null,
-    ): String =
-        invokeCall(
-            "embedLink",
-            buildJsonObject {
-                put("source", encode(String.serializer(), source))
-                put("ticket", encode(String.serializer(), ticket))
-                put("place", encode(String.serializer(), place))
-            },
-            idempotencyKey,
-            String.serializer(),
-        )
-
     /** view `embedPicture`; answers a stream, verified as it arrives. */
     fun embedPicture(
         id: String,
@@ -490,21 +468,6 @@ class DocsClient private constructor(
             },
             minIndex,
         )
-
-    /** call `embedRefused`. */
-    suspend fun embedRefused(
-        id: String,
-        idempotencyKey: String? = null,
-    ) {
-        invokeCall(
-            "embedRefused",
-            buildJsonObject {
-                put("id", encode(String.serializer(), id))
-            },
-            idempotencyKey,
-            JsonElement.serializer(),
-        )
-    }
 
     /** call `embedStopped`. */
     suspend fun embedStopped(
@@ -906,33 +869,17 @@ class DocsClient private constructor(
 
     /** call `newEmbed`. */
     suspend fun newEmbed(
+        source: String? = null,
         idempotencyKey: String? = null,
     ): String =
         invokeCall(
             "newEmbed",
-            JsonObject(emptyMap()),
+            buildJsonObject {
+                if (source != null) put("source", encode(String.serializer().nullable, source))
+            },
             idempotencyKey,
             String.serializer(),
         )
-
-    /** call `onXcallFailed`. */
-    suspend fun onXcallFailed(
-        app: String,
-        method: String,
-        reason: String,
-        idempotencyKey: String? = null,
-    ) {
-        invokeCall(
-            "onXcallFailed",
-            buildJsonObject {
-                put("app", encode(String.serializer(), app))
-                put("method", encode(String.serializer(), method))
-                put("reason", encode(String.serializer(), reason))
-            },
-            idempotencyKey,
-            JsonElement.serializer(),
-        )
-    }
 
     /** view `passageCount`. */
     suspend fun passageCount(

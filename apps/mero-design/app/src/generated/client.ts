@@ -104,14 +104,6 @@ export interface Embed {
   docs: string;
   document: string;
   by: string;
-  link: string | null;
-}
-
-/** The app type `EmbedLink`. */
-export interface EmbedLink {
-  id: string;
-  by: string;
-  at: string;
 }
 
 /** The app type `LabelUpdate`. */
@@ -216,13 +208,6 @@ export interface DeleteReplyArgs {
   replyId: string;
 }
 
-/** The arguments of `embedFromLink`. */
-export interface EmbedFromLinkArgs {
-  ticket: string;
-  embed: string;
-  document: string;
-}
-
 /** The arguments of `embedGone`. */
 export interface EmbedGoneArgs {
   embed: string;
@@ -266,19 +251,9 @@ export interface JoinArgs {
   timestamp: string;
 }
 
-/** The arguments of `makeEmbedLink`. */
-export interface MakeEmbedLinkArgs {
-  picture: string;
-}
-
 /** The arguments of `revokeEditor`. */
 export interface RevokeEditorArgs {
   member: string;
-}
-
-/** The arguments of `revokeEmbedLink`. */
-export interface RevokeEmbedLinkArgs {
-  id: string;
 }
 
 /** The arguments of `revokeShares`. */
@@ -367,11 +342,6 @@ export interface UpdateElementLabelsArgs {
 export interface UpdateElementsArgs {
   patches: ElementPatch[];
   updatedAt: string;
-}
-
-/** The arguments of `updateLinkPicture`. */
-export interface UpdateLinkPictureArgs {
-  picture: string;
 }
 
 /** The arguments of `updateMemberUsername`. */
@@ -655,8 +625,6 @@ export interface MeroDesignApi {
   deleteReply(args: DeleteReplyArgs, options?: CallOptions): Promise<null>;
   /** call `disconnectFeed`. */
   disconnectFeed(options?: CallOptions): Promise<null>;
-  /** call `embedFromLink`. */
-  embedFromLink(args: EmbedFromLinkArgs, options?: CallOptions): Promise<null>;
   /** call `embedGone`. */
   embedGone(args: EmbedGoneArgs, options?: CallOptions): Promise<null>;
   /** call `feedClosed`. */
@@ -685,22 +653,16 @@ export interface MeroDesignApi {
   grantEditor(args: GrantEditorArgs, options?: CallOptions): Promise<null>;
   /** call `join`. */
   join(args: JoinArgs, options?: CallOptions): Promise<null>;
-  /** view `listEmbedLinks`. */
-  listEmbedLinks(options?: ViewOptions): Promise<EmbedLink[]>;
   /** view `listEmbeds`. */
   listEmbeds(options?: ViewOptions): Promise<Embed[]>;
   /** view `listRoles`. */
   listRoles(options?: ViewOptions): Promise<MemberRole[]>;
-  /** call `makeEmbedLink`. */
-  makeEmbedLink(args: MakeEmbedLinkArgs, options?: CallOptions): Promise<string>;
   /** view `myFeed`. */
   myFeed(options?: ViewOptions): Promise<MyFeed | null>;
   /** view `myRole`. */
   myRole(options?: ViewOptions): Promise<string>;
   /** call `revokeEditor`. */
   revokeEditor(args: RevokeEditorArgs, options?: CallOptions): Promise<null>;
-  /** call `revokeEmbedLink`. */
-  revokeEmbedLink(args: RevokeEmbedLinkArgs, options?: CallOptions): Promise<null>;
   /** call `revokeShares`. */
   revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<null>;
   /** call `sendEmbed`. */
@@ -727,8 +689,6 @@ export interface MeroDesignApi {
   updateElementLabels(args: UpdateElementLabelsArgs, options?: CallOptions): Promise<null>;
   /** call `updateElements`. */
   updateElements(args: UpdateElementsArgs, options?: CallOptions): Promise<null>;
-  /** call `updateLinkPicture`. */
-  updateLinkPicture(args: UpdateLinkPictureArgs, options?: CallOptions): Promise<null>;
   /** call `updateMemberUsername`. */
   updateMemberUsername(args: UpdateMemberUsernameArgs, options?: CallOptions): Promise<null>;
   /** call `updateShadow`. */
@@ -774,8 +734,6 @@ export interface MeroDesignRawApi {
   deleteReply(args: DeleteReplyArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `disconnectFeed`. */
   disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
-  /** call `embedFromLink`. */
-  embedFromLink(args: EmbedFromLinkArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `embedGone`. */
   embedGone(args: EmbedGoneArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `feedClosed`. */
@@ -802,22 +760,16 @@ export interface MeroDesignRawApi {
   grantEditor(args: GrantEditorArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `join`. */
   join(args: JoinArgs, options?: CallOptions): Promise<CallAnswer<null>>;
-  /** view `listEmbedLinks`. */
-  listEmbedLinks(options?: ViewOptions): Promise<ViewAnswer<EmbedLink[]>>;
   /** view `listEmbeds`. */
   listEmbeds(options?: ViewOptions): Promise<ViewAnswer<Embed[]>>;
   /** view `listRoles`. */
   listRoles(options?: ViewOptions): Promise<ViewAnswer<MemberRole[]>>;
-  /** call `makeEmbedLink`. */
-  makeEmbedLink(args: MakeEmbedLinkArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** view `myFeed`. */
   myFeed(options?: ViewOptions): Promise<ViewAnswer<MyFeed | null>>;
   /** view `myRole`. */
   myRole(options?: ViewOptions): Promise<ViewAnswer<string>>;
   /** call `revokeEditor`. */
   revokeEditor(args: RevokeEditorArgs, options?: CallOptions): Promise<CallAnswer<null>>;
-  /** call `revokeEmbedLink`. */
-  revokeEmbedLink(args: RevokeEmbedLinkArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `revokeShares`. */
   revokeShares(args: RevokeSharesArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `sendEmbed`. */
@@ -844,8 +796,6 @@ export interface MeroDesignRawApi {
   updateElementLabels(args: UpdateElementLabelsArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `updateElements`. */
   updateElements(args: UpdateElementsArgs, options?: CallOptions): Promise<CallAnswer<null>>;
-  /** call `updateLinkPicture`. */
-  updateLinkPicture(args: UpdateLinkPictureArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `updateMemberUsername`. */
   updateMemberUsername(args: UpdateMemberUsernameArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `updateShadow`. */
@@ -887,7 +837,6 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
       deleteElements: (args, options = {}) => this.#call<null>('deleteElements', args, options),
       deleteReply: (args, options = {}) => this.#call<null>('deleteReply', args, options),
       disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
-      embedFromLink: (args, options = {}) => this.#call<null>('embedFromLink', args, options),
       embedGone: (args, options = {}) => this.#call<null>('embedGone', args, options),
       feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
       getBoard: (options = {}) => this.#view<BoardInfo>('getBoard', {}, options),
@@ -901,14 +850,11 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
       getRole: (args, options = {}) => this.#view<string>('getRole', args, options),
       grantEditor: (args, options = {}) => this.#call<null>('grantEditor', args, options),
       join: (args, options = {}) => this.#call<null>('join', args, options),
-      listEmbedLinks: (options = {}) => this.#view<EmbedLink[]>('listEmbedLinks', {}, options),
       listEmbeds: (options = {}) => this.#view<Embed[]>('listEmbeds', {}, options),
       listRoles: (options = {}) => this.#view<MemberRole[]>('listRoles', {}, options),
-      makeEmbedLink: (args, options = {}) => this.#call<string>('makeEmbedLink', args, options),
       myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       myRole: (options = {}) => this.#view<string>('myRole', {}, options),
       revokeEditor: (args, options = {}) => this.#call<null>('revokeEditor', args, options),
-      revokeEmbedLink: (args, options = {}) => this.#call<null>('revokeEmbedLink', args, options),
       revokeShares: (args, options = {}) => this.#call<null>('revokeShares', args, options),
       sendEmbed: (args, options = {}) => this.#call<null>('sendEmbed', args, options),
       sendToBack: (args, options = {}) => this.#call<null>('sendToBack', args, options),
@@ -922,7 +868,6 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
       updateElementLabel: (args, options = {}) => this.#call<null>('updateElementLabel', args, options),
       updateElementLabels: (args, options = {}) => this.#call<null>('updateElementLabels', args, options),
       updateElements: (args, options = {}) => this.#call<null>('updateElements', args, options),
-      updateLinkPicture: (args, options = {}) => this.#call<null>('updateLinkPicture', args, options),
       updateMemberUsername: (args, options = {}) => this.#call<null>('updateMemberUsername', args, options),
       updateShadow: (args, options = {}) => this.#call<null>('updateShadow', args, options),
       updateTextStyle: (args, options = {}) => this.#call<null>('updateTextStyle', args, options),
@@ -1058,11 +1003,6 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<null>('disconnectFeed', {}, options)).result;
   }
 
-  /** call `embedFromLink`. */
-  async embedFromLink(args: EmbedFromLinkArgs, options: CallOptions = {}): Promise<null> {
-    return (await this.#call<null>('embedFromLink', args, options)).result;
-  }
-
   /** call `embedGone`. */
   async embedGone(args: EmbedGoneArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('embedGone', args, options)).result;
@@ -1132,11 +1072,6 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
     return (await this.#call<null>('join', args, options)).result;
   }
 
-  /** view `listEmbedLinks`. */
-  async listEmbedLinks(options: ViewOptions = {}): Promise<EmbedLink[]> {
-    return (await this.#view<EmbedLink[]>('listEmbedLinks', {}, options)).result;
-  }
-
   /** view `listEmbeds`. */
   async listEmbeds(options: ViewOptions = {}): Promise<Embed[]> {
     return (await this.#view<Embed[]>('listEmbeds', {}, options)).result;
@@ -1145,11 +1080,6 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
   /** view `listRoles`. */
   async listRoles(options: ViewOptions = {}): Promise<MemberRole[]> {
     return (await this.#view<MemberRole[]>('listRoles', {}, options)).result;
-  }
-
-  /** call `makeEmbedLink`. */
-  async makeEmbedLink(args: MakeEmbedLinkArgs, options: CallOptions = {}): Promise<string> {
-    return (await this.#call<string>('makeEmbedLink', args, options)).result;
   }
 
   /** view `myFeed`. */
@@ -1165,11 +1095,6 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
   /** call `revokeEditor`. */
   async revokeEditor(args: RevokeEditorArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('revokeEditor', args, options)).result;
-  }
-
-  /** call `revokeEmbedLink`. */
-  async revokeEmbedLink(args: RevokeEmbedLinkArgs, options: CallOptions = {}): Promise<null> {
-    return (await this.#call<null>('revokeEmbedLink', args, options)).result;
   }
 
   /** call `revokeShares`. */
@@ -1235,11 +1160,6 @@ export class MeroDesignClient<T extends AppCallTransport = AppTransport> impleme
   /** call `updateElements`. */
   async updateElements(args: UpdateElementsArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('updateElements', args, options)).result;
-  }
-
-  /** call `updateLinkPicture`. */
-  async updateLinkPicture(args: UpdateLinkPictureArgs, options: CallOptions = {}): Promise<null> {
-    return (await this.#call<null>('updateLinkPicture', args, options)).result;
   }
 
   /** call `updateMemberUsername`. */

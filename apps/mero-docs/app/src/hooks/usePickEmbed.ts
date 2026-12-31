@@ -52,7 +52,7 @@ export function usePickEmbed({ editor, client, docs, org, title, pages }: Input)
         const closed = setInterval(() => popup.closed && ended.abort(), CLOSED_CHECK_MS);
         ended.signal.addEventListener('abort', () => clearInterval(closed), { once: true });
 
-        client.newEmbed().then(
+        client.newEmbed({ source: null }).then(
           (embed) => {
             const origins = appOrigins(EMBED_PACKAGES[kind], window.location.href, target, devPages());
             const place = { docs, embed, org, document: named.current };
@@ -60,7 +60,8 @@ export function usePickEmbed({ editor, client, docs, org, title, pages }: Input)
               popup,
               origins,
               place,
-              () => {
+              (answer) => {
+                if ('failed' in answer) return; // only for a place this page named
                 ended.abort();
                 resumeTypingAfter(editor, placeBlock(editor, near, { type: 'embed', props: { embed } }));
               },

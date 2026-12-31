@@ -1,7 +1,7 @@
 import "@calimero-apps/glass/hyperfeed.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { captureEmbed, captureFeedConnect, dropTicket } from "@calimero-apps/connect";
+import { captureEmbed, captureFeedConnect } from "@calimero-apps/connect";
 import { ConsentPopupReturn } from "@calimero-network/mero-react";
 import App from "./App";
 import { captureInvite } from "./utils/inviteLink";
@@ -23,8 +23,6 @@ captureConsentReturn();
 captureFeedConnect();
 // Opened by a Hyperfeed Docs document to pick a board (`#show-in-docs`), likewise.
 captureEmbed();
-// A copied link that a document shows (`#show-ticket=`): only the board matters here.
-dropTicket();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

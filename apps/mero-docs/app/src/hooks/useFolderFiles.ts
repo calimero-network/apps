@@ -6,7 +6,6 @@ import { toast } from 'sonner';
 import { classifyError } from '@/calimero/errors';
 import { useMero } from '@/calimero/react';
 import type { FolderFileView, MeroDocsClient } from '@/generated/client';
-import { plainLink, readShownLink } from '@/lib/embeds';
 import { MAX_FILE_BYTES } from '@/lib/files';
 import { changesEmbed, changesFolderFiles } from '@/lib/rich/events';
 import {
@@ -26,8 +25,8 @@ export interface FolderFiles {
   failed: boolean;
   refetch: () => Promise<void>;
   add: (picked: File[]) => Promise<void>;
-  /** Adds `url`; a link copied in Hyperfeed Sheets or Design is shown to whoever opens the folder, named `place` there. */
-  addLink: (link: { url: string; name: string; place: string }) => Promise<void>;
+  /** Adds `url`; `embed` is the place for the sheet or the board it goes to. */
+  addLink: (link: { url: string; name: string; embed: string | null }) => Promise<void>;
   rename: (id: string, name: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
 }
@@ -47,8 +46,7 @@ export function useFolderFiles(
   contextId: string | null,
   client: MeroDocsClient | null,
 ): FolderFiles {
-  const { admin, session } = useMero();
-  const target = session.status === 'signed-in' ? session.target : null;
+  const { admin } = useMero();
   const [files, setFiles] = useState<FolderFile[]>([]);
   const [failed, setFailed] = useState(false);
   const asked = useRef(0); // only the newest read's answer is shown
@@ -122,19 +120,8 @@ export function useFolderFiles(
     [client, refetch],
   );
   const addLink = useCallback<FolderFiles['addLink']>(
-    ({ url, name, place }) => {
-      const shown = readShownLink(url, target)?.link;
-      return change((c) =>
-        c.addFolderLink({
-          url: plainLink(url),
-          name,
-          source: shown?.app ?? null,
-          ticket: shown?.ticket ?? null,
-          place: shown ? place : null,
-        }),
-      );
-    },
-    [change, target],
+    (link) => change((c) => c.addFolderLink(link)),
+    [change],
   );
   const rename = useCallback(
     (id: string, name: string) => change((c) => c.renameFolderFile({ id, name })),

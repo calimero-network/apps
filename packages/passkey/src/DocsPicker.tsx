@@ -8,6 +8,7 @@ import {
   dropEmbed,
   embedPending,
   type Asked,
+  type EmbedAnswer,
   type EmbedOffer,
   type Target,
 } from "@calimero-apps/connect";
@@ -27,11 +28,20 @@ export interface DocsPickerProps {
   /** `null` while nothing that can be shown is open or selected: `hint` says what to do. */
   pick: DocsPick | null;
   hint: string;
+  /** What `pick` is, as `placeKey` writes it, once the page has gone to the place its address names. */
+  place?: string | null;
+  /** Why what the address names can't be shown, once that is known. */
+  refusal?: string | null;
   /** Called once with the document's organization, for the page to go there. */
   onOffer?: (offer: EmbedOffer) => void;
   /** `import.meta.env`: a development page finds Docs in `VITE_CALIMERO_APP_ORIGINS`. */
   env?: object;
 }
+
+/** How long the page may take to open what a pasted address names, once signed in. */
+export const PLACE_MS = 60_000;
+const ELSEWHERE = "It is in another organization, so it can't be shown here.";
+const TOO_SLOW = "It took too long to open.";
 
 type Step = { at: "asking" } | { at: "nobody" } | { at: "choose"; asked: Asked<EmbedOffer> } | { at: "done" };
 
@@ -39,6 +49,11 @@ type Step = { at: "asking" } | { at: "nobody" } | { at: "choose"; asked: Asked<E
  * The bar over an app's page while the person picks what of it a Hyperfeed Docs
  * document shows, in a tab that document opened (`captureEmbed`). Nothing in any
  * other tab.
+ *
+ * When the document offers the very place its address named (`offer.at`), the
+ * person already chose it by pasting that address: it is sent as soon as the
+ * page has it open, and the tab closes. An address alone never does this. It
+ * takes an offer, which only a page of Docs' that opened this tab can make.
  */
 export function DocsPicker(props: DocsPickerProps) {
   const [open, setOpen] = useState(embedPending);
@@ -56,7 +71,7 @@ export function DocsPicker(props: DocsPickerProps) {
   );
 }
 
-function PickerBar({ target, org, pick, hint, onOffer, env, onClose }: DocsPickerProps & { onClose: () => void }) {
+function PickerBar({ target, org, pick, hint, place = null, refusal = null, onOffer, env, onClose }: DocsPickerProps & { onClose: () => void }) {
   const [step, setStep] = useState<Step>({ at: "asking" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,8 +104,35 @@ function PickerBar({ target, org, pick, hint, onOffer, env, onClose }: DocsPicke
     }
   };
 
-  const elsewhere = step.at === "choose" && org !== null && org !== step.asked.offer.org;
-  const ready = step.at === "choose" && !elsewhere ? pick : null;
+  const pasted = step.at === "choose" && step.asked.offer.at !== undefined ? step.asked : null;
+  const answered = useRef(false);
+  const once = () => !answered.current && (answered.current = true);
+  const answer = (to: Asked<EmbedOffer>, said: EmbedAnswer) => {
+    to.done(said);
+    onClose();
+  };
+  useEffect(() => {
+    if (!pasted) return;
+    const refused = refusal ?? (org !== null && org !== pasted.offer.org ? ELSEWHERE : null);
+    if (refused) {
+      if (once()) answer(pasted, { failed: refused });
+    } else if (pick && org !== null && place === pasted.offer.at && once()) {
+      pick.send(pasted.offer).then(
+        (name) => answer(pasted, { name }),
+        (e: unknown) => answer(pasted, { failed: describeError(e) }),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the rest only answers and closes the tab
+  }, [pasted, org, pick, place, refusal]);
+  useEffect(() => {
+    if (!pasted) return;
+    const late = setTimeout(() => once() && answer(pasted, { failed: TOO_SLOW }), PLACE_MS);
+    return () => clearTimeout(late);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- likewise
+  }, [pasted]);
+
+  const elsewhere = !pasted && step.at === "choose" && org !== null && org !== step.asked.offer.org;
+  const ready = step.at === "choose" && !pasted && !elsewhere ? pick : null;
   return (
     <div className="cp-consent cp-docs-picker" role="region" aria-label="Show in Hyperfeed Docs" data-testid="docs-picker">
       <div className="cp-docs-picker__words">
@@ -102,7 +144,8 @@ function PickerBar({ target, org, pick, hint, onOffer, env, onClose }: DocsPicke
           {step.at === "nobody" && "Hyperfeed Docs did not answer. Keep the document open, and add it from there again."}
           {step.at === "done" && "Added. Go back to your document."}
           {elsewhere && "This is in another organization. Open something in the document's own organization."}
-          {step.at === "choose" && !elsewhere && !pick && hint}
+          {pasted && "Getting what you pasted. This closes by itself."}
+          {step.at === "choose" && !pasted && !elsewhere && !pick && hint}
           {ready && (
             <>
               <strong>{ready.what}</strong>. Everyone who can open the document sees it, even without access here.
@@ -119,7 +162,7 @@ function PickerBar({ target, org, pick, hint, onOffer, env, onClose }: DocsPicke
         <button type="button" className="cp-consent__secondary" onClick={onClose} disabled={busy}>
           {step.at === "choose" ? "Cancel" : "Close"}
         </button>
-        {step.at === "choose" && (
+        {step.at === "choose" && !pasted && (
           <button
             type="button"
             className="cp-consent__primary"

@@ -72,6 +72,14 @@ and the alert rules that name them (`connect_feed` in `logic/src/lib.rs`,
 who may not comment. Opened from the feed (`?open=<spreadsheet>&item=<sheet>` or
 `<sheet>:<row>:<column>`, as ids), the page goes to that cell and its comments.
 
+## Addresses
+
+While a workbook is open the address bar names it, its sheet, and the selected
+cells when there is more than one: `/mero-sheets/<workbook>/<sheet>?range=A1:C5`
+(`app/src/lib/address.ts`). Opening one goes there, after a sign-in too, for
+whoever reaches the workbook. Pasted in a Hyperfeed Docs document or folder, it
+becomes the live view of those cells, or of the whole sheet without a range.
+
 ## Run it
 
 ```bash

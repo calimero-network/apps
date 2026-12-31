@@ -121,6 +121,8 @@ export interface FabricCanvasHandle {
   snapshotPng: () => Uint8Array;
   /** Everything on the board as a PNG data URL, whatever is in view, its longest side at most `longestSide` pixels. */
   boardPng: (longestSide: number) => string;
+  /** Whether an image of the board is still being fetched or decoded: a picture taken now would miss it. */
+  loadingImages: () => boolean;
   exportSvg: () => Promise<void>;
   exportSelectedPng: () => Promise<void>;
   exportSelectedSvg: () => Promise<void>;
@@ -322,6 +324,12 @@ const FabricCanvas = forwardRef<FabricCanvasHandle, Props>(
           fc.viewportTransform = view;
           fc.renderAll();
         }
+      },
+      loadingImages() {
+        const drawn = new Map((fabricRef.current!.getObjects() as CanvasObject[]).map((o) => [o.data?.id, o.srcKey]));
+        return visibleOnly(useCanvasStore.getState().elements).some(
+          (el) => (el.data.kind === "image" || el.data.kind === "svg") && !!(el.data as { blobId?: string }).blobId && !drawn.get(el.id),
+        );
       },
       async exportSvg() {
         const svg = withSolidBgData(() => fabricRef.current!.toSVG());

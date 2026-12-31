@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import type { FolderFileView, MeroDocsClient } from '@/generated/client';
 import { useFolderFiles } from '@/hooks/useFolderFiles';
+import type { ShowPlace } from '@/hooks/useShowPlace';
 import { MAX_FILE_BYTES } from '@/lib/files';
 import { FolderFiles } from '../FolderFiles';
 
@@ -68,13 +69,13 @@ const client = node as unknown as MeroDocsClient;
 let add: (files: File[]) => Promise<void>;
 let addLink: ReturnType<typeof useFolderFiles>['addLink'];
 const Where = () => <output>{useLocation().pathname}</output>;
-function Folder({ canEdit = true }: { canEdit?: boolean }) {
+function Folder({ canEdit = true, places }: { canEdit?: boolean; places?: ShowPlace }) {
   const folder = useFolderFiles('ctx-1', client);
   add = folder.add;
   addLink = folder.addLink;
   return (
     <MemoryRouter>
-      <FolderFiles folder={folder} contextId="ctx-1" namespaceId="ws" canEdit={canEdit} now={NOW} />
+      <FolderFiles folder={folder} contextId="ctx-1" namespaceId="ws" canEdit={canEdit} places={places} now={NOW} />
       <Where />
     </MemoryRouter>
   );
@@ -208,20 +209,26 @@ describe("a folder's links", () => {
     expect(confirm.mock.calls[0][0].title).toBe('Delete link?');
   });
 
-  it('are added with the secret of a copied one apart from its address', async () => {
-    vi.stubEnv('VITE_CALIMERO_APP_ORIGINS', JSON.stringify({ 'com.calimero.mero-sheets': SHEETS }));
+  it('are added with the place for what they show, or without one', async () => {
     render(<Folder />);
     await screen.findByText('plan.pdf');
-    const ticket = '0f'.repeat(24);
-    await act(() => addLink({ url: `${SHEETS}/?open=b1#show-ticket=${ticket}`, name: '', place: 'Plans' }));
-    expect(node.addFolderLink).toHaveBeenLastCalledWith({
-      url: `${SHEETS}/?open=b1`, name: '', source: 'b1', ticket, place: 'Plans',
-    });
-    await act(() => addLink({ url: 'https://example.com/', name: 'Venue', place: 'Plans' }));
-    expect(node.addFolderLink).toHaveBeenLastCalledWith({
-      url: 'https://example.com/', name: 'Venue', source: null, ticket: null, place: null,
-    });
-    expect(names().slice(0, 2)).toEqual(['Venue', 'Budget']);
-    vi.unstubAllEnvs();
+    const venue = { url: 'https://example.com/', name: 'Venue', embed: null };
+    await act(() => addLink(venue));
+    expect(node.addFolderLink).toHaveBeenLastCalledWith(venue);
+    expect(names()[0]).toBe('Venue');
+  });
+
+  it('stay ordinary links until a view came, and offer to get it to who can add here', async () => {
+    const url = `${SHEETS}/mero-sheets/b1/s1`;
+    const embed = `embed-${'0e'.repeat(24)}`;
+    const found = { kind: 'sheet' as const, place: { app: 'b1', item: 's1', range: '' }, href: url };
+    const places = { find: vi.fn(() => found), show: vi.fn(async () => embed) };
+    stored = [link('l', 'sheets.test', url, embed)];
+    const { rerender } = render(<Folder />);
+    expect((await nameOf('sheets.test')).getAttribute('href')).toBe(url);
+    expect(screen.queryByTestId('show-live')).toBeNull();
+    rerender(<Folder places={places} />);
+    await userEvent.click(screen.getByTestId('show-live'));
+    expect(places.show).toHaveBeenCalledExactlyOnceWith(found, { embed });
   });
 });
