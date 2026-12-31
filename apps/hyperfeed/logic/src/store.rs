@@ -12,7 +12,7 @@ use calimero_sdk::prelude::*;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-use crate::{Error, Ev, Event};
+use crate::{Error, Ev, Event, Hyperfeed};
 
 /// Entries [`Map::any`] reads per host call.
 const ANY_BATCH: u32 = 50;
@@ -115,8 +115,11 @@ pub fn forbidden(message: impl Into<String>) -> AppError {
     .into()
 }
 
-/// Emits `event` to everyone the feed reaches: you, on every device, and the
-/// agents you let into it.
+/// Emits `event` to whoever may read the feed: you, on every device, and the
+/// agents you added. Others the app instance reaches learn nothing.
 pub fn emit(event: Ev<'_>) -> app::Result<()> {
-    env::emit(Event::from(event), Audience::All)
+    env::emit(
+        Event::from(event),
+        Audience::Accounts(Hyperfeed::load().readers()?),
+    )
 }

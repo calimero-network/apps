@@ -153,7 +153,7 @@ pub use push::{
 };
 
 mod members;
-pub use members::{AgentAccount, AgentAccountView, SendCall, MAX_AGENT_ACCOUNTS};
+pub use members::{AgentAccount, AgentAccountView, SendCall, MAX_AGENT_ACCOUNTS, YOUR_KEY};
 
 // ── Limits ───────────────────────────────────────────────────────────────────
 //
@@ -1058,6 +1058,12 @@ pub struct FeedItem {
     /// to; see [`subject_key`]. `""` for nothing in particular.
     #[serde(default)]
     pub subject: String,
+    // ── who really wrote it ──
+    /// On a message of yours or an app's notification that an agent wrote: its
+    /// name, or [`YOUR_KEY`] for one that works with an API key of yours. `""`
+    /// when it is from who it says, and for every other row.
+    #[serde(default)]
+    pub by: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, AbiType)]
@@ -1314,6 +1320,9 @@ pub struct Hyperfeed {
     chains: Map<Vec<Brief>>,
     /// How far that index is, under `main`.
     index_state: Map<IndexState>,
+    /// The agent that wrote a message or a notification that would otherwise
+    /// read as yours or the app's, by the row's id.
+    authors: Map<String>,
 }
 
 /// Every event is a nudge to re-read the feed; none carries the row itself.
@@ -1592,18 +1601,33 @@ impl Hyperfeed {
     /// The calling account: the account itself, or the account an API key
     /// acts for. Anything else (the platform, another app) is `""`, which is
     /// never the owner nor an agent you added.
-    fn caller() -> String {
+    pub(crate) fn caller() -> String {
         match env::caller() {
             Caller::Account(account) | Caller::ApiKey { account, .. } => account,
             _ => String::new(),
         }
     }
 
+    /// You, signed in. An API key of yours is your agent (see
+    /// [`Self::require_agent`]): it never decides for you.
     fn require_owner(&self) -> app::Result<()> {
-        if env::app_owner() == Self::caller() {
-            Ok(())
-        } else {
-            Err(forbidden("only the feed's owner can write to it"))
+        match env::caller() {
+            Caller::Account(account) if account == env::app_owner() => Ok(()),
+            Caller::ApiKey { account, .. } if account == env::app_owner() => Err(forbidden(
+                "an API key works as your agent and cannot decide for you: sign in to do this",
+            )),
+            _ => Err(forbidden("only the feed's owner can write to it")),
+        }
+    }
+
+    /// Whoever may see the feed: you, your keys and the agents you added. Not
+    /// everyone the app instance reaches, which may be the whole organization.
+    fn require_reader(&self) -> app::Result<()> {
+        match self.require_agent() {
+            Ok(_) => Ok(()),
+            Err(_) => Err(forbidden(
+                "only the feed's owner, or an agent they added, can read it",
+            )),
         }
     }
 
@@ -1923,6 +1947,7 @@ impl Hyperfeed {
             held_by: String::new(),
             held_since: 0,
             subject: String::new(),
+            by: String::new(),
         }
     }
 
@@ -1957,6 +1982,7 @@ impl Hyperfeed {
     fn notification_row(&self, n: &Notification) -> app::Result<FeedItem> {
         let typed = self.typed.get(&n.id)?;
         let mut item = Self::notification_item(n, typed.as_ref());
+        item.by = self.authors.get(&n.id)?.unwrap_or_default();
         if let Some(s) = self.superseded.get(&n.id)? {
             item.superseded_by = s.by.clone();
             // A replaced question no longer waits on you.
@@ -2020,6 +2046,7 @@ impl Hyperfeed {
             subject: typed
                 .map(|t| reply_subject(&n.app, &n.source_context, &t.reply_call))
                 .unwrap_or_default(),
+            by: String::new(),
         }
     }
 
@@ -2030,6 +2057,9 @@ impl Hyperfeed {
         let mut item = Self::message_item(m);
         if let Some(a) = self.asks.get(&m.id)? {
             item.ask = a.ask.clone();
+        }
+        if m.from == FROM_YOU {
+            item.by = self.authors.get(&m.id)?.unwrap_or_default();
         }
         item.needs_you = m.from == FROM_AGENT && item.status == STATUS_ASKED;
         if let Some(s) = self.superseded.get(&m.id)? {
@@ -2135,6 +2165,7 @@ impl Hyperfeed {
             held_by: String::new(),
             held_since: 0,
             subject: String::new(),
+            by: String::new(),
         }
     }
 
@@ -2495,6 +2526,7 @@ impl Hyperfeed {
         writes: bool,
         method: Option<String>,
     ) -> app::Result<Verdict> {
+        self.require_reader()?;
         Self::check_app(&app_key)?;
         Self::check_category(&category)?;
         let method = method.unwrap_or_default();
@@ -2508,7 +2540,7 @@ impl Hyperfeed {
     /// A proposal the rules refuse is an error. An outcome the rules say
     /// needed you is recorded with a breach, never dropped, unless the app's
     /// mode alone asked for you and its `grant` is a session you allowed.
-    pub fn record_action(&mut self, input: ActionInput) -> app::Result<FeedItem> {
+    pub fn record_action(&mut self, mut input: ActionInput) -> app::Result<FeedItem> {
         self.require_agent()?;
         Self::check_app(&input.app)?;
         Self::check_category(&input.category)?;
@@ -2537,7 +2569,10 @@ impl Hyperfeed {
         Self::check_len("subject", &input.subject, MAX_KEY, false)?;
         let sends = !input.send_call.is_empty();
         if sends {
-            Self::check_send_call(&input.send_call)?;
+            Self::check_send_call(&input.send_call, &input.method, &input.ask)?;
+            if let Some(name) = self.check_target(&input.app, &input.source_context)? {
+                input.source_label = name;
+            }
             if input.outcome != "proposed" {
                 return Err(invalid(
                     "a send_call belongs on a proposal: it is a draft you send yourself",
@@ -2891,6 +2926,7 @@ impl Hyperfeed {
     /// agent that was away picks up when it starts.
     #[app::view]
     pub fn open_questions(&self) -> app::Result<Vec<FeedItem>> {
+        self.require_reader()?;
         let mut open: Vec<FeedItem> = Vec::new();
         for (_, rows) in self.all_chains()? {
             for row in rows {
@@ -3053,6 +3089,7 @@ impl Hyperfeed {
     #[app::view]
     #[app::answers_stream]
     pub fn image_bytes(&self, blob_id: String) -> app::Result<()> {
+        self.require_reader()?;
         let file = match self.images.get(&blob_id)? {
             Some(file) => Some(file),
             None => self.pending_images.get(&blob_id)?,
@@ -3145,6 +3182,10 @@ impl Hyperfeed {
             return Ok(item);
         }
 
+        // An app may have connected since: a draft goes only where it says.
+        if decision == "approve" && self.sends.get(&id)?.is_some() {
+            self.check_target(&action.app, &action.source_context)?;
+        }
         let note = match (status_now.as_str(), decision.as_str()) {
             (STATUS_PENDING, "approve") => Self::check_answer(&action.ask, &answer)?,
             _ if !answer.is_empty() => return Err(invalid(format!("{decision} takes no answer"))),
@@ -3186,6 +3227,13 @@ impl Hyperfeed {
         if !matches!(status.as_str(), STATUS_RECEIVED | STATUS_FAILED) {
             return Err(invalid(format!("notification {id} is already {status}")));
         }
+        if self
+            .typed
+            .get(&id)?
+            .is_some_and(|t| !t.reply_call.is_empty())
+        {
+            self.check_target(&n.app, &n.source_context)?;
+        }
         let note = Self::check_answer(&n.ask, &answer)?;
         // Answering it is reading it.
         if !n.seen {
@@ -3204,11 +3252,19 @@ impl Hyperfeed {
     /// been in — and is stored as `<key>#1`, `<key>#2`, … Two devices reporting
     /// that occurrence derive the same id, so their rows still merge.
     pub fn record_notification(&mut self, input: NotificationInput) -> app::Result<FeedItem> {
-        self.require_agent()?;
-        self.record_note(input)
+        let by = self.require_agent()?.author();
+        if by.is_some() && !input.reply_call.is_empty() {
+            Self::check_carries_answer(&input.reply_call, &input.ask)?;
+        }
+        self.record_note(input, by)
     }
 
-    fn record_note(&mut self, input: NotificationInput) -> app::Result<FeedItem> {
+    /// `by`: the agent that says the app said this; `None` from you or the app.
+    fn record_note(
+        &mut self,
+        mut input: NotificationInput,
+        by: Option<String>,
+    ) -> app::Result<FeedItem> {
         Self::check_len("key", &input.key, MAX_KEY, true)?;
         Self::check_app(&input.app)?;
         Self::check_len("source_context", &input.source_context, MAX_KEY, false)?;
@@ -3219,6 +3275,12 @@ impl Hyperfeed {
         Self::check_len("event", &input.event, MAX_SHORT, false)?;
         Self::check_ask(&input.ask)?;
         Self::check_typed(&input.item_type, &input.fields, &input.reply_call)?;
+        if !input.reply_call.is_empty() {
+            let name = self.check_target(&input.app, &input.source_context)?;
+            if let (Some(name), true) = (name, by.is_some()) {
+                input.source_label = name;
+            }
+        }
 
         let now = now_ms();
         let id = match self.occurrence_of(&input.key, now)? {
@@ -3262,7 +3324,11 @@ impl Hyperfeed {
             reply_call: input.reply_call,
         };
         let typed = (!typed.item_type.is_empty()).then_some(typed);
-        let item = Self::notification_item(&n, typed.as_ref());
+        let mut item = Self::notification_item(&n, typed.as_ref());
+        if let Some(by) = by {
+            self.authors.insert(n.id.clone(), by.clone())?;
+            item.by = by;
+        }
         if let Some(t) = typed {
             self.typed.insert(n.id.clone(), t)?;
         }
@@ -3310,22 +3376,25 @@ impl Hyperfeed {
         let Some(connection) = self.connections.get(&id)? else {
             return connections::turn_away(&id);
         };
-        self.record_note(NotificationInput {
-            key: format!("{id}:{}", input.key),
-            app: connection.app,
-            source_context: id,
-            source_label: input.source_label,
-            from: input.from,
-            title: input.title,
-            body: input.body,
-            event: input.event,
-            needs_you: input.needs_you,
-            chain: String::new(),
-            ask: input.ask,
-            item_type: input.item_type,
-            fields: input.fields,
-            reply_call: input.reply_call,
-        })?;
+        self.record_note(
+            NotificationInput {
+                key: format!("{id}:{}", input.key),
+                app: connection.app,
+                source_context: id,
+                source_label: input.source_label,
+                from: input.from,
+                title: input.title,
+                body: input.body,
+                event: input.event,
+                needs_you: input.needs_you,
+                chain: String::new(),
+                ask: input.ask,
+                item_type: input.item_type,
+                fields: input.fields,
+                reply_call: input.reply_call,
+            },
+            None,
+        )?;
         Ok(())
     }
 
@@ -3361,6 +3430,7 @@ impl Hyperfeed {
     /// The app instances connected to this feed.
     #[app::view]
     pub fn connections(&self) -> app::Result<Vec<ConnectionView>> {
+        self.require_reader()?;
         self.connection_views()
     }
 
@@ -3855,6 +3925,7 @@ impl Hyperfeed {
     /// Who holds `chain` right now: a lease that has not run out, or none.
     #[app::view]
     pub fn chain_lease(&self, chain: String) -> app::Result<Option<LeaseView>> {
+        self.require_reader()?;
         Self::check_len("chain", &chain, MAX_KEY, true)?;
         let now = now_ms();
         Ok(self
@@ -3889,6 +3960,7 @@ impl Hyperfeed {
     /// The latest checkpoint on `chain`, or none: read it before acting there.
     #[app::view]
     pub fn checkpoint(&self, chain: String) -> app::Result<Option<CheckpointView>> {
+        self.require_reader()?;
         Self::check_len("chain", &chain, MAX_KEY, true)?;
         Ok(self.checkpoints.get(&chain)?.map(|c| c.view(&chain)))
     }
@@ -3947,6 +4019,7 @@ impl Hyperfeed {
     /// Every task your agent told as one card, most recently written first.
     #[app::view]
     pub fn situations(&self) -> app::Result<Vec<SituationView>> {
+        self.require_reader()?;
         let mut out: Vec<SituationView> = self
             .situations
             .entries()?
@@ -3962,6 +4035,7 @@ impl Hyperfeed {
     /// today, and the chains it is working on.
     #[app::view]
     pub fn ai(&self) -> app::Result<AiView> {
+        self.require_reader()?;
         self.ai_view()
     }
 
@@ -4185,6 +4259,7 @@ impl Hyperfeed {
     /// Every proposal's default, soonest first.
     #[app::view]
     pub fn autoruns(&self) -> app::Result<Vec<AutorunView>> {
+        self.require_reader()?;
         let mut out = Vec::new();
         for (id, a) in self.autoruns.entries()? {
             let pending = self
@@ -4529,6 +4604,7 @@ impl Hyperfeed {
     /// their status.
     #[app::view]
     pub fn watches(&self, chain: String) -> app::Result<Vec<WatchView>> {
+        self.require_reader()?;
         self.watch_list(&chain)
     }
 
@@ -4546,6 +4622,7 @@ impl Hyperfeed {
     /// recently seen first.
     #[app::view]
     pub fn prs(&self, chain: String) -> app::Result<Vec<PrView>> {
+        self.require_reader()?;
         self.pr_list(&chain)
     }
 
@@ -4575,6 +4652,7 @@ impl Hyperfeed {
     /// all), oldest write first.
     #[app::view]
     pub fn memos(&self, since: u64) -> app::Result<Vec<MemoView>> {
+        self.require_reader()?;
         self.memo_list(since)
     }
 
@@ -4596,6 +4674,7 @@ impl Hyperfeed {
     /// teammates did there (its notifications in the task).
     #[app::view]
     pub fn links(&self, chain: String) -> app::Result<Vec<LinkView>> {
+        self.require_reader()?;
         self.link_list(&chain)
     }
 
@@ -4626,6 +4705,7 @@ impl Hyperfeed {
     /// The key phones subscribe with; empty before a runtime set one.
     #[app::view]
     pub fn push_key(&self) -> app::Result<PushKeyView> {
+        self.require_reader()?;
         self.push_key_get()
     }
 
@@ -4645,6 +4725,7 @@ impl Hyperfeed {
     /// The devices to push to, newest first.
     #[app::view]
     pub fn push_devices(&self) -> app::Result<Vec<PushDeviceView>> {
+        self.require_reader()?;
         self.push_device_list()
     }
 
@@ -4825,7 +4906,18 @@ impl Hyperfeed {
         limit: u32,
         before: u64,
     ) -> app::Result<FeedPage> {
-        Self::check_one_of("filter", &filter, FILTERS)?;
+        self.require_reader()?;
+        self.feed_page(&filter, &app_key, limit, before)
+    }
+
+    fn feed_page(
+        &self,
+        filter: &str,
+        app_key: &str,
+        limit: u32,
+        before: u64,
+    ) -> app::Result<FeedPage> {
+        Self::check_one_of("filter", filter, FILTERS)?;
         let limit = match limit {
             0 => DEFAULT_PAGE,
             n => n.min(MAX_PAGE),
@@ -4883,13 +4975,13 @@ impl Hyperfeed {
                     }
                 }
             }
-            let wanted = match filter.as_str() {
+            let wanted = match filter {
                 "agent" => has_action,
                 "notifications" => has_notification,
                 "needs_you" => needs,
                 _ => true,
             };
-            if wanted && (app_key.is_empty() || touches(&app_key)) && (before == 0 || at < before) {
+            if wanted && (app_key.is_empty() || touches(app_key)) && (before == 0 || at < before) {
                 page.push((at, chain, rows));
             }
         }
@@ -4934,8 +5026,13 @@ impl Hyperfeed {
     /// `chain_len` still says how many it holds.
     #[app::view]
     pub fn chain(&self, chain: String) -> app::Result<Vec<FeedItem>> {
-        Self::check_len("chain", &chain, MAX_KEY, true)?;
-        let mut rows = self.chain_rows(&chain)?;
+        self.require_reader()?;
+        self.chain_items(&chain)
+    }
+
+    fn chain_items(&self, chain: &str) -> app::Result<Vec<FeedItem>> {
+        Self::check_len("chain", chain, MAX_KEY, true)?;
+        let mut rows = self.chain_rows(chain)?;
         rows.sort_by(|a, b| (a.at(), a.id()).cmp(&(b.at(), b.id())));
         let len = u32::try_from(rows.len()).unwrap_or(u32::MAX);
         let at = chain_at(&rows);
@@ -4952,6 +5049,7 @@ impl Hyperfeed {
     /// One row, by id, whichever kind it is.
     #[app::view]
     pub fn item(&self, id: String) -> app::Result<Option<FeedItem>> {
+        self.require_reader()?;
         if let Some(a) = self.actions.get(&id)? {
             return Ok(Some(self.action_row(&a)?));
         }
@@ -4969,6 +5067,7 @@ impl Hyperfeed {
     /// is the one in force.
     #[app::view]
     pub fn action_sets(&self) -> app::Result<Vec<ActionSetView>> {
+        self.require_reader()?;
         self.action_set_list()
     }
 
@@ -4976,6 +5075,7 @@ impl Hyperfeed {
     /// and whether you approved it.
     #[app::view]
     pub fn lenses(&self) -> app::Result<Vec<LensView>> {
+        self.require_reader()?;
         let mut out: Vec<LensView> = self
             .lenses
             .entries()?
@@ -5001,6 +5101,7 @@ impl Hyperfeed {
     /// agent suggested that wait for you.
     #[app::view]
     pub fn settings(&self) -> app::Result<SettingsView> {
+        self.require_reader()?;
         let mut policies: Vec<PolicyView> = self
             .policies
             .entries()?

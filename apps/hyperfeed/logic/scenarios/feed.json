@@ -772,16 +772,28 @@
    "appKey": "",
    "limit": 0,
    "before": "0"
+  },
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the feed's owner, or an agent they added, can read it"
+   }
   }
  },
  {
   "as": "bob",
   "op": "view",
   "method": "settings",
-  "args": {}
+  "args": {},
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the feed's owner, or an agent they added, can read it"
+   }
+  }
  },
  {
-  "as": "bob",
+  "as": "owner",
   "op": "view",
   "method": "feed",
   "args": {
@@ -854,42 +866,7 @@
     "LensChanged",
     "NotificationRecorded"
    ],
-   "bob": [
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "ActionsChanged",
-    "ActionsChanged",
-    "SettingsChanged",
-    "ActionRecorded",
-    "ActionRecorded",
-    "NotificationRecorded",
-    "NotificationRecorded",
-    "NotificationsSeen",
-    "NotificationsSeen",
-    "SettingsChanged",
-    "SettingsChanged",
-    "NotificationRecorded",
-    "ActionRecorded",
-    "NotificationChanged",
-    "NotificationChanged",
-    "MessagePosted",
-    "MessagePosted",
-    "MessagePosted",
-    "MessageChanged",
-    "MessagePosted",
-    "MessagePosted",
-    "MessagePosted",
-    "MessageChanged",
-    "MessagePosted",
-    "LensChanged",
-    "LensChanged",
-    "NotificationRecorded"
-   ]
+   "bob": []
   }
  },
  {
@@ -1030,7 +1007,7 @@
   }
  },
  {
-  "as": "bob",
+  "as": "owner",
   "op": "view",
   "method": "lenses",
   "args": {}
@@ -1075,7 +1052,13 @@
   "as": "bob",
   "op": "view",
   "method": "settings",
-  "args": {}
+  "args": {},
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the feed's owner, or an agent they added, can read it"
+   }
+  }
  },
  {
   "as": "bob",
@@ -1228,7 +1211,13 @@
   "as": "bob",
   "op": "view",
   "method": "settings",
-  "args": {}
+  "args": {},
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the feed's owner, or an agent they added, can read it"
+   }
+  }
  },
  {
   "as": "bob",
@@ -1517,7 +1506,7 @@
   }
  },
  {
-  "as": "bob",
+  "as": "owner",
   "op": "view",
   "method": "memos",
   "args": {
@@ -2079,7 +2068,7 @@
   }
  },
  {
-  "as": "bob",
+  "as": "owner",
   "op": "view",
   "method": "autoruns",
   "args": {},
@@ -2161,80 +2150,7 @@
     "ActionRecorded",
     "ActionRecorded"
    ],
-   "bob": [
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "ActionsChanged",
-    "ActionsChanged",
-    "SettingsChanged",
-    "ActionRecorded",
-    "ActionRecorded",
-    "NotificationRecorded",
-    "NotificationRecorded",
-    "NotificationsSeen",
-    "NotificationsSeen",
-    "SettingsChanged",
-    "SettingsChanged",
-    "NotificationRecorded",
-    "ActionRecorded",
-    "NotificationChanged",
-    "NotificationChanged",
-    "MessagePosted",
-    "MessagePosted",
-    "MessagePosted",
-    "MessageChanged",
-    "MessagePosted",
-    "MessagePosted",
-    "MessagePosted",
-    "MessageChanged",
-    "MessagePosted",
-    "LensChanged",
-    "LensChanged",
-    "NotificationRecorded",
-    "MessagePosted",
-    "ArchiveChanged",
-    "ChainLeaseChanged",
-    "ChainLeaseChanged",
-    "ChainLeaseChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "SettingsChanged",
-    "CheckpointChanged",
-    "WatchChanged",
-    "WatchChanged",
-    "PrChanged",
-    "PrChanged",
-    "MemosChanged",
-    "MemosChanged",
-    "MemosCleared",
-    "NotificationRecorded",
-    "LinksChanged",
-    "ActionRecorded",
-    "NotificationRecorded",
-    "LinksChanged",
-    "NotificationRecorded",
-    "LinksChanged",
-    "LinksChanged",
-    "MessagePosted",
-    "LinksChanged",
-    "LinksChanged",
-    "PushChanged",
-    "PushChanged",
-    "PushChanged",
-    "SituationChanged",
-    "SituationChanged",
-    "SettingsChanged",
-    "ActionRecorded",
-    "ActionRecorded"
-   ]
+   "bob": []
   }
  }
 ]

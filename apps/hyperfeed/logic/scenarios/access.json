@@ -224,7 +224,10 @@
    "before": "0"
   },
   "expect": {
-   "ok": "$feed"
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the feed's owner, or an agent they added, can read it"
+   }
   }
  },
  {
@@ -238,7 +241,10 @@
    "before": "0"
   },
   "expect": {
-   "ok": "$feed"
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the feed's owner, or an agent they added, can read it"
+   }
   }
  },
  {
@@ -247,7 +253,10 @@
   "method": "settings",
   "args": {},
   "expect": {
-   "ok": "$settings"
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the feed's owner, or an agent they added, can read it"
+   }
   }
  },
  {
@@ -260,9 +269,9 @@
    "writes": true
   },
   "expect": {
-   "ok": {
-    "decision": "ask",
-    "reason": "your agent asks first in chat"
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the feed's owner, or an agent they added, can read it"
    }
   }
  },
@@ -1101,8 +1110,7 @@
     "CheckpointChanged",
     "MemosChanged"
    ],
-   "gus": [
-    "ActionRecorded",
+   "agentbot": [
     "SettingsChanged",
     "ActionRecorded",
     "NotificationRecorded",
@@ -1113,18 +1121,8 @@
     "CheckpointChanged",
     "MemosChanged"
    ],
-   "bob": [
-    "ActionRecorded",
-    "SettingsChanged",
-    "ActionRecorded",
-    "NotificationRecorded",
-    "SettingsChanged",
-    "SettingsChanged",
-    "MessagePosted",
-    "ChainLeaseChanged",
-    "CheckpointChanged",
-    "MemosChanged"
-   ]
+   "bob": [],
+   "gus": []
   }
  },
  {
@@ -1210,6 +1208,12 @@
   "method": "chain",
   "args": {
    "chain": "launch"
+  },
+  "expect": {
+   "error": "Forbidden",
+   "fields": {
+    "message": "only the feed's owner, or an agent they added, can read it"
+   }
   }
  },
  {

@@ -21,9 +21,12 @@ import {
   timeLabel,
   TYPE_LABELS,
   typedFacts,
+  saidBy,
   writeText,
+  writtenBy,
   type Lane,
 } from "./format";
+import { fillReplyCall } from "./lens/lens";
 import { agentDigest, digestLine, isAgent } from "./team";
 import { TASKS_SHOWN, taskCandidates, taskOf, type TaskPost } from "./tasks";
 import { answersYou, mayAnswer, placeOf, sentenceOf, useChainRoot, type Sentence } from "./people";
@@ -841,10 +844,10 @@ function Bell() {
 function whereOf(item: FeedItem): string {
   const who =
     item.kind === "message" && item.from === "you"
-      ? "You, to your agent"
+      ? writtenBy(item) || "You, to your agent"
       : item.kind === "action" || item.kind === "message"
         ? "Your agent"
-        : item.from || appName(item.app);
+        : saidBy(item, item.from || appName(item.app));
   const app = item.app ? ` · ${appName(item.app)}${item.source_label ? ` ${item.source_label}` : ""}` : "";
   return `${who}${app}`;
 }
@@ -860,6 +863,7 @@ export function Choices({ item, busy, onDecide }: { item: FeedItem; busy: boolea
   const c = choicesFor(item);
   return (
     <>
+      {c.approve && <SendsCall item={item} answer={item.note || item.ask.draft} />}
       {c.approve && (
         <button type="button" className="primary small" disabled={busy} onClick={() => onDecide("approve")}>
           {c.approve}
@@ -931,6 +935,7 @@ export function Resolver({ item, feed, suggested = "" }: { item: FeedItem; feed:
             </button>
           ))}
         </div>
+        <SendsCall item={item} answer="(what you pick)" />
       </div>
     );
   }
@@ -938,6 +943,7 @@ export function Resolver({ item, feed, suggested = "" }: { item: FeedItem; feed:
   if (kind === "confirm") {
     return (
       <div className="resolver">
+        <SendsCall item={item} answer="" />
         <button type="button" className="primary small" disabled={feed.busy} onClick={() => void submit("")}>
           {prompt || "Confirm"}
         </button>
@@ -981,6 +987,7 @@ export function Resolver({ item, feed, suggested = "" }: { item: FeedItem; feed:
           {isAction ? "Approve & send" : "Send"}
         </button>
       </div>
+      <SendsCall item={item} answer={text.trim()} />
     </form>
   );
 }
@@ -1003,6 +1010,34 @@ function answerLine(item: FeedItem): string {
 }
 
 /** The command a row for a tool on your computer ran: one line says it, the rest is here when you want it. */
+/**
+ * The call an agent wrote for you to send, as it goes out with `answer` in it.
+ * It is sent as you, so you see it before you approve; the title is only the
+ * agent's word for it. It starts open: what else the call says must
+ * not be missed. A call your own lens or the app wrote needs no telling.
+ */
+export function SendsCall({ item, answer }: { item: FeedItem; answer: string }) {
+  if (!item.reply_call || !(item.kind === "action" || item.by)) return null;
+  let method = "";
+  let args = item.reply_call;
+  try {
+    const call = fillReplyCall(item.reply_call, answer);
+    method = call.method;
+    args = JSON.stringify(call.args, null, 2);
+  } catch {
+    // What can't be filled in is shown as it was written.
+  }
+  return (
+    <details className="row-details sends-call" open>
+      <summary>
+        Sends as you in {appName(item.app)}
+        {item.source_label && ` ${item.source_label}`}: <code>{method || "?"}</code>
+      </summary>
+      <pre>{args}</pre>
+    </details>
+  );
+}
+
 function CommandDetails({ command }: { command: string }) {
   return (
     <details className="row-details">

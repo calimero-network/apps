@@ -240,6 +240,7 @@ export interface FeedItem {
   held_by?: string;
   held_since?: number;
   subject?: string;
+  by?: string;
 }
 
 /** The app type `FeedPage`. */

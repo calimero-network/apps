@@ -1227,16 +1227,18 @@ export class DemoBackend implements FeedBackend {
   }
 
   /** A task spun off the chat in `from`, as `start_task` makes it: your message in a chain of its own, and a link each way. */
-  startTask(from: string, text: string, headlineText = ""): FeedItem {
+  startTask(from: string, text: string, headlineText = "", by = ""): FeedItem {
     if (!this.chainExists(from)) throw new Error(`no chain ${from}`);
     if (!text.trim()) throw new Error("text must not be empty");
     const kept = checkMessage(text, headlineText);
     const first = [...this.items.values()].filter((i) => i.chain === from && i.kind === "message").sort((a, b) => a.at - b.at)[0];
     const task = this.post("", "you", text, "", "waiting", NO_ASK, [], kept);
-    this.link(from, `hyperfeed:task:${task.chain}`, kept || headline(text), "you");
-    this.link(task.chain, `hyperfeed:from:${from}`, first?.title ?? "", "you");
+    const adder = by ? "agent" : "you";
+    this.link(from, `hyperfeed:task:${task.chain}`, kept || headline(text), adder);
+    this.link(task.chain, `hyperfeed:from:${from}`, first?.title ?? "", adder);
+    const started = by ? this.put({ ...task, by }) : task;
     this.changed();
-    return task;
+    return started;
   }
 
   private chainExists(chain: string): boolean {
@@ -1380,7 +1382,7 @@ export class DemoBackend implements FeedBackend {
   }
 
   /** As the contract's `check_send_call`: a JSON object naming a method and its args. */
-  private static checkSendCall(call: string) {
+  private static checkSendCall(call: string, shown: string, ask: Ask) {
     let value: { method?: unknown; args?: unknown };
     try {
       value = JSON.parse(call) as typeof value;
@@ -1390,6 +1392,10 @@ export class DemoBackend implements FeedBackend {
     if (typeof value?.method !== "string" || !value.method.trim()) throw new Error("send_call names no method");
     if (!value.args || typeof value.args !== "object" || Array.isArray(value.args)) {
       throw new Error("send_call's args must be an object");
+    }
+    if (value.method !== shown) throw new Error(`send_call calls "${value.method}", but the proposal says "${shown}"`);
+    if (ask.kind === "reply" && !/"=[^"]*answer/.test(JSON.stringify(value.args))) {
+      throw new Error('the call does not send the reply: write "=answer" where it goes');
     }
   }
 
@@ -1402,7 +1408,7 @@ export class DemoBackend implements FeedBackend {
     }
     const sends = !!input.send_call;
     if (sends) {
-      DemoBackend.checkSendCall(input.send_call);
+      DemoBackend.checkSendCall(input.send_call, input.method, input.ask);
       if (input.outcome !== "proposed") throw new Error("a send_call belongs on a proposal: it is a draft you send yourself");
     }
     const call = this.resolveCall(input.app, input.method, input.category, input.writes);

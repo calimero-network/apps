@@ -396,7 +396,7 @@ impl Hyperfeed {
 
     /// The newest chains that need you and have no card yet, at most [`AI_OTHERS`].
     fn ai_unread(&self) -> app::Result<Vec<String>> {
-        let page = self.feed("needs_you".to_owned(), String::new(), 0, 0)?;
+        let page = self.feed_page("needs_you", "", 0, 0)?;
         let mut out = Vec::new();
         for item in page.items {
             if out.len() < AI_OTHERS && self.situations.get(&item.chain)?.is_none() {
@@ -467,7 +467,7 @@ impl Hyperfeed {
 
     /// The row of `chain` that needs you, in an app you let your agent into.
     fn ai_lead(&self, chain: &str) -> app::Result<Option<FeedItem>> {
-        for item in self.chain(chain.to_owned())?.into_iter().rev() {
+        for item in self.chain_items(chain)?.into_iter().rev() {
             if item.needs_you && (item.app.is_empty() || self.policy_for(&item.app)?.agent != "off")
             {
                 return Ok(Some(item));
@@ -502,7 +502,7 @@ impl Hyperfeed {
                 hidden.push(app);
             }
         }
-        let mut rows = self.chain(chain.to_owned())?;
+        let mut rows = self.chain_items(chain)?;
         rows.retain(|i| !hidden.contains(&i.app));
         let rows: Vec<Value> = rows
             .iter()
@@ -510,7 +510,7 @@ impl Hyperfeed {
             .map(|i| row(i, i.id == lead))
             .collect();
         let others: Vec<Value> = self
-            .feed("needs_you".to_owned(), String::new(), 0, 0)?
+            .feed_page("needs_you", "", 0, 0)?
             .items
             .iter()
             .filter(|i| i.chain != chain && !hidden.contains(&i.app))
@@ -653,7 +653,7 @@ impl Hyperfeed {
             "reply" if draft.len() <= MAX_SITUATION_DRAFT => draft,
             _ => String::new(),
         };
-        let rows = self.chain(chain.to_owned())?;
+        let rows = self.chain_items(chain)?;
         let mut apps: Vec<&str> = rows
             .iter()
             .map(|i| i.app.as_str())

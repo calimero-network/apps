@@ -449,10 +449,9 @@ fn only_the_owner_writes() {
     assert_forbidden(&f);
     let f = fail_as(&mut t, STRANGER, "setPaused", json!({ "paused": true }));
     assert_forbidden(&f);
-    // The owner's second device is the owner: the same account, another
-    // credential (v1 called from another executor key).
+    // A key of yours makes the agent's side of the feed.
     let r = t
-        .api_key("phone", OWNER)
+        .api_key("agent", OWNER)
         .call("recordAction", json!({ "input": action("chat", "done") }));
     assert!(r.is_ok(), "{r:?}");
 }
@@ -1249,6 +1248,11 @@ fn an_image_is_sent_as_a_byte_body_and_streams_back_to_whoever_reads_the_feed() 
     assert_eq!(t.blob_refs(&id), 1, "the message keeps it now");
 
     // Your agent reads it like any other row of the feed.
+    call(
+        &mut t,
+        "addAgentAccount",
+        json!({ "account": AGENT, "name": "cloud" }),
+    );
     t.as_(AGENT)
         .view("imageBytes", json!({ "blobId": id }))
         .expect("streamed");

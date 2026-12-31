@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FeedItem } from "./hyperfeedTypes";
-import { headlineOfMessage, rowTitle } from "./format";
+import { headlineOfMessage, rowTitle, writtenBy } from "./format";
 import { headlineOf } from "./team";
 
 /**
@@ -151,6 +151,7 @@ export function sentenceOf(item: FeedItem, appName: (key: string) => string, roo
   if (item.kind === "action") return actionSentence(item, appName);
   if (item.kind === "message") {
     const what = headlineOfMessage(item);
+    if (item.by) return { actor: "agent", who: writtenBy(item), initials: "", verb: "started a task", what };
     if (item.from === "you") return { actor: "you", who: "You", initials: "", verb: "asked your agent", what };
     if (item.status === "asked") return { actor: "agent", who: "Agent", initials: "", verb: "asks you", what };
     if (item.status === "answered") return { actor: "agent", who: "Agent", initials: "", verb: "asked you", what };

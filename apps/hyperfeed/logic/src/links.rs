@@ -213,7 +213,8 @@ impl Hyperfeed {
         text: String,
         title: Option<String>,
     ) -> app::Result<FeedItem> {
-        self.require_agent()?;
+        let author = self.require_agent()?.author();
+        let by = if author.is_none() { "you" } else { "agent" };
         Self::check_len("from", &from, MAX_KEY, true)?;
         if !self.chain_exists(&from)? {
             return Err(invalid(format!("no chain {from}")));
@@ -232,7 +233,7 @@ impl Hyperfeed {
         }
         let chat = self.chain_goal(&from)?;
         let goal = title.clone().unwrap_or_else(|| headline(&text));
-        let item = self.post_message(
+        let mut item = self.post_message(
             String::new(),
             FROM_YOU,
             text,
@@ -243,9 +244,13 @@ impl Hyperfeed {
             title,
             None,
         )?;
+        if let Some(author) = author {
+            self.authors.insert(item.id.clone(), author.clone())?;
+            item.by = author;
+        }
         let task = item.chain.clone();
-        self.link_subject(&from, &format!("{TASK_SUBJECT}{task}"), &goal, "you", true)?;
-        self.link_subject(&task, &format!("{FROM_SUBJECT}{from}"), &chat, "you", true)?;
+        self.link_subject(&from, &format!("{TASK_SUBJECT}{task}"), &goal, by, true)?;
+        self.link_subject(&task, &format!("{FROM_SUBJECT}{from}"), &chat, by, true)?;
         Ok(item)
     }
 
