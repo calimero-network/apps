@@ -15,6 +15,7 @@ const MAX_PUSH_DEVICES: usize = 10;
 const SESSION_GRANT: &str = "Allow for this session";
 const MAX_SITUATION_SCORE: u32 = 100;
 const MAX_AUTORUN_AHEAD_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+const MIN_AUTORUN_AHEAD_MS: u64 = 10 * 60 * 1000;
 
 fn record_action(t: &mut TestApp, input: Value) -> Value {
     call(t, "recordAction", json!({ "input": input }))
@@ -1338,8 +1339,9 @@ fn status_of(t: &mut TestApp, id: &Value) -> Value {
 #[test]
 fn a_default_goes_ahead_at_its_time_with_its_draft_as_the_answer() {
     let mut t = app();
+    approve_actions(&mut t, "app-1", chat_actions());
     let p = record_action(&mut t, reply_proposal());
-    let at = T0 + 40;
+    let at = T0 + MIN_AUTORUN_AHEAD_MS;
     let v = schedule(&mut t, &p["id"], at).unwrap();
     assert_eq!(v["status"], "waiting");
     assert_eq!(v["chain"], p["chain"]);
@@ -1360,8 +1362,9 @@ fn a_default_goes_ahead_at_its_time_with_its_draft_as_the_answer() {
 #[test]
 fn a_default_you_stopped_never_goes_ahead() {
     let mut t = app();
+    approve_actions(&mut t, "app-1", chat_actions());
     let p = record_action(&mut t, reply_proposal());
-    let at = T0 + 30;
+    let at = T0 + MIN_AUTORUN_AHEAD_MS;
     schedule(&mut t, &p["id"], at).unwrap();
     let f = fail_as(&mut t, STRANGER, "stopAutorun", json!({ "id": p["id"] }));
     assert_forbidden(&f);
@@ -1370,7 +1373,7 @@ fn a_default_you_stopped_never_goes_ahead() {
     t.set_time(at + 5);
     assert_invalid(&fire(&mut t, &p["id"]).unwrap_err(), "");
     // Setting it again does not undo your stop.
-    let later = at + 5 + 60_000;
+    let later = at + 5 + MIN_AUTORUN_AHEAD_MS;
     assert_invalid(
         &schedule(&mut t, &p["id"], later).unwrap_err(),
         "you stopped",
@@ -1381,7 +1384,8 @@ fn a_default_you_stopped_never_goes_ahead() {
 #[test]
 fn a_default_is_only_for_what_could_be_undone_with_no_guard() {
     let mut t = app();
-    let later = T0 + 60_000;
+    approve_actions(&mut t, "app-1", chat_actions());
+    let later = T0 + MIN_AUTORUN_AHEAD_MS;
     let mut signing = reply_proposal();
     signing["category"] = json!("sign");
     let signing = record_action(&mut t, signing);
@@ -1411,8 +1415,9 @@ fn a_default_is_only_for_what_could_be_undone_with_no_guard() {
 #[test]
 fn a_default_checks_the_rules_again_when_its_time_comes() {
     let mut t = app();
+    approve_actions(&mut t, "app-1", chat_actions());
     let p = record_action(&mut t, reply_proposal());
-    let at = T0 + 30;
+    let at = T0 + MIN_AUTORUN_AHEAD_MS;
     schedule(&mut t, &p["id"], at).unwrap();
     call(&mut t, "setPaused", json!({ "paused": true }));
     t.set_time(at + 5);
@@ -1435,17 +1440,68 @@ fn a_default_checks_the_rules_again_when_its_time_comes() {
 #[test]
 fn a_stop_wins_over_a_later_schedule() {
     let mut t = app();
+    approve_actions(&mut t, "app-1", chat_actions());
     let p = record_action(&mut t, reply_proposal());
-    schedule(&mut t, &p["id"], T0 + 100).unwrap();
+    schedule(&mut t, &p["id"], T0 + 2 * MIN_AUTORUN_AHEAD_MS).unwrap();
     t.advance(10);
     call(&mut t, "stopAutorun", json!({ "id": p["id"] }));
     t.advance(10);
     assert_invalid(
-        &schedule(&mut t, &p["id"], T0 + 500).unwrap_err(),
+        &schedule(&mut t, &p["id"], T0 + 3 * MIN_AUTORUN_AHEAD_MS).unwrap_err(),
         "you stopped",
     );
     let all = autoruns(&mut t);
     assert_eq!(all.len(), 1);
-    assert_eq!(all[0]["at"], T0 + 100);
+    assert_eq!(all[0]["at"], T0 + 2 * MIN_AUTORUN_AHEAD_MS);
     assert_eq!(all[0]["status"], "stopped");
+}
+
+/// Nothing you could not have stopped: an agent that sets a default and fires
+/// it in the same breath approves itself.
+#[test]
+fn a_default_gives_you_time_to_stop_it() {
+    let mut t = app();
+    approve_actions(&mut t, "app-1", chat_actions());
+    let p = record_action(&mut t, reply_proposal());
+    assert_invalid(
+        &schedule(&mut t, &p["id"], T0 + 1).unwrap_err(),
+        "at least 10 minutes",
+    );
+    assert_invalid(&fire(&mut t, &p["id"]).unwrap_err(), "has no default");
+    assert_eq!(status_of(&mut t, &p["id"]), "pending");
+}
+
+/// What a call is comes from the actions you approved, not from the agent.
+#[test]
+fn a_default_is_only_for_an_action_you_approved() {
+    let mut t = app();
+    let later = T0 + MIN_AUTORUN_AHEAD_MS;
+    let p = record_action(&mut t, reply_proposal());
+    assert_invalid(&schedule(&mut t, &p["id"], later).unwrap_err(), "approved");
+    approve_actions(&mut t, "app-1", chat_actions());
+    let mut unknown = reply_proposal();
+    unknown["method"] = json!("wipe_channel");
+    let unknown = record_action(&mut t, unknown);
+    assert_invalid(
+        &schedule(&mut t, &unknown["id"], later).unwrap_err(),
+        "approved",
+    );
+    schedule(&mut t, &p["id"], later).unwrap();
+}
+
+/// The draft of a default becomes the approval's note: it is not your answer.
+#[test]
+fn a_default_never_allows_the_rest_of_the_session() {
+    let mut t = app();
+    approve_actions(&mut t, "app-1", chat_actions());
+    let mut p = reply_proposal();
+    p["ask"]["draft"] = json!(SESSION_GRANT);
+    let p = record_action(&mut t, p);
+    let at = T0 + MIN_AUTORUN_AHEAD_MS;
+    schedule(&mut t, &p["id"], at).unwrap();
+    t.set_time(at + 1);
+    assert_eq!(fire(&mut t, &p["id"]).unwrap()["note"], SESSION_GRANT);
+    let mut more = action("chat", "done");
+    more["grant"] = p["id"].clone();
+    assert!(s(&record_action(&mut t, more)["breach"]).contains("without asking"));
 }

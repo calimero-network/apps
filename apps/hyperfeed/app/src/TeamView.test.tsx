@@ -70,7 +70,7 @@ describe("TeamView", () => {
       chain_at: at - ago,
     });
     const items = [said("n1", "Xabi", "Seen it on rc.83 too.", 2_000), said("n2", "Maya", "Context step fails.", 1_000)];
-    const feed = { page: { items, total: items.length }, error: "", busy: false, settings: null } as unknown as Feed;
+    const feed = { page: { items, total: items.length, counts: { needs_you: 0 } }, error: "", busy: false, settings: null } as unknown as Feed;
     render(<TeamView feed={feed} query="" />);
     const around = region("Around you");
     const cards = within(around).getAllByRole("listitem");

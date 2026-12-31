@@ -206,8 +206,12 @@ export function useFeed(backend: FeedBackend | null, nudge: number, onGone?: () 
     gone.current = onGone;
   }, [onGone]);
 
+  // What the feed shows now: a read that started before you changed it goes on
+  // with this, not with what it was asked for.
+  const wanted = useRef({ backend, filter, appKey });
+
   const refresh = useCallback(async () => {
-    if (!backend) return;
+    if (!wanted.current.backend) return;
     if (reading.current) {
       again.current = true;
       return;
@@ -216,6 +220,9 @@ export function useFeed(backend: FeedBackend | null, nudge: number, onGone?: () 
     try {
       do {
         again.current = false;
+        const asked = wanted.current;
+        const { backend, filter, appKey } = asked;
+        if (!backend) return;
         // An older feed has no `lenses`: the rest of it still reads.
         const lensesOrOld = backend.lenses().catch((e: unknown) => {
           if (/method "?lenses"? not found/i.test(messageOf(e))) return null;
@@ -226,7 +233,7 @@ export function useFeed(backend: FeedBackend | null, nudge: number, onGone?: () 
         const autorunsOrNone = backend.autoruns ? backend.autoruns() : Promise.resolve([]);
         const aiOrNone = backend.ai ? backend.ai() : Promise.resolve(null);
         const [p, s, l, a, sit, auto, thinking] = await Promise.all([
-          backend.feed(filter, appKey),
+          readPage(backend, filter, appKey),
           backend.settings(),
           lensesOrOld,
           actionsOrNone,
@@ -234,6 +241,10 @@ export function useFeed(backend: FeedBackend | null, nudge: number, onGone?: () 
           autorunsOrNone,
           aiOrNone,
         ]);
+        if (wanted.current !== asked) {
+          again.current = true;
+          continue;
+        }
         setPage(p);
         setSettings(s);
         setLenses(l ?? []);
@@ -260,11 +271,15 @@ export function useFeed(backend: FeedBackend | null, nudge: number, onGone?: () 
       reading.current = false;
       lastRead.current = Date.now();
     }
+  }, []);
+
+  useEffect(() => {
+    wanted.current = { backend, filter, appKey };
   }, [backend, filter, appKey]);
 
   useEffect(() => {
     void refresh();
-  }, [refresh, nudge]);
+  }, [refresh, nudge, backend, filter, appKey]);
 
   useEffect(
     () =>
@@ -530,6 +545,18 @@ export async function send(b: FeedBackend, item: FeedItem, answer: string): Prom
     throw e;
   }
   await b.completeAction(item.id, "done", item.source_label ? `Sent in ${item.source_label}` : "Sent");
+}
+
+/**
+ * The feed's newest chains, and after them the older ones that still wait for
+ * you: a page holds only so many, and nothing that needs you may be missing.
+ */
+async function readPage(backend: FeedBackend, filter: Filter, appKey: string): Promise<FeedPage> {
+  const page = await backend.feed(filter, appKey);
+  if (filter !== "all" || (page.counts?.needs_you ?? 0) <= page.items.filter((i) => i.needs_you).length) return page;
+  const shown = new Set(page.items.map((i) => i.chain));
+  const waiting = await backend.feed("needs_you", appKey);
+  return { ...page, items: [...page.items, ...waiting.items.filter((i) => !shown.has(i.chain))] };
 }
 
 /** The item a list row refers to, or the first one when nothing is picked. */

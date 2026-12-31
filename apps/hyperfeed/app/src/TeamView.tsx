@@ -1,3 +1,4 @@
+import { clearLine } from "./brief";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FeedItem } from "./hyperfeedTypes";
 import type { Feed } from "./useFeed";
@@ -115,7 +116,7 @@ export function TeamView({
               <span className="lane-count">{needsYou.length}</span>
             </header>
             {needsYou.length === 0 ? (
-              <p className="team-clear">You're clear. Nothing is waiting on you.</p>
+              <p className="team-clear">{clearLine(page.counts.needs_you)}</p>
             ) : (
               <ul className="team-cards">
                 {needsYou.map((item) => (

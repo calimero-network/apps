@@ -17,6 +17,9 @@ use crate::{Error, Ev, Event};
 /// Entries [`Map::any`] reads per host call.
 const ANY_BATCH: u32 = 50;
 
+/// Rows of a map, each with its key.
+pub type Rows<V> = Vec<(String, V)>;
+
 /// `UnorderedMap<String, V>`, keyed by string, read in key order.
 pub struct Map<V> {
     inner: UnorderedMap<String, V>,
@@ -63,6 +66,21 @@ impl<V: Serialize + DeserializeOwned> Map<V> {
     /// as the loop reaches it: `find`, `any` or a `break` stop the reads.
     pub fn iter(&self) -> impl Iterator<Item = app::Result<(String, V)>> + '_ {
         self.inner.iter().map(|entry| entry.map_err(Into::into))
+    }
+
+    /// Up to `limit` entries in key order, from `cursor` on, and where the next
+    /// ones start; `None` after the last.
+    pub fn page(
+        &self,
+        limit: u32,
+        cursor: Option<String>,
+    ) -> app::Result<(Rows<V>, Option<String>)> {
+        let opts = FindOpts::default().limit(limit);
+        let page = self.inner.page(match cursor {
+            Some(from) => opts.cursor(from),
+            None => opts,
+        })?;
+        Ok((page.items, page.next))
     }
 
     /// Whether any entry's value matches, reading only up to the first that

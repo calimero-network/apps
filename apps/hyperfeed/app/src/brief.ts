@@ -219,6 +219,12 @@ export function handledCount(b: Brief): number {
   return b.yours.length + b.done.length + b.filteredCount;
 }
 
+/** What stands where decisions would, when none is listed: `waiting` is how many the whole feed holds, a filter or search aside. */
+export function clearLine(waiting: number, rest = "Nothing is waiting on you."): string {
+  if (waiting > 0) return `Nothing here. ${waiting === 1 ? "1 thing waits" : `${waiting} things wait`} for you outside what is shown.`;
+  return `You're clear. ${rest}`;
+}
+
 /** The one line on top: "2 decisions for you · 1 moving · 14 handled". "All quiet" when nothing waits or moves. */
 export function statusLine(b: Brief): string {
   const handled = handledCount(b);

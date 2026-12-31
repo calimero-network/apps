@@ -449,7 +449,7 @@ go ahead at a set time unless you stop it.
 | `setSituation` | `chain: string, input: SituationInput { headline, summary, recommend, reason, score, due_at, sources, apps, author }` | `SituationView`; replaces the chain's last one. Up to 200 are kept |
 | `clearSituation` | `chain: string` | `bool`: whether there was one |
 | `situations` | none | `SituationView[]`, newest first |
-| `scheduleAutorun` | `id: string, at: u64` | `AutorunView`, `waiting`; at most a week ahead |
+| `scheduleAutorun` | `id: string, at: u64` | `AutorunView`, `waiting`; at least 10 minutes and at most a week ahead |
 | `stopAutorun` | `id: string` | `AutorunView`, `stopped`; yours only, and final |
 | `fireAutorun` | `id: string` | `FeedItem`, now `approved`, its draft as the answer; only once its time came |
 | `autoruns` | none | `AutorunView[] { id, chain, at, set_at, status, stopped_at, fired_at }`, soonest first |
@@ -460,7 +460,8 @@ was written from are optional. The brief shows the headline and summary in place
 ranks by the higher of the row's kind and `score` and by `due_at`, and keeps the rows as evidence.
 Each write emits `SituationChanged { chain }`.
 
-A default is only for a proposal your agent can undo, behind no guard, in an app where it may write,
+A default is only for one of the app's actions you approved (`decideActions`), so what the call does
+is not only your agent's word, that your agent can undo, behind no guard, in an app where it may write,
 while it is not paused, that is not a draft you send yourself, and whose ask is none, a confirm or a
 reply with a draft. `fireAutorun` checks all of that again when the time comes; anything changed and
 it is refused, and the proposal waits for you. Your stop always wins: stopping and firing only ever
@@ -671,8 +672,14 @@ words, and an agent should never call them for itself. The agent's side of lense
   is yours, an app where your agent may only read still takes drafts.
 - **A default is an approval you gave by not stopping it.** `fireAutorun` is the agent's call, so
   it is the one place the agent's side moves a proposal to `approved`. It is bound to what you could
-  have stopped: only an undoable call behind no guard, with the rules checked again at its time,
-  never once you stopped it.
+  have stopped: only an undoable action you approved for its app, behind no guard, at least
+  10 minutes after it was set, with the rules checked again at its time, never once you stopped it.
+  What it answers is its draft, never "Allow for this session": only your own answer gives that.
+- **A feed keeps 5,000 rows.** Past that each write clears the oldest: first chains that wait for
+  nobody, then settled rows of the others, then notifications you never read. What your agent asked
+  you, or is doing for you, is never cleared; a feed full of that refuses new rows until you answer
+  some. `chain` answers its newest 400 rows, and `markAllSeen` marks 200 a call (call it again
+  until it marks fewer).
 - **Notifications are best-effort.** Core events carry no author and no "concerns you" bit, so the
   "needs you" flag is a guess for every kind outside the known list.
 

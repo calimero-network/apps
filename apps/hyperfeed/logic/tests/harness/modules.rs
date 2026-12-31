@@ -51,7 +51,7 @@ mod checkpoint {
     /// Whether a chain exists stops at its first row: a checkpoint on a
     /// chain among 300 does not read every message of the feed.
     #[test]
-    fn a_checkpoint_reads_the_feed_only_up_to_its_chain() {
+    fn a_checkpoint_costs_the_same_however_much_the_feed_holds() {
         let mut t = app();
         let chains: Vec<Value> = (0..300)
             .map(|i| say(&mut t, &format!("task {i}")))
@@ -66,10 +66,9 @@ mod checkpoint {
         eprintln!(
             "setCheckpoint among 300 chains: fuel least {least}, median {median}, most {most}"
         );
-        // The chain found first in key order reads one message; the last
-        // reads them all. Reading the whole feed for each would cost the
-        // same for every chain.
-        assert!(least * 3 < most, "{least} {most}");
+        // It reads its own chain. Reading the feed for it would cost the last
+        // chain made many times the first.
+        assert!(most < least * 2, "{least} {most}");
     }
 
     #[test]

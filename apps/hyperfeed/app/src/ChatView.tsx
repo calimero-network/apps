@@ -46,6 +46,9 @@ export function ChatView({
 }) {
   const [chats, setChats] = useState<FeedItem[] | null>(null);
   const [thread, setThread] = useState<FeedItem[]>([]);
+  // A read that failed keeps what was shown and says so: it is not an empty chat.
+  const [listFailed, setListFailed] = useState(false);
+  const [threadFailed, setThreadFailed] = useState(false);
   // On a phone one pane shows at a time: New chat opens the empty chat.
   const [composing, setComposing] = useState(false);
   // Finished chats are out of the way until you ask for them; the open one always shows.
@@ -62,8 +65,15 @@ export function ChatView({
   // the list and the open chat are read again with it.
   useEffect(() => {
     let live = true;
-    void listChats().then((c) => live && setChats(c), () => live && setChats([]));
-    void archivedChats().then((c) => live && setArchived(c), () => live && setArchived([]));
+    void Promise.all([listChats(), archivedChats()]).then(
+      ([c, a]) => {
+        if (!live) return;
+        setChats(c);
+        setArchived(a);
+        setListFailed(false);
+      },
+      () => live && setListFailed(true),
+    );
     return () => {
       live = false;
     };
@@ -72,7 +82,19 @@ export function ChatView({
   useEffect(() => {
     let live = true;
     if (!chain) setThread([]);
-    else void loadChain(chain).then((t) => live && setThread(t), () => live && setThread([]));
+    else
+      void loadChain(chain).then(
+        (t) => {
+          if (!live) return;
+          setThread(t);
+          setThreadFailed(false);
+        },
+        () => {
+          if (!live) return;
+          setThread((shown) => (shown[0]?.chain === chain ? shown : []));
+          setThreadFailed(true);
+        },
+      );
     return () => {
       live = false;
     };
@@ -181,8 +203,13 @@ export function ChatView({
         >
           New chat
         </button>
+        {listFailed && (
+          <p className="chat-hint" role="alert">
+            Couldn't load your chats. Trying again soon.
+          </p>
+        )}
         {chats === null ? (
-          <p className="chat-hint">Loading…</p>
+          !listFailed && <p className="chat-hint">Loading…</p>
         ) : chats.length === 0 && archived.length === 0 ? (
           <p className="chat-hint">No chats yet. Ask your agent anything and it answers here.</p>
         ) : (
@@ -270,6 +297,11 @@ export function ChatView({
               </button>
             )}
           </div>
+        )}
+        {chain && threadFailed && (
+          <p className="chat-hint" role="alert">
+            Couldn't load this chat. Trying again soon.
+          </p>
         )}
         <Thread
           feed={feed}

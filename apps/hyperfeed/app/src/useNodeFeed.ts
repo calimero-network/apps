@@ -1,3 +1,4 @@
+import { recordSurely } from "./recording";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppInfo, CalimeroClient } from "@calimero-network/mero-js";
 import { describeError, listAppInfos, type ClientRoutes } from "@calimero-apps/connect";
@@ -282,8 +283,7 @@ export function useNodeFeed(appId: string): NodeFeed {
             void toNotifications(source, event, lens, hosts(source.contextId)).then((inputs) => {
               for (const input of inputs) {
                 if (sendsItself(source.appKey, input.event) && connected.current.has(source.contextId)) continue;
-                void backend
-                  .recordNotification(input)
+                void recordSurely(() => backend.recordNotification(input), stop.signal)
                   .catch((e: unknown) => console.warn("[hyperfeed] could not record a notification", input.key, e));
               }
             });

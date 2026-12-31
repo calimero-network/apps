@@ -655,7 +655,7 @@
     "chain": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Every row in a chain, oldest first: the whole flow, muted apps included.",
+      "doc": "Every row in a chain, oldest first: the whole flow, muted apps included.\nOf a chain longer than [`MAX_CHAIN_VIEW`], its newest that many;\n`chain_len` still says how many it holds.",
       "kind": "view",
       "params": [
         [
@@ -1118,7 +1118,7 @@
     "markAllSeen": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Mark every notification seen.",
+      "doc": "Mark every notification seen, the newest [`MAX_SEEN`] in one call:\ncall again until it answers less than that.",
       "kind": "call",
       "params": [],
       "public": false,
@@ -1914,12 +1914,14 @@
       "assignments": "unorderedMap",
       "attachments": "unorderedMap",
       "autoruns": "unorderedMap",
+      "chains": "unorderedMap",
       "checkpoints": "unorderedMap",
       "connectCodes": "unorderedMap",
       "connections": "unorderedMap",
       "guards": "unorderedMap",
       "headlines": "unorderedMap",
       "images": "unorderedMap",
+      "indexState": "unorderedMap",
       "leases": "unorderedMap",
       "lenses": "unorderedMap",
       "links": "unorderedMap",

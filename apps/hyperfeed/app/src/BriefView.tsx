@@ -9,6 +9,7 @@ import {
   allowOffer,
   autorunLine,
   briefOf,
+  clearLine,
   greeting,
   pressLine,
   recommendationOf,
@@ -125,7 +126,7 @@ export function BriefView({
 
           <section className="brief-decisions" aria-label="Decisions for you">
             {brief.decisions.length === 0 ? (
-              <p className="brief-clear">You're clear. Your agent will bring you anything that needs a person.</p>
+              <p className="brief-clear">{clearLine(page.counts.needs_you, "Your agent will bring you anything that needs a person.")}</p>
             ) : (
               <ol className="brief-cards">
                 {(expanded ? brief.decisions : brief.shown).map((item, n) => (

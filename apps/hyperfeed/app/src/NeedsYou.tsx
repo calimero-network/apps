@@ -43,11 +43,20 @@ export function NeedsYou({
   onClose: () => void;
 }) {
   const [items, setItems] = useState<FeedItem[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const { needsYou, page } = feed;
   // Read again with the feed, which follows every event on it.
   useEffect(() => {
     let live = true;
-    void needsYou().then((i) => live && setItems(i), () => live && setItems([]));
+    void needsYou().then(
+      (i) => {
+        if (!live) return;
+        setItems(i);
+        setFailed(false);
+      },
+      // What was there stays: not knowing is not the same as nothing.
+      () => live && setFailed(true),
+    );
     return () => {
       live = false;
     };
@@ -55,7 +64,7 @@ export function NeedsYou({
 
   const { lenses, rules } = settingsWaiting(feed);
   const proposals = feed.settings?.rule_proposals ?? [];
-  const nothing = items !== null && items.length === 0 && lenses.length === 0 && rules === 0;
+  const nothing = !failed && items !== null && items.length === 0 && lenses.length === 0 && rules === 0;
 
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -85,10 +94,15 @@ export function NeedsYou({
       {attention.blocked && (
         <p className="needs-panel-note">Alerts are blocked for this site: allow notifications in your browser's settings.</p>
       )}
+      {failed && (
+        <p className="needs-panel-note" role="alert">
+          Couldn't check what needs you. Trying again soon.
+        </p>
+      )}
       {nothing ? (
         <p className="needs-panel-note">Nothing needs you.</p>
       ) : items === null ? (
-        <p className="needs-panel-note">Loading…</p>
+        !failed && <p className="needs-panel-note">Loading…</p>
       ) : (
         items.length > 0 && (
           <>

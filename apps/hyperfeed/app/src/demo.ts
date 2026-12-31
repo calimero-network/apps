@@ -944,6 +944,7 @@ export class DemoBackend implements FeedBackend {
     if (!item.undoable) return { why: "only a proposal your agent can undo may go ahead on its own" };
     if (item.reply_call) return { why: "a draft you send yourself never goes ahead on its own" };
     const call = this.resolveCall(item.app, item.method, item.category, true);
+    if (!call.action) return { why: `only one of ${item.app}'s actions you approved may go ahead on its own` };
     if (this.guardOn(call.category)) return { why: `"${call.category}" always needs you` };
     if (this.paused) return { why: "your agent is paused" };
     const verdict = this.verdictFor(item.app, call);
@@ -959,7 +960,7 @@ export class DemoBackend implements FeedBackend {
     const check = this.autorunAnswer(item);
     if ("why" in check) throw new Error(check.why);
     const now = this.now();
-    if (at <= now) throw new Error("a default goes ahead later, not now");
+    if (at < now + 10 * MINUTE) throw new Error("a default gives at least 10 minutes to stop it");
     if (at > now + 7 * 24 * 60 * MINUTE) throw new Error("a default goes ahead within a week");
     const prior = this.autorunRows.get(id);
     if (prior?.stopped_at) throw new Error("you stopped this one: it waits for you");

@@ -81,6 +81,8 @@
 //! added, which are attested code. Merge-time enforcement (a writer set) is the
 //! next step if a feed is ever shared with anyone else.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -101,12 +103,16 @@ app::uses!();
 mod ai;
 use ai::{AiJob, AiRequest, AiState, AiView};
 
+/// The chains of the feed and what each holds, for reads that stay small.
+mod index;
+use index::{chain_at, lead_of, Brief, IndexState, Kind, MAX_CHAIN_VIEW};
+
 mod brief;
 pub use brief::{
     Autorun, AutorunView, Situation, SituationInput, SituationView, AUTORUN_FIRED, AUTORUN_SETTLED,
     AUTORUN_STOPPED, AUTORUN_WAITING, MAX_AUTORUN_AHEAD_MS, MAX_SITUATIONS, MAX_SITUATION_AUTHOR,
     MAX_SITUATION_HEADLINE, MAX_SITUATION_REASON, MAX_SITUATION_RECOMMEND, MAX_SITUATION_SCORE,
-    MAX_SITUATION_SUMMARY,
+    MAX_SITUATION_SUMMARY, MIN_AUTORUN_AHEAD_MS,
 };
 
 mod watches;
@@ -328,6 +334,8 @@ pub const KIND_NOTIFICATION: &str = "notification";
 pub const KIND_MESSAGE: &str = "message";
 
 const FILTERS: &[&str] = &["all", "agent", "notifications", "needs_you", "archived"];
+/// How many notifications one `mark_all_seen` call marks.
+const MAX_SEEN: usize = 200;
 /// How many chains one `archive` or `unarchive` call may name.
 const MAX_ARCHIVE: usize = 200;
 
@@ -1302,6 +1310,10 @@ pub struct Hyperfeed {
     ai_jobs: Map<AiJob>,
     /// What it was asked, by Confidential Inference's request id.
     ai_requests: Map<AiRequest>,
+    /// What each chain holds, by chain id. See [`index`].
+    chains: Map<Vec<Brief>>,
+    /// How far that index is, under `main`.
+    index_state: Map<IndexState>,
 }
 
 /// Every event is a nudge to re-read the feed; none carries the row itself.
@@ -1570,7 +1582,9 @@ impl Hyperfeed {
     pub fn init() -> app::Result<Self> {
         // Best effort: `ai` says it again if this did not land.
         ai::allow_model();
-        Ok(Self::load())
+        let mut feed = Self::load();
+        feed.index_start()?;
+        Ok(feed)
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
@@ -1810,6 +1824,10 @@ impl Hyperfeed {
         let Some(proposal) = self.actions.get(grant)? else {
             return Ok(false);
         };
+        // It went ahead on its own: its note is your agent's draft, not your answer.
+        if self.autoruns.get(grant)?.is_some_and(|a| a.fired_at > 0) {
+            return Ok(false);
+        }
         let action = call.action.as_ref().map(|a| a.id.clone());
         if action.is_some() && self.action_of(app, &proposal.method)? != action {
             return Ok(false);
@@ -2309,6 +2327,7 @@ impl Hyperfeed {
         );
         let item = self.action_row(&action)?;
         self.actions.insert(action.id.clone(), action)?;
+        self.file(&item)?;
         emit(Ev::ActionChanged {
             id: &item.id,
             status: &item.status,
@@ -2339,6 +2358,7 @@ impl Hyperfeed {
         );
         let item = self.notification_row(&n)?;
         self.notifications.insert(n.id.clone(), n)?;
+        self.file(&item)?;
         emit(Ev::NotificationChanged {
             id: &item.id,
             status: &item.status,
@@ -2354,30 +2374,25 @@ impl Hyperfeed {
 
     /// When the newest row in `chain` was made; 0 for none.
     fn chain_last_at(&self, chain: &str) -> app::Result<u64> {
-        let actions = self
-            .actions
-            .entries()?
-            .filter(|(_, a)| a.chain == chain)
-            .map(|(_, a)| a.created_at);
-        let notes = self
-            .notifications
-            .entries()?
-            .filter(|(_, n)| n.chain == chain)
-            .map(|(_, n)| n.created_at);
-        let messages = self
-            .messages
-            .entries()?
-            .filter(|(_, m)| m.chain == chain)
-            .map(|(_, m)| m.created_at);
-        Ok(actions.chain(notes).chain(messages).max().unwrap_or(0))
+        let rows = self.chain_rows(chain)?;
+        Ok(rows.iter().map(Brief::at).max().unwrap_or(0))
     }
 
     /// Whether any row lives in `chain`: a message goes into a chain that
     /// exists, or starts its own.
     fn chain_exists(&self, chain: &str) -> app::Result<bool> {
-        Ok(self.actions.any(|a| a.chain == chain)?
-            || self.notifications.any(|n| n.chain == chain)?
-            || self.messages.any(|m| m.chain == chain)?)
+        Ok(!self.chain_rows(chain)?.is_empty())
+    }
+
+    /// The messages of `chain` whose brief is `wanted`.
+    fn chain_messages(&self, chain: &str, wanted: fn(&Brief) -> bool) -> app::Result<Vec<Message>> {
+        let mut found = Vec::new();
+        for row in self.chain_rows(chain)? {
+            if row.kind() == Kind::Message && wanted(&row) {
+                found.extend(self.messages.get(row.id())?);
+            }
+        }
+        Ok(found)
     }
 
     fn push_message_step(
@@ -2397,6 +2412,7 @@ impl Hyperfeed {
         );
         let item = self.message_row(&m)?;
         self.messages.insert(m.id.clone(), m)?;
+        self.file(&item)?;
         emit(Ev::MessageChanged {
             id: &item.id,
             status: &item.status,
@@ -2453,6 +2469,7 @@ impl Hyperfeed {
         }
         let item = self.message_row(&m)?;
         self.messages.insert(m.id.clone(), m)?;
+        self.file(&item)?;
         emit(Ev::MessagePosted {
             id: &item.id,
             chain: &item.chain,
@@ -2613,6 +2630,7 @@ impl Hyperfeed {
             item.subject = seen.subject;
         }
         self.actions.insert(action.id.clone(), action)?;
+        self.file(&item)?;
         emit(Ev::ActionRecorded {
             id: &item.id,
             status: &item.status,
@@ -2831,37 +2849,27 @@ impl Hyperfeed {
     /// answered yet: your agent's open questions, and notifications still
     /// waiting for your answer. Their buttons go, and they stop needing you.
     fn supersede_asks(&mut self, chain: &str, by: &str) -> app::Result<()> {
-        let mut open: Vec<String> = Vec::new();
-        for (id, m) in self.messages.entries()? {
-            if id != by
-                && m.chain == chain
-                && m.from == FROM_AGENT
-                && current(&m.history).status == STATUS_ASKED
-            {
-                open.push(id);
-            }
-        }
-        for (id, n) in self.notifications.entries()? {
-            if id != by
-                && n.chain == chain
-                && !n.ask.kind.is_empty()
-                && current(&n.history).status == STATUS_RECEIVED
-            {
-                open.push(id);
-            }
-        }
         let at = now_ms();
-        for id in open {
-            if self.superseded.get(&id)?.is_some() {
+        for row in self.chain_rows(chain)? {
+            if row.id() == by || !row.needs_you() || row.kind() == Kind::Action {
+                continue;
+            }
+            let mut item = self.row(&row)?;
+            // A notification that only wants to be seen asks nothing.
+            if item.ask.kind.is_empty() && row.kind() == Kind::Notification
+                || !matches!(item.status.as_str(), STATUS_ASKED | STATUS_RECEIVED)
+            {
                 continue;
             }
             self.superseded.insert(
-                id,
+                item.id.clone(),
                 Superseded {
                     by: by.to_owned(),
                     at,
                 },
             )?;
+            item.needs_you = false;
+            self.file(&item)?;
         }
         Ok(())
     }
@@ -2870,16 +2878,8 @@ impl Hyperfeed {
     /// answered by it. A question a newer one replaced is not: your words
     /// answer the question in front of you.
     fn answer_asks(&mut self, chain: &str, text: &str) -> app::Result<()> {
-        let mut open: Vec<Message> = Vec::new();
-        for (id, m) in self.messages.entries()? {
-            if m.chain == chain
-                && m.from == FROM_AGENT
-                && current(&m.history).status == STATUS_ASKED
-                && self.superseded.get(&id)?.is_none()
-            {
-                open.push(m.clone());
-            }
-        }
+        // A question of your agent's still open is a message that needs you.
+        let open = self.chain_messages(chain, Brief::needs_you)?;
         let note: String = text.chars().take(MAX_WHY / 4).collect();
         for m in open {
             self.push_message_step(m, STATUS_ANSWERED, note.clone())?;
@@ -2891,18 +2891,14 @@ impl Hyperfeed {
     /// agent that was away picks up when it starts.
     #[app::view]
     pub fn open_questions(&self) -> app::Result<Vec<FeedItem>> {
-        let mut open: Vec<FeedItem> = self
-            .messages
-            .entries()?
-            .filter(|(_, m)| {
-                m.from == FROM_YOU
-                    && matches!(
-                        current(&m.history).status.as_str(),
-                        STATUS_WAITING | STATUS_THINKING
-                    )
-            })
-            .map(|(_, m)| self.message_row(&m))
-            .collect::<app::Result<Vec<_>>>()?;
+        let mut open: Vec<FeedItem> = Vec::new();
+        for (_, rows) in self.all_chains()? {
+            for row in rows {
+                if row.kind() == Kind::Message && row.underway() {
+                    open.push(self.row(&row)?);
+                }
+            }
+        }
         open.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
         Ok(open)
     }
@@ -3141,6 +3137,7 @@ impl Hyperfeed {
             action.reviewed_at = Self::next_at(&action.history);
             let item = self.action_row(&action)?;
             self.actions.insert(action.id.clone(), action)?;
+            self.file(&item)?;
             emit(Ev::ActionChanged {
                 id: &item.id,
                 status: &item.status,
@@ -3271,6 +3268,7 @@ impl Hyperfeed {
         }
         let asks = !n.ask.kind.is_empty();
         self.notifications.insert(n.id.clone(), n)?;
+        self.file(&item)?;
         if asks {
             self.supersede_asks(&item.chain, &item.id)?;
         }
@@ -3407,7 +3405,9 @@ impl Hyperfeed {
             let mut n = n;
             n.seen = true;
             n.seen_at = now;
+            let item = self.notification_row(&n)?;
             self.notifications.insert(id, n)?;
+            self.file(&item)?;
             count += 1;
         }
         if count > 0 {
@@ -3416,16 +3416,20 @@ impl Hyperfeed {
         Ok(count)
     }
 
-    /// Mark every notification seen.
+    /// Mark every notification seen, the newest [`MAX_SEEN`] in one call:
+    /// call again until it answers less than that.
     pub fn mark_all_seen(&mut self) -> app::Result<u32> {
         self.require_owner()?;
-        let unseen: Vec<String> = self
-            .notifications
-            .entries()?
-            .filter(|(_, n)| !n.seen)
-            .map(|(id, _)| id)
+        let mut unseen: Vec<(u64, String)> = self
+            .all_chains()?
+            .into_iter()
+            .flat_map(|(_, rows)| rows)
+            .filter(Brief::unseen)
+            .map(|b| (b.at(), b.id().to_owned()))
             .collect();
-        self.mark_seen(unseen)
+        unseen.sort_by(|a, b| b.cmp(a));
+        unseen.truncate(MAX_SEEN);
+        self.mark_seen(unseen.into_iter().map(|(_, id)| id).collect())
     }
 
     pub fn set_policy(
@@ -3574,10 +3578,9 @@ impl Hyperfeed {
         for chain in chains {
             Self::check_len("chain", chain, MAX_KEY, false)?;
             let latest = self
-                .all_items(true)?
-                .into_iter()
-                .filter(|i| i.chain == *chain)
-                .map(|i| i.chain_at.max(i.at))
+                .chain_rows(chain)?
+                .iter()
+                .map(|b| b.chain_at().max(b.at()))
                 .max()
                 .ok_or_else(|| invalid(format!("no chain {chain}")))?;
             let updated_at = match self.archived.get(chain)? {
@@ -3597,14 +3600,6 @@ impl Hyperfeed {
         }
         emit(Ev::ArchiveChanged { count })?;
         Ok(count)
-    }
-
-    /// Whether a chain is put away now, given its latest activity.
-    fn is_archived(&self, chain: &str, chain_at: u64, now: u64) -> app::Result<bool> {
-        Ok(match self.archived.get(chain)? {
-            Some(a) => a.archived && chain_at <= a.at && (a.until == 0 || now < a.until),
-            None => false,
-        })
     }
 
     /// Your agent says what it is doing on one of your messages it has taken
@@ -4040,7 +4035,8 @@ impl Hyperfeed {
     }
 
     /// Why a proposal may not go ahead on its own, or `None` when it may: it
-    /// is pending, your agent could undo it, no guard of yours covers it, its
+    /// is pending, your agent could undo it, it is one of the app's actions you
+    /// approved, no guard of yours covers it, its
     /// app lets your agent write, your agent is not paused, it is not a draft
     /// only you send, and its ask (if any) has a draft or is a confirm.
     /// Returns the answer the approval would carry.
@@ -4061,6 +4057,13 @@ impl Hyperfeed {
         }
         let call =
             self.resolve_call(&action.app, &action.method, &action.category, action.writes)?;
+        // What kind of call it is, is the agent's word until you approved the action.
+        if call.action.is_none() {
+            return Ok(Err(format!(
+                "only one of {}'s actions you approved may go ahead on its own",
+                action.app
+            )));
+        }
         if self.guard_on(&call.category)? {
             return Ok(Err(format!("\"{}\" always needs you", call.category)));
         }
@@ -4090,8 +4093,11 @@ impl Hyperfeed {
             return Err(invalid(why));
         }
         let now = now_ms();
-        if at <= now {
-            return Err(invalid("a default goes ahead later, not now"));
+        if at < now + MIN_AUTORUN_AHEAD_MS {
+            return Err(invalid(format!(
+                "a default gives at least {} minutes to stop it",
+                MIN_AUTORUN_AHEAD_MS / 60_000
+            )));
         }
         if at > now + MAX_AUTORUN_AHEAD_MS {
             return Err(invalid("a default goes ahead within a week"));
@@ -4157,7 +4163,7 @@ impl Hyperfeed {
             return Err(invalid("it already went ahead"));
         }
         let now = now_ms();
-        if now < autorun.at {
+        if now < autorun.at.max(autorun.set_at + MIN_AUTORUN_AHEAD_MS) {
             return Err(invalid("its time has not come"));
         }
         let action = self.get_action(&id)?;
@@ -4782,27 +4788,15 @@ impl Hyperfeed {
 
     // ── reads ────────────────────────────────────────────────────────────────
 
-    /// Every row, muted apps' notifications excluded unless `include_muted`.
-    fn all_items(&self, include_muted: bool) -> app::Result<Vec<FeedItem>> {
-        let muted: Vec<String> = if include_muted {
-            Vec::new()
-        } else {
-            self.policies
-                .entries()?
-                .filter(|(_, p)| p.notifications == "mute")
-                .map(|(k, _)| k)
-                .collect()
-        };
+    /// Every row, read whole: only a feed made before its index needs it.
+    fn all_items(&self) -> app::Result<Vec<FeedItem>> {
         let mut all: Vec<FeedItem> = Vec::new();
         for (_, a) in self.actions.entries()? {
             all.push(self.action_row(&a)?);
         }
         for (_, n) in self.notifications.entries()? {
-            if !muted.contains(&n.app) {
-                all.push(self.notification_row(&n)?);
-            }
+            all.push(self.notification_row(&n)?);
         }
-        // A conversation is never muted: you started it.
         for (_, m) in self.messages.entries()? {
             all.push(self.message_row(&m)?);
         }
@@ -4837,13 +4831,14 @@ impl Hyperfeed {
             n => n.min(MAX_PAGE),
         } as usize;
 
-        let mut chains: Vec<(String, Vec<FeedItem>)> = Vec::new();
-        for item in self.all_items(false)? {
-            match chains.iter_mut().find(|(c, _)| *c == item.chain) {
-                Some((_, items)) => items.push(item),
-                None => chains.push((item.chain.clone(), vec![item])),
-            }
-        }
+        // A conversation is never muted: you started it.
+        let muted: BTreeSet<String> = self
+            .policies
+            .entries()?
+            .filter(|(_, p)| p.notifications == "mute")
+            .map(|(app, _)| app)
+            .collect();
+        let put_away: BTreeMap<String, Archived> = self.archived.entries()?.collect();
 
         let mut counts = FeedCounts {
             all: 0,
@@ -4853,95 +4848,78 @@ impl Hyperfeed {
             archived: 0,
         };
         let now = now_ms();
-        let mut apps: Vec<AppCount> = Vec::new();
-        let mut rows: Vec<(FeedItem, bool, bool, Vec<String>)> = Vec::new();
-        for (chain_id, items) in chains {
+        let mut by_app: BTreeMap<String, u32> = BTreeMap::new();
+        let mut page: Vec<(u64, String, Vec<Brief>)> = Vec::new();
+        for (chain, mut rows) in self.all_chains()? {
+            rows.retain(|b| b.kind() != Kind::Notification || !muted.contains(b.app()));
+            if rows.is_empty() {
+                continue;
+            }
             // A conversation with your agent counts as agent activity.
-            let has_action = items
-                .iter()
-                .any(|i| i.kind == KIND_ACTION || i.kind == KIND_MESSAGE);
-            let has_notification = items.iter().any(|i| i.kind == KIND_NOTIFICATION);
-            let needs = items.iter().any(|i| i.needs_you);
-            let chain_at = items.iter().map(|i| i.chain_at).max().unwrap_or(0);
-            let mut chain_apps: Vec<String> = items
-                .iter()
-                .filter(|i| !i.app.is_empty())
-                .map(|i| i.app.clone())
-                .collect();
-            chain_apps.sort();
-            chain_apps.dedup();
-
-            let by_time =
-                |a: &&FeedItem, b: &&FeedItem| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id));
-            let lead = items
-                .iter()
-                .filter(|i| i.needs_you)
-                .max_by(by_time)
-                .or_else(|| items.iter().filter(|i| underway(i)).max_by(by_time))
-                .or_else(|| items.iter().max_by(by_time))
-                .expect("a chain has at least one row");
-            let mut lead = lead.clone();
-            lead.chain_len = u32::try_from(items.len()).unwrap_or(u32::MAX);
-            lead.chain_at = chain_at;
-            lead.needs_you = needs;
-            lead.settled_by_you = !needs && items.iter().any(|i| i.settled_by_you);
+            let has_action = rows.iter().any(|b| b.kind() != Kind::Notification);
+            let has_notification = rows.iter().any(|b| b.kind() == Kind::Notification);
+            let needs = rows.iter().any(Brief::needs_you);
+            let at = chain_at(&rows);
 
             // Put away: only the archived view shows it, and nothing counts it.
-            let archived = self.is_archived(&chain_id, chain_at, now)?;
+            let archived = is_away(put_away.get(&chain), at, now);
             counts.archived += u32::from(archived);
             if archived != (filter == "archived") {
                 continue;
             }
-            if archived {
-                rows.push((lead, has_action, has_notification, chain_apps));
-                continue;
-            }
-
-            counts.all += 1;
-            counts.agent += u32::from(has_action);
-            counts.notifications += u32::from(has_notification);
-            counts.needs_you += u32::from(needs);
-            for app in &chain_apps {
-                match apps.iter_mut().find(|a| a.app == *app) {
-                    Some(a) => a.count += 1,
-                    None => apps.push(AppCount {
-                        app: app.clone(),
-                        count: 1,
-                    }),
+            let touches = |app: &str| rows.iter().any(|b| b.app() == app);
+            if !archived {
+                counts.all += 1;
+                counts.agent += u32::from(has_action);
+                counts.notifications += u32::from(has_notification);
+                counts.needs_you += u32::from(needs);
+                let apps: BTreeSet<&str> = rows.iter().map(Brief::app).collect();
+                for app in apps.into_iter().filter(|a| !a.is_empty()) {
+                    match by_app.get_mut(app) {
+                        Some(count) => *count += 1,
+                        None => {
+                            by_app.insert(app.to_owned(), 1);
+                        }
+                    }
                 }
             }
-            rows.push((lead, has_action, has_notification, chain_apps));
+            let wanted = match filter.as_str() {
+                "agent" => has_action,
+                "notifications" => has_notification,
+                "needs_you" => needs,
+                _ => true,
+            };
+            if wanted && (app_key.is_empty() || touches(&app_key)) && (before == 0 || at < before) {
+                page.push((at, chain, rows));
+            }
         }
+        let mut apps: Vec<AppCount> = by_app
+            .into_iter()
+            .map(|(app, count)| AppCount { app, count })
+            .collect();
         apps.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.app.cmp(&b.app)));
 
-        let mut items: Vec<FeedItem> = rows
-            .into_iter()
-            .filter(
-                |(lead, has_action, has_notification, _)| match filter.as_str() {
-                    "agent" => *has_action,
-                    "notifications" => *has_notification,
-                    "needs_you" => lead.needs_you,
-                    _ => true,
-                },
-            )
-            .filter(|(_, _, _, chain_apps)| app_key.is_empty() || chain_apps.contains(&app_key))
-            .map(|(lead, ..)| lead)
-            .filter(|lead| before == 0 || lead.chain_at < before)
-            .collect();
         // Newest activity first; the chain id breaks ties so every device
         // pages identically.
-        items.sort_by(|a, b| {
-            b.chain_at
-                .cmp(&a.chain_at)
-                .then_with(|| b.chain.cmp(&a.chain))
-        });
-
-        let next_before = if items.len() > limit {
-            items[limit - 1].chain_at
+        page.sort_by(|a, b| (b.0, &b.1).cmp(&(a.0, &a.1)));
+        let next_before = if page.len() > limit {
+            page[limit - 1].0
         } else {
             0
         };
-        items.truncate(limit);
+        page.truncate(limit);
+
+        // Only what the page shows is read whole.
+        let mut items: Vec<FeedItem> = Vec::with_capacity(page.len());
+        for (at, _, rows) in &page {
+            let needs = rows.iter().any(Brief::needs_you);
+            let mut lead = self.row(lead_of(rows).expect("a chain has at least one row"))?;
+            lead.chain_len = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+            lead.chain_at = *at;
+            lead.needs_you = needs;
+            lead.settled_by_you = !needs && rows.iter().any(Brief::settled);
+            items.push(lead);
+        }
 
         Ok(FeedPage {
             items,
@@ -4952,20 +4930,21 @@ impl Hyperfeed {
     }
 
     /// Every row in a chain, oldest first: the whole flow, muted apps included.
+    /// Of a chain longer than [`MAX_CHAIN_VIEW`], its newest that many;
+    /// `chain_len` still says how many it holds.
     #[app::view]
     pub fn chain(&self, chain: String) -> app::Result<Vec<FeedItem>> {
         Self::check_len("chain", &chain, MAX_KEY, true)?;
-        let mut items: Vec<FeedItem> = self
-            .all_items(true)?
-            .into_iter()
-            .filter(|i| i.chain == chain)
-            .collect();
-        items.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
-        let len = u32::try_from(items.len()).unwrap_or(u32::MAX);
-        let chain_at = items.iter().map(|i| i.chain_at).max().unwrap_or(0);
-        for item in &mut items {
+        let mut rows = self.chain_rows(&chain)?;
+        rows.sort_by(|a, b| (a.at(), a.id()).cmp(&(b.at(), b.id())));
+        let len = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+        let at = chain_at(&rows);
+        let mut items = Vec::new();
+        for row in &rows[rows.len().saturating_sub(MAX_CHAIN_VIEW)..] {
+            let mut item = self.row(row)?;
             item.chain_len = len;
-            item.chain_at = chain_at;
+            item.chain_at = at;
+            items.push(item);
         }
         Ok(items)
     }
@@ -5127,6 +5106,11 @@ fn headline(text: &str) -> String {
 /// Whether a row is still being carried: an action you approved, asked to
 /// retry or to undo; a message of yours waiting for your agent or being
 /// answered; a notification you answered, being delivered.
+/// Whether you put a chain away and nothing brought it back since.
+fn is_away(put: Option<&Archived>, chain_at: u64, now: u64) -> bool {
+    put.is_some_and(|a| a.archived && chain_at <= a.at && (a.until == 0 || now < a.until))
+}
+
 fn underway(item: &FeedItem) -> bool {
     match item.kind.as_str() {
         KIND_ACTION => matches!(
