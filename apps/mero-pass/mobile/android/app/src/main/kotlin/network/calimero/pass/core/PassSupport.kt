@@ -165,8 +165,19 @@ internal fun String.nullIfBlank(): String? = trim().ifEmpty { null }
 interface PassPreferences {
     var autoLockMinutes: Int
 
-    /** The public half of this account's recovery key, once one was made or used here. */
-    var recoveryKey: RecoveryPublic?
+    /**
+     * The public half of an account's recovery key, once one was made or used here. Per account: a
+     * phone two people sign in on never puts one's recovery key into the other's vaults.
+     */
+    fun recoveryKey(account: String): RecoveryPublic?
+
+    fun rememberRecoveryKey(
+        account: String,
+        key: RecoveryPublic,
+    )
+
+    /** Forget every recovery key remembered here, whoever's it is. The vaults keep theirs. */
+    fun forgetRecoveryKeys()
 }
 
 /** [PassPreferences] in SharedPreferences. */
@@ -179,35 +190,45 @@ class SharedPassPreferences(
         get() = prefs.getInt(AUTO_LOCK, 0).takeIf { it in PassConstants.AUTO_LOCK_CHOICES } ?: PassConstants.DEFAULT_AUTO_LOCK_MINUTES
         set(value) = prefs.edit().putInt(AUTO_LOCK, value).apply()
 
-    override var recoveryKey: RecoveryPublic?
-        get() {
-            val fingerprint = prefs.getString(RECOVERY_FP, null) ?: return null
-            val publicKey = prefs.getString(RECOVERY_PUBLIC, null) ?: return null
-            return runCatching { RecoveryPublic(Bytes.fromB64(publicKey), fingerprint) }.getOrNull()
-        }
-        set(value) {
-            prefs
-                .edit()
-                .apply {
-                    if (value == null) {
-                        remove(RECOVERY_FP)
-                        remove(RECOVERY_PUBLIC)
-                    } else {
-                        putString(RECOVERY_FP, value.fingerprint)
-                        putString(RECOVERY_PUBLIC, Bytes.b64(value.publicRaw))
-                    }
-                }.apply()
-        }
+    override fun recoveryKey(account: String): RecoveryPublic? {
+        val (fingerprint, publicKey) = prefs.getString("$RECOVERY$account", null)?.split(":")?.takeIf { it.size == 2 } ?: return null
+        return runCatching { RecoveryPublic(Bytes.fromB64(publicKey), fingerprint) }.getOrNull()
+    }
+
+    override fun rememberRecoveryKey(
+        account: String,
+        key: RecoveryPublic,
+    ) = prefs.edit().putString("$RECOVERY$account", "${key.fingerprint}:${Bytes.b64(key.publicRaw)}").apply()
+
+    override fun forgetRecoveryKeys() =
+        prefs
+            .edit()
+            .apply {
+                prefs.all.keys
+                    .filter { it.startsWith(RECOVERY) }
+                    .forEach { remove(it) }
+            }.apply()
 
     private companion object {
         const val AUTO_LOCK = "autoLockMinutes"
-        const val RECOVERY_FP = "recoveryKey.fingerprint"
-        const val RECOVERY_PUBLIC = "recoveryKey.publicKey"
+        const val RECOVERY = "recoveryKey."
     }
 }
 
 /** [PassPreferences] in memory, for tests and previews. */
 class MemoryPreferences(
     override var autoLockMinutes: Int = PassConstants.DEFAULT_AUTO_LOCK_MINUTES,
-    override var recoveryKey: RecoveryPublic? = null,
-) : PassPreferences
+) : PassPreferences {
+    private val recoveryKeys = HashMap<String, RecoveryPublic>()
+
+    override fun recoveryKey(account: String): RecoveryPublic? = recoveryKeys[account]
+
+    override fun rememberRecoveryKey(
+        account: String,
+        key: RecoveryPublic,
+    ) {
+        recoveryKeys[account] = key
+    }
+
+    override fun forgetRecoveryKeys() = recoveryKeys.clear()
+}

@@ -3,7 +3,8 @@ import { Lock } from '@calimero-network/mero-icons';
 
 import { useDeviceUnlocked } from '../hooks/useDeviceLock';
 import { type Protection, deviceKeeper } from '../lib/deviceKey';
-import { rememberedRecoveryKey } from '../lib/recoveryKey';
+import { useCalimero } from '../calimero';
+import { forgetRecoveryKeys, rememberedRecoveryKey } from '../lib/recoveryKey';
 import shell from '../styles/shell.module.css';
 import gate from '../styles/gate.module.css';
 import { describeError } from '../lib/errors';
@@ -18,21 +19,28 @@ import { ProtectStep, RecoveryStep } from './DeviceSetup';
  *   2. Locked: the passphrase, or the authenticator. An unprotected key from
  *      before protection was required opens without asking, and goes to 3.
  *   3. Unprotected: it must be sealed before anything else shows.
- *   4. No recovery key remembered here: make one, or enter one already made
+ *   4. No recovery key of this account remembered here: make one, or enter one already made
  *      (`RecoveryStep`).
  *
  * Auto-lock (`useAutoLock`) sends the user back to 2. "Forgot it" resets this
  * browser to 1: a fresh key that must be approved, or restored from a
- * recovery key, before it opens anything.
+ * recovery key, before it opens anything. The recovery key remembered here is
+ * forgotten with it, so 4 asks again.
  */
 export default function LockGate({ children }: { children: ReactNode }) {
   const unlocked = useDeviceUnlocked();
   const [protection, setProtection] = useState<Protection | 'missing' | null>(
     null,
   );
-  const [needsRecovery, setNeedsRecovery] = useState(
-    () => rememberedRecoveryKey() === null,
-  );
+  const { accountId } = useCalimero();
+  // Looked at once per account, not on each render: making a recovery key
+  // remembers it, and its code must stay on screen until it is confirmed.
+  const look = () => ({
+    account: accountId,
+    needed: rememberedRecoveryKey(accountId) === null,
+  });
+  const [recovery, setRecovery] = useState(look);
+  if (recovery.account !== accountId) setRecovery(look());
   const [passphrase, setPassphrase] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,8 +76,12 @@ export default function LockGate({ children }: { children: ReactNode }) {
   if (protection === 'missing') return <ProtectStep fresh onDone={refresh} />;
   if (unlocked && protection === 'none')
     return <ProtectStep fresh={false} onDone={refresh} />;
-  if (unlocked && protection !== null && needsRecovery)
-    return <RecoveryStep onDone={() => setNeedsRecovery(false)} />;
+  if (unlocked && protection !== null && recovery.needed)
+    return (
+      <RecoveryStep
+        onDone={() => setRecovery({ account: accountId, needed: false })}
+      />
+    );
   if (unlocked && protection !== null) return <>{children}</>;
 
   const unlock = async () => {
@@ -88,6 +100,8 @@ export default function LockGate({ children }: { children: ReactNode }) {
   const reset = async () => {
     setError(null);
     await deviceKeeper.reset();
+    forgetRecoveryKeys();
+    setRecovery({ account: accountId, needed: true });
     setConfirmReset(false);
     setProtection('missing');
   };

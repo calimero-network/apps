@@ -352,7 +352,7 @@ private fun StateBanner(
                         )
                         Text(
                             model.myCode,
-                            fontSize = 30.sp,
+                            fontSize = 24.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = Brand.mono,
                             color = Palette.Ink,

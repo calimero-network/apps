@@ -1,10 +1,10 @@
 // The one adapter between the component contract's answers and the shapes
-// the vault core (`@calimero-network/mero-pass`) and the screens use: v1's
-// snake_case records with numeric times. The contract now answers camelCase
-// with u64 times as decimal strings; converting here keeps the npm package's
-// public `VaultApi` unchanged and the screens untouched.
+// the vault core (`@calimero-network/mero-pass`) and the screens use:
+// snake_case records with numeric times. The contract answers camelCase with
+// u64 times as decimal strings.
 
 import type {
+  ApprovalRecord,
   DeviceRecord,
   MemberRecord,
   RevisionRecord,
@@ -16,6 +16,7 @@ import type {
 } from '@calimero-network/mero-pass';
 
 import type {
+  ApprovalWire,
   AuditWire,
   DeviceWire,
   KeyWrapWire,
@@ -38,12 +39,14 @@ export const toVaultInfo = (i: VaultInfoWire): VaultInfo => ({
   default_role: i.defaultRole,
   my_account: i.myAccount,
   my_role: i.myRole as Role,
+  rotation_due: i.rotationDue,
 });
 
 export const toMember = (m: MemberWire): MemberRecord => ({
   account: m.account,
   role: m.role as Role,
   devices: num(m.devices),
+  had_key: m.hadKey,
 });
 
 export const toDevice = (d: DeviceWire): DeviceRecord => ({
@@ -58,12 +61,15 @@ export const toDevice = (d: DeviceWire): DeviceRecord => ({
 
 export const toWrap = (
   w: KeyWrapWire,
-): WrapRecord & { wrapped_by: string } => ({
+): Pick<WrapRecord, 'key_id' | 'envelope'> => ({
   key_id: w.keyId,
-  recipient: w.recipient,
-  wrapper: w.wrapper,
   envelope: w.envelope,
-  wrapped_by: w.wrappedBy,
+});
+
+export const toApproval = (a: ApprovalWire): ApprovalRecord => ({
+  recipient: a.recipient,
+  account: a.account,
+  approval: a.approval,
 });
 
 export const toSecret = (s: SecretWire): SecretRecord => ({
@@ -113,27 +119,31 @@ export function vaultApiFor(api: MeroPassClient): VaultApi {
     registerDevice: async (fingerprint, publicKey, label, kind) => {
       await api.registerDevice({ fingerprint, publicKey, label, kind });
     },
-    revokeDevice: async (fingerprint) => {
-      await api.revokeDevice({ fingerprint });
+    revokeDevice: async (fingerprint, account) => {
+      await api.revokeDevice({ fingerprint, account });
+    },
+    retireDevice: async (fingerprint) => {
+      await api.retireDevice({ fingerprint });
     },
     listDevices: async () => (await api.listDevices()).map(toDevice),
     listMembers: async () => (await api.listMembers()).map(toMember),
     keyWrapsFor: async (recipient) =>
       (await api.keyWrapsFor({ recipient })).map(toWrap),
-    wrappedPairs: () => api.wrappedPairs(),
+    keyApprovals: async () => (await api.keyApprovals()).map(toApproval),
     addKeyWraps: async (wraps) =>
       num(
         await api.addKeyWraps({
           wraps: wraps.map((w) => ({
             keyId: w.key_id,
             recipient: w.recipient,
-            wrapper: w.wrapper,
+            account: w.account,
             envelope: w.envelope,
+            approval: w.approval,
           })),
         }),
       ),
-    rotateKey: async (keyId) => {
-      await api.rotateKey({ keyId });
+    rotateKey: async (keyId, from) => {
+      await api.rotateKey({ keyId, from });
     },
     setRole: async (account, role) => {
       await api.setRole({ account, role });
@@ -147,6 +157,7 @@ export function vaultApiFor(api: MeroPassClient): VaultApi {
     updateSecret: async (id, name, tags, fields, rekey) => {
       await api.updateSecret({ id, name, tags, fields, rekey });
     },
-    secretHistory: async (id) => (await api.secretHistory({ id })).map(toRevision),
+    secretHistory: async (id) =>
+      (await api.secretHistory({ id })).map(toRevision),
   };
 }

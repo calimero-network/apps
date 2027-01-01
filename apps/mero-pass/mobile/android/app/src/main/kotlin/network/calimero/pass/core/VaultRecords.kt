@@ -38,6 +38,11 @@ data class VaultInfoRecord(
     val defaultRole: String,
     val myAccount: String,
     val myRole: Role,
+    /**
+     * A device that had the key was revoked, or a member who had it removed, and the key has not
+     * changed since. An admin's session changes it.
+     */
+    val rotationDue: Boolean = false,
 )
 
 data class SecretRecord(
@@ -67,23 +72,51 @@ data class DeviceRecord(
     val publicKey: String,
     val label: String,
     val kind: String,
-    /** The account that registered it: the entry's owner stamp. */
+    /** The account that registered it, written by the contract from the caller. */
     val account: String,
     val addedAt: ULong = 0u,
     val revoked: Boolean = false,
-)
+) {
+    /** One registered device: an account's row at a fingerprint. */
+    val id: String get() = deviceId(fingerprint, account)
+}
+
+fun deviceId(
+    fingerprint: String,
+    account: String,
+): String = "$fingerprint:$account"
 
 data class MemberRecord(
     val account: String,
     val role: Role,
     val devices: Int,
+    /** A browser of it has had a key of this vault, now or earlier. */
+    val hadKey: Boolean = false,
 )
 
+/** A vault key wrapped to one registered device, and the approval with it. */
 data class WrapRecord(
     val keyId: String,
+    /** The device's fingerprint. */
     val recipient: String,
-    val wrapper: String,
+    /** The device's account. */
+    val account: String,
     val envelope: String,
+    /** See [PassCrypto.approvalFor]. */
+    val approval: String,
+)
+
+/** A wrap addressed to this device. */
+data class OwnWrapRecord(
+    val keyId: String,
+    val envelope: String,
+)
+
+/** An approval stored with a wrap of the vault's current key. */
+data class ApprovalRecord(
+    val recipient: String,
+    val account: String,
+    val approval: String,
 )
 
 data class AuditRecord(
@@ -106,19 +139,27 @@ interface VaultAPI {
         kind: DeviceKind,
     )
 
-    suspend fun revokeDevice(fingerprint: String)
+    suspend fun revokeDevice(
+        fingerprint: String,
+        account: String,
+    )
 
     suspend fun listDevices(): List<DeviceRecord>
 
     suspend fun listMembers(): List<MemberRecord>
 
-    suspend fun keyWrapsFor(recipient: String): List<WrapRecord>
+    /** The wraps addressed to this account's own device. */
+    suspend fun keyWrapsFor(recipient: String): List<OwnWrapRecord>
 
-    suspend fun wrappedPairs(): List<String>
+    suspend fun keyApprovals(): List<ApprovalRecord>
 
     suspend fun addKeyWraps(wraps: List<WrapRecord>): Int
 
-    suspend fun rotateKey(keyId: String)
+    /** Switch from the key [from] (empty for none yet) to [keyId]. */
+    suspend fun rotateKey(
+        keyId: String,
+        from: String,
+    )
 
     suspend fun setRole(
         account: String,
@@ -159,6 +200,12 @@ interface VaultScreenAPI : VaultAPI {
     suspend fun auditLogs(): List<AuditRecord>
 
     suspend fun setDefaultRole(role: Role)
+
+    /** Let a revoked device register again. Admin only. */
+    suspend fun forgetDevice(
+        fingerprint: String,
+        account: String,
+    )
 }
 
 data class Secret(
@@ -235,35 +282,28 @@ const val RECOVERY_LABEL = "Recovery key"
 
 /**
  * Which devices a key holder may wrap keys to without anyone being asked, and which wait for
- * approval. See the web's `classifyDevices`.
+ * approval: an approved device (an id in [approved]: a holder of the current key let it in), and an
+ * account's first browser while it never had a key. See the web's `classifyDevices`.
  */
 fun classifyDevices(
     devices: List<DeviceRecord>,
     members: List<MemberRecord>,
-    pairs: List<String>,
+    approved: Set<String>,
     allowed: Set<String>?,
 ): Pair<List<DeviceRecord>, List<DeviceRecord>> {
-    val role = HashMap<String, Role>()
-    for (m in members) role.putIfAbsent(m.account, m.role)
-    val holders = pairs.map { it.substringAfter(':') }.toSet()
+    val member = members.associateBy { it.account }
     val live =
         devices.filter { d ->
-            !d.revoked && (role[d.account] ?: Role.PENDING).holdsKey && (allowed?.contains(d.account) ?: true)
+            !d.revoked && (member[d.account]?.role ?: Role.PENDING).holdsKey && (allowed?.contains(d.account) ?: true)
         }
-    val accountsWithApproved =
-        live.filter { it.kind == DeviceKind.BROWSER.wire && it.fingerprint in holders }.map { it.account }.toSet()
-    val entitled = mutableListOf<DeviceRecord>()
-    val awaiting = mutableListOf<DeviceRecord>()
-    for (d in live) {
-        when {
-            d.fingerprint in holders -> entitled += d
-            d.kind == DeviceKind.RECOVERY.wire -> Unit
-            d.kind == DeviceKind.AGENT.wire -> awaiting += d
-            d.account !in accountsWithApproved -> entitled += d
-            else -> awaiting += d
-        }
-    }
-    return entitled to awaiting
+    val first =
+        live
+            .filter { it.kind == DeviceKind.BROWSER.wire && member[it.account]?.hadKey != true }
+            .groupBy { it.account }
+            .map { (_, own) -> own.minWith(compareBy({ it.addedAt }, { it.fingerprint })).id }
+            .toSet()
+    val (entitled, rest) = live.partition { it.id in approved || it.id in first }
+    return entitled to rest.filter { it.kind != DeviceKind.RECOVERY.wire }
 }
 
 /** Accounts that registered only agent keys: software, not people. */

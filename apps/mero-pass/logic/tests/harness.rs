@@ -7,8 +7,10 @@
 
 mod common;
 
+use base64::prelude::{Engine as _, BASE64_STANDARD};
 use calimero_sdk::testing::{Failure, Org, TestApp};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 /// The owner (the vault's creator, its first Admin), members `bob`, `carol` and
 /// `dave`, and a guest, `gus`.
@@ -36,8 +38,22 @@ fn refused(t: &mut TestApp, who: &str, method: &str, args: Value) -> String {
     }
 }
 
+/// Device `n`'s raw public key: the shape of an uncompressed point.
+fn raw(n: u8) -> Vec<u8> {
+    let mut key = vec![4u8];
+    key.extend([n; 64]);
+    key
+}
+
+fn pk(n: u8) -> String {
+    BASE64_STANDARD.encode(raw(n))
+}
+
 fn fp(n: u8) -> String {
-    format!("{n:02x}").repeat(32)
+    Sha256::digest(raw(n))
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn sid(n: u8) -> String {
@@ -75,17 +91,89 @@ fn set_role(t: &mut TestApp, account: &str, role: &str) {
     );
 }
 
+fn device(n: u8, kind: &str) -> Value {
+    json!({ "fingerprint": fp(n), "publicKey": pk(n), "label": "Laptop", "kind": kind })
+}
+
 fn register(t: &mut TestApp, who: &str, n: u8, kind: &str) {
+    call(t, who, "registerDevice", device(n, kind));
+}
+
+/// A wrap of `key_id` to device `n` of `account`.
+fn wrap(key_id: &str, n: u8, account: &str) -> Value {
+    json!({
+        "keyId": key_id,
+        "recipient": fp(n),
+        "account": account,
+        "envelope": "env",
+        "approval": "ab".repeat(32),
+    })
+}
+
+/// Store `wraps` as `who`; how many were kept.
+fn give(t: &mut TestApp, who: &str, wraps: Vec<Value>) -> Value {
+    call(t, who, "addKeyWraps", json!({ "wraps": wraps }))
+}
+
+fn revoke(t: &mut TestApp, who: &str, n: u8, account: &str) {
     call(
         t,
         who,
-        "registerDevice",
-        json!({ "fingerprint": fp(n), "publicKey": format!("pk{n}"), "label": "Laptop", "kind": kind }),
+        "revokeDevice",
+        json!({ "fingerprint": fp(n), "account": account }),
     );
 }
 
-fn wrap(key_id: &str, recipient: &str, wrapper: &str) -> Value {
-    json!({ "keyId": key_id, "recipient": recipient, "wrapper": wrapper, "envelope": "env" })
+fn rotate(t: &mut TestApp, key_id: &str) {
+    let info = view(t, "owner", "vaultInfo", json!({}));
+    call(
+        t,
+        "owner",
+        "rotateKey",
+        json!({ "keyId": key_id, "from": info["currentKey"] }),
+    );
+}
+
+fn rotation_due(t: &mut TestApp) -> bool {
+    view(t, "owner", "vaultInfo", json!({}))["rotationDue"] == true
+}
+
+/// The key ids device `n` of `who` is answered.
+fn keys_of(t: &mut TestApp, who: &str, n: u8) -> Vec<String> {
+    view(t, who, "keyWrapsFor", json!({ "recipient": fp(n) }))
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|w| w["keyId"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// Who is listed as given the current key.
+fn holders(t: &mut TestApp) -> Vec<(String, String)> {
+    view(t, "owner", "keyApprovals", json!({}))
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|a| {
+            let text = |k: &str| a[k].as_str().unwrap_or_default().to_owned();
+            (text("recipient"), text("account"))
+        })
+        .collect()
+}
+
+/// A vault whose owner's browser (1) and bob's (2), an Editor's, have key `k1`.
+fn opened() -> TestApp {
+    let mut t = vault();
+    register(&mut t, "owner", 1, "browser");
+    register(&mut t, "bob", 2, "browser");
+    set_role(&mut t, "bob", "editor");
+    give(
+        &mut t,
+        "owner",
+        vec![wrap("k1", 1, "owner"), wrap("k1", 2, "bob")],
+    );
+    rotate(&mut t, "k1");
+    t
 }
 
 fn role_of(t: &mut TestApp, who: &str) -> Value {
@@ -115,6 +203,7 @@ fn the_creator_is_the_first_admin_and_names_the_vault() {
             "defaultRole": "editor",
             "myAccount": "owner",
             "myRole": "admin",
+            "rotationDue": false,
         })
     );
     call(&mut t, "owner", "renameVault", json!({ "name": "Ops" }));
@@ -358,9 +447,24 @@ fn an_unchanged_value_does_not_write_history() {
 }
 
 #[test]
-fn a_rekey_rewrites_ciphertext_without_polluting_history() {
+fn a_rekey_is_an_admins_and_rewrites_ciphertext_without_history() {
     let mut t = vault();
     let id = add_login(&mut t, "owner", 1);
+    set_role(&mut t, "bob", "editor");
+    let before = view(&mut t, "owner", "getSecret", json!({ "id": id }));
+    assert_eq!(
+        refused(
+            &mut t,
+            "bob",
+            "updateSecret",
+            json!({ "id": id, "name": "x", "tags": null, "fields": { "password": "x" }, "rekey": true }),
+        ),
+        "Forbidden"
+    );
+    assert_eq!(
+        view(&mut t, "owner", "getSecret", json!({ "id": id })),
+        before
+    );
     call(
         &mut t,
         "owner",
@@ -463,18 +567,13 @@ fn an_editor_can_write_but_not_administer() {
     call(&mut t, "bob", "restoreSecret", json!({ "id": id }));
     call(&mut t, "bob", "trashSecret", json!({ "id": id }));
     register(&mut t, "owner", 1, "browser");
-    call(
-        &mut t,
-        "owner",
-        "addKeyWraps",
-        json!({ "wraps": [wrap("k1", &fp(1), &fp(1))] }),
-    );
+    give(&mut t, "owner", vec![wrap("k1", 1, "owner")]);
     for (method, args) in [
         ("purgeSecret", json!({ "id": id })),
         ("setRole", json!({ "account": "carol", "role": "editor" })),
         ("removeMember", json!({ "account": "carol" })),
         ("setDefaultRole", json!({ "role": "viewer" })),
-        ("rotateKey", json!({ "keyId": "k1" })),
+        ("rotateKey", json!({ "keyId": "k1", "from": "" })),
     ] {
         assert_eq!(
             refused(&mut t, "bob", method, args),
@@ -604,42 +703,44 @@ fn roles_are_explicit_and_pending_is_not_viewer() {
     set_role(&mut t, "carol", "viewer");
     assert_eq!(
         member(&mut t, "bob"),
-        json!({ "account": "bob", "role": "pending", "devices": 1 })
+        json!({ "account": "bob", "role": "pending", "devices": 1, "hadKey": false })
     );
     assert_eq!(
         member(&mut t, "carol"),
-        json!({ "account": "carol", "role": "viewer", "devices": 0 })
+        json!({ "account": "carol", "role": "viewer", "devices": 0, "hadKey": false })
     );
     assert_eq!(
         view(&mut t, "owner", "listMembers", json!({})),
         json!([
-            { "account": "bob", "role": "pending", "devices": 1 },
-            { "account": "carol", "role": "viewer", "devices": 0 },
-            { "account": "owner", "role": "admin", "devices": 0 },
+            { "account": "bob", "role": "pending", "devices": 1, "hadKey": false },
+            { "account": "carol", "role": "viewer", "devices": 0, "hadKey": false },
+            { "account": "owner", "role": "admin", "devices": 0, "hadKey": false },
         ])
     );
     assert_eq!(names(&t, "dave"), ["KeysChanged", "MembersChanged"]);
 }
 
 #[test]
-fn a_removed_member_who_re_registers_is_marked_removed_until_re_admitted() {
-    let mut t = vault();
-    set_role(&mut t, "bob", "editor");
-    register(&mut t, "bob", 2, "browser");
+fn a_removed_member_registers_nothing_until_re_admitted() {
+    let mut t = opened();
     call(&mut t, "owner", "removeMember", json!({ "account": "bob" }));
     assert_eq!(role_of(&mut t, "bob"), "pending");
-    // Their device is revoked, so they are listed only once they register anew.
     assert_eq!(member(&mut t, "bob"), Value::Null);
-    register(&mut t, "bob", 3, "browser");
-    assert_eq!(
-        member(&mut t, "bob"),
-        json!({ "account": "bob", "role": "removed", "devices": 1 })
-    );
+    for n in [2, 3] {
+        assert_eq!(
+            refused(&mut t, "bob", "registerDevice", device(n, "browser")),
+            "Forbidden"
+        );
+    }
+    // Re-admitted, the same browser may ask again. It had the key once, so it
+    // is not let in as a first browser would be.
     set_role(&mut t, "bob", "viewer");
+    register(&mut t, "bob", 2, "browser");
     assert_eq!(
         member(&mut t, "bob"),
-        json!({ "account": "bob", "role": "viewer", "devices": 1 })
+        json!({ "account": "bob", "role": "viewer", "devices": 1, "hadKey": true })
     );
+    assert!(keys_of(&mut t, "bob", 2).is_empty());
 }
 
 #[test]
@@ -651,20 +752,11 @@ fn removing_a_member_drops_their_role_and_revokes_their_devices() {
     register(&mut t, "carol", 4, "browser");
     call(&mut t, "owner", "removeMember", json!({ "account": "bob" }));
     let devices = view(&mut t, "owner", "listDevices", json!({}));
-    let revoked: Vec<(Value, Value)> = devices
-        .as_array()
-        .expect("a list")
-        .iter()
-        .map(|d| (d["fingerprint"].clone(), d["revoked"].clone()))
-        .collect();
-    assert_eq!(
-        revoked,
-        [
-            (json!(fp(2)), json!(true)),
-            (json!(fp(3)), json!(true)),
-            (json!(fp(4)), json!(false)),
-        ]
-    );
+    for d in devices.as_array().expect("a list") {
+        assert_eq!(d["revoked"], d["account"] == "bob", "{d}");
+    }
+    // Nobody had a key yet, so there is none to change.
+    assert!(!rotation_due(&mut t));
     assert_eq!(
         refused(
             &mut t,
@@ -756,7 +848,7 @@ fn a_device_is_registered_under_the_callers_account() {
         view(&mut t, "owner", "listDevices", json!({})),
         json!([{
             "fingerprint": fp(2),
-            "publicKey": "pk2",
+            "publicKey": pk(2),
             "label": "Laptop",
             "kind": "browser",
             "account": "bob",
@@ -782,21 +874,31 @@ fn one_fingerprint_two_accounts_are_two_devices() {
 }
 
 #[test]
-fn a_malformed_fingerprint_or_an_unknown_kind_is_refused() {
+fn a_device_that_is_not_a_key_and_its_hash_is_refused() {
     let mut t = vault();
-    for (fingerprint, kind) in [
-        ("abc".to_owned(), "browser"),
-        ("zz".repeat(32), "browser"),
-        (fp(1), "phone"),
+    let with = |field: &str, value: Value| {
+        let mut d = device(1, "browser");
+        d[field] = value;
+        d
+    };
+    let mut compressed = raw(1);
+    compressed[0] = 2;
+    for bad in [
+        with("fingerprint", json!("abc")),
+        with("fingerprint", json!("zz".repeat(32))),
+        with("fingerprint", json!(fp(2))),
+        with("fingerprint", json!(fp(1).to_uppercase())),
+        with("publicKey", json!("%%%")),
+        with("publicKey", json!("")),
+        with("publicKey", json!(BASE64_STANDARD.encode(compressed))),
+        with("publicKey", json!("A".repeat(100_000))),
+        with("label", json!("x".repeat(129))),
+        with("kind", json!("phone")),
     ] {
         assert_eq!(
-            refused(
-                &mut t,
-                "bob",
-                "registerDevice",
-                json!({ "fingerprint": fingerprint, "publicKey": "pk", "label": "l", "kind": kind }),
-            ),
-            "Invalid"
+            refused(&mut t, "bob", "registerDevice", bad.clone()),
+            "Invalid",
+            "{bad}"
         );
     }
     for kind in ["browser", "recovery", "agent"] {
@@ -807,71 +909,214 @@ fn a_malformed_fingerprint_or_an_unknown_kind_is_refused() {
         };
         register(&mut t, "bob", n, kind);
     }
-    let kinds: Vec<Value> = view(&mut t, "owner", "listDevices", json!({}))
+    let mut kinds: Vec<String> = view(&mut t, "owner", "listDevices", json!({}))
         .as_array()
         .expect("a list")
         .iter()
-        .map(|d| d["kind"].clone())
+        .map(|d| d["kind"].as_str().unwrap_or_default().to_owned())
         .collect();
-    assert_eq!(kinds, [json!("browser"), json!("recovery"), json!("agent")]);
+    kinds.sort();
+    assert_eq!(kinds, ["agent", "browser", "recovery"]);
 }
 
 #[test]
-fn wraps_only_land_on_registered_unrevoked_devices() {
-    let mut t = vault();
-    register(&mut t, "owner", 1, "browser");
-    register(&mut t, "bob", 2, "browser");
-    register(&mut t, "carol", 3, "browser");
+fn an_account_registers_a_bounded_number_of_devices() {
+    let mut t = opened();
+    for n in 100..131 {
+        register(&mut t, "bob", n, "browser");
+    }
+    assert_eq!(
+        refused(&mut t, "bob", "registerDevice", device(131, "browser")),
+        "Conflict"
+    );
+    // Somebody else's are not in the way, and a revoked one an Admin forgets
+    // makes room again.
+    register(&mut t, "carol", 131, "browser");
+    revoke(&mut t, "owner", 130, "bob");
+    assert_eq!(
+        refused(&mut t, "bob", "registerDevice", device(132, "browser")),
+        "Conflict"
+    );
     call(
         &mut t,
         "owner",
-        "revokeDevice",
-        json!({ "fingerprint": fp(3) }),
+        "forgetDevice",
+        json!({ "fingerprint": fp(130), "account": "bob" }),
     );
-    let added = call(
-        &mut t,
-        "owner",
-        "addKeyWraps",
-        json!({ "wraps": [
-            wrap("k1", &fp(1), &fp(1)),
-            wrap("k1", &fp(2), &fp(1)),
-            wrap("k1", &fp(3), &fp(1)),   // revoked
-            wrap("k1", &fp(9), &fp(1)),   // never registered
-            wrap("k:1", &fp(2), &fp(1)),  // a colon in the key id
-            wrap("k1", &fp(2), &fp(1)),   // a repeat
-        ] }),
-    );
-    assert_eq!(added, json!(2));
+    register(&mut t, "bob", 132, "browser");
+}
+
+/// An agent works with a key of the account it belongs to. That key registers
+/// the agent's own device and nothing a person would be taken for, and it lets
+/// nobody in or out.
+#[test]
+fn an_api_key_registers_an_agent_only() {
+    let mut t = opened();
+    let code = |r: Result<Value, Failure>| match r {
+        Err(Failure::App { code, .. }) => code,
+        other => panic!("{other:?}"),
+    };
+    for kind in ["browser", "recovery"] {
+        let got = t
+            .api_key("k", "bob")
+            .call("registerDevice", device(7, kind));
+        assert_eq!(code(got), "Forbidden", "{kind}");
+    }
+    t.api_key("k", "bob")
+        .call("registerDevice", device(7, "agent"))
+        .expect("an agent");
+    let own = json!({ "fingerprint": fp(1), "account": "owner" });
+    for (method, args) in [
+        ("addKeyWraps", json!({ "wraps": [wrap("k1", 7, "bob")] })),
+        ("revokeDevice", own.clone()),
+        ("retireDevice", json!({ "fingerprint": fp(1) })),
+        ("forgetDevice", own),
+        ("rotateKey", json!({ "keyId": "k1", "from": "" })),
+    ] {
+        let got = t.api_key("k", "owner").call(method, args);
+        assert_eq!(code(got), "Forbidden", "{method}");
+    }
+}
+
+#[test]
+fn wraps_only_land_on_registered_unrevoked_devices_of_role_holders() {
+    let mut t = opened();
+    register(&mut t, "carol", 3, "browser");
+    register(&mut t, "dave", 4, "browser");
+    set_role(&mut t, "carol", "viewer");
+    revoke(&mut t, "owner", 3, "carol");
+    register(&mut t, "bob", 5, "browser");
+    let before = names(&t, "dave").len();
+    let skipped = vec![
+        wrap("k1", 3, "carol"), // revoked
+        wrap("k1", 4, "dave"),  // no role yet
+        wrap("k1", 9, "bob"),   // never registered
+        wrap("k1", 5, "carol"), // registered, by somebody else
+        wrap("k:1", 5, "bob"),  // a colon in the key id
+        wrap("k1", 2, "bob"),   // a repeat
+    ];
+    assert_eq!(give(&mut t, "owner", skipped), json!(0));
+    // Nothing stored, no event.
+    assert_eq!(names(&t, "dave").len(), before);
+
     assert_eq!(
-        view(&mut t, "bob", "keyWrapsFor", json!({ "recipient": fp(2) })),
+        give(
+            &mut t,
+            "owner",
+            vec![wrap("k1", 5, "bob"), wrap("k1", 5, "bob")]
+        ),
+        json!(1)
+    );
+    assert_eq!(
+        view(&mut t, "bob", "keyWrapsFor", json!({ "recipient": fp(5) })),
         json!([{
             "keyId": "k1",
-            "recipient": fp(2),
-            "wrapper": fp(1),
+            "recipient": fp(5),
             "envelope": "env",
             "wrappedBy": "owner",
         }])
     );
+    // A device's wraps are answered to its own account only.
+    assert!(keys_of(&mut t, "owner", 5).is_empty());
+    assert!(keys_of(&mut t, "carol", 3).is_empty());
+
+    let mut big = wrap("k1", 5, "bob");
+    big["envelope"] = json!("x".repeat(1025));
+    let mut loose = wrap("k1", 5, "bob");
+    loose["approval"] = json!("yes");
+    for bad in [big, loose] {
+        assert_eq!(
+            refused(&mut t, "owner", "addKeyWraps", json!({ "wraps": [bad] })),
+            "Invalid"
+        );
+    }
+}
+
+#[test]
+fn a_non_admin_hands_on_the_current_key_and_their_own_earlier_ones() {
+    let mut t = opened();
+    register(&mut t, "carol", 3, "browser");
+    register(&mut t, "bob", 4, "browser");
+    set_role(&mut t, "carol", "viewer");
     assert_eq!(
-        view(&mut t, "bob", "keyWrapsFor", json!({ "recipient": fp(3) })),
-        json!([])
-    );
-    assert_eq!(
-        view(&mut t, "bob", "wrappedPairs", json!({})),
-        json!([format!("k1:{}", fp(1)), format!("k1:{}", fp(2))])
-    );
-    // Nothing stored, no event.
-    let before = names(&t, "dave").len();
-    assert_eq!(
-        call(
+        give(
             &mut t,
-            "owner",
-            "addKeyWraps",
-            json!({ "wraps": [wrap("k1", &fp(9), &fp(1))] }),
+            "bob",
+            vec![
+                wrap("k0", 3, "carol"), // an earlier key, somebody else's device
+                wrap("k1", 3, "carol"),
+                wrap("k0", 4, "bob"),
+                wrap("k1", 4, "bob"),
+            ]
         ),
-        json!(0)
+        json!(3)
     );
-    assert_eq!(names(&t, "dave").len(), before);
+    assert_eq!(keys_of(&mut t, "carol", 3), ["k1"]);
+    assert_eq!(keys_of(&mut t, "bob", 4), ["k0", "k1"]);
+    // Up to 200 a device, whatever the key ids say.
+    let many = |from: u32| (from..from + 150).map(|i| wrap(&format!("x{i}"), 4, "bob"));
+    assert_eq!(give(&mut t, "bob", many(0).collect()), json!(150));
+    assert_eq!(give(&mut t, "bob", many(150).collect()), json!(48));
+    assert_eq!(
+        give(&mut t, "owner", vec![wrap("k0", 3, "carol")]),
+        json!(1)
+    );
+}
+
+#[test]
+fn only_a_role_holder_hands_on_a_key() {
+    let mut t = opened();
+    register(&mut t, "carol", 3, "browser");
+    assert_eq!(
+        refused(
+            &mut t,
+            "carol",
+            "addKeyWraps",
+            json!({ "wraps": [wrap("k1", 3, "carol")] }),
+        ),
+        "Forbidden"
+    );
+    assert_eq!(
+        holders(&mut t).len(),
+        2,
+        "the owner's browser and bob's, no more"
+    );
+}
+
+#[test]
+fn a_browser_that_was_given_a_key_marks_its_account_for_good() {
+    let mut t = opened();
+    register(&mut t, "carol", 3, "browser");
+    register(&mut t, "carol", 4, "recovery");
+    register(&mut t, "carol", 5, "agent");
+    set_role(&mut t, "carol", "viewer");
+    assert_eq!(member(&mut t, "carol")["hadKey"], false);
+    give(
+        &mut t,
+        "owner",
+        vec![wrap("k1", 4, "carol"), wrap("k1", 5, "carol")],
+    );
+    assert_eq!(member(&mut t, "carol")["hadKey"], false);
+    give(&mut t, "owner", vec![wrap("k1", 3, "carol")]);
+    assert_eq!(member(&mut t, "carol")["hadKey"], true);
+    revoke(&mut t, "carol", 3, "carol");
+    assert_eq!(member(&mut t, "carol")["hadKey"], true);
+}
+
+#[test]
+fn approvals_are_listed_as_written_for_the_current_key() {
+    let mut t = opened();
+    let mut w = wrap("k2", 1, "owner");
+    w["approval"] = json!("cd".repeat(32));
+    give(&mut t, "owner", vec![w]);
+    let mut expected = vec![(fp(1), "owner".to_owned()), (fp(2), "bob".to_owned())];
+    expected.sort();
+    assert_eq!(holders(&mut t), expected);
+    rotate(&mut t, "k2");
+    assert_eq!(
+        view(&mut t, "bob", "keyApprovals", json!({})),
+        json!([{ "recipient": fp(1), "account": "owner", "approval": "cd".repeat(32) }])
+    );
 }
 
 #[test]
@@ -879,32 +1124,43 @@ fn switching_keys_needs_a_wrap_and_an_admin() {
     let mut t = vault();
     register(&mut t, "owner", 1, "browser");
     assert_eq!(
-        refused(&mut t, "owner", "rotateKey", json!({ "keyId": "k1" })),
+        refused(
+            &mut t,
+            "owner",
+            "rotateKey",
+            json!({ "keyId": "k1", "from": "" })
+        ),
         "Invalid"
     );
-    call(
-        &mut t,
-        "owner",
-        "addKeyWraps",
-        json!({ "wraps": [wrap("k1", &fp(1), &fp(1))] }),
-    );
-    call(&mut t, "owner", "rotateKey", json!({ "keyId": "k1" }));
+    give(&mut t, "owner", vec![wrap("k1", 1, "owner")]);
+    rotate(&mut t, "k1");
     assert_eq!(
         view(&mut t, "bob", "vaultInfo", json!({}))["currentKey"],
         "k1"
     );
-    call(
-        &mut t,
-        "owner",
-        "addKeyWraps",
-        json!({ "wraps": [wrap("k2", &fp(1), &fp(1))] }),
-    );
+    give(&mut t, "owner", vec![wrap("k2", 1, "owner")]);
     set_role(&mut t, "bob", "editor");
     assert_eq!(
-        refused(&mut t, "bob", "rotateKey", json!({ "keyId": "k2" })),
+        refused(
+            &mut t,
+            "bob",
+            "rotateKey",
+            json!({ "keyId": "k2", "from": "k1" })
+        ),
         "Forbidden"
     );
-    call(&mut t, "owner", "rotateKey", json!({ "keyId": "k2" }));
+    // Two admins at once: the second change is refused rather than undoing the
+    // first.
+    assert_eq!(
+        refused(
+            &mut t,
+            "owner",
+            "rotateKey",
+            json!({ "keyId": "k2", "from": "k0" })
+        ),
+        "Conflict"
+    );
+    rotate(&mut t, "k2");
     let actions: Vec<Value> = view(&mut t, "owner", "getAuditLogs", json!({}))
         .as_array()
         .expect("a list")
@@ -919,180 +1175,212 @@ fn switching_keys_needs_a_wrap_and_an_admin() {
 }
 
 #[test]
-fn an_owner_can_revoke_their_own_device_but_not_someone_elses() {
-    let mut t = vault();
-    register(&mut t, "bob", 2, "browser");
+fn a_revoked_device_loses_its_keys_and_does_not_come_back_by_itself() {
+    let mut t = opened();
     register(&mut t, "carol", 3, "browser");
+    for (n, account, code) in [
+        (3, "carol", "Forbidden"), // somebody else's
+        (9, "bob", "NotFound"),
+    ] {
+        assert_eq!(
+            refused(
+                &mut t,
+                "bob",
+                "revokeDevice",
+                json!({ "fingerprint": fp(n), "account": account }),
+            ),
+            code
+        );
+    }
+    assert_eq!(keys_of(&mut t, "bob", 2), ["k1"]);
+    revoke(&mut t, "bob", 2, "bob");
+    assert!(keys_of(&mut t, "bob", 2).is_empty());
+    assert!(rotation_due(&mut t));
     assert_eq!(
-        refused(
-            &mut t,
-            "bob",
-            "revokeDevice",
-            json!({ "fingerprint": fp(3) }),
-        ),
+        refused(&mut t, "bob", "registerDevice", device(2, "browser")),
         "Forbidden"
     );
+    assert_eq!(give(&mut t, "owner", vec![wrap("k2", 2, "bob")]), json!(0));
+
+    // An Admin may let it ask again, with nothing of what it had.
+    let it = json!({ "fingerprint": fp(2), "account": "bob" });
     assert_eq!(
-        refused(
-            &mut t,
-            "bob",
-            "revokeDevice",
-            json!({ "fingerprint": fp(9) }),
-        ),
-        "NotFound"
+        refused(&mut t, "bob", "forgetDevice", it.clone()),
+        "Forbidden"
     );
-    // The owner withdraws the key: the row is gone, not marked.
-    call(
-        &mut t,
-        "bob",
-        "revokeDevice",
-        json!({ "fingerprint": fp(2) }),
-    );
-    let fingerprints: Vec<Value> = view(&mut t, "owner", "listDevices", json!({}))
-        .as_array()
-        .expect("a list")
-        .iter()
-        .map(|d| d["fingerprint"].clone())
-        .collect();
-    assert_eq!(fingerprints, [json!(fp(3))]);
-    // An admin marks it revoked.
-    call(
-        &mut t,
-        "owner",
-        "revokeDevice",
-        json!({ "fingerprint": fp(3) }),
-    );
+    call(&mut t, "owner", "forgetDevice", it.clone());
+    register(&mut t, "bob", 2, "browser");
+    assert!(keys_of(&mut t, "bob", 2).is_empty());
+    assert_eq!(refused(&mut t, "owner", "forgetDevice", it), "Invalid");
+}
+
+#[test]
+fn a_request_that_was_never_given_a_key_is_withdrawn_by_its_owner() {
+    let mut t = opened();
+    register(&mut t, "bob", 3, "browser");
+    revoke(&mut t, "bob", 3, "bob");
+    assert!(!rotation_due(&mut t));
+    // It may ask again. Turned down by an Admin, it may not.
+    register(&mut t, "bob", 3, "browser");
+    revoke(&mut t, "owner", 3, "bob");
+    assert!(!rotation_due(&mut t));
     assert_eq!(
-        view(&mut t, "owner", "listDevices", json!({}))[0]["revoked"],
-        true
+        refused(&mut t, "bob", "registerDevice", device(3, "browser")),
+        "Forbidden"
     );
 }
 
-// ── authorship: what v1 kept in owner stamps ─────────────────────────────────
-
-/// v1: a modified node writing a wrap to its own device under a forged stamp.
-/// Here the wrap's author is the caller, and a pending account's wrap never
-/// makes a device look approved.
+/// A device row belongs to the account that registered it: what happens to one
+/// account's rows leaves another's at the same fingerprint as they were.
 #[test]
-fn a_member_without_a_role_cannot_make_a_device_look_entitled() {
-    let mut t = vault();
-    register(&mut t, "owner", 1, "browser");
-    register(&mut t, "bob", 2, "browser");
+fn removing_a_member_leaves_everyone_elses_devices_alone() {
+    let mut t = opened();
+    register(&mut t, "carol", 1, "browser");
+    register(&mut t, "carol", 2, "agent");
+    call(
+        &mut t,
+        "owner",
+        "removeMember",
+        json!({ "account": "carol" }),
+    );
+    assert_eq!(keys_of(&mut t, "owner", 1), ["k1"]);
+    assert_eq!(keys_of(&mut t, "bob", 2), ["k1"]);
     assert_eq!(
-        call(
+        give(
+            &mut t,
+            "owner",
+            vec![wrap("k2", 1, "owner"), wrap("k2", 2, "bob")]
+        ),
+        json!(2)
+    );
+    rotate(&mut t, "k2");
+    assert_eq!(keys_of(&mut t, "bob", 2), ["k1", "k2"]);
+}
+
+#[test]
+fn while_a_new_key_is_due_only_an_admin_hands_keys_on() {
+    let mut t = opened();
+    register(&mut t, "bob", 3, "browser");
+    give(&mut t, "bob", vec![wrap("k1", 3, "bob")]);
+    revoke(&mut t, "bob", 2, "bob");
+    register(&mut t, "bob", 4, "browser");
+    assert_eq!(
+        refused(
             &mut t,
             "bob",
             "addKeyWraps",
-            json!({ "wraps": [wrap("k1", &fp(2), &fp(2))] }),
+            json!({ "wraps": [wrap("k1", 4, "bob")] }),
         ),
-        json!(1)
+        "Conflict"
     );
+    give(
+        &mut t,
+        "owner",
+        vec![wrap("k2", 1, "owner"), wrap("k2", 3, "bob")],
+    );
+    rotate(&mut t, "k2");
+    assert!(!rotation_due(&mut t));
+    assert_eq!(give(&mut t, "bob", vec![wrap("k2", 4, "bob")]), json!(1));
+
+    // Removing someone who had the key asks for a new one too.
+    call(&mut t, "owner", "removeMember", json!({ "account": "bob" }));
+    assert!(rotation_due(&mut t));
+}
+
+#[test]
+fn a_key_given_to_a_device_revoked_since_is_not_switched_to() {
+    let mut t = opened();
+    give(
+        &mut t,
+        "owner",
+        vec![wrap("k2", 1, "owner"), wrap("k2", 2, "bob")],
+    );
+    revoke(&mut t, "bob", 2, "bob");
     assert_eq!(
-        view(
+        refused(
             &mut t,
             "owner",
-            "keyWrapsFor",
-            json!({ "recipient": fp(2) })
-        )[0]["wrappedBy"],
-        "bob"
+            "rotateKey",
+            json!({ "keyId": "k2", "from": "k1" })
+        ),
+        "Conflict"
     );
-    assert_eq!(view(&mut t, "owner", "wrappedPairs", json!({})), json!([]));
-    set_role(&mut t, "bob", "viewer");
+    assert!(rotation_due(&mut t));
+    give(&mut t, "owner", vec![wrap("k3", 1, "owner")]);
+    rotate(&mut t, "k3");
+    assert!(!rotation_due(&mut t));
+}
+
+#[test]
+fn the_only_device_with_the_key_stays() {
+    let mut t = vault();
+    register(&mut t, "owner", 1, "browser");
+    register(&mut t, "owner", 5, "agent");
+    give(
+        &mut t,
+        "owner",
+        vec![wrap("k1", 1, "owner"), wrap("k1", 5, "owner")],
+    );
+    rotate(&mut t, "k1");
+    let it = json!({ "fingerprint": fp(1), "account": "owner" });
     assert_eq!(
-        view(&mut t, "owner", "wrappedPairs", json!({})),
-        json!([format!("k1:{}", fp(2))])
+        refused(&mut t, "owner", "revokeDevice", it.clone()),
+        "Conflict"
     );
-    // Removed again: their wrap stops counting.
-    call(&mut t, "owner", "removeMember", json!({ "account": "bob" }));
-    assert_eq!(view(&mut t, "owner", "wrappedPairs", json!({})), json!([]));
+    assert_eq!(
+        refused(
+            &mut t,
+            "owner",
+            "retireDevice",
+            json!({ "fingerprint": fp(1) }),
+        ),
+        "Conflict"
+    );
+    // Once another one has it, it may go: moving on needs no new key, a
+    // revocation does.
+    register(&mut t, "owner", 2, "browser");
+    give(&mut t, "owner", vec![wrap("k1", 2, "owner")]);
+    call(
+        &mut t,
+        "owner",
+        "retireDevice",
+        json!({ "fingerprint": fp(1) }),
+    );
+    assert!(!rotation_due(&mut t));
+    assert!(keys_of(&mut t, "owner", 1).is_empty());
+    register(&mut t, "owner", 3, "recovery");
+    give(&mut t, "owner", vec![wrap("k1", 3, "owner")]);
+    revoke(&mut t, "owner", 2, "owner");
+    assert!(rotation_due(&mut t));
 }
 
 #[test]
 fn only_an_admin_admits_an_agent() {
-    let mut t = vault();
-    register(&mut t, "owner", 1, "browser");
-    register(&mut t, "bob", 2, "browser");
+    let mut t = opened();
     register(&mut t, "carol", 5, "agent");
-    set_role(&mut t, "bob", "editor");
+    set_role(&mut t, "carol", "viewer");
+    assert_eq!(give(&mut t, "bob", vec![wrap("k1", 5, "carol")]), json!(0));
     assert_eq!(
-        call(
-            &mut t,
-            "bob",
-            "addKeyWraps",
-            json!({ "wraps": [wrap("k1", &fp(5), &fp(2))] }),
-        ),
-        json!(0)
-    );
-    assert_eq!(
-        call(
-            &mut t,
-            "owner",
-            "addKeyWraps",
-            json!({ "wraps": [wrap("k1", &fp(5), &fp(1))] }),
-        ),
+        give(&mut t, "owner", vec![wrap("k1", 5, "carol")]),
         json!(1)
     );
-    assert_eq!(
-        view(&mut t, "owner", "wrappedPairs", json!({})),
-        json!([format!("k1:{}", fp(5))])
-    );
+    assert_eq!(keys_of(&mut t, "carol", 5), ["k1"]);
 }
 
+/// Two authors' wraps of one key to one device are two rows, so nobody can
+/// occupy the place of a genuine one; an author's own repeat is skipped.
 #[test]
-fn an_agent_entry_does_not_hijack_a_browser() {
-    let mut t = vault();
-    register(&mut t, "bob", 2, "browser");
-    set_role(&mut t, "bob", "editor");
-    // carol files an agent entry at bob's browser's fingerprint.
-    register(&mut t, "carol", 2, "agent");
-    register(&mut t, "dave", 4, "browser");
-    set_role(&mut t, "dave", "editor");
-    assert_eq!(
-        call(
-            &mut t,
-            "dave",
-            "addKeyWraps",
-            json!({ "wraps": [wrap("k1", &fp(2), &fp(4))] }),
-        ),
-        json!(1)
-    );
-    assert_eq!(
-        view(&mut t, "owner", "wrappedPairs", json!({})),
-        json!([format!("k1:{}", fp(2))])
-    );
-}
-
-/// v1: a random nonce per slot, so nobody could occupy the slot a genuine wrap
-/// would be written under. Here two authors' wraps of one key to one device are
-/// two rows, and one author's repeat is skipped.
-#[test]
-fn a_wrap_cannot_be_squatted() {
-    let mut t = vault();
-    register(&mut t, "owner", 1, "browser");
-    register(&mut t, "bob", 2, "browser");
-    call(
-        &mut t,
-        "bob",
-        "addKeyWraps",
-        json!({ "wraps": [wrap("k1", &fp(2), &fp(1))] }),
-    );
-    assert_eq!(
-        call(
-            &mut t,
-            "owner",
-            "addKeyWraps",
-            json!({ "wraps": [wrap("k1", &fp(2), &fp(1))] }),
-        ),
-        json!(1)
-    );
-    let mut authors: Vec<String> =
-        view(&mut t, "bob", "keyWrapsFor", json!({ "recipient": fp(2) }))
-            .as_array()
-            .expect("a list")
-            .iter()
-            .map(|w| w["wrappedBy"].as_str().unwrap_or_default().to_owned())
-            .collect();
-    authors.sort();
+fn two_authors_wraps_of_one_key_are_both_kept() {
+    let mut t = opened();
+    register(&mut t, "bob", 3, "browser");
+    assert_eq!(give(&mut t, "bob", vec![wrap("k1", 3, "bob")]), json!(1));
+    assert_eq!(give(&mut t, "owner", vec![wrap("k1", 3, "bob")]), json!(1));
+    let authors: Vec<String> = view(&mut t, "bob", "keyWrapsFor", json!({ "recipient": fp(3) }))
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|w| w["wrappedBy"].as_str().unwrap_or_default().to_owned())
+        .collect();
     assert_eq!(authors, ["bob", "owner"]);
 }
 
@@ -1102,13 +1390,13 @@ fn a_wrap_cannot_be_squatted() {
 fn every_change_is_audited_by_account_and_without_names() {
     let mut t = vault();
     register(&mut t, "owner", 1, "browser");
+    give(&mut t, "owner", vec![wrap("k1", 1, "owner")]);
     call(
         &mut t,
         "owner",
-        "addKeyWraps",
-        json!({ "wraps": [wrap("k1", &fp(1), &fp(1))] }),
+        "rotateKey",
+        json!({ "keyId": "k1", "from": "" }),
     );
-    call(&mut t, "owner", "rotateKey", json!({ "keyId": "k1" }));
     let id = add_login(&mut t, "owner", 1);
     set_role(&mut t, "bob", "editor");
     call(
@@ -1129,12 +1417,7 @@ fn every_change_is_audited_by_account_and_without_names() {
     );
     call(&mut t, "bob", "renameVault", json!({ "name": "V" }));
     register(&mut t, "carol", 3, "browser");
-    call(
-        &mut t,
-        "carol",
-        "revokeDevice",
-        json!({ "fingerprint": fp(3) }),
-    );
+    revoke(&mut t, "carol", 3, "carol");
     call(
         &mut t,
         "owner",
@@ -1187,13 +1470,13 @@ fn every_change_is_audited_by_account_and_without_names() {
 fn events_carry_ids_only_and_reach_everyone_the_app_reaches() {
     let mut t = vault();
     register(&mut t, "owner", 1, "browser");
+    give(&mut t, "owner", vec![wrap("k1", 1, "owner")]);
     call(
         &mut t,
         "owner",
-        "addKeyWraps",
-        json!({ "wraps": [wrap("k1", &fp(1), &fp(1))] }),
+        "rotateKey",
+        json!({ "keyId": "k1", "from": "" }),
     );
-    call(&mut t, "owner", "rotateKey", json!({ "keyId": "k1" }));
     add_login(&mut t, "owner", 1);
     set_role(&mut t, "bob", "editor");
     call(&mut t, "owner", "renameVault", json!({ "name": "V" }));
@@ -1245,10 +1528,8 @@ fn who_reaches_the_vault() {
         })
     );
     assert_eq!(
-        t.as_("mallory").call(
-            "registerDevice",
-            json!({ "fingerprint": fp(8), "publicKey": "pk", "label": "l", "kind": "browser" }),
-        ),
+        t.as_("mallory")
+            .call("registerDevice", device(8, "browser"),),
         Err(Failure::Refused {
             status: 404,
             code: "NOT_FOUND".to_owned()
@@ -1376,13 +1657,13 @@ fn whoever_can_let_a_device_in_hears_of_it() {
     }
     // The vault's own set-up, before it has a key, asks nobody.
     register(&mut t, "owner", 1, "browser");
+    give(&mut t, "owner", vec![wrap("k1", 1, "owner")]);
     call(
         &mut t,
         "owner",
-        "addKeyWraps",
-        json!({ "wraps": [wrap("k1", &fp(1), "self")] }),
+        "rotateKey",
+        json!({ "keyId": "k1", "from": "" }),
     );
-    call(&mut t, "owner", "rotateKey", json!({ "keyId": "k1" }));
     assert!(told(&mut t).is_empty());
     let waits = "Someone is waiting to get in".to_owned();
     register(&mut t, "bob", 2, "browser");
@@ -1399,12 +1680,7 @@ fn whoever_can_let_a_device_in_hears_of_it() {
     // His first browser is let in by itself; his second asks him and the admin.
     register(&mut t, "bob", 3, "browser");
     assert!(told(&mut t).is_empty());
-    call(
-        &mut t,
-        "owner",
-        "addKeyWraps",
-        json!({ "wraps": [wrap("k1", &fp(2), "owner")] }),
-    );
+    give(&mut t, "owner", vec![wrap("k1", 2, "bob")]);
     register(&mut t, "bob", 4, "browser");
     let asks = "A new browser asks for this vault".to_owned();
     assert_eq!(

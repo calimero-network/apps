@@ -21,7 +21,7 @@ class PassVaultAPI(
 
     override suspend fun vaultInfo(): VaultInfoRecord {
         val i = client.vaultInfo()
-        return VaultInfoRecord(i.name, i.currentKey, i.defaultRole, i.myAccount, Role.of(i.myRole))
+        return VaultInfoRecord(i.name, i.currentKey, i.defaultRole, i.myAccount, Role.of(i.myRole), i.rotationDue)
     }
 
     override suspend fun registerDevice(
@@ -31,23 +31,35 @@ class PassVaultAPI(
         kind: DeviceKind,
     ) = client.registerDevice(fingerprint, publicKey, label, kind.wire)
 
-    override suspend fun revokeDevice(fingerprint: String) = client.revokeDevice(fingerprint)
+    override suspend fun revokeDevice(
+        fingerprint: String,
+        account: String,
+    ) = client.revokeDevice(fingerprint, account)
+
+    override suspend fun forgetDevice(
+        fingerprint: String,
+        account: String,
+    ) = client.forgetDevice(fingerprint, account)
 
     override suspend fun listDevices(): List<DeviceRecord> =
         client.listDevices().map { DeviceRecord(it.fingerprint, it.publicKey, it.label, it.kind, it.account, it.addedAt, it.revoked) }
 
     override suspend fun listMembers(): List<MemberRecord> =
-        client.listMembers().map { MemberRecord(it.account, Role.of(it.role), it.devices.toInt()) }
+        client.listMembers().map { MemberRecord(it.account, Role.of(it.role), it.devices.toInt(), it.hadKey) }
 
-    override suspend fun keyWrapsFor(recipient: String): List<WrapRecord> =
-        client.keyWrapsFor(recipient).map { WrapRecord(it.keyId, it.recipient, it.wrapper, it.envelope) }
+    override suspend fun keyWrapsFor(recipient: String): List<OwnWrapRecord> =
+        client.keyWrapsFor(recipient).map { OwnWrapRecord(it.keyId, it.envelope) }
 
-    override suspend fun wrappedPairs(): List<String> = client.wrappedPairs()
+    override suspend fun keyApprovals(): List<ApprovalRecord> =
+        client.keyApprovals().map { ApprovalRecord(it.recipient, it.account, it.approval) }
 
     override suspend fun addKeyWraps(wraps: List<WrapRecord>): Int =
-        client.addKeyWraps(wraps.map { KeyWrapInput(it.keyId, it.recipient, it.wrapper, it.envelope) }).toInt()
+        client.addKeyWraps(wraps.map { KeyWrapInput(it.keyId, it.recipient, it.account, it.envelope, it.approval) }).toInt()
 
-    override suspend fun rotateKey(keyId: String) = client.rotateKey(keyId)
+    override suspend fun rotateKey(
+        keyId: String,
+        from: String,
+    ) = client.rotateKey(keyId, from)
 
     override suspend fun setRole(
         account: String,

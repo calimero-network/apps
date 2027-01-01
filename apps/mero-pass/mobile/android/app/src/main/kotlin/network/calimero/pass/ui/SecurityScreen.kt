@@ -65,7 +65,7 @@ fun SecurityScreen(
 ) {
     val services = LocalServices.current
     val activity = LocalContext.current as? FragmentActivity
-    val model = remember { SecurityModel(vm.preferences) }
+    val model = remember(backend) { SecurityModel(vm.preferences, backend.account) }
     val status by model.status.collectAsState()
     val error by model.error.collectAsState()
     val busy by model.busy.collectAsState()
@@ -226,6 +226,7 @@ fun SecurityScreen(
                 },
         ) {
             runCatching { vm.keeper.reset() }
+            vm.preferences.forgetRecoveryKeys()
             vm.signOut()
         }
     }

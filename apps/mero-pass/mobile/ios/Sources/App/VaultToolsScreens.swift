@@ -19,7 +19,7 @@ struct PeopleScreen: View {
         List {
             Section {
                 Text(
-                    "The vault key is wrapped to each device below. Removing someone or revoking a device rotates the key, so nothing written afterwards is readable to them. What they already saw cannot be taken back: change those passwords."
+                    "The vault key is wrapped to each device that was let in. Removing someone or revoking such a device rotates the key, so nothing written afterwards is readable to them. What they already saw cannot be taken back: change those passwords."
                 )
                 .font(.brand(14)).foregroundStyle(Palette.muted)
                 .listRowBackground(Color.clear)
@@ -83,7 +83,7 @@ struct PeopleScreen: View {
 
             Section {
                 ForEach(model.devices) { device in
-                    let mine = device.fingerprint == vault.session.fingerprint
+                    let mine = device.fingerprint == vault.session.fingerprint && device.account == vault.me
                     HStack(spacing: 12) {
                         Image(systemName: deviceSymbol(device)).font(.system(size: 18)).foregroundStyle(Palette.ink)
                             .frame(width: 36, height: 36)
@@ -107,13 +107,20 @@ struct PeopleScreen: View {
                             } label: {
                                 Label("Revoke", systemImage: "xmark.shield")
                             }
+                        } else if device.revoked && vault.isAdmin {
+                            Button {
+                                Task { await model.forget(device) }
+                            } label: {
+                                Label("Forget", systemImage: "arrow.counterclockwise")
+                            }
                         }
                     }
                 }
             } header: {
-                SectionLabel(text: "Devices holding the key")
+                SectionLabel(text: "Devices")
             } footer: {
-                Text("Swipe a device to revoke it.").font(.brand(12)).foregroundStyle(Palette.muted)
+                Text(vault.isAdmin ? "Swipe a device to revoke it, or a revoked one to let it ask again." : "Swipe a device to revoke it.")
+                    .font(.brand(12)).foregroundStyle(Palette.muted)
             }
 
             if vault.isAdmin {
@@ -163,7 +170,7 @@ struct PeopleScreen: View {
                 if let device = confirmRevoke { Task { if await model.revoke(device) { await vault.reload() } } }
             }
         } message: {
-            Text(vault.isAdmin ? "The vault key is rotated as well." : "It stops receiving this vault's keys.")
+            Text(vault.isAdmin ? "The vault key is rotated as well." : "It stops receiving this vault's keys. An Admin's device rotates the key the next time it opens the vault, and no device is let in before that.")
         }
         .confirmationDialog("Rotate the vault key?", isPresented: $confirmRotate, titleVisibility: .visible) {
             Button("Rotate and re-encrypt") { Task { if await model.rotate() { await vault.reload() } } }

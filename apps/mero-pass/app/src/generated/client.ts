@@ -4,6 +4,13 @@
 
 import type { ConfirmCallback, NodeEvent } from '@calimero-network/mero-js';
 
+/** The app type `ApprovalView`. */
+export interface ApprovalView {
+  recipient: string;
+  account: string;
+  approval: string;
+}
+
 /** The app type `AuditView`. */
 export interface AuditView {
   action: string;
@@ -29,15 +36,15 @@ export interface DeviceView {
 export interface KeyWrapInput {
   keyId: string;
   recipient: string;
-  wrapper: string;
+  account: string;
   envelope: string;
+  approval: string;
 }
 
 /** The app type `KeyWrapView`. */
 export interface KeyWrapView {
   keyId: string;
   recipient: string;
-  wrapper: string;
   envelope: string;
   wrappedBy: string;
 }
@@ -47,6 +54,7 @@ export interface MemberView {
   account: string;
   role: string;
   devices: number;
+  hadKey: boolean;
 }
 
 /** The app type `MyFeed`. */
@@ -86,6 +94,7 @@ export interface VaultInfo {
   defaultRole: string;
   myAccount: string;
   myRole: string;
+  rotationDue: boolean;
 }
 
 /** The arguments of `addKeyWraps`. */
@@ -108,6 +117,12 @@ export interface ConnectFeedArgs {
   code: string;
   name: string;
   team?: string | null;
+}
+
+/** The arguments of `forgetDevice`. */
+export interface ForgetDeviceArgs {
+  fingerprint: string;
+  account: string;
 }
 
 /** The arguments of `getSecret`. */
@@ -148,14 +163,21 @@ export interface RestoreSecretArgs {
   id: string;
 }
 
+/** The arguments of `retireDevice`. */
+export interface RetireDeviceArgs {
+  fingerprint: string;
+}
+
 /** The arguments of `revokeDevice`. */
 export interface RevokeDeviceArgs {
   fingerprint: string;
+  account: string;
 }
 
 /** The arguments of `rotateKey`. */
 export interface RotateKeyArgs {
   keyId: string;
+  from: string;
 }
 
 /** The arguments of `secretHistory`. */
@@ -313,10 +335,14 @@ export interface MeroPassApi {
   disconnectFeed(options?: CallOptions): Promise<null>;
   /** call `feedClosed`. */
   feedClosed(options?: CallOptions): Promise<null>;
+  /** call `forgetDevice`. */
+  forgetDevice(args: ForgetDeviceArgs, options?: CallOptions): Promise<null>;
   /** view `getAuditLogs`. */
   getAuditLogs(options?: ViewOptions): Promise<AuditView[]>;
   /** view `getSecret`. */
   getSecret(args: GetSecretArgs, options?: ViewOptions): Promise<SecretView | null>;
+  /** view `keyApprovals`. */
+  keyApprovals(options?: ViewOptions): Promise<ApprovalView[]>;
   /** view `keyWrapsFor`. */
   keyWrapsFor(args: KeyWrapsForArgs, options?: ViewOptions): Promise<KeyWrapView[]>;
   /** view `listDevices`. */
@@ -337,6 +363,8 @@ export interface MeroPassApi {
   renameVault(args: RenameVaultArgs, options?: CallOptions): Promise<null>;
   /** call `restoreSecret`. */
   restoreSecret(args: RestoreSecretArgs, options?: CallOptions): Promise<null>;
+  /** call `retireDevice`. */
+  retireDevice(args: RetireDeviceArgs, options?: CallOptions): Promise<null>;
   /** call `revokeDevice`. */
   revokeDevice(args: RevokeDeviceArgs, options?: CallOptions): Promise<null>;
   /** call `rotateKey`. */
@@ -355,8 +383,6 @@ export interface MeroPassApi {
   vaultInfo(options?: ViewOptions): Promise<VaultInfo>;
   /** view `vaultName`. */
   vaultName(options?: ViewOptions): Promise<string>;
-  /** view `wrappedPairs`. */
-  wrappedPairs(options?: ViewOptions): Promise<string[]>;
   /** The app's events from log index `from`, then live, until `signal` aborts. */
   events(from?: number, signal?: AbortSignal): AsyncIterable<AppEvent & { id: string }>;
 }
@@ -376,10 +402,14 @@ export interface MeroPassRawApi {
   disconnectFeed(options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `feedClosed`. */
   feedClosed(options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `forgetDevice`. */
+  forgetDevice(args: ForgetDeviceArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `getAuditLogs`. */
   getAuditLogs(options?: ViewOptions): Promise<ViewAnswer<AuditView[]>>;
   /** view `getSecret`. */
   getSecret(args: GetSecretArgs, options?: ViewOptions): Promise<ViewAnswer<SecretView | null>>;
+  /** view `keyApprovals`. */
+  keyApprovals(options?: ViewOptions): Promise<ViewAnswer<ApprovalView[]>>;
   /** view `keyWrapsFor`. */
   keyWrapsFor(args: KeyWrapsForArgs, options?: ViewOptions): Promise<ViewAnswer<KeyWrapView[]>>;
   /** view `listDevices`. */
@@ -400,6 +430,8 @@ export interface MeroPassRawApi {
   renameVault(args: RenameVaultArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `restoreSecret`. */
   restoreSecret(args: RestoreSecretArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `retireDevice`. */
+  retireDevice(args: RetireDeviceArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `revokeDevice`. */
   revokeDevice(args: RevokeDeviceArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `rotateKey`. */
@@ -418,8 +450,6 @@ export interface MeroPassRawApi {
   vaultInfo(options?: ViewOptions): Promise<ViewAnswer<VaultInfo>>;
   /** view `vaultName`. */
   vaultName(options?: ViewOptions): Promise<ViewAnswer<string>>;
-  /** view `wrappedPairs`. */
-  wrappedPairs(options?: ViewOptions): Promise<ViewAnswer<string[]>>;
 }
 
 /**
@@ -446,8 +476,10 @@ export class MeroPassClient<T extends AppCallTransport = AppTransport> implement
       connectFeed: (args, options = {}) => this.#call<null>('connectFeed', args, options),
       disconnectFeed: (options = {}) => this.#call<null>('disconnectFeed', {}, options),
       feedClosed: (options = {}) => this.#call<null>('feedClosed', {}, options),
+      forgetDevice: (args, options = {}) => this.#call<null>('forgetDevice', args, options),
       getAuditLogs: (options = {}) => this.#view<AuditView[]>('getAuditLogs', {}, options),
       getSecret: (args, options = {}) => this.#view<SecretView | null>('getSecret', args, options),
+      keyApprovals: (options = {}) => this.#view<ApprovalView[]>('keyApprovals', {}, options),
       keyWrapsFor: (args, options = {}) => this.#view<KeyWrapView[]>('keyWrapsFor', args, options),
       listDevices: (options = {}) => this.#view<DeviceView[]>('listDevices', {}, options),
       listMembers: (options = {}) => this.#view<MemberView[]>('listMembers', {}, options),
@@ -458,6 +490,7 @@ export class MeroPassClient<T extends AppCallTransport = AppTransport> implement
       removeMember: (args, options = {}) => this.#call<null>('removeMember', args, options),
       renameVault: (args, options = {}) => this.#call<null>('renameVault', args, options),
       restoreSecret: (args, options = {}) => this.#call<null>('restoreSecret', args, options),
+      retireDevice: (args, options = {}) => this.#call<null>('retireDevice', args, options),
       revokeDevice: (args, options = {}) => this.#call<null>('revokeDevice', args, options),
       rotateKey: (args, options = {}) => this.#call<null>('rotateKey', args, options),
       secretHistory: (args, options = {}) => this.#view<RevisionView[]>('secretHistory', args, options),
@@ -467,7 +500,6 @@ export class MeroPassClient<T extends AppCallTransport = AppTransport> implement
       updateSecret: (args, options = {}) => this.#call<null>('updateSecret', args, options),
       vaultInfo: (options = {}) => this.#view<VaultInfo>('vaultInfo', {}, options),
       vaultName: (options = {}) => this.#view<string>('vaultName', {}, options),
-      wrappedPairs: (options = {}) => this.#view<string[]>('wrappedPairs', {}, options),
     };
   }
 
@@ -524,6 +556,11 @@ export class MeroPassClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#call<null>('feedClosed', {}, options)).result;
   }
 
+  /** call `forgetDevice`. */
+  async forgetDevice(args: ForgetDeviceArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('forgetDevice', args, options)).result;
+  }
+
   /** view `getAuditLogs`. */
   async getAuditLogs(options: ViewOptions = {}): Promise<AuditView[]> {
     return (await this.#view<AuditView[]>('getAuditLogs', {}, options)).result;
@@ -532,6 +569,11 @@ export class MeroPassClient<T extends AppCallTransport = AppTransport> implement
   /** view `getSecret`. */
   async getSecret(args: GetSecretArgs, options: ViewOptions = {}): Promise<SecretView | null> {
     return (await this.#view<SecretView | null>('getSecret', args, options)).result;
+  }
+
+  /** view `keyApprovals`. */
+  async keyApprovals(options: ViewOptions = {}): Promise<ApprovalView[]> {
+    return (await this.#view<ApprovalView[]>('keyApprovals', {}, options)).result;
   }
 
   /** view `keyWrapsFor`. */
@@ -584,6 +626,11 @@ export class MeroPassClient<T extends AppCallTransport = AppTransport> implement
     return (await this.#call<null>('restoreSecret', args, options)).result;
   }
 
+  /** call `retireDevice`. */
+  async retireDevice(args: RetireDeviceArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('retireDevice', args, options)).result;
+  }
+
   /** call `revokeDevice`. */
   async revokeDevice(args: RevokeDeviceArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('revokeDevice', args, options)).result;
@@ -627,11 +674,6 @@ export class MeroPassClient<T extends AppCallTransport = AppTransport> implement
   /** view `vaultName`. */
   async vaultName(options: ViewOptions = {}): Promise<string> {
     return (await this.#view<string>('vaultName', {}, options)).result;
-  }
-
-  /** view `wrappedPairs`. */
-  async wrappedPairs(options: ViewOptions = {}): Promise<string[]> {
-    return (await this.#view<string[]>('wrappedPairs', {}, options)).result;
   }
 
   /** The app's events from log index `from`, then live, until `signal` aborts. */

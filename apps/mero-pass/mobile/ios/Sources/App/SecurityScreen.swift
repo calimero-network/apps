@@ -10,11 +10,17 @@ struct SecurityScreen: View {
     @EnvironmentObject private var session: MeroAppSession
     @EnvironmentObject private var services: AppServices
     @EnvironmentObject private var keeper: DeviceKeeper
-    @StateObject private var model = SecurityModel(preferences: DefaultsPreferences())
+    @StateObject private var model: SecurityModel
     @State private var restoreCode = ""
     @State private var confirmSignOut = false
     @State private var approvals = false
     @State private var confirmReplace = false
+
+    init(backend: any MeroInstanceBackend) {
+        self.backend = backend
+        _model = StateObject(
+            wrappedValue: SecurityModel(preferences: DefaultsPreferences(), account: backend.account))
+    }
 
     var body: some View {
         List {
@@ -157,6 +163,7 @@ struct SecurityScreen: View {
             }
             Button("Sign out and forget this phone", role: .destructive) {
                 try? keeper.reset()
+                services.preferences.forgetRecoveryKeys()
                 Task { await session.signOut(forgetDevice: true) }
             }
         } message: {

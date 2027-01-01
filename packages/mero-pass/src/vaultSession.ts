@@ -13,10 +13,13 @@ import {
   SealError,
   type DeviceKeyPair,
   type VaultKey,
-  fromB64,
+  approvalFor,
   generateVaultKey,
+  isApproval,
+  keyIdOf,
   newSecretId,
   openField,
+  publicKeyOf,
   sealField,
   toB64,
   unwrapVaultKey,
@@ -33,6 +36,11 @@ export interface VaultInfo {
   default_role: string;
   my_account: string;
   my_role: Role;
+  /**
+   * A device that had the key was revoked, or a member who had it removed, and
+   * the key has not changed since. An admin's session changes it.
+   */
+  rotation_due: boolean;
 }
 
 export interface SecretRecord {
@@ -71,9 +79,10 @@ export interface DeviceRecord {
   label: string;
   kind: string;
   /**
-   * The account that registered the device: the entry's owner stamp, which
-   * every node verifies. Never a value the registrant wrote, so nobody can
-   * register a key in a role holder's name to be handed the vault key.
+   * The account that registered the device, written by the contract from the
+   * caller. Never a value the registrant wrote, so nobody can register a key in
+   * a role holder's name to be handed the vault key. One fingerprint may be
+   * registered by several accounts: each is a device of its own.
    */
   account: string;
   added_at: number;
@@ -84,14 +93,27 @@ export interface MemberRecord {
   account: string;
   role: Role;
   devices: number;
+  /** A browser of it has had a key of this vault, now or earlier. */
+  had_key: boolean;
 }
 
+/** A vault key wrapped to one registered device, and the approval with it. */
 export interface WrapRecord {
   key_id: string;
+  /** The device's fingerprint. */
   recipient: string;
-  wrapper: string;
+  /** The device's account. */
+  account: string;
   envelope: string;
+  /** See `approvalFor`. */
+  approval: string;
 }
+
+/** An approval stored with a wrap of the vault's current key. */
+export type ApprovalRecord = Pick<
+  WrapRecord,
+  'recipient' | 'account' | 'approval'
+>;
 
 export interface VaultApi {
   vaultInfo(): Promise<VaultInfo>;
@@ -101,13 +123,18 @@ export interface VaultApi {
     label: string,
     kind: DeviceKind,
   ): Promise<void>;
-  revokeDevice(fingerprint: string): Promise<void>;
+  revokeDevice(fingerprint: string, account: string): Promise<void>;
+  retireDevice(fingerprint: string): Promise<void>;
   listDevices(): Promise<DeviceRecord[]>;
   listMembers(): Promise<MemberRecord[]>;
-  keyWrapsFor(recipient: string): Promise<WrapRecord[]>;
-  wrappedPairs(): Promise<string[]>;
+  /** The wraps addressed to this account's own device. */
+  keyWrapsFor(
+    recipient: string,
+  ): Promise<Pick<WrapRecord, 'key_id' | 'envelope'>[]>;
+  keyApprovals(): Promise<ApprovalRecord[]>;
   addKeyWraps(wraps: WrapRecord[]): Promise<number>;
-  rotateKey(keyId: string): Promise<void>;
+  /** Switch from the key `from` (`''` for none yet) to `keyId`. */
+  rotateKey(keyId: string, from: string): Promise<void>;
   setRole(account: string, role: 'admin' | 'editor' | 'viewer'): Promise<void>;
   removeMember(account: string): Promise<void>;
   listSecrets(): Promise<SecretRecord[]>;
@@ -175,9 +202,8 @@ export type SessionState =
  * which request is the one in front of them.
  */
 export function confirmationCode(fingerprint: string): string {
-  const n = parseInt(fingerprint.slice(0, 8), 16) % 1_000_000;
-  const d = String(n).padStart(6, '0');
-  return `${d.slice(0, 3)} ${d.slice(3)}`;
+  const n = parseInt(fingerprint.slice(0, 12), 16) % 1_000_000_000_000;
+  return String(n).padStart(12, '0').match(/.{3}/g)!.join(' ');
 }
 
 /** How a recovery key is listed among a vault's devices. */
@@ -185,57 +211,59 @@ export const RECOVERY_LABEL = 'Recovery key';
 
 const HELD_ROLES: readonly Role[] = ['admin', 'editor', 'viewer'];
 
+/** One registered device: an account's row at a fingerprint. */
+export function deviceId(d: { fingerprint: string; account: string }): string {
+  return `${d.fingerprint}:${d.account}`;
+}
+
 /**
  * Which devices a key holder may wrap keys to without anyone being asked, and
  * which are waiting for approval.
  *
- * A device is **approved** once it holds any wrap: someone who had the key
- * chose to give it one. An unapproved device is **auto-entitled** only when
- * no other browser device of its account is approved and still listed, which
- * covers an account's first device and a replacement for a lost one that was
- * revoked. Any other new device must be approved by one of its account's
- * approved devices or by an admin (`VaultSession.approve`): a stranger who
- * can call the node as you gets a request on your screen, not your keys.
+ * `approved` holds the `deviceId`s with an approval that checks out under the
+ * vault's current key: a holder of that key let them in. Rotation writes each
+ * of them a new one. An unapproved device is **auto-entitled** only as an
+ * account's first browser: the one it registered earliest, while no browser of
+ * the account has ever had a key here (`MemberRecord.had_key`). Any other new
+ * device, a replacement for a lost one included, must be approved by one of its
+ * account's approved devices or by an admin (`VaultSession.approve`): someone
+ * who can call the node as you gets a request on your screen, not your keys.
  *
  * Both classes need a device that is unrevoked, whose account holds a role,
  * and that is in `allowed` when given. Recovery devices are never
  * auto-entitled; they are given keys explicitly when they are created. Agent
  * devices are never auto-entitled either: each one waits for an admin, and
- * the contract counts only an admin's wrap to one as approving it.
- *
- * Everything this trusts comes from the contract's owner stamps: a device's
- * `account` is the account that registered it, and `pairs` counts only wraps
- * written by a role holder. So a pending or removed member can neither pass
- * off a device of theirs as a member's nor mark it approved with a wrap of
- * their own.
+ * the contract stores only an admin's wrap to one.
  */
 export function classifyDevices(
   devices: DeviceRecord[],
   members: MemberRecord[],
-  pairs: string[],
+  approved: Set<string>,
   allowed: Set<string> | null,
 ): { entitled: DeviceRecord[]; awaiting: DeviceRecord[] } {
-  const role = new Map(members.map((m) => [m.account, m.role]));
-  const holders = new Set(pairs.map((p) => p.slice(p.indexOf(':') + 1)));
+  const member = new Map(members.map((m) => [m.account, m]));
   const live = devices.filter(
     (d) =>
       !d.revoked &&
-      HELD_ROLES.includes(role.get(d.account) ?? 'pending') &&
+      HELD_ROLES.includes(member.get(d.account)?.role ?? 'pending') &&
       (!allowed || allowed.has(d.account)),
   );
-  const accountsWithApproved = new Set(
-    live
-      .filter((d) => d.kind === 'browser' && holders.has(d.fingerprint))
-      .map((d) => d.account),
-  );
+  const first = new Map<string, DeviceRecord>();
+  for (const d of live) {
+    if (d.kind !== 'browser' || member.get(d.account)?.had_key) continue;
+    const f = first.get(d.account);
+    const earlier =
+      !f ||
+      d.added_at < f.added_at ||
+      (d.added_at === f.added_at && d.fingerprint < f.fingerprint);
+    if (earlier) first.set(d.account, d);
+  }
   const entitled: DeviceRecord[] = [];
   const awaiting: DeviceRecord[] = [];
   for (const d of live) {
-    if (holders.has(d.fingerprint)) entitled.push(d);
-    else if (d.kind === 'recovery') continue;
-    else if (d.kind === 'agent') awaiting.push(d);
-    else if (!accountsWithApproved.has(d.account)) entitled.push(d);
-    else awaiting.push(d);
+    if (approved.has(deviceId(d)) || first.get(d.account) === d)
+      entitled.push(d);
+    else if (d.kind !== 'recovery') awaiting.push(d);
   }
   return { entitled, awaiting };
 }
@@ -337,53 +365,102 @@ export class VaultSession {
 
   private async bootstrap(): Promise<void> {
     const key = await generateVaultKey();
-    await this.api.addKeyWraps([
-      {
-        key_id: key.keyId,
-        recipient: this.fingerprint,
-        wrapper: this.fingerprint,
-        envelope: await wrapVaultKey(key, this.device.publicRaw),
-      },
-    ]);
-    await this.api.rotateKey(key.keyId);
+    await this.api.addKeyWraps([await this.ownWrap(key)]);
+    await this.api.rotateKey(key.keyId, '');
     this.keyring.add(key);
     await this.refreshKeys();
   }
 
-  private async classify(allowed: Set<string> | null) {
-    const [devices, members, pairs] = await Promise.all([
-      this.api.listDevices(),
-      this.api.listMembers(),
-      this.api.wrappedPairs(),
-    ]);
-    return { ...classifyDevices(devices, members, pairs, allowed), pairs };
+  /** `key` wrapped to one device and approved for it, by a holder of the key. */
+  private async wrapFor(
+    key: VaultKey,
+    d: Pick<DeviceRecord, 'fingerprint' | 'account' | 'kind'>,
+    publicRaw: Uint8Array,
+  ): Promise<WrapRecord> {
+    return {
+      key_id: key.keyId,
+      recipient: d.fingerprint,
+      account: d.account,
+      envelope: await wrapVaultKey(key, publicRaw),
+      approval: await approvalFor(key, d),
+    };
+  }
+
+  private ownWrap(key: VaultKey): Promise<WrapRecord> {
+    return this.wrapFor(
+      key,
+      {
+        fingerprint: this.fingerprint,
+        account: this.info?.my_account ?? '',
+        kind: this.kind,
+      },
+      this.device.publicRaw,
+    );
   }
 
   /**
-   * Wrap `key` to every entitled device that does not have it yet (see
-   * `classifyDevices`). `allowed`, when given, is the set of accounts still in
-   * the team, which is how a member removed at the team level is kept out
-   * even before a vault admin has run `remove_member`.
+   * The `deviceId`s a holder of the current key let in. Empty while this device
+   * does not hold that key itself: it has nothing to check an approval with.
+   */
+  private async approvedDevices(devices: DeviceRecord[]): Promise<Set<string>> {
+    const key = this.current;
+    const out = new Set<string>();
+    if (!key) return out;
+    const byId = new Map(devices.map((d) => [deviceId(d), d]));
+    for (const a of await this.api.keyApprovals()) {
+      const id = deviceId({ fingerprint: a.recipient, account: a.account });
+      const d = byId.get(id);
+      if (!d || out.has(id)) continue;
+      if (await isApproval(key, d, a.approval)) out.add(id);
+    }
+    return out;
+  }
+
+  private async classify(allowed: Set<string> | null) {
+    const [devices, members] = await Promise.all([
+      this.api.listDevices(),
+      this.api.listMembers(),
+    ]);
+    const approved = await this.approvedDevices(devices);
+    return {
+      ...classifyDevices(devices, members, approved, allowed),
+      approved,
+    };
+  }
+
+  /** Wraps of `key` to each of `devices` whose registered key is a real one. */
+  private async wrapsFor(
+    key: VaultKey,
+    devices: DeviceRecord[],
+  ): Promise<WrapRecord[]> {
+    const wraps: WrapRecord[] = [];
+    for (const d of devices) {
+      const publicRaw = await publicKeyOf(d);
+      if (!publicRaw) continue;
+      try {
+        wraps.push(await this.wrapFor(key, d, publicRaw));
+      } catch {
+        // Not a point on the curve: that device goes without, the rest do not.
+      }
+    }
+    return wraps;
+  }
+
+  /**
+   * Give the current key to every entitled device that lacks it, which is each
+   * account's first browser (see `classifyDevices`). `allowed`, when given, is
+   * the set of accounts still in the team, which is how a member removed at the
+   * team level is kept out even before a vault admin has run `remove_member`.
    */
   private async wrapToEntitled(
     key: VaultKey,
     allowed: Set<string> | null,
   ): Promise<number> {
-    const { entitled, pairs } = await this.classify(allowed);
-    const done = new Set(pairs);
-    const wraps: WrapRecord[] = [];
-    for (const d of entitled) {
-      if (done.has(`${key.keyId}:${d.fingerprint}`)) continue;
-      // The contract stores only an admin's wrap to an agent; anyone else's
-      // would be dropped, so it is not sent.
-      if (d.kind === 'agent' && !this.isAdmin) continue;
-      wraps.push({
-        key_id: key.keyId,
-        recipient: d.fingerprint,
-        wrapper: this.fingerprint,
-        envelope: await wrapVaultKey(key, fromB64(d.public_key)),
-      });
-    }
+    const { entitled, approved } = await this.classify(allowed);
+    const wraps = await this.wrapsFor(
+      key,
+      entitled.filter((d) => !approved.has(deviceId(d))),
+    );
     return wraps.length ? this.api.addKeyWraps(wraps) : 0;
   }
 
@@ -392,12 +469,15 @@ export class VaultSession {
    *
    *   * Admins finish removals: anyone holding a vault role who is no longer
    *     in `allowed` (they were removed from the team, or from an invite-only
-   *     vault) is removed here too, and the key is rotated so nothing written
-   *     afterwards is readable to them.
+   *     vault) is removed here too, and the key is rotated, when they had it,
+   *     so nothing written afterwards is readable to them.
+   *   * Admins change the key when that is due (`VaultInfo.rotation_due`): a
+   *     device was revoked, or an earlier change did not get that far. What an
+   *     interrupted change left sealed under an old key is sealed anew.
    *   * Admins admit pending accounts that are in `allowed`, with the vault's
    *     default role.
    *   * Anyone holding the current key hands it to every entitled device that
-   *     lacks it.
+   *     lacks it, unless the key is about to change.
    *
    * Removal only runs against a listing that includes this account: an empty
    * or partial answer from a node that has not synced is not evidence that
@@ -420,7 +500,11 @@ export class VaultSession {
           await this.api.removeMember(m.account);
           removed += 1;
         }
-        if (removed > 0) await this.rotate(allowed);
+      }
+      if (removed > 0) await this.refreshKeys();
+      if (this.current) {
+        if (this.info.rotation_due) await this.rotate(allowed);
+        else await this.reseal(this.current);
       }
       const role = this.info.default_role === 'viewer' ? 'viewer' : 'editor';
       const agents = agentOnlyAccounts(await this.api.listDevices());
@@ -433,14 +517,19 @@ export class VaultSession {
       }
     }
     const key = this.current;
-    const wrapped = key ? await this.wrapToEntitled(key, allowed) : 0;
+    const wrapped =
+      key && (this.isAdmin || !this.info?.rotation_due)
+        ? await this.wrapToEntitled(key, allowed)
+        : 0;
     return { admitted, wrapped, removed };
   }
 
   /**
-   * Mint a new vault key, give it to everyone still entitled, switch to it,
+   * Mint a new vault key, give it to every device still entitled, switch to it,
    * and re-seal every secret under it. Admin only. `allowed` is the set of
-   * accounts still in the team; anyone outside it gets nothing.
+   * accounts still in the team; anyone outside it gets nothing. Who is entitled
+   * is read from the approvals under the key being replaced, so this needs it;
+   * the contract refuses the switch when somebody else changed the key meanwhile.
    */
   async rotate(
     allowed: Set<string> | null,
@@ -448,22 +537,35 @@ export class VaultSession {
   ): Promise<number> {
     if (!this.isAdmin || this.isAgent)
       throw new Error('Only a vault Admin can rotate the key.');
+    const from = this.requireKey().keyId;
     const key = await generateVaultKey();
-    this.keyring.add(key);
-    await this.wrapToEntitled(key, allowed);
-    // Our own device is always entitled — make sure, even if a listing lagged.
+    const { entitled } = await this.classify(allowed);
+    const others = entitled.filter(
+      (d) =>
+        d.fingerprint !== this.fingerprint ||
+        d.account !== this.info?.my_account,
+    );
     await this.api.addKeyWraps([
-      {
-        key_id: key.keyId,
-        recipient: this.fingerprint,
-        wrapper: this.fingerprint,
-        envelope: await wrapVaultKey(key, this.device.publicRaw),
-      },
+      await this.ownWrap(key),
+      ...(await this.wrapsFor(key, others)),
     ]);
-    await this.api.rotateKey(key.keyId);
+    await this.api.rotateKey(key.keyId, from);
+    this.keyring.add(key);
     await this.refreshKeys();
+    return this.reseal(key, onProgress);
+  }
 
-    const records = await this.api.listSecrets();
+  /** Seal under `key` every secret that has a value under another one. */
+  private async reseal(
+    key: VaultKey,
+    onProgress: (done: number, total: number) => void = () => {},
+  ): Promise<number> {
+    const records = (await this.api.listSecrets()).filter((r) =>
+      [r.name, r.tags, ...Object.values(r.fields)].some((env) => {
+        const id = keyIdOf(env);
+        return id !== null && id !== key.keyId;
+      }),
+    );
     let done = 0;
     for (const r of records) {
       const plain = await this.decrypt(r);
@@ -485,21 +587,22 @@ export class VaultSession {
     return done;
   }
 
-  /** Wrap every key in the keyring, old ones too, to one public key. */
-  private async grant(recipient: string, publicRaw: Uint8Array) {
+  /**
+   * Wrap every key in the keyring, the current one first and old ones too, to
+   * one device. Returns how many the contract stored.
+   */
+  private async grant(
+    d: Pick<DeviceRecord, 'fingerprint' | 'account' | 'kind'>,
+    publicRaw: Uint8Array,
+  ): Promise<number> {
+    const current = this.info?.current_key ?? '';
+    const ids = this.keyring.ids().filter((id) => id !== current);
     const wraps: WrapRecord[] = [];
-    for (const keyId of this.keyring.ids()) {
+    for (const keyId of [current, ...ids]) {
       const key = this.keyring.get(keyId);
-      if (!key) continue;
-      wraps.push({
-        key_id: keyId,
-        recipient,
-        wrapper: this.fingerprint,
-        envelope: await wrapVaultKey(key, publicRaw),
-      });
+      if (key) wraps.push(await this.wrapFor(key, d, publicRaw));
     }
-    if (wraps.length) await this.api.addKeyWraps(wraps);
-    return wraps.length;
+    return wraps.length ? this.api.addKeyWraps(wraps) : 0;
   }
 
   /**
@@ -521,15 +624,23 @@ export class VaultSession {
       label,
       kind,
     );
-    return this.grant(nextFingerprint, next.publicRaw);
+    return this.grant(
+      {
+        fingerprint: nextFingerprint,
+        account: this.info?.my_account ?? '',
+        kind,
+      },
+      next.publicRaw,
+    );
   }
 
   /**
    * Give this account's recovery key every key in this vault. Called with
-   * `replace` when a recovery key is created, which first withdraws any other
-   * recovery key the account registered here; and without it on each vault
-   * opened later with the key's public half remembered (`recoveryKey.ts`),
-   * where a different recovery key of the account already registered here
+   * `replace` when a recovery key is created, which then revokes any other
+   * recovery key the account registered here (an admin's session changes the
+   * vault key after that, since the old code opened it); and without it on each
+   * vault opened later with the key's public half remembered
+   * (`recoveryKey.ts`), where a different recovery key of the account already registered here
    * wins — it is a newer one made in another browser, or one this browser
    * would otherwise fight over. A recovery key an admin revoked stays revoked.
    */
@@ -548,23 +659,27 @@ export class VaultSession {
         d.fingerprint !== recovery.fingerprint,
     );
     if (others.length && !replace) return 0;
-    for (const d of others) await this.api.revokeDevice(d.fingerprint);
-    const listed = devices.find((d) => d.fingerprint === recovery.fingerprint);
+    if (this.info.rotation_due && !this.isAdmin && !replace) return 0;
+    const listed = devices.find(
+      (d) => d.fingerprint === recovery.fingerprint && d.account === me,
+    );
     if (listed?.revoked) return 0;
-    const pairs = new Set(await this.api.wrappedPairs());
-    const current = this.info.current_key;
-    if (listed && pairs.has(`${current}:${recovery.fingerprint}`)) return 0;
-    return this.handOver(
+    if (listed && (await this.approvedDevices(devices)).has(deviceId(listed)))
+      return 0;
+    const given = await this.handOver(
       recovery,
       recovery.fingerprint,
       RECOVERY_LABEL,
       'recovery',
     );
+    if (!given) return 0;
+    for (const d of others) await this.api.revokeDevice(d.fingerprint, me);
+    return given;
   }
 
   /** Withdraw this device from the vault, once its keys live elsewhere. */
   async retire(): Promise<void> {
-    await this.api.revokeDevice(this.fingerprint);
+    await this.api.retireDevice(this.fingerprint);
   }
 
   // ── Device approval ─────────────────────────────────────────────────────
@@ -572,7 +687,11 @@ export class VaultSession {
   /** Whether this device waits for approval rather than for any key holder. */
   async awaitingApproval(allowed: Set<string> | null = null) {
     const { awaiting } = await this.classify(allowed);
-    return awaiting.some((d) => d.fingerprint === this.fingerprint);
+    return awaiting.some(
+      (d) =>
+        d.fingerprint === this.fingerprint &&
+        d.account === this.info?.my_account,
+    );
   }
 
   /**
@@ -588,19 +707,43 @@ export class VaultSession {
     const { awaiting } = await this.classify(allowed);
     return awaiting.filter(
       (d) =>
-        d.fingerprint !== this.fingerprint &&
+        !(d.fingerprint === this.fingerprint && d.account === me) &&
         (this.isAdmin || (d.account === me && d.kind !== 'agent')),
     );
   }
 
-  /** Let a waiting device in: hand it every key this device holds. */
+  /**
+   * Let a waiting device in: hand it every key this device holds. Refused when
+   * two waiting devices show the same confirmation code, which then does not say
+   * which one is meant.
+   */
   async approve(device: DeviceRecord): Promise<number> {
     if (this.state !== 'ready')
       throw new Error('This device does not hold the vault key.');
     if (this.isAgent) throw new Error('An agent cannot approve devices.');
     if (device.kind === 'agent' && !this.isAdmin)
       throw new Error('Only a vault Admin can let an agent in.');
-    return this.grant(device.fingerprint, fromB64(device.public_key));
+    const publicRaw = await publicKeyOf(device);
+    if (!publicRaw)
+      throw new Error('That device registered a key that cannot be used.');
+    const code = confirmationCode(device.fingerprint);
+    const { awaiting } = await this.classify(null);
+    if (
+      awaiting.some(
+        (d) =>
+          d.fingerprint !== device.fingerprint &&
+          confirmationCode(d.fingerprint) === code,
+      )
+    )
+      throw new Error(
+        'Two waiting devices show the same code. Turn both down and ask again.',
+      );
+    const given = await this.grant(device, publicRaw);
+    if (!given)
+      throw new Error(
+        'That device was not let in. Turn the request down and ask again, or ask a vault Admin.',
+      );
+    return given;
   }
 
   /**
@@ -609,7 +752,7 @@ export class VaultSession {
    * marks it revoked.
    */
   async deny(device: DeviceRecord): Promise<void> {
-    await this.api.revokeDevice(device.fingerprint);
+    await this.api.revokeDevice(device.fingerprint, device.account);
   }
 
   /**
@@ -623,22 +766,13 @@ export class VaultSession {
     recovery: number;
     agents: number;
   }> {
-    const current = this.info?.current_key;
-    if (!current) return { browsers: 0, recovery: 0, agents: 0 };
-    const [devices, pairs] = await Promise.all([
-      this.api.listDevices(),
-      this.api.wrappedPairs(),
-    ]);
-    const holding = new Set(
-      pairs
-        .filter((p) => p.startsWith(`${current}:`))
-        .map((p) => p.slice(current.length + 1)),
-    );
+    const devices = await this.api.listDevices();
+    const holding = await this.approvedDevices(devices);
     let browsers = 0;
     let recovery = 0;
     let agents = 0;
     for (const d of devices) {
-      if (d.revoked || !holding.has(d.fingerprint)) continue;
+      if (d.revoked || !holding.has(deviceId(d))) continue;
       if (d.kind === 'recovery') recovery += 1;
       else if (d.kind === 'agent') agents += 1;
       else browsers += 1;

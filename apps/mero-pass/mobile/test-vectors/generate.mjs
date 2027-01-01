@@ -244,6 +244,21 @@ for (const r of wrapRejects) {
   }
 }
 
+// ── Approvals ────────────────────────────────────────────────────────────────
+
+const approvals = [];
+for (const [key, device, account, kind] of [
+  [k1, 'alice', 'a'.repeat(64), 'browser'],
+  [k1, 'alice', 'b'.repeat(64), 'browser'],
+  [k1, 'bob', 'b'.repeat(64), 'agent'],
+  [k2, 'recovery', 'a'.repeat(64), 'recovery'],
+]) {
+  const d = { account, kind, fingerprint: devices[device].fingerprint };
+  const approval = await mp.approvalFor(key, d);
+  if (!(await mp.isApproval(key, d, approval))) throw new Error('approval did not check out');
+  approvals.push({ keyRaw: b64(key.raw), device, account, kind, approval });
+}
+
 // ── Field sealing ────────────────────────────────────────────────────────────
 
 const SECRET_ID = 'secret_00112233445566778899aabbccddeeff';
@@ -422,6 +437,7 @@ const out = {
   vaultKeys,
   wraps,
   wrapRejects,
+  approvals,
   fields,
   fieldRejects,
   recoveryCodes,

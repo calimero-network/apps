@@ -196,7 +196,7 @@ class VaultModel(
         attempt {
             val s = session.refreshKeys()
             if (s == SessionState.READY) {
-                preferences.recoveryKey?.let { recovery -> attempt { session.adoptRecoveryKey(recovery) } }
+                session.info?.let { preferences.recoveryKey(it.myAccount) }?.let { recovery -> attempt { session.adoptRecoveryKey(recovery) } }
                 // A phone cannot read the team's member list (the web passes it as `allowed`), so it
                 // hands keys to the vault's own role holders.
                 attempt { session.housekeep(null) }

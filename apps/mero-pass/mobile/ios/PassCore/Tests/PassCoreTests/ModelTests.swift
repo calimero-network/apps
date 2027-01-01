@@ -214,10 +214,15 @@ final class ModelTests: XCTestCase {
     func testARememberedRecoveryKeyIsGivenToEveryVaultOpened() async throws {
         let vault = FakeVault(creator: alice)
         let prefs = MemoryPreferences()
-        prefs.recoveryKey = RecoveryCode.create().key
+        prefs.rememberRecoveryKey(RecoveryCode.create().key, of: alice)
         let model = vaultModel(vault, alice, prefs: prefs)
         await model.open()
         XCTAssertEqual(model.holders?.recovery, 1)
+
+        // Somebody else signed in on the same phone does not get hers.
+        let other = vaultModel(FakeVault(creator: bob), bob, prefs: prefs)
+        await other.open()
+        XCTAssertEqual(other.holders?.recovery, 0)
     }
 
     // MARK: People
@@ -274,17 +279,17 @@ final class ModelTests: XCTestCase {
         ).open()
 
         let prefs = MemoryPreferences()
-        let security = SecurityModel(preferences: prefs)
+        let security = SecurityModel(preferences: prefs, account: backend.account)
         await security.createRecoveryKey(directory: directory, device: phone, label: "iPhone")
         let code = try XCTUnwrap(security.shownCode)
         XCTAssertEqual(security.status, "Recovery key created for 1 vault.")
-        XCTAssertNotNil(prefs.recoveryKey)
+        XCTAssertNotNil(prefs.recoveryKey(of: backend.account))
         security.dismissCode()
         XCTAssertNil(security.shownCode)
 
         // A new phone, with nothing: the code hands it the vault.
         let fresh = DeviceKeyPair.generate()
-        let restoring = SecurityModel(preferences: MemoryPreferences())
+        let restoring = SecurityModel(preferences: MemoryPreferences(), account: backend.account)
         let restored = await restoring.restore(code: code, directory: directory, device: fresh, label: "New iPhone")
         XCTAssertEqual(restored, 1)
         let after = VaultSession(

@@ -62,6 +62,7 @@ helpers) are reimplemented natively, with only platform crypto:
 | Device key | ECDH P-256 | CryptoKit `P256.KeyAgreement` | `java.security` `KeyPairGenerator`/`KeyAgreement("ECDH")` |
 | Vault key id | SHA-256 | CryptoKit | `MessageDigest` |
 | Key wrap | ECIES: ephemeral P-256, HKDF-SHA256 (salt = epk ‖ recipient, info `mero-pass/key-wrap/v1`), AES-256-GCM with the key id as AAD | CryptoKit | `KeyAgreement` + HKDF (RFC 5869 over `Mac("HmacSHA256")`) + `Cipher("AES/GCM/NoPadding")` |
+| Device approval | HMAC-SHA256 over `kind\nfingerprint\naccount`, key from the vault key by HKDF-SHA256 (info `mero-pass/device-approval/v1`) | CryptoKit | `Mac` |
 | Field seal | AES-256-GCM, `secretId\0field` as AAD, `mp1.<keyId>.<iv>.<ct>` | CryptoKit | `Cipher` |
 | Recovery code | Crockford base32 of the P-256 scalar + 3 fingerprint bytes | CryptoKit | `ECPrivateKeySpec` |
 | Share link | AES-256-GCM, key in the link or PBKDF2-SHA256 (600,000 rounds) | CommonCrypto `CCKeyDerivationPBKDF` | `SecretKeyFactory("PBKDF2WithHmacSHA256")` |
@@ -119,7 +120,7 @@ against an in-memory vault that enforces the contract's rules, test for test wit
 4. **Team**: its vaults (You are in / Not joined, tap to join); New vault; invite to the team, or
    to one vault (swipe / long-press). Team id behind Details.
 5. **Vault**: header with your role; state banners (opening, waiting for the key, approve this
-   phone with its 6-digit code, not admitted yet, no key yet, only this phone holds the key);
+   phone with its 12-digit code, not admitted yet, no key yet, only this phone holds the key);
    devices asking to be let in, with Approve / Deny; category and tag chips; search (names, tags,
    usernames, sites, never secret values); the items, swipe right to copy the password, left to
    trash; New item; menu: People and devices, Password health, Trash, Activity, Invite someone.
@@ -131,7 +132,7 @@ against an in-memory vault that enforces the contract's rules, test for test wit
 8. **Share** (sheet): which fields, expiry (1 hour / 1 day / 7 days), optional passphrase; a link
    that opens on the web's `/share` page.
 9. **People and devices**: members with roles (Admin changes roles, removes and rotates), devices
-   holding the key (revoke, which rotates for an Admin), newcomers' default role, rotate key.
+   (revoke, which rotates for an Admin; an Admin can forget a revoked one), newcomers' default role, rotate key.
 10. **Password health**, **Trash** (restore, Admin deletes forever) and **Activity**.
 11. **Security** (tab): this phone (how its key is kept, auto-lock, Lock now, key id behind
     Details), recovery key (create or replace, shown once), restore this phone with a recovery

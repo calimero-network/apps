@@ -126,7 +126,7 @@ fun PeopleScreen(
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "The vault key is wrapped to each device below. Removing someone or revoking a device rotates the key, so nothing written afterwards is readable to them. What they already saw cannot be taken back: change those passwords.",
+                    "The vault key is wrapped to each device that was let in. Removing someone or revoking such a device rotates the key, so nothing written afterwards is readable to them. What they already saw cannot be taken back: change those passwords.",
                     fontSize = 14.sp,
                     color = Palette.Muted,
                 )
@@ -193,11 +193,18 @@ fun PeopleScreen(
             }
         }
         item {
-            PassSection(header = "Devices holding the key", footer = "Swipe a device to revoke it.") {
+            PassSection(header = "Devices", footer = if (vault.isAdmin) "Swipe a device to revoke it, or a revoked one to let it ask again." else "Swipe a device to revoke it.") {
                 devices.forEachIndexed { index, device ->
-                    val mine = device.fingerprint == vault.session.fingerprint
+                    val mine = device.fingerprint == vault.session.fingerprint && device.account == vault.me
                     val canRevoke = !device.revoked && (vault.isAdmin || device.account == vault.me)
-                    SwipeRow(end = if (canRevoke && !working) SwipeAction("Revoke", Icons.Outlined.RemoveModerator, Palette.Danger) { confirmRevoke = device } else null) {
+                    val action =
+                        when {
+                            working -> null
+                            canRevoke -> SwipeAction("Revoke", Icons.Outlined.RemoveModerator, Palette.Danger) { confirmRevoke = device }
+                            device.revoked && vault.isAdmin -> SwipeAction("Forget", Icons.Outlined.Autorenew, Palette.InkSoft) { scope.launch { model.forget(device) } }
+                            else -> null
+                        }
+                    SwipeRow(end = action) {
                         Row(Modifier.fillMaxWidth().background(Palette.Surface).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(Palette.Sunken), contentAlignment = Alignment.Center) {
                                 Icon(KindIcon.device(device.kind), contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(18.dp))
@@ -267,7 +274,11 @@ fun PeopleScreen(
     confirmRevoke?.let { device ->
         ConfirmDialog(
             "Revoke this device?",
-            if (vault.isAdmin) "The vault key is rotated as well." else "It stops receiving this vault's keys.",
+            if (vault.isAdmin) {
+                "The vault key is rotated as well."
+            } else {
+                "It stops receiving this vault's keys. An Admin's device rotates the key the next time it opens the vault, and no device is let in before that."
+            },
             "Revoke",
             dismiss = { confirmRevoke = null },
         ) { scope.launch { after(model.revoke(device)) } }

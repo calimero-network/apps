@@ -38,16 +38,23 @@ development through mero-js's `CalimeroClient`
 - Each vault has a **vault key**: 32 random bytes for AES-256-GCM, identified by
   `SHA-256(key)`. It is **wrapped** (ECIES: ephemeral ECDH, then HKDF, then
   AES-GCM) to every entitled device, and the wraps are stored in the contract.
-- A new browser of an account that already has one must be **approved** by
-  that browser or by a vault admin, comparing a 6-digit code, before any key
-  is wrapped to it. An account's first browser, or the replacement for a
-  revoked one, is let in without asking.
+- An account's **first browser** in a vault is let in without asking. Every
+  other one must be **approved** by another browser of the account or by a
+  vault admin, comparing a 12-digit code, before any key is wrapped to it.
+  That includes the browser that comes after a revoked or lost one: once an
+  account has had the vault's key, its next browser asks.
+- An **approval** is an HMAC over the device's account, kind and fingerprint
+  under a key derived from the vault key, stored with the wrap, so only a
+  holder of the vault key can write one. Every app checks it before it wraps a
+  new key to that device, and a rotation writes it anew under the new key.
 - Every field is sealed with the secret id and field name bound in as
   associated data. An envelope moved to another field or secret fails to open.
 - **Rotation** mints a new vault key, wraps it only to devices still entitled
-  to it, and re-seals every secret. It runs when an admin removes someone or
-  revokes a device. It also runs automatically when an admin next opens a
-  vault after a removal at team level.
+  to it, and re-seals every secret; only an admin may do either. It runs when
+  an admin removes someone who had the key or revokes a device that did. After
+  a removal at team level, or when someone revokes a device of their own, it
+  runs the next time an admin opens the vault; until then no one but an admin
+  lets devices in. A rotation that stopped half way is finished then too.
 
 What the scheme cannot do: take back what a removed member already decrypted.
 The UI says to change those passwords.
@@ -73,14 +80,13 @@ manager. Anyone who reads it can do the same.
 
 1. Open Hyperfeed Pass in the new or cleared browser. It has you seal a fresh
    device key, and registers it in each vault you open.
-2. If your old browser is still listed, the new one waits for approval and
-   shows a code. Approve it from another device of yours, or ask a vault
-   admin, checking that the codes match.
-3. If you have no device left, revoke the lost one on the vault's **People &
-   devices** tab (an admin can do it for you). Your new browser is then your
-   account's first again and is let in the next time any key holder opens
-   the vault. Revoking also rotates the key, which matters if the device was
-   stolen rather than wiped.
+2. It waits for approval and shows a code. Approve it from another device of
+   yours, or ask a vault admin, checking that the codes match.
+3. Revoke the lost one on the vault's **People & devices** tab (an admin can
+   do it for you). That also rotates the key, which matters if the device was
+   stolen rather than wiped. A revoked device key can't be registered again
+   unless an admin picks **Forget** for it there; it then waits for approval
+   like any other.
 
 **Nothing else held it** (a personal or solo vault, one browser, and a
 recovery code that was never written down). The secrets cannot be recovered. The node only ever had ciphertext and
@@ -105,7 +111,8 @@ into a new vault even if every device is gone.
 - **Using your account from another browser:** their browser has to be
   approved, and the request appears on yours.
 - Either way, revoke the device from another one (or ask an admin). That
-  rotates the vault key, so nothing written afterwards opens for it. What it
+  rotates the vault key (at once for an admin, otherwise the next time an admin
+  opens the vault), so nothing written after that opens for it. What it
   already decrypted can't be taken back: change those passwords.
 
 ### Roles inside a vault
@@ -314,10 +321,11 @@ only; and mero-js's release attestation needs the same exception
 
 ## What changed in the port, and why
 
-Same methods, same arguments, same events and the same answers, in the
-component SDK's wire shapes. The vault core (`@calimero-network/mero-pass`) and
-its public `VaultApi` are unchanged: the app converts the new answers back to
-its records in one adapter (`app/src/lib/vaultApi.ts`).
+The secrets, roles and trail keep v1's methods, arguments, events and answers,
+in the component SDK's wire shapes; devices and key wraps changed (the row
+below, and [the method table](logic/README.md#methods)). The app converts the
+answers to the vault core's (`@calimero-network/mero-pass`) records in one
+adapter (`app/src/lib/vaultApi.ts`).
 
 | | v1 (`calimero-sdk`, wasmer) | now (component SDK) | why |
 |---|---|---|---|
@@ -330,7 +338,8 @@ its records in one adapter (`app/src/lib/vaultApi.ts`).
 | errors | `app::bail!("message")`, a string | `422 APP_ERROR` `{ code, fields: { message } }` with code `Forbidden`, `NotFound`, `Invalid` or `Conflict`; `message` is v1's text | `#[app::error]`'s typed shape |
 | write rules | capability masks on `PermissionedStorage` (re-checked by every peer at merge) and owner stamps on `Authored*` entries | the same rules as checks in each method against the caller, before anything is written; a refused write is `Forbidden` | one leader, one log: every write goes through a method |
 | a device's account, a wrap's author, an audit line's account | the entry's owner stamp | a field the method writes from the caller | the same guarantee, enforced by the method |
-| reads | any method | `vaultInfo`, `vaultName`, `listMembers`, `listDevices`, `keyWrapsFor`, `wrappedPairs`, `secretHistory`, `getSecret`, `listSecrets`, `getAuditLogs` are views; calling a write as a view is `NotAView` | a view is answered without touching the log |
+| devices and key wraps | one device row per fingerprint; whoever held a wrap by a role holder counted as approved (`wrapped_pairs`) | one row per account and fingerprint; a wrap carries an approval only a vault-key holder can write (`keyApprovals`), only role holders wrap, and a revocation leaves the key due for a change (`rotationDue`) | see [Encryption](#encryption) |
+| reads | any method | `vaultInfo`, `vaultName`, `listMembers`, `listDevices`, `keyWrapsFor`, `keyApprovals`, `secretHistory`, `getSecret`, `listSecrets`, `getAuditLogs` are views; calling a write as a view is `NotAView` | a view is answered without touching the log |
 | `getAuditLogs` | every line | the newest 1,000 lines, newest first | multi-row reads are pages |
 | other lists (`listSecrets`, `listDevices`, `listMembers`, …) | every entry | still every entry (the contract reads page by page) | a vault's secrets must not be cut off |
 | audit `device` | the author's node device | always `""` | a component app has no node device to report |

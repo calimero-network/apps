@@ -8,6 +8,7 @@ import java.math.BigInteger
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
+import java.security.MessageDigest
 import java.security.interfaces.ECPrivateKey
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
@@ -31,6 +32,9 @@ import javax.crypto.spec.SecretKeySpec
 //   key wrap     ECIES: an ephemeral P-256 key agrees with the recipient's device key,
 //                HKDF-SHA256 (salt = epk || recipient public, info "mero-pass/key-wrap/v1")
 //                derives an AES-256-GCM key, which seals the vault key, key id as associated data.
+//   approval     HMAC-SHA256 over a device's account, kind and fingerprint, under a key derived
+//                from the vault key (HKDF-SHA256, info "mero-pass/device-approval/v1"), so only
+//                a holder of the vault key can write one.
 //   field seal   AES-256-GCM under the vault key, "<secretId>\0<field>" as associated data:
 //                `mp1.<keyId>.<iv>.<ciphertext+tag>`.
 //
@@ -150,11 +154,22 @@ class SealException(
 
 object PassCrypto {
     private val WRAP_INFO = "mero-pass/key-wrap/v1".toByteArray(Charsets.UTF_8)
+    private val APPROVAL_INFO = "mero-pass/device-approval/v1".toByteArray(Charsets.UTF_8)
     private const val FIELD_PREFIX = "mp1"
     private const val TAG_BITS = 128
 
     /** `hex(SHA-256(raw public key))`: the id a device is registered under. */
     fun fingerprint(publicRaw: ByteArray): String = Bytes.hex(Bytes.sha256(publicRaw))
+
+    /**
+     * A registered device's raw public key, when it is an uncompressed point and its fingerprint
+     * is its hash; `null` otherwise. What a key is wrapped to is always the key the fingerprint
+     * (and so the confirmation code) names.
+     */
+    fun publicKeyOf(device: DeviceRecord): ByteArray? {
+        val raw = runCatching { Bytes.fromB64(device.publicKey) }.getOrNull() ?: return null
+        return raw.takeIf { it.size == 65 && it[0] == 4.toByte() && fingerprint(it) == device.fingerprint }
+    }
 
     // ── AES-GCM and HKDF ──────────────────────────────────────────────────────────────────────
 
@@ -263,6 +278,31 @@ object PassCrypto {
             null
         }
 
+    // ── Approvals ─────────────────────────────────────────────────────────────────────────────
+
+    /** The approval of one device under [key], as 64 hex characters. */
+    fun approvalFor(
+        key: VaultKey,
+        account: String,
+        kind: String,
+        fingerprint: String,
+    ): String {
+        val macKey = hkdf32(key.raw, ByteArray(0), APPROVAL_INFO)
+        // The account goes last: it is the only part of free length.
+        return Bytes.hex(hmac(macKey, "$kind\n$fingerprint\n$account".toByteArray(Charsets.UTF_8)))
+    }
+
+    /** Whether a holder of [key] wrote [approval] for exactly this device. */
+    fun isApproval(
+        key: VaultKey,
+        device: DeviceRecord,
+        approval: String,
+    ): Boolean =
+        MessageDigest.isEqual(
+            approvalFor(key, device.account, device.kind, device.fingerprint).toByteArray(Charsets.UTF_8),
+            approval.toByteArray(Charsets.UTF_8),
+        )
+
     // ── Fields ────────────────────────────────────────────────────────────────────────────────
 
     private fun aad(
@@ -311,10 +351,16 @@ object PassCrypto {
     /** A fresh secret id, in the shape the contract requires. */
     fun newSecretId(): String = "secret_${Bytes.hex(Bytes.random(16))}"
 
-    /** The short code shown on the device asking to be let in and on the one approving it. */
+    /**
+     * The code shown on the device asking to be let in and on the one approving it: twelve digits
+     * in four groups.
+     */
     fun confirmationCode(fingerprint: String): String {
-        val n = (fingerprint.take(8).toLongOrNull(16) ?: 0L) % 1_000_000L
-        val digits = n.toString().padStart(6, '0')
-        return "${digits.take(3)} ${digits.takeLast(3)}"
+        val n = (fingerprint.take(12).toLongOrNull(16) ?: 0L) % 1_000_000_000_000L
+        return n
+            .toString()
+            .padStart(12, '0')
+            .chunked(3)
+            .joinToString(" ")
     }
 }

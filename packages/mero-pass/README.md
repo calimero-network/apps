@@ -7,7 +7,7 @@ a vault the same way and agree on who is let in.
 
 | | |
 | --- | --- |
-| `crypto.ts` | Device keys (ECDH P-256), vault keys (AES-256-GCM), key wraps (ECIES) and field sealing with the secret id and field name as associated data |
+| `crypto.ts` | Device keys (ECDH P-256), vault keys (AES-256-GCM), key wraps (ECIES), device approvals (HMAC under a key derived from the vault key) and field sealing with the secret id and field name as associated data |
 | `vaultSession.ts` | One vault: register this device, open the keys wrapped to it, approve or admit others, rotate, and seal or open every field. Talks to the contract through `VaultApi`, so tests run it against an in-memory fake |
 
 It needs only `globalThis.crypto`, `btoa`/`atob` and `TextEncoder`, so it runs
@@ -16,7 +16,8 @@ in a browser and in Node 20+. The tests run under Node to hold it to that.
 ## Opening a vault as an agent
 
 An agent registers its key as `agent` and waits until a vault admin approves
-it; the contract only stores and counts an admin's wrap to an agent's key.
+it; the contract stores only an admin's wrap to an agent's key. An API key can
+register an agent, and nothing else.
 
 ```ts
 import { VaultSession, fingerprintOf, generateDeviceKey } from '@calimero-network/mero-pass';
@@ -53,6 +54,19 @@ npm install @calimero-network/mero-pass
 ESM and CommonJS builds with type declarations; no dependencies. In this
 monorepo the app uses it as `workspace:*` and reads the TypeScript source
 directly, so nothing has to be built first.
+
+## Changes in 0.2.0
+
+It needs a vault on the contract of the same release. In `VaultApi`:
+
+- `WrapRecord` is `{ key_id, recipient, account, envelope, approval }`, and
+  `keyApprovals()` replaces `wrappedPairs()`.
+- `rotateKey(keyId, from)` names the key it replaces; `revokeDevice(fingerprint,
+  account)` names the device's account; `retireDevice(fingerprint)` is new.
+- `VaultInfoRecord.rotation_due` and `MemberRecord.had_key` are new.
+
+`approve` throws when the contract stored nothing, and `confirmationCode` is
+twelve digits.
 
 ## Releasing
 

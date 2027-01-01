@@ -229,24 +229,109 @@ final class VaultSessionTests: XCTestCase {
         try await b2.session.open()
         let requests = try await b.session.pendingApprovals()
         try await b.session.deny(requests[0])
-        XCTAssertNil(vault.devices[b2.fp])
+        XCTAssertNil(vault.device(b2.fp, bob))
         let left = try await b.session.pendingApprovals()
         XCTAssertTrue(left.isEmpty)
     }
 
-    func testAReplacementForARevokedDeviceIsLetInWithoutApproval() async throws {
+    func testADeviceAfterARevokedOneWaitsForApproval() async throws {
         let (vault, a, b) = try await aliceWithBob()
-        try await a.session.deny(vault.devices[b.fp]!)
-        XCTAssertEqual(vault.devices[b.fp]?.revoked, true)
+        try await vault.api(alice).revokeDevice(fingerprint: b.fp, account: bob)
 
         let b2 = browser(vault, bob)
         try await b2.session.open()
         let awaiting = try await b2.session.awaitingApproval()
-        XCTAssertFalse(awaiting)
+        XCTAssertTrue(awaiting)
+        let before = vault.currentKey
+        try await a.session.refreshKeys()
         let chores = try await a.session.housekeep()
-        XCTAssertEqual(chores.wrapped, 1)
+        XCTAssertEqual(chores.wrapped, 0)
+        XCTAssertNotEqual(vault.currentKey, before)
+        XCTAssertEqual(vault.holding(), [a.fp])
+        let requests = try await a.session.pendingApprovals()
+        XCTAssertEqual(requests.map(\.fingerprint), [b2.fp])
+        try await a.session.approve(requests[0])
         let state = try await b2.session.refreshKeys()
         XCTAssertEqual(state, .ready)
+    }
+
+    func testOnlyAnAccountsEarliestDeviceIsLetInByItself() async throws {
+        let (vault, a, _) = try await aliceWithBob()
+        let first = browser(vault, carol)
+        let second = browser(vault, carol)
+        try await first.session.open()
+        try await second.session.open()
+        let chores = try await a.session.housekeep()
+        XCTAssertEqual(chores.wrapped, 1)
+        let firstState = try await first.session.refreshKeys()
+        XCTAssertEqual(firstState, .ready)
+        let waiting = try await second.session.refreshKeys()
+        XCTAssertEqual(waiting, .waiting)
+        let requests = try await first.session.pendingApprovals()
+        XCTAssertEqual(requests.count, 1)
+        try await first.session.approve(requests[0])
+        let secondState = try await second.session.refreshKeys()
+        XCTAssertEqual(secondState, .ready)
+    }
+
+    func testAWrapThatNoKeyHolderApprovedLetsNobodyIn() async throws {
+        let (vault, a, b) = try await aliceWithBob()
+        let b2 = browser(vault, bob)
+        try await b2.session.open()
+        let seen = try await vault.api(bob).keyApprovals().first { $0.recipient == b.fp }
+        let envelope = try PassCrypto.wrapVaultKey(.generate(), to: b2.device.publicRaw)
+        _ = try await vault.api(bob).addKeyWraps([
+            WrapRecord(
+                keyId: vault.currentKey, recipient: b2.fp, account: bob, envelope: envelope,
+                approval: try XCTUnwrap(seen).approval)
+        ])
+
+        let requests = try await a.session.pendingApprovals()
+        XCTAssertEqual(requests.map(\.fingerprint), [b2.fp])
+        try await a.session.rotate(allowed: nil)
+        XCTAssertEqual(vault.holding(), [a.fp, b.fp].sorted())
+        let state = try await b2.session.refreshKeys()
+        XCTAssertEqual(state, .waiting)
+    }
+
+    func testADeviceRegisteredWithAKeyThatIsNotItsFingerprintsIsSkipped() async throws {
+        let (vault, a, b) = try await aliceWithBob()
+        let c = browser(vault, carol)
+        try await c.session.open()
+        let id = deviceId(c.fp, carol)
+        vault.devices[id]?.publicKey = Bytes.b64(DeviceKeyPair.generate().publicRaw)
+        let chores = try await a.session.housekeep()
+        XCTAssertEqual(chores.wrapped, 0)
+        vault.devices[id]?.publicKey = "%"
+        try await a.session.rotate(allowed: nil)
+        XCTAssertEqual(vault.holding(), [a.fp, b.fp].sorted())
+    }
+
+    func testAKeyChangeWaitsForAnAdminWhoAlsoSealsWhatWasLeft() async throws {
+        let (vault, a, b) = try await aliceWithBob()
+        let id = try await a.session.add(
+            SecretDraft(kind: "login", name: "Bank", tags: [], fields: ["password": "p"]))
+        let b2 = browser(vault, bob)
+        try await b2.session.open()
+        let requests = try await b.session.pendingApprovals()
+        try await b.session.approve(requests[0])
+        let old = vault.secrets[id]
+        let before = vault.currentKey
+
+        try await vault.api(bob).revokeDevice(fingerprint: b2.fp, account: bob)
+        try await b.session.refreshKeys()
+        let editorChores = try await b.session.housekeep()
+        XCTAssertEqual(editorChores.wrapped, 0)
+        XCTAssertEqual(vault.currentKey, before)
+
+        try await a.session.refreshKeys()
+        try await a.session.housekeep()
+        XCTAssertNotEqual(vault.currentKey, before)
+        // As if the first change had stopped before it sealed this one.
+        vault.secrets[id] = old
+        try await a.session.housekeep()
+        XCTAssertEqual(PassCrypto.keyId(of: vault.secrets[id]?.fields["password"] ?? ""), vault.currentKey)
+        XCTAssertEqual(vault.holding(), [a.fp, b.fp].sorted())
     }
 
     func testRotationReachesApprovedDevicesAndRecoveryKeysNotRequests() async throws {
@@ -258,8 +343,7 @@ final class VaultSessionTests: XCTestCase {
         try await b2.session.open()
 
         try await a.session.rotate(allowed: nil)
-        let holding = vault.wraps.values.filter { $0.wrap.keyId == vault.currentKey }.map(\.wrap.recipient).sorted()
-        XCTAssertEqual(holding, [a.fp, b.fp, recFp].sorted())
+        XCTAssertEqual(vault.holding(), [a.fp, b.fp, recFp].sorted())
         let holders = try await a.session.holders()
         XCTAssertEqual(holders, Holders(browsers: 2, recovery: 1, agents: 0))
     }
@@ -302,11 +386,15 @@ final class VaultSessionTests: XCTestCase {
         let second = RecoveryCode.create().key
         n = try await a.session.adoptRecoveryKey(second)
         XCTAssertEqual(n, 0)
-        XCTAssertNil(vault.devices[second.fingerprint])
+        XCTAssertNil(vault.device(second.fingerprint, alice))
         n = try await a.session.adoptRecoveryKey(second, replace: true)
         XCTAssertEqual(n, 1)
-        XCTAssertNil(vault.devices[first.fingerprint])
-        XCTAssertEqual(vault.devices[second.fingerprint]?.kind, "recovery")
+        XCTAssertEqual(vault.device(first.fingerprint, alice)?.revoked, true)
+        XCTAssertEqual(vault.device(second.fingerprint, alice)?.kind, "recovery")
+        // The old code opened the vault, so the key changes; the new one has it.
+        try await a.session.refreshKeys()
+        try await a.session.housekeep()
+        XCTAssertEqual(vault.holding(), [a.fp, second.fingerprint].sorted())
     }
 
     func testAnAgentIsNeverAdmittedByHousekeepingAndAnEditorCannotLetItIn() async throws {

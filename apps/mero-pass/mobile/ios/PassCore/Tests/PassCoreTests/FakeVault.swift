@@ -4,9 +4,9 @@ import Foundation
 
 /// A shared in-memory vault, and one ``VaultAPI`` handle per account: the
 /// web's `FakeVault` from `vaultSession.test.ts`, with the contract's rules
-/// (roles, the device registry, wraps that land only on registered unrevoked
-/// devices, wraps that approve only when a role holder wrote them, field-level
-/// updates). Android's `FakeVault.kt` is the same.
+/// (roles, one device row per account and fingerprint, wraps that land only on a
+/// role holder's unrevoked device, what a non-admin may wrap, `rotationDue` after
+/// a revocation, field-level updates). Android's `FakeVault.kt` is the same.
 final class FakeVault: @unchecked Sendable {
     struct StoredWrap {
         var wrap: WrapRecord
@@ -18,7 +18,10 @@ final class FakeVault: @unchecked Sendable {
     var currentKey = ""
     var defaultRole = "editor"
     var roles: [String: Role] = [:]
+    /// By ``DeviceRecord/id``.
     var devices: [String: DeviceRecord] = [:]
+    var hadKey: Set<String> = []
+    var rotationDue = false
     var deviceOrder: [String] = []
     var wraps: [String: StoredWrap] = [:]
     var secrets: [String: SecretRecord] = [:]
@@ -31,6 +34,29 @@ final class FakeVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return try body()
+    }
+
+    /// A device by who registered it.
+    func device(_ fingerprint: String, _ account: String) -> DeviceRecord? { devices[deviceId(fingerprint, account)] }
+
+    /// The fingerprints given the current key.
+    func holding() -> [String] {
+        wraps.values.filter { $0.wrap.keyId == currentKey }.map(\.wrap.recipient).sorted()
+    }
+
+    private func slots(to id: String) -> [String] {
+        wraps.filter { deviceId($0.value.wrap.recipient, $0.value.wrap.account) == id }.map(\.key)
+    }
+
+    private func forget(_ id: String) {
+        for slot in slots(to: id) { wraps[slot] = nil }
+        devices[id] = nil
+        deviceOrder.removeAll { $0 == id }
+    }
+
+    private func revoke(_ id: String) {
+        devices[id]?.revoked = true
+        if !slots(to: id).isEmpty { rotationDue = true }
     }
 
     var audit: [AuditRecord] = []
@@ -50,32 +76,32 @@ final class FakeVault: @unchecked Sendable {
             vault.sync {
                 VaultInfoRecord(
                     name: vault.name, currentKey: vault.currentKey, defaultRole: vault.defaultRole, myAccount: account,
-                    myRole: role())
+                    myRole: role(), rotationDue: vault.rotationDue)
             }
         }
 
         func registerDevice(fingerprint: String, publicKey: String, label: String, kind: DeviceKind) async throws {
-            vault.sync {
-                if vault.devices[fingerprint] == nil {
-                    vault.devices[fingerprint] = DeviceRecord(
-                        fingerprint: fingerprint, publicKey: publicKey, label: label, kind: kind.rawValue,
-                        account: account)
-                    vault.deviceOrder.append(fingerprint)
+            try vault.sync {
+                let id = deviceId(fingerprint, account)
+                if let d = vault.devices[id] {
+                    if d.revoked { throw FakeError.denied("this device was revoked") }
+                    return
                 }
+                vault.devices[id] = DeviceRecord(
+                    fingerprint: fingerprint, publicKey: publicKey, label: label, kind: kind.rawValue,
+                    account: account, addedAt: UInt64(vault.deviceOrder.count))
+                vault.deviceOrder.append(id)
             }
         }
 
-        func revokeDevice(fingerprint: String) async throws {
+        func revokeDevice(fingerprint: String, account target: String) async throws {
             try vault.sync {
-                guard let d = vault.devices[fingerprint] else { throw FakeError.denied("no such device") }
-                if d.account == account {
-                    vault.devices[fingerprint] = nil
-                    vault.deviceOrder.removeAll { $0 == fingerprint }
-                } else if role() == .admin {
-                    vault.devices[fingerprint]?.revoked = true
-                } else {
-                    throw FakeError.denied("owner or admin only")
+                guard let d = vault.device(fingerprint, target), !d.revoked else {
+                    throw FakeError.denied("no such device")
                 }
+                let own = target == account
+                guard own || role() == .admin else { throw FakeError.denied("owner or admin only") }
+                if own && vault.slots(to: d.id).isEmpty { vault.forget(d.id) } else { vault.revoke(d.id) }
             }
         }
 
@@ -86,50 +112,68 @@ final class FakeVault: @unchecked Sendable {
         func listMembers() async throws -> [MemberRecord] {
             vault.sync {
                 var out = vault.roles.map { MemberRecord(account: $0.key, role: $0.value, devices: 0) }
-                for fp in vault.deviceOrder {
-                    guard let d = vault.devices[fp] else { continue }
+                for id in vault.deviceOrder {
+                    guard let d = vault.devices[id] else { continue }
                     if !out.contains(where: { $0.account == d.account }) {
                         out.append(MemberRecord(account: d.account, role: .pending, devices: 0))
                     }
                 }
+                for i in out.indices { out[i].hadKey = vault.hadKey.contains(out[i].account) }
                 return out
             }
         }
 
-        func keyWrapsFor(recipient: String) async throws -> [WrapRecord] {
-            vault.sync { vault.wraps.values.map(\.wrap).filter { $0.recipient == recipient } }
-        }
-
-        func wrappedPairs() async throws -> [String] {
+        func keyWrapsFor(recipient: String) async throws -> [OwnWrapRecord] {
             vault.sync {
-                vault.wraps.values.filter { w in
-                    let by = vault.roles[w.by]
-                    if vault.devices[w.wrap.recipient]?.kind == DeviceKind.agent.rawValue { return by == .admin }
-                    return by?.holdsKey ?? false
+                guard let d = vault.device(recipient, account), !d.revoked else { return [] }
+                return vault.slots(to: d.id).compactMap { vault.wraps[$0]?.wrap }.map {
+                    OwnWrapRecord(keyId: $0.keyId, envelope: $0.envelope)
                 }
-                .map { "\($0.wrap.keyId):\($0.wrap.recipient)" }
             }
         }
 
-        func addKeyWraps(_ wraps: [WrapRecord]) async throws -> Int {
+        func keyApprovals() async throws -> [ApprovalRecord] {
             vault.sync {
+                vault.wraps.values.filter { $0.wrap.keyId == vault.currentKey }.map {
+                    ApprovalRecord(
+                        recipient: $0.wrap.recipient, account: $0.wrap.account, approval: $0.wrap.approval)
+                }
+            }
+        }
+
+        private func lands(_ w: WrapRecord, admin: Bool) -> Bool {
+            guard let d = vault.device(w.recipient, w.account), !d.revoked,
+                vault.roles[d.account]?.holdsKey == true
+            else { return false }
+            if admin { return true }
+            return d.kind != DeviceKind.agent.rawValue && (w.keyId == vault.currentKey || w.account == account)
+        }
+
+        func addKeyWraps(_ wraps: [WrapRecord]) async throws -> Int {
+            try vault.sync {
+                guard role().holdsKey else { throw FakeError.denied("only a member with a role") }
+                let admin = role() == .admin
+                if vault.rotationDue && !admin { throw FakeError.denied("the key is to change") }
                 var n = 0
                 for w in wraps {
-                    guard let d = vault.devices[w.recipient], !d.revoked else { continue }
-                    if d.kind == DeviceKind.agent.rawValue && role() != .admin { continue }
-                    let slot = "\(w.keyId):\(w.recipient):\(w.wrapper)"
-                    if vault.wraps[slot] != nil { continue }
+                    let slot = [w.recipient, w.account, w.keyId, account].joined(separator: ":")
+                    if !lands(w, admin: admin) || vault.wraps[slot] != nil { continue }
                     vault.wraps[slot] = StoredWrap(wrap: w, by: account)
+                    if vault.device(w.recipient, w.account)?.kind == DeviceKind.browser.rawValue {
+                        vault.hadKey.insert(w.account)
+                    }
                     n += 1
                 }
                 return n
             }
         }
 
-        func rotateKey(keyId: String) async throws {
+        func rotateKey(keyId: String, from: String) async throws {
             try vault.sync {
                 guard role() == .admin else { throw FakeError.denied("admin only") }
+                guard from == vault.currentKey else { throw FakeError.denied("changed just now") }
                 vault.currentKey = keyId
+                vault.rotationDue = false
             }
         }
 
@@ -144,7 +188,7 @@ final class FakeVault: @unchecked Sendable {
             try vault.sync {
                 guard role() == .admin else { throw FakeError.denied("admin only") }
                 vault.roles[target] = .removed
-                for (fp, d) in vault.devices where d.account == target { vault.devices[fp]?.revoked = true }
+                for d in Array(vault.devices.values) where d.account == target && !d.revoked { vault.revoke(d.id) }
             }
         }
 
@@ -168,6 +212,7 @@ final class FakeVault: @unchecked Sendable {
         func updateSecret(id: String, name: String?, tags: String?, fields: [String: String], rekey: Bool) async throws {
             try vault.sync {
                 try mustWrite()
+                if rekey && role() != .admin { throw FakeError.denied("admin only") }
                 guard var s = vault.secrets[id] else { throw FakeError.denied("secret not found") }
                 func note(_ field: String, _ previous: String) {
                     if !rekey && !previous.isEmpty { vault.history.append((id, field, previous)) }
@@ -221,6 +266,13 @@ final class FakeVault: @unchecked Sendable {
             }
         }
 
+        func forgetDevice(fingerprint: String, account: String) async throws {
+            try vault.sync {
+                guard role() == .admin else { throw FakeError.denied("admin only") }
+                vault.forget(deviceId(fingerprint, account))
+            }
+        }
+
         func secretHistory(id: String) async throws -> [RevisionRecord] {
             vault.sync {
                 vault.history.filter { $0.id == id }.map {
@@ -237,6 +289,7 @@ enum FakeError: Error, Equatable {
 
 let alice = String(repeating: "a", count: 64)
 let bob = String(repeating: "b", count: 64)
+let carol = String(repeating: "d", count: 64)
 
 /// A device of `account` in `vault`, with a session over it.
 func browser(_ vault: FakeVault, _ account: String) -> (fp: String, device: DeviceKeyPair, session: VaultSession) {

@@ -29,8 +29,8 @@
   "op": "call",
   "method": "registerDevice",
   "args": {
-   "fingerprint": "0202020202020202020202020202020202020202020202020202020202020202",
-   "publicKey": "pk-2",
+   "fingerprint": "f5db5629352b0eb2e739d87dda0f36a012c59315af38d6b667a9754c209ed455",
+   "publicKey": "BAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
    "label": "Laptop",
    "kind": "browser"
   },
@@ -43,8 +43,8 @@
   "op": "call",
   "method": "registerDevice",
   "args": {
-   "fingerprint": "0303030303030303030303030303030303030303030303030303030303030303",
-   "publicKey": "pk-3",
+   "fingerprint": "2d82bfd46a92a84e416be1ddc15f4273f44f498a60101962a1f7c5b6fb406096",
+   "publicKey": "BAMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
    "label": "Recovery key",
    "kind": "recovery"
   },
@@ -57,8 +57,8 @@
   "op": "call",
   "method": "registerDevice",
   "args": {
-   "fingerprint": "0404040404040404040404040404040404040404040404040404040404040404",
-   "publicKey": "pk",
+   "fingerprint": "9bda95bda1ef8f1b61f6d47223f4a1190b99507d76d8e43497bb7b176e59cb65",
+   "publicKey": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ=",
    "label": "Phone",
    "kind": "phone"
   },
@@ -82,8 +82,8 @@
   "op": "call",
   "method": "registerDevice",
   "args": {
-   "fingerprint": "0101010101010101010101010101010101010101010101010101010101010101",
-   "publicKey": "pk-1",
+   "fingerprint": "b5a3eade23affe3f189d96e1a1318a13f8133a9c64dd5d8bb6482c9ae2944311",
+   "publicKey": "BAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
    "label": "Laptop",
    "kind": "browser"
   },
@@ -111,15 +111,17 @@
    "wraps": [
     {
      "keyId": "k1",
-     "recipient": "0101010101010101010101010101010101010101010101010101010101010101",
-     "wrapper": "0101010101010101010101010101010101010101010101010101010101010101",
-     "envelope": "wrap-to-alice"
+     "recipient": "b5a3eade23affe3f189d96e1a1318a13f8133a9c64dd5d8bb6482c9ae2944311",
+     "envelope": "wrap-to-alice",
+     "account": "@owner",
+     "approval": "abababababababababababababababababababababababababababababababab"
     },
     {
      "keyId": "k1",
-     "recipient": "0202020202020202020202020202020202020202020202020202020202020202",
-     "wrapper": "0101010101010101010101010101010101010101010101010101010101010101",
-     "envelope": "wrap-to-bob"
+     "recipient": "f5db5629352b0eb2e739d87dda0f36a012c59315af38d6b667a9754c209ed455",
+     "envelope": "wrap-to-bob",
+     "account": "@bob",
+     "approval": "abababababababababababababababababababababababababababababababab"
     }
    ]
   },
@@ -132,7 +134,8 @@
   "op": "call",
   "method": "rotateKey",
   "args": {
-   "keyId": "k1"
+   "keyId": "k1",
+   "from": ""
   },
   "expect": {
    "ok": null
@@ -143,14 +146,13 @@
   "op": "view",
   "method": "keyWrapsFor",
   "args": {
-   "recipient": "0202020202020202020202020202020202020202020202020202020202020202"
+   "recipient": "f5db5629352b0eb2e739d87dda0f36a012c59315af38d6b667a9754c209ed455"
   },
   "expect": {
    "ok": [
     {
      "keyId": "k1",
-     "recipient": "0202020202020202020202020202020202020202020202020202020202020202",
-     "wrapper": "0101010101010101010101010101010101010101010101010101010101010101",
+     "recipient": "f5db5629352b0eb2e739d87dda0f36a012c59315af38d6b667a9754c209ed455",
      "envelope": "wrap-to-bob",
      "wrappedBy": "@owner"
     }
@@ -168,19 +170,28 @@
     "currentKey": "k1",
     "defaultRole": "editor",
     "myAccount": "@bob",
-    "myRole": "editor"
+    "myRole": "editor",
+    "rotationDue": false
    }
   }
  },
  {
   "as": "owner",
   "op": "view",
-  "method": "wrappedPairs",
+  "method": "keyApprovals",
   "args": {},
   "expect": {
    "ok": [
-    "k1:0101010101010101010101010101010101010101010101010101010101010101",
-    "k1:0202020202020202020202020202020202020202020202020202020202020202"
+    {
+     "recipient": "b5a3eade23affe3f189d96e1a1318a13f8133a9c64dd5d8bb6482c9ae2944311",
+     "account": "@owner",
+     "approval": "abababababababababababababababababababababababababababababababab"
+    },
+    {
+     "recipient": "f5db5629352b0eb2e739d87dda0f36a012c59315af38d6b667a9754c209ed455",
+     "account": "@bob",
+     "approval": "abababababababababababababababababababababababababababababababab"
+    }
    ]
   }
  },
@@ -361,7 +372,8 @@
   "op": "call",
   "method": "revokeDevice",
   "args": {
-   "fingerprint": "0202020202020202020202020202020202020202020202020202020202020202"
+   "fingerprint": "f5db5629352b0eb2e739d87dda0f36a012c59315af38d6b667a9754c209ed455",
+   "account": "@bob"
   },
   "expect": {
    "ok": null
@@ -389,7 +401,8 @@
     "currentKey": "k1",
     "defaultRole": "viewer",
     "myAccount": "@bob",
-    "myRole": "pending"
+    "myRole": "pending",
+    "rotationDue": true
    }
   }
  },
@@ -403,7 +416,8 @@
     {
      "account": "@owner",
      "role": "admin",
-     "devices": 1
+     "devices": 1,
+     "hadKey": true
     }
    ]
   }

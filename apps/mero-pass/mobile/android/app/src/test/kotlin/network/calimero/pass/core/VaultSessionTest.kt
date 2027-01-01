@@ -225,22 +225,105 @@ class VaultSessionTest {
             val b2 = browser(vault, BOB)
             b2.session.open()
             b.session.deny(b.session.pendingApprovals()[0])
-            assertNull(vault.devices[b2.fp])
+            assertNull(vault.device(b2.fp, BOB))
             assertTrue(b.session.pendingApprovals().isEmpty())
         }
 
     @Test
-    fun `a replacement for a revoked device is let in without approval`() =
+    fun `a device after a revoked one waits for approval`() =
         runTest {
             val (vault, a, b) = aliceWithBob()
-            a.session.deny(vault.devices.getValue(b.fp))
-            assertEquals(true, vault.devices[b.fp]?.revoked)
+            vault.api(ALICE).revokeDevice(b.fp, BOB)
 
             val b2 = browser(vault, BOB)
             b2.session.open()
-            assertFalse(b2.session.awaitingApproval())
-            assertEquals(1, a.session.housekeep().wrapped)
+            assertTrue(b2.session.awaitingApproval())
+            val before = vault.currentKey
+            a.session.refreshKeys()
+            assertEquals(0, a.session.housekeep().wrapped)
+            assertNotEquals(before, vault.currentKey)
+            assertEquals(listOf(a.fp), vault.holding())
+            a.session.approve(a.session.pendingApprovals().single())
             assertEquals(SessionState.READY, b2.session.refreshKeys())
+        }
+
+    @Test
+    fun `only an account's earliest device is let in by itself`() =
+        runTest {
+            val (vault, a, _) = aliceWithBob()
+            val first = browser(vault, CAROL)
+            val second = browser(vault, CAROL)
+            first.session.open()
+            second.session.open()
+            assertEquals(1, a.session.housekeep().wrapped)
+            assertEquals(SessionState.READY, first.session.refreshKeys())
+            assertEquals(SessionState.WAITING, second.session.refreshKeys())
+            first.session.approve(first.session.pendingApprovals().single())
+            assertEquals(SessionState.READY, second.session.refreshKeys())
+        }
+
+    @Test
+    fun `a wrap that no key holder approved lets nobody in`() =
+        runTest {
+            val (vault, a, b) = aliceWithBob()
+            val b2 = browser(vault, BOB)
+            b2.session.open()
+            val seen = vault.api(BOB).keyApprovals().first { it.recipient == b.fp }
+            val envelope = PassCrypto.wrapVaultKey(VaultKey.generate(), b2.device.publicRaw)
+            vault.api(BOB).addKeyWraps(listOf(WrapRecord(vault.currentKey, b2.fp, BOB, envelope, seen.approval)))
+
+            assertEquals(listOf(b2.fp), a.session.pendingApprovals().map { it.fingerprint })
+            a.session.rotate(null)
+            assertEquals(listOf(a.fp, b.fp).sorted(), vault.holding())
+            assertEquals(SessionState.WAITING, b2.session.refreshKeys())
+        }
+
+    @Test
+    fun `a device registered with a key that is not its fingerprint's is skipped`() =
+        runTest {
+            val (vault, a, b) = aliceWithBob()
+            val carol = browser(vault, CAROL)
+            carol.session.open()
+            val id = deviceId(carol.fp, CAROL)
+            vault.devices[id] = vault.devices.getValue(id).copy(publicKey = Bytes.b64(DeviceKeyPair.generate().publicRaw))
+            assertEquals(0, a.session.housekeep().wrapped)
+            vault.devices[id] = vault.devices.getValue(id).copy(publicKey = "%")
+            a.session.rotate(null)
+            assertEquals(listOf(a.fp, b.fp).sorted(), vault.holding())
+        }
+
+    @Test
+    fun `a key change waits for an admin, who also seals what was left`() =
+        runTest {
+            val (vault, a, b) = aliceWithBob()
+            val id = a.session.add(SecretDraft("login", "Bank", emptyList(), mapOf("password" to "p")))
+            val b2 = browser(vault, BOB)
+            b2.session.open()
+            b.session.approve(b.session.pendingApprovals().single())
+            val old = vault.secrets.getValue(id)
+            val before = vault.currentKey
+
+            vault.api(BOB).revokeDevice(b2.fp, BOB)
+            b.session.refreshKeys()
+            assertEquals(0, b.session.housekeep().wrapped)
+            assertEquals(before, vault.currentKey)
+
+            a.session.refreshKeys()
+            a.session.housekeep()
+            assertNotEquals(before, vault.currentKey)
+            // As if the first change had stopped before it sealed this one.
+            vault.secrets[id] = old
+            a.session.housekeep()
+            assertEquals(
+                vault.currentKey,
+                PassCrypto.keyIdOf(
+                    vault.secrets
+                        .getValue(id)
+                        .fields
+                        .getValue("password"),
+                ),
+            )
+            assertEquals(listOf(a.fp, b.fp).sorted(), vault.holding())
         }
 
     @Test
@@ -253,12 +336,7 @@ class VaultSessionTest {
             browser(vault, BOB).session.open()
 
             a.session.rotate(null)
-            val holding =
-                vault.wraps.values
-                    .filter { it.wrap.keyId == vault.currentKey }
-                    .map { it.wrap.recipient }
-                    .sorted()
-            assertEquals(listOf(a.fp, b.fp, recFp).sorted(), holding)
+            assertEquals(listOf(a.fp, b.fp, recFp).sorted(), vault.holding())
             assertEquals(Holders(2, 1, 0), a.session.holders())
         }
 
@@ -292,10 +370,14 @@ class VaultSessionTest {
             assertEquals(0, a.session.adoptRecoveryKey(first))
             val second = RecoveryCode.create().second
             assertEquals(0, a.session.adoptRecoveryKey(second))
-            assertNull(vault.devices[second.fingerprint])
+            assertNull(vault.device(second.fingerprint, ALICE))
             assertEquals(1, a.session.adoptRecoveryKey(second, replace = true))
-            assertNull(vault.devices[first.fingerprint])
-            assertEquals("recovery", vault.devices[second.fingerprint]?.kind)
+            assertEquals(true, vault.device(first.fingerprint, ALICE)?.revoked)
+            assertEquals("recovery", vault.device(second.fingerprint, ALICE)?.kind)
+            // The old code opened the vault, so the key changes; the new one has it.
+            a.session.refreshKeys()
+            a.session.housekeep()
+            assertEquals(listOf(a.fp, second.fingerprint).sorted(), vault.holding())
         }
 
     @Test

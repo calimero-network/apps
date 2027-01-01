@@ -29,6 +29,7 @@ describe('vaultApiFor, over the generated client', () => {
           defaultRole: 'editor',
           myAccount: 'acct',
           myRole: 'admin',
+          rotationDue: true,
         },
         listDevices: [
           {
@@ -45,7 +46,9 @@ describe('vaultApiFor, over the generated client', () => {
       return { index: 1, result: results[method] };
     });
     const call = vi.fn(async () => ({ index: 1, result: 2, events: [] }));
-    const api = vaultApiFor(new MeroPassClient(withRoutes({ call, view }), 'app'));
+    const api = vaultApiFor(
+      new MeroPassClient(withRoutes({ call, view }), 'app'),
+    );
 
     expect(await api.listSecrets()).toEqual([
       {
@@ -68,6 +71,7 @@ describe('vaultApiFor, over the generated client', () => {
       default_role: 'editor',
       my_account: 'acct',
       my_role: 'admin',
+      rotation_due: true,
     });
     expect((await api.listDevices())[0]).toMatchObject({
       public_key: 'pk',
@@ -76,11 +80,25 @@ describe('vaultApiFor, over the generated client', () => {
 
     expect(
       await api.addKeyWraps([
-        { key_id: 'k', recipient: 'r', wrapper: 'w', envelope: 'e' },
+        {
+          key_id: 'k',
+          recipient: 'r',
+          account: 'a',
+          envelope: 'e',
+          approval: 'm',
+        },
       ]),
     ).toBe(2);
     expect(call).toHaveBeenCalledWith('app', 'addKeyWraps', {
-      wraps: [{ keyId: 'k', recipient: 'r', wrapper: 'w', envelope: 'e' }],
+      wraps: [
+        {
+          keyId: 'k',
+          recipient: 'r',
+          account: 'a',
+          envelope: 'e',
+          approval: 'm',
+        },
+      ],
     });
   });
 });

@@ -67,49 +67,83 @@ class VaultSession(
 
     private suspend fun bootstrap() {
         val key = VaultKey.generate()
-        api.addKeyWraps(listOf(WrapRecord(key.keyId, fingerprint, fingerprint, PassCrypto.wrapVaultKey(key, device.publicRaw))))
-        api.rotateKey(key.keyId)
+        api.addKeyWraps(listOf(ownWrap(key)))
+        api.rotateKey(key.keyId, "")
         keyring.add(key)
         refreshKeys()
+    }
+
+    /** [key] wrapped to one device and approved for it, by a holder of the key. */
+    private fun wrapFor(
+        key: VaultKey,
+        account: String,
+        kind: String,
+        publicRaw: ByteArray,
+    ): WrapRecord {
+        val fp = PassCrypto.fingerprint(publicRaw)
+        return WrapRecord(key.keyId, fp, account, PassCrypto.wrapVaultKey(key, publicRaw), PassCrypto.approvalFor(key, account, kind, fp))
+    }
+
+    private fun ownWrap(key: VaultKey): WrapRecord = wrapFor(key, info?.myAccount.orEmpty(), kind.wire, device.publicRaw)
+
+    /**
+     * The device ids a holder of the current key let in. Empty while this device does not hold
+     * that key itself: it has nothing to check an approval with.
+     */
+    private suspend fun approvedDevices(devices: List<DeviceRecord>): Set<String> {
+        val key = current ?: return emptySet()
+        val byId = devices.associateBy { it.id }
+        return api
+            .keyApprovals()
+            .filter { a -> byId[deviceId(a.recipient, a.account)]?.let { PassCrypto.isApproval(key, it, a.approval) } ?: false }
+            .map { deviceId(it.recipient, it.account) }
+            .toSet()
     }
 
     private data class Classified(
         val entitled: List<DeviceRecord>,
         val awaiting: List<DeviceRecord>,
-        val pairs: List<String>,
+        val approved: Set<String>,
     )
 
-    private suspend fun classify(allowed: Set<String>?): Classified =
-        coroutineScope {
-            val devices = async { api.listDevices() }
-            val members = async { api.listMembers() }
-            val pairs = async { api.wrappedPairs() }
-            val p = pairs.await()
-            val (entitled, awaiting) = classifyDevices(devices.await(), members.await(), p, allowed)
-            Classified(entitled, awaiting, p)
+    private suspend fun classify(allowed: Set<String>?): Classified {
+        val (devices, members) =
+            coroutineScope {
+                val d = async { api.listDevices() }
+                val m = async { api.listMembers() }
+                d.await() to m.await()
+            }
+        val approved = approvedDevices(devices)
+        val (entitled, awaiting) = classifyDevices(devices, members, approved, allowed)
+        return Classified(entitled, awaiting, approved)
+    }
+
+    /** Wraps of [key] to each of [devices] whose registered key is a real one; the rest go without. */
+    private fun wrapsFor(
+        key: VaultKey,
+        devices: List<DeviceRecord>,
+    ): List<WrapRecord> =
+        devices.mapNotNull { d ->
+            val publicRaw = PassCrypto.publicKeyOf(d) ?: return@mapNotNull null
+            runCatching { wrapFor(key, d.account, d.kind, publicRaw) }.getOrNull()
         }
 
+    /** Give the current key to every entitled device that lacks it: each account's first browser. */
     private suspend fun wrapToEntitled(
         key: VaultKey,
         allowed: Set<String>?,
     ): Int {
         val classified = classify(allowed)
-        val done = classified.pairs.toSet()
-        val wraps = mutableListOf<WrapRecord>()
-        for (d in classified.entitled) {
-            if ("${key.keyId}:${d.fingerprint}" in done) continue
-            // The contract stores only an admin's wrap to an agent.
-            if (d.kind == DeviceKind.AGENT.wire && !isAdmin) continue
-            val publicRaw = runCatching { Bytes.fromB64(d.publicKey) }.getOrNull() ?: continue
-            wraps += WrapRecord(key.keyId, d.fingerprint, fingerprint, PassCrypto.wrapVaultKey(key, publicRaw))
-        }
+        val wraps = wrapsFor(key, classified.entitled.filter { it.id !in classified.approved })
         return if (wraps.isEmpty()) 0 else api.addKeyWraps(wraps)
     }
 
     /**
      * The chores a key holder does whenever it opens the vault: admins finish removals (only
-     * against a listing that includes themselves) and admit pending accounts with the default
-     * role; everyone holding the current key hands it to entitled devices that lack it.
+     * against a listing that includes themselves), change the key when that is due, seal anew what
+     * an interrupted change left under an old one, and admit pending accounts with the default
+     * role; everyone holding the current key hands it to entitled devices that lack it, unless it
+     * is about to change.
      */
     suspend fun housekeep(allowed: Set<String>? = null): Chores {
         var admitted = 0
@@ -125,8 +159,9 @@ class VaultSession(
                     api.removeMember(m.account)
                     removed += 1
                 }
-                if (removed > 0) rotate(allowed)
             }
+            if (removed > 0) refreshKeys()
+            settleKey(allowed)
             val role = if (i.defaultRole == "viewer") Role.VIEWER else Role.EDITOR
             val agents = agentOnlyAccounts(api.listDevices())
             for (m in members) {
@@ -137,24 +172,54 @@ class VaultSession(
                 admitted += 1
             }
         }
-        val wrapped = current?.let { wrapToEntitled(it, allowed) } ?: 0
-        return Chores(admitted, wrapped, removed)
+        return Chores(admitted, handOn(allowed), removed)
     }
 
-    /** Mint a new key, give it to everyone still entitled, switch to it and re-seal every secret under it. Admin only. */
+    /** Hand the current key to the entitled devices that lack it, unless it is about to change. */
+    private suspend fun handOn(allowed: Set<String>?): Int {
+        val key = current ?: return 0
+        return if (isAdmin || info?.rotationDue != true) wrapToEntitled(key, allowed) else 0
+    }
+
+    /** Change the key when that is due; otherwise finish a change that stopped before everything was sealed. */
+    private suspend fun settleKey(allowed: Set<String>?) {
+        val key = current ?: return
+        if (info?.rotationDue == true) rotate(allowed) else reseal(key)
+    }
+
+    /**
+     * Mint a new key, give it to every device still entitled, switch to it and re-seal every secret
+     * under it. Admin only. Who is entitled is read from the approvals under the key being replaced,
+     * so this device must hold it.
+     */
     suspend fun rotate(
         allowed: Set<String>?,
         progress: ((Int, Int) -> Unit)? = null,
     ): Int {
         if (!isAdmin || isAgent) throw VaultSessionException("Only a vault Admin can rotate the key.")
+        val from = requireKey().keyId
         val key = VaultKey.generate()
+        val own = deviceId(fingerprint, info?.myAccount.orEmpty())
+        val others = classify(allowed).entitled.filter { it.id != own }
+        api.addKeyWraps(listOf(ownWrap(key)) + wrapsFor(key, others))
+        api.rotateKey(key.keyId, from)
         keyring.add(key)
-        wrapToEntitled(key, allowed)
-        api.addKeyWraps(listOf(WrapRecord(key.keyId, fingerprint, fingerprint, PassCrypto.wrapVaultKey(key, device.publicRaw))))
-        api.rotateKey(key.keyId)
         refreshKeys()
+        return reseal(key, progress)
+    }
 
-        val records = api.listSecrets()
+    /** Seal under [key] every secret that has a value under another one. */
+    private suspend fun reseal(
+        key: VaultKey,
+        progress: ((Int, Int) -> Unit)? = null,
+    ): Int {
+        val records =
+            api.listSecrets().filter { r ->
+                (listOf(r.name, r.tags) + r.fields.values).any { env ->
+                    val id = PassCrypto.keyIdOf(env)
+                    id != null && id != key.keyId
+                }
+            }
         var done = 0
         for (r in records) {
             val plain = decrypt(r)
@@ -173,17 +238,18 @@ class VaultSession(
         return done
     }
 
-    /** Wrap every key in the keyring, old ones too, to one public key. */
+    /** Wrap every key in the keyring, the current one first and old ones too, to one device. Returns how many were stored. */
     private suspend fun grant(
-        recipient: String,
+        account: String,
+        kind: String,
         publicRaw: ByteArray,
     ): Int {
+        val current = info?.currentKey.orEmpty()
         val wraps =
-            keyring.ids.mapNotNull { id ->
-                keyring.get(id)?.let { WrapRecord(id, recipient, fingerprint, PassCrypto.wrapVaultKey(it, publicRaw)) }
+            (listOf(current) + keyring.ids.filter { it != current }).mapNotNull { id ->
+                keyring.get(id)?.let { wrapFor(it, account, kind, publicRaw) }
             }
-        if (wraps.isNotEmpty()) api.addKeyWraps(wraps)
-        return wraps.size
+        return if (wraps.isEmpty()) 0 else api.addKeyWraps(wraps)
     }
 
     /** Register `next` and give it every key this device holds. */
@@ -194,13 +260,13 @@ class VaultSession(
         kind: DeviceKind = DeviceKind.BROWSER,
     ): Int {
         api.registerDevice(nextFingerprint, Bytes.b64(publicRaw), label, kind)
-        return grant(nextFingerprint, publicRaw)
+        return grant(info?.myAccount.orEmpty(), kind.wire, publicRaw)
     }
 
     /**
      * Give this account's recovery key every key in this vault. With [replace], any other
-     * recovery key the account registered here is withdrawn first; without it, a different one
-     * already here wins.
+     * recovery key the account registered here is then revoked (an admin's session changes the vault
+     * key after that); without it, a different one already here wins.
      */
     suspend fun adoptRecoveryKey(
         recovery: RecoveryPublic,
@@ -215,21 +281,21 @@ class VaultSession(
                 it.kind == DeviceKind.RECOVERY.wire && it.account == me && !it.revoked && it.fingerprint != recovery.fingerprint
             }
         if (others.isNotEmpty() && !replace) return 0
-        for (d in others) api.revokeDevice(d.fingerprint)
-        val listed = devices.firstOrNull { it.fingerprint == recovery.fingerprint }
+        if (i.rotationDue && !isAdmin && !replace) return 0
+        val listed = devices.firstOrNull { it.fingerprint == recovery.fingerprint && it.account == me }
         if (listed?.revoked == true) return 0
-        val pairs = api.wrappedPairs().toSet()
-        if (listed != null && "${i.currentKey}:${recovery.fingerprint}" in pairs) return 0
-        return handOver(recovery.publicRaw, recovery.fingerprint, RECOVERY_LABEL, DeviceKind.RECOVERY)
+        if (listed != null && listed.id in approvedDevices(devices)) return 0
+        val given = handOver(recovery.publicRaw, recovery.fingerprint, RECOVERY_LABEL, DeviceKind.RECOVERY)
+        if (given == 0) return 0
+        for (d in others) api.revokeDevice(d.fingerprint, me)
+        return given
     }
-
-    /** Withdraw this device from the vault. */
-    suspend fun retire() = api.revokeDevice(fingerprint)
 
     // ── Device approval ───────────────────────────────────────────────────────────────────────
 
     /** Whether this device waits for an approval rather than for any key holder. */
-    suspend fun awaitingApproval(allowed: Set<String>? = null): Boolean = classify(allowed).awaiting.any { it.fingerprint == fingerprint }
+    suspend fun awaitingApproval(allowed: Set<String>? = null): Boolean =
+        classify(allowed).awaiting.any { it.fingerprint == fingerprint && it.account == info?.myAccount }
 
     /** Devices this one could approve: its own account's, or everyone's for an admin. */
     suspend fun pendingApprovals(allowed: Set<String>? = null): List<DeviceRecord> {
@@ -237,37 +303,41 @@ class VaultSession(
         if (state != SessionState.READY || i == null || isAgent) return emptyList()
         val me = i.myAccount
         return classify(allowed).awaiting.filter {
-            it.fingerprint != fingerprint && (isAdmin || (it.account == me && it.kind != DeviceKind.AGENT.wire))
+            it.id != deviceId(fingerprint, me) && (isAdmin || (it.account == me && it.kind != DeviceKind.AGENT.wire))
         }
     }
 
-    /** Let a waiting device in: hand it every key this device holds. */
+    /**
+     * Let a waiting device in: hand it every key this device holds. Refused when two waiting devices
+     * show the same confirmation code, which then does not say which one is meant.
+     */
     suspend fun approve(request: DeviceRecord): Int {
         if (state != SessionState.READY) throw VaultSessionException.NO_KEY
         if (isAgent) throw VaultSessionException("An agent cannot approve devices.")
         if (request.kind == DeviceKind.AGENT.wire && !isAdmin) throw VaultSessionException("Only a vault Admin can let an agent in.")
-        return grant(request.fingerprint, Bytes.fromB64(request.publicKey))
+        val publicRaw = PassCrypto.publicKeyOf(request) ?: throw VaultSessionException("That device registered a key that cannot be used.")
+        val code = PassCrypto.confirmationCode(request.fingerprint)
+        val twin = classify(null).awaiting.any { it.fingerprint != request.fingerprint && PassCrypto.confirmationCode(it.fingerprint) == code }
+        if (twin) throw VaultSessionException("Two waiting devices show the same code. Turn both down and ask again.")
+        val given = grant(request.account, request.kind, publicRaw)
+        if (given == 0) {
+            throw VaultSessionException("That device was not let in. Turn the request down and ask again, or ask a vault Admin.")
+        }
+        return given
     }
 
     /** Turn a request down: an owner's revocation withdraws it, an admin's marks it revoked. */
-    suspend fun deny(request: DeviceRecord) = api.revokeDevice(request.fingerprint)
+    suspend fun deny(request: DeviceRecord) = api.revokeDevice(request.fingerprint, request.account)
 
     /** How many devices hold the current key. */
     suspend fun holders(): Holders {
-        val current = info?.currentKey
-        if (current.isNullOrEmpty()) return Holders(0, 0, 0)
-        val (devices, pairs) =
-            coroutineScope {
-                val d = async { api.listDevices() }
-                val p = async { api.wrappedPairs() }
-                d.await() to p.await()
-            }
-        val holding = pairs.filter { it.startsWith("$current:") }.map { it.substring(current.length + 1) }.toSet()
+        val devices = api.listDevices()
+        val holding = approvedDevices(devices)
         var browsers = 0
         var recovery = 0
         var agents = 0
         for (d in devices) {
-            if (d.revoked || d.fingerprint !in holding) continue
+            if (d.revoked || d.id !in holding) continue
             when (d.kind) {
                 DeviceKind.RECOVERY.wire -> recovery += 1
                 DeviceKind.AGENT.wire -> agents += 1

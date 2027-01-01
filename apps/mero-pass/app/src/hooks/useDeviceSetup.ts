@@ -8,12 +8,12 @@ import { type Conn, type StatusFn, migrateDevice } from '../lib/vaults';
 /** The node and this browser's unlocked key, or an error to show. */
 type VaultConn = Pick<Conn, 'client' | 'source' | 'after'>;
 
-function connected(vaultMero: VaultConn | null) {
+function connected(vaultMero: VaultConn | null, account: string | null) {
   const device = deviceKeeper.device;
   const fingerprint = deviceKeeper.fingerprint;
-  if (!vaultMero || !device || !fingerprint)
+  if (!vaultMero || !account || !device || !fingerprint)
     throw new Error('Still connecting to Calimero. Try again.');
-  return { conn: vaultMero, browser: { device, fingerprint } };
+  return { conn: vaultMero, account, browser: { device, fingerprint } };
 }
 
 /**
@@ -24,7 +24,7 @@ function connected(vaultMero: VaultConn | null) {
  * key moves every vault key onto the new one, and that walks every vault.
  */
 export function useDeviceSetup() {
-  const { client, source, after, isAuthenticated } = useCalimero();
+  const { client, source, after, isAuthenticated, accountId } = useCalimero();
   const vaultMero = useMemo<VaultConn | null>(
     () => (client && isAuthenticated ? { client, source, after } : null),
     [client, source, after, isAuthenticated],
@@ -74,25 +74,26 @@ export function useDeviceSetup() {
   /** A new recovery key for every vault this browser holds; the code, once. */
   const createRecovery = useCallback(
     async (onStatus?: StatusFn) => {
-      const { conn, browser } = connected(vaultMero);
-      return setUpRecoveryKey(conn, browser, deviceLabel(), onStatus);
+      const { conn, account, browser } = connected(vaultMero, accountId);
+      return setUpRecoveryKey(conn, account, browser, deviceLabel(), onStatus);
     },
-    [vaultMero],
+    [vaultMero, accountId],
   );
 
   /** Use an existing recovery code: every vault it opens comes to this browser. */
   const restoreRecovery = useCallback(
     async (code: string, onStatus?: StatusFn) => {
-      const { conn, browser } = connected(vaultMero);
+      const { conn, account, browser } = connected(vaultMero, accountId);
       return restoreFromRecoveryKey(
         conn,
+        account,
         code,
         browser,
         deviceLabel(),
         onStatus,
       );
     },
-    [vaultMero],
+    [vaultMero, accountId],
   );
 
   return { ready, protect, createRecovery, restoreRecovery };

@@ -187,7 +187,9 @@ public final class VaultModel: ObservableObject {
         do {
             let s = try await session.refreshKeys()
             if s == .ready {
-                if let recovery = preferences.recoveryKey { _ = try? await session.adoptRecoveryKey(recovery) }
+                if let me = await session.info?.myAccount, let recovery = preferences.recoveryKey(of: me) {
+                    _ = try? await session.adoptRecoveryKey(recovery)
+                }
                 // A phone cannot read the team's member list (the web passes it
                 // as `allowed`), so it hands keys to the vault's own role holders.
                 _ = try? await session.housekeep(allowed: nil)

@@ -1117,11 +1117,13 @@ dependencies = [
 name = "mero-pass"
 version = "0.0.1"
 dependencies = [
+ "base64",
  "calimero-app-build",
  "calimero-feed-link",
  "calimero-sdk",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

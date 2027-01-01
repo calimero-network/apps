@@ -25,12 +25,13 @@ import org.junit.Test
 class WireTest {
     private val calls =
         listOf(
-            "renameVault", "setRole", "removeMember", "setDefaultRole", "registerDevice", "revokeDevice", "addKeyWraps",
+            "renameVault", "setRole", "removeMember", "setDefaultRole", "registerDevice", "revokeDevice", "retireDevice",
+            "forgetDevice", "addKeyWraps",
             "rotateKey", "addSecret", "updateSecret", "trashSecret", "restoreSecret", "purgeSecret",
         )
     private val views =
         listOf(
-            "vaultInfo", "vaultName", "listMembers", "listDevices", "keyWrapsFor", "wrappedPairs", "secretHistory",
+            "vaultInfo", "vaultName", "listMembers", "listDevices", "keyWrapsFor", "keyApprovals", "secretHistory",
             "getSecret", "listSecrets", "getAuditLogs",
         )
 
@@ -44,7 +45,7 @@ class WireTest {
                 when (call.method) {
                     "addKeyWraps" -> JsonPrimitive(0)
                     "addSecret", "vaultName" -> JsonPrimitive("x")
-                    "wrappedPairs", "listMembers", "listDevices", "keyWrapsFor", "secretHistory", "listSecrets", "getAuditLogs" -> JsonArray(emptyList())
+                    "keyApprovals", "listMembers", "listDevices", "keyWrapsFor", "secretHistory", "listSecrets", "getAuditLogs" -> JsonArray(emptyList())
                     else -> JsonNull
                 }
             }
@@ -54,7 +55,7 @@ class WireTest {
             client.listMembers()
             client.listDevices()
             client.keyWrapsFor("r")
-            client.wrappedPairs()
+            client.keyApprovals()
             client.secretHistory("s")
             assertNull("an unknown id answers null", client.getSecret("s"))
             client.listSecrets()
@@ -64,9 +65,11 @@ class WireTest {
             client.removeMember("a")
             client.setDefaultRole("viewer")
             client.registerDevice("f", "pk", "l", "mobile")
-            client.revokeDevice("f")
-            client.addKeyWraps(listOf(KeyWrapInput("k", "r", "w", "e")))
-            client.rotateKey("k")
+            client.revokeDevice("f", "a")
+            client.retireDevice("f")
+            client.forgetDevice("f", "a")
+            client.addKeyWraps(listOf(KeyWrapInput("k", "r", "a", "e", "m")))
+            client.rotateKey("k", "")
             client.addSecret("s", "login", "n", "", emptyMap())
             client.updateSecret("s", null, null, emptyMap(), false)
             client.trashSecret("s")

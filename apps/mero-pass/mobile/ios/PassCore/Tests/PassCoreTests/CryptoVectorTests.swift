@@ -33,6 +33,13 @@ final class CryptoVectorTests: XCTestCase {
             let keyId: String
             let recipient: String
         }
+        struct Approval: Decodable {
+            let keyRaw: String
+            let device: String
+            let account: String
+            let kind: String
+            let approval: String
+        }
         struct Field: Decodable {
             let keyRaw: String
             let keyId: String
@@ -90,6 +97,7 @@ final class CryptoVectorTests: XCTestCase {
         let vaultKeys: [VaultKeyVector]
         let wraps: [Wrap]
         let wrapRejects: [WrapReject]
+        let approvals: [Approval]
         let fields: [Field]
         let fieldRejects: [FieldReject]
         let recoveryCodes: [Recovery]
@@ -128,6 +136,20 @@ final class CryptoVectorTests: XCTestCase {
     func testVaultKeyIds() throws {
         for k in v.vaultKeys {
             XCTAssertEqual(VaultKey(raw: try Bytes.fromB64(k.raw)).keyId, k.keyId)
+        }
+    }
+
+    func testApprovalsAreTheWebsForExactlyOneDeviceAndKey() throws {
+        for a in v.approvals {
+            let key = VaultKey(raw: try Bytes.fromB64(a.keyRaw))
+            let fp = try XCTUnwrap(v.devices[a.device]).fingerprint
+            XCTAssertEqual(
+                PassCrypto.approval(for: key, account: a.account, kind: a.kind, fingerprint: fp), a.approval)
+            var d = DeviceRecord(fingerprint: fp, publicKey: "", label: "", kind: a.kind, account: a.account)
+            XCTAssertTrue(PassCrypto.isApproval(a.approval, of: d, under: key))
+            XCTAssertFalse(PassCrypto.isApproval(a.approval, of: d, under: .generate()))
+            d.account = "c"
+            XCTAssertFalse(PassCrypto.isApproval(a.approval, of: d, under: key))
         }
     }
 

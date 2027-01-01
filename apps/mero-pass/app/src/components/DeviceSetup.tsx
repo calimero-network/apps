@@ -129,6 +129,7 @@ function lastGroup(code: string): string {
 export function RecoveryStep({ onDone }: { onDone: () => void }) {
   const { ready, createRecovery, restoreRecovery } = useDeviceSetup();
   const [code, setCode] = useState<string | null>(null);
+  const [missed, setMissed] = useState<string[]>([]);
   const [confirm, setConfirm] = useState('');
   const [existing, setExisting] = useState('');
   const [busy, setBusy] = useState(false);
@@ -154,6 +155,7 @@ export function RecoveryStep({ onDone }: { onDone: () => void }) {
         setStatus(`Giving the recovery key ${v}`),
       );
       setCode(made.code);
+      setMissed(made.missed);
     });
 
   const restore = () =>
@@ -179,6 +181,12 @@ export function RecoveryStep({ onDone }: { onDone: () => void }) {
               Shown once. Write it down or keep it in another password manager:
               whoever reads it can open your vaults.
             </p>
+            {missed.length > 0 && (
+              <p className={shell.error} data-testid="setup-recovery-missed">
+                It does not open {missed.join(', ')} yet. Once an Admin has
+                opened it, create a new recovery key on the Security page.
+              </p>
+            )}
             <pre className={shell.keyBox} data-testid="setup-recovery-code">
               {code}
             </pre>

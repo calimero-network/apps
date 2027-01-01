@@ -68,26 +68,40 @@ class PeopleModel(
             null
         }
 
-    /** Remove someone and rotate, so nothing written afterwards reaches them. */
+    /**
+     * Change the vault key when the contract says that is due: a device that had it was just
+     * revoked, or a member removed. Whether it was.
+     */
+    private suspend fun rotateIfDue(): Boolean {
+        session.refreshKeys()
+        if (session.info?.rotationDue != true || session.state != SessionState.READY) return false
+        session.rotate(null)
+        return true
+    }
+
+    /** Remove someone, and rotate when they had the key, so nothing written afterwards reaches them. */
     suspend fun remove(account: String): Boolean =
-        act("Removing and rotating…") {
+        act("Removing…") {
             api.removeMember(account)
-            session.refreshKeys()
-            session.rotate(null)
-            "Removed. The vault key was rotated."
+            if (rotateIfDue()) "Removed. The vault key was rotated." else "Removed."
         }
 
-    /** Revoke a device. An Admin's revocation also rotates the key. */
+    /** Revoke a device. An Admin's revocation also rotates the key, when the device had it. */
     suspend fun revoke(device: DeviceRecord): Boolean =
         act("Revoking…") {
-            api.revokeDevice(device.fingerprint)
-            if (session.isAdmin) {
-                session.refreshKeys()
-                session.rotate(null)
-                "Revoked. The vault key was rotated."
-            } else {
-                "Revoked."
+            api.revokeDevice(device.fingerprint, device.account)
+            when {
+                session.isAdmin && rotateIfDue() -> "Revoked. The vault key was rotated."
+                session.info?.rotationDue == true -> "Revoked. The vault key changes the next time an Admin opens this vault."
+                else -> "Revoked."
             }
+        }
+
+    /** Let a revoked device register again; it then waits for approval. Admin only. */
+    suspend fun forget(device: DeviceRecord): Boolean =
+        act("Forgetting…") {
+            api.forgetDevice(device.fingerprint, device.account)
+            null
         }
 
     suspend fun setDefaultRole(role: Role): Boolean =
