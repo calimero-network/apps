@@ -12,17 +12,12 @@
 
 import { browserPasskey, passkeyConfirm, sseFrames } from "@calimero-network/mero-js";
 import { PACKAGE, connect, connectVisitor } from "./session";
-import { visitorCredential, ApiError } from "./visitor.js";
-import { b64ToBytes, b64url, fileToB64, fromHex, presenceHex, presenceValue, toHex } from "./util";
+import { visitorCredential, visitorSeed, ApiError } from "./visitor.js";
+import { b64ToBytes, b64url, fileToB64, fromHex, presenceHex, presenceValue } from "./util";
 import { VISITOR_BODY_BYTES, follow, linkBodiesRefused } from "./live";
 
 export { b64ToBytes, fileToB64, presenceValue };
 
-const store = {
-  get(k, s = localStorage) { try { return s.getItem(k); } catch { return null; } },
-  set(k, v, s = localStorage) { try { s.setItem(k, v); } catch { /* storage blocked */ } },
-  del(k, s = localStorage) { try { s.removeItem(k); } catch { /* storage blocked */ } },
-};
 // Presence `seq` must grow with every new state, across reloads too: the clock, then +1.
 let presenceSeq = 0;
 const nextSeq = () => (presenceSeq = Math.max(presenceSeq + 1, Date.now()));
@@ -36,7 +31,7 @@ function messageOf(e) {
   const code = e?.appCode || e?.details?.code || e?.code;
   const f = e?.fields || e?.details?.fields;
   if (code === "Invalid" && f?.field) return `${f.field} ${f.message}`;
-  if (code === "TooLarge" && f?.message) return f.message;
+  if ((code === "TooLarge" || code === "LimitReached") && f?.message) return f.message;
   return code && code !== "APP_ERROR" ? code : e?.message || String(e);
 }
 async function wrap(p) {
@@ -119,9 +114,7 @@ export async function visitorBackend(desk, token) {
     };
   }
   const client = await connectVisitor();
-  let seed = store.get("mero.visitor.seed");
-  if (!seed) { seed = toHex(crypto.getRandomValues(new Uint8Array(32))); store.set("mero.visitor.seed", seed); }
-  await client.useVisitor({ link: token, seed: fromHex(seed) });
+  await client.useVisitor({ link: token, seed: fromHex(visitorSeed()) });
   // A server-sent stream of the instance as this visitor: resolves once the node accepted it.
   // mero-js's own `events` resolves only with the first frame, too late to know it is open.
   const stream = async (route, signal) => {
@@ -257,7 +250,7 @@ function devAgent() {
       const es = new EventSource(`/apps/${encodeURIComponent(desk)}/events?as=${encodeURIComponent(account)}`);
       es.onopen = () => status(true);
       es.onerror = () => status(false);
-      for (const n of ["Started", "Message", "Updated", "Rated", "Typing", "Article"]) es.addEventListener(n, (e) => on(n, JSON.parse(e.data)));
+      for (const n of ["Started", "Message", "Updated", "Deleted", "Rated", "Typing", "Article"]) es.addEventListener(n, (e) => on(n, JSON.parse(e.data)));
       return () => es.close();
     },
     // As on a cluster (below): with `maxBodyBytes`, and without where the devserver stands in

@@ -11,5 +11,9 @@
  { "as": "bob", "op": "call", "method": "update", "args": { "id": "$t1", "status": "solved", "priority": null, "assignee": null } },
  { "as": "ada", "op": "call", "method": "setHours", "args": { "hours": { "enabled": true, "utcOffsetMinutes": 60, "windows": [{ "day": 0, "open": 540, "close": 1020 }] } }, "expect": { "ok": null } },
  { "as": "bob", "op": "call", "method": "setHours", "args": { "hours": { "enabled": false, "utcOffsetMinutes": 0, "windows": [] } }, "expect": { "error": "Forbidden" } },
- { "as": "cy", "op": "view", "method": "tagged", "args": { "tag": "vat" } }
+ { "as": "cy", "op": "view", "method": "tagged", "args": { "tag": "vat" } },
+ { "as": "gus", "op": "call", "method": "deleteConversation", "args": { "id": "$t1" }, "expect": { "error": "AgentsOnly" } },
+ { "as": "bob", "op": "call", "method": "deleteConversation", "args": { "id": "$t1" }, "expect": { "ok": { "done": true } } },
+ { "as": "bob", "op": "view", "method": "conversation", "args": { "id": "$t1" }, "expect": { "error": "NoSuchConversation" } },
+ { "as": "cy", "op": "view", "method": "tagged", "args": { "tag": "vat" }, "expect": { "ok": [] } }
 ]

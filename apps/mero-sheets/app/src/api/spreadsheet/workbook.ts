@@ -21,6 +21,7 @@
  * sends that one itself (`sendEmbed`), since a page calls only its own app.
  * This page only says when, and how the values look.
  */
+import { grantedTeam, grantsOf, type ClientRoutes } from '@calimero-apps/connect';
 import { MeroSheetsClient, type AppTransport, type PublishEmbedArgs, type PublishRangeArgs } from '../../generated/client';
 import { formatValue } from '../../spreadsheet/format';
 import type { Publication } from './types';
@@ -85,9 +86,9 @@ export interface Workbook {
   /** This workbook's links out; remembered for the relay after an edit. */
   getPublications(): Promise<Publication[]>;
   /** Link a range to another workbook, and hand it its first values. */
-  publishRange(args: PublishRangeArgs): Promise<string>;
+  publishRange(args: Omit<PublishRangeArgs, 'team'>): Promise<string>;
   /** Show a range in a document, and send it the first values. */
-  publishEmbed(args: PublishEmbedArgs): Promise<void>;
+  publishEmbed(args: Omit<PublishEmbedArgs, 'team'>): Promise<void>;
   /** Hand one link's current values to its workbook ("push now"). Throws on failure. */
   relay(id: string): Promise<void>;
   /** Stop a link, and take its sheet out of the other workbook (best effort). */
@@ -98,7 +99,7 @@ export interface Workbook {
  * The workbook `app` through the signed-in `client`. `after` runs after every
  * request (keeps the stored session current).
  */
-export function workbook(client: AppTransport, app: string, after?: () => void): Workbook {
+export function workbook(client: AppTransport & ClientRoutes<{ apps: 'get' }>, app: string, after?: () => void): Workbook {
   const options = after ? { after } : {};
   /** This workbook's links out, as last read; null until read. */
   let publications: Publication[] | null = null;
@@ -145,17 +146,32 @@ export function workbook(client: AppTransport, app: string, after?: () => void):
     });
   }
 
+  /**
+   * Make a link, naming the team that gives the person this workbook, so its
+   * values stop when they leave that team. Someone who has the workbook without
+   * being in its team (an admin of the organization) names none.
+   */
+  async function link(publish: (team: string | null) => Promise<string>): Promise<string> {
+    const team = grantedTeam(grantsOf(await client.apps.get({ app })));
+    try {
+      return await publish(team);
+    } catch (err) {
+      if (team && err instanceof Error && err.message.includes('not in that team')) return publish(null);
+      throw err;
+    }
+  }
+
   const relayAll = (pubs: Publication[]) => Promise.all(pubs.map((p) => relay(p.id).catch(() => {})));
   let resend: ReturnType<typeof setTimeout> | undefined;
 
   /** Relay every link from `sheetId`, after an edit to it. Never throws. */
   async function relaySheet(sheetId: string): Promise<void> {
     try {
-      const pubs = publications ?? (await getPublications());
+      const pubs = (publications ?? (await getPublications())).filter((p) => p.active);
       // A formula in a range shown may read any sheet, so any edit sends those.
       if (pubs.some((p) => p.embed)) {
         clearTimeout(resend);
-        resend = setTimeout(() => void relayAll((publications ?? []).filter((p) => p.embed)), RESEND_MS);
+        resend = setTimeout(() => void relayAll((publications ?? []).filter((p) => p.active && p.embed)), RESEND_MS);
       }
       await relayAll(pubs.filter((p) => !p.embed && p.sheet_id === sheetId));
     } catch {
@@ -167,13 +183,13 @@ export function workbook(client: AppTransport, app: string, after?: () => void):
     sheets,
     getPublications,
     async publishRange(args) {
-      const id = (await sheets.publishRange(args)) as string;
+      const id = await link((team) => sheets.publishRange({ ...args, team }));
       publications = null;
       await relay(id);
       return id;
     },
     async publishEmbed(args) {
-      const id = (await sheets.publishEmbed(args)) as string;
+      const id = await link((team) => sheets.publishEmbed({ ...args, team }));
       await getPublications();
       await relay(id);
     },

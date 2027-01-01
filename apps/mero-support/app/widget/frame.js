@@ -1,7 +1,11 @@
 // The messenger, inside the support origin's iframe. It talks to the desk as an anonymous
 // visitor through the site's public link (shared/backend.js: the devserver, or a cluster through
-// mero-js), and to the host page only through postMessage: "ready", "unread" and "close" out;
-// "hello", "open", "closed" and "identify" in.
+// mero-js), and to the host page only through postMessage: "ready", "unread", "close" and
+// "restart" out; "hello", "open", "closed", "identify" and "logout" in.
+//
+// The browser's visitor key is one person's. When the website says they signed out, or names
+// another user than the key's (the desk answers `OtherUser`), the frame forgets the key, tells
+// the loader ("restart") and loads again, so nothing of theirs stays on the page.
 //
 // Where it is served from decides whom it trusts (shared/embedSites.ts). On the desk's own route
 // of the package's host, `/app/{desk}/widget/frame.html` (cluster version 1.0.13, the page the
@@ -20,6 +24,7 @@
 // (src/shared/live.ts).
 
 import { visitorBackend, fileToB64, presenceValue } from "../src/shared/backend.js";
+import { forgetVisitor, onVisitorChanged } from "../src/shared/visitor.js";
 import { MAX_FILE, planFiles, size } from "../src/shared/util";
 import { agentsTyping, uploadAll, visitorPresence } from "../src/shared/live";
 import { hostPin, listedSites, packageFrameDesk, parentPin } from "../src/shared/embedSites";
@@ -58,6 +63,18 @@ let polledTyping = null;   // { name, until }: the agent typing, from the last r
 let here = null;           // visitorPresence: on the desk's presence, else typing through calls
 const caps = {};           // { bodies }: what this cluster and link turned out to take
 let lastUnread = 0;        // when the unread badge was last read
+let leaving = false;       // the page is loading again for another visitor
+
+/** Starts afresh: the page loads again. `why`: `logout`, `other-user`, or `other-tab` (it forgot the key). */
+function startAfresh(why) {
+  if (leaving) return;
+  leaving = true;
+  if (why !== "other-tab") forgetVisitor();
+  app.innerHTML = "";
+  toParent({ type: "restart", why });
+  location.reload();
+}
+onVisitorChanged(() => startAfresh("other-tab"));
 
 async function loadInfo() {
   info = await api.view("widgetInfo", { at: String(Date.now()) });
@@ -89,6 +106,7 @@ async function renderHome() {
   const unread = convs.reduce((n, c) => n + Number(c.unread), 0);
   toParent({ type: "unread", count: unread });
   const you = info.you;
+  if (leaving) return;
   app.innerHTML = `${header(false)}<div class="body home">
     <div class="card"><h2>Send us a message</h2>
       <p style="margin:0 0 10px;color:var(--muted)">${esc(info.config.greeting)}</p>
@@ -165,20 +183,30 @@ function renderNewChat(error = "") {
     try {
       const id = await api.call("start", { kind: "chat", subject: "", body: body || "(attachment)", name: info.you?.name || "", email, attachments });
       // Large files need the conversation: they follow in a message of their own.
-      if (big.length) await api.call("send", { id, body: "", attachments: [], uploads: await uploadBig(id, big) });
+      const note = big.length ? await sendBig(id, big) : "";
       files = [];
       await loadInfo();
-      openThread(id);
+      openThread(id, note);
     } catch (e) { renderNewChat(e.message); }
   });
 }
 
+/** Sends a new conversation's large files. It has started either way: answers why they did not go, or "". */
+async function sendBig(id, big) {
+  try {
+    await api.call("send", { id, body: "", attachments: [], uploads: await uploadBig(id, big) });
+    return "";
+  } catch (e) { return `Your message is in, but not the attachment: ${e.message}`; }
+}
+
 function renderTicket(error = "", values = {}) {
   stopPolling();
+  // Who the website says they are is not theirs to change here.
+  const fixed = info.you?.verified ? "readonly" : "";
   app.innerHTML = `${header(true, "Submit a ticket", "We reply by email")}
     <form class="body" id="ticket">
-      <label>Your name</label><input name="name" value="${esc(values.name ?? info.you?.name ?? "")}" autocomplete="name">
-      <label>Email</label><input name="email" type="email" required value="${esc(values.email ?? info.you?.email ?? "")}" autocomplete="email">
+      <label>Your name</label><input name="name" ${info.you?.name ? fixed : ""} value="${esc(values.name ?? info.you?.name ?? "")}" autocomplete="name">
+      <label>Email</label><input name="email" type="email" required ${fixed} value="${esc(values.email ?? info.you?.email ?? "")}" autocomplete="email">
       <label>Subject</label><input name="subject" required value="${esc(values.subject ?? "")}">
       <label>How can we help?</label><textarea class="f" name="body" rows="6" required>${esc(values.body ?? "")}</textarea>
       <label>Attachments <small>(up to ${MAX_FILE >> 20} MB each)</small></label><input type="file" name="files" multiple>
@@ -193,9 +221,9 @@ function renderTicket(error = "", values = {}) {
     try {
       const { attachments, big } = await split([...e.target.elements.namedItem("files").files]);
       const id = await api.call("start", { kind: "ticket", subject: v.subject, body: v.body, name: v.name, email: v.email, attachments });
-      if (big.length) await api.call("send", { id, body: "", attachments: [], uploads: await uploadBig(id, big) });
+      const note = big.length ? await sendBig(id, big) : "";
       await loadInfo();
-      openThread(id, "Thanks! Your ticket is in. We'll reply here and by email.");
+      openThread(id, note || "Thanks! Your ticket is in. We'll reply here and by email.");
     } catch (err) { renderTicket(err.message, v); }
   };
 }
@@ -260,10 +288,23 @@ async function openThread(id, banner = "") {
   startPolling();
 }
 
+/** Back to the home page: the open conversation was deleted. */
+async function leaveThread() {
+  view = { name: "home" };
+  files = [];
+  here?.close();
+  await renderHome();
+}
+
 async function refreshThread(full = false) {
   const id = view.id;
   const after = full || !thread ? 0 : thread.lastSeq;
-  const t = await api.view("myConversation", { id, after: String(after) });
+  let t;
+  try { t = await api.view("myConversation", { id, after: String(after) }); } catch (e) {
+    // The desk deleted it.
+    if (e.code === "NoSuchConversation" && view.name === "thread" && view.id === id) return leaveThread();
+    throw e;
+  }
   if (view.name !== "thread" || view.id !== id) return;
   const fresh = !thread || full;
   if (fresh) thread = { id, messages: [], lastSeq: 0 };
@@ -304,6 +345,7 @@ function attachmentsHtml(m) {
 const withArticles = (body) => esc(body).replace(/\[article:(\d+)\]/g, (_, id) => `<button class="artlink" data-article="${id}">📘 Read the article</button>`);
 
 function renderThread() {
+  if (leaving) return;
   const t = thread;
   const solved = t.status === "solved" || t.status === "closed";
   let lastWho = "";
@@ -439,7 +481,7 @@ setInterval(async () => {
 /** One event the desk addressed to this visitor: a conversation of theirs changed. */
 function onEvent({ name, data }) {
   if (name !== "Customer" || !data?.id) return;
-  if (view.name === "thread" && String(view.id) === String(data.id)) refreshThread().catch(() => {});
+  if (view.name === "thread" && String(view.id) === String(data.id)) (data.what === "deleted" ? leaveThread() : refreshThread()).catch(() => {});
   else if (isOpen && view.name === "home") renderHome().catch(() => {});
   else if (!isOpen) readUnread();
 }
@@ -499,7 +541,7 @@ document.addEventListener("click", async (e) => {
 });
 
 window.addEventListener("message", async (e) => {
-  if (!e.data || !(await pin.accept(e))) return;
+  if (!e.data || !(await pin.accept(e)) || leaving) return;
   const m = e.data;
   for (const msg of waiting.values()) toParent(msg);
   waiting.clear();
@@ -508,12 +550,16 @@ window.addEventListener("message", async (e) => {
     if (view.name === "home") renderHome();
     else if (thread) { if (view.name === "thread") here?.open(String(thread.id)); refreshThread(true); }
   } else if (m.type === "closed") { isOpen = false; here?.close(); }
+  else if (m.type === "logout") startAfresh("logout");
   else if (m.type === "identify" && m.who) {
     try {
-      await api.call("identify", { userId: String(m.who.userId), name: m.who.name || "", email: m.who.email || "", hash: m.who.hash || "" });
+      await api.call("identify", { userId: String(m.who.userId), name: m.who.name || "", email: m.who.email || "", expires: String(m.who.expires ?? 0), hash: m.who.hash || "" });
       await loadInfo();
       if (view.name === "home") renderHome();
-    } catch (err) { console.warn("mero support: identify refused:", err.message); }
+    } catch (err) {
+      if (err.code === "OtherUser") { startAfresh("other-user"); return; }
+      console.warn("mero support: identify refused:", err.message);
+    }
   }
 });
 

@@ -8,7 +8,7 @@ import { useDesk } from '../../desk/DeskProvider';
 import { when } from '../../desk/format';
 import type { Attachment, Thread } from '../../desk/types';
 import { size } from '../../shared/util';
-import { IconEye, IconFile, IconLock, IconPaperclip, IconX } from '../../components/icons';
+import { IconEye, IconFile, IconLock, IconPaperclip, IconTrash, IconX } from '../../components/icons';
 import { Button } from '../../components/ui';
 import { Column } from './ConversationList';
 
@@ -89,17 +89,20 @@ export default function ConversationPane({
   composer,
   agentOptions,
   onSent,
+  onDeleted,
 }: {
   thread: Thread;
   composer: Composer;
   agentOptions: { value: string; label: string }[];
   onSent: () => void;
+  onDeleted: () => void;
 }): React.ReactElement {
   const { be, nameOf, othersOn, typing, settings, publishHere, refresh, addressesCustomers, customerTyping, customerHere } = useDesk();
   const toast = useToast();
   const c = thread.conversation;
   const { draft, setDraft, note, setNote, files, setFiles } = composer;
   const [sending, setSending] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [, tick] = useState(0);
   const msgs = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -137,6 +140,21 @@ export default function ConversationPane({
       .call('update', { id: String(c.id), status: null, priority: null, assignee: null, ...args })
       .then(refresh)
       .catch((e: unknown) => toast.show({ variant: 'error', description: e instanceof Error ? e.message : String(e) }));
+
+  const remove = async () => {
+    if (!window.confirm(`Delete conversation #${c.id} for everyone, with its messages, notes and files? This cannot be undone.`)) return;
+    setDeleting(true);
+    try {
+      // A long conversation goes in steps, one call each.
+      while (!(await be.call<{ done: boolean }>('deleteConversation', { id: String(c.id) })).done);
+      toast.show({ variant: 'success', description: `Conversation #${c.id} deleted` });
+      onDeleted();
+    } catch (e) {
+      toast.show({ variant: 'error', description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const send = async (status: string | null) => {
     const body = draft.trim();
@@ -239,6 +257,9 @@ export default function ConversationPane({
             options={agentOptions}
             onChange={(v) => void update({ assignee: v })}
           />
+          <Button $variant="quiet" type="button" onClick={() => void remove()} disabled={deleting} aria-label="Delete conversation" title="Delete conversation" data-testid="delete-conversation">
+            <IconTrash />
+          </Button>
         </div>
       </Head>
 

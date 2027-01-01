@@ -18,7 +18,7 @@ struct ChannelCreator: Sendable {
             : try await backend.createChannelGroup(orgId: workspace.id, name: name, isPublic: false)
         let instanceId = try await backend.createInstance(
             groupId: groupId, applicationId: workspace.applicationId, name: name,
-            initArgs: ChatAPI.channelInitArgs(name: name))
+            initArgs: ChatAPI.channelInitArgs(name: name, team: isPublic ? nil : groupId))
         if !username.isEmpty {
             // Best effort, as on the web: the channel exists either way.
             try? await ChatAPI(contract: backend.contract).setProfile(instanceId, username: username)

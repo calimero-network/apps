@@ -341,6 +341,14 @@ export interface Publication {
   created_by: string;
   /** Set for a range a Hyperfeed Docs document shows: its embed id there. */
   embed: string | null;
+  /** Whether its values still go out. Only an owner is given one that stopped. */
+  active: boolean;
+}
+
+/** A role an owner gave an account, whether or not it opened the workbook. */
+export interface AccountRole {
+  account: string;
+  role: string;
 }
 
 /**

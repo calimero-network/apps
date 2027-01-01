@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "client"))
-from mero_support import Agent, DeskError, Visitor, sign_identity  # noqa: E402
+from mero_support import Agent, DeskError, Visitor, signed_identity  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import feature_checks  # noqa: E402
@@ -57,7 +57,7 @@ check(bob.view("conversation", id=cid)["conversation"]["rating"] == "2", "solved
 
 ada.call("setIdentitySecret", secret="cluster-identity-secret-01")
 jane = Visitor(VIA, APP, TOKEN)
-me = jane.call("identify", userId="u-1", name="Jane", email="jane@x.io", hash=sign_identity("cluster-identity-secret-01", "u-1"))
+me = jane.call("identify", **signed_identity("cluster-identity-secret-01", "u-1", "Jane", "jane@x.io"))
 check(me["verified"] is True, "identity verification on the node")
 check(refused(lambda: bob.call("setIdentitySecret", secret="y" * 20), "Forbidden"), "only an admin sets the secret")
 

@@ -16,6 +16,34 @@ import MeroKit
 /// `MeroInstanceBackendUnsupported`. A refusal throws `AppError`; `Refusal(_:)` types it.
 public struct SheetsClient: Sendable {
 
+    /// The app type `AccountRole`.
+    public struct AccountRole: Codable, Sendable, Equatable {
+        public var account: String
+        public var role: String
+
+        public init(
+            account: String,
+            role: String
+        ) {
+            self.account = account
+            self.role = role
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("account"))
+            let v1 = try fields.decode(String.self, forKey: Key("role"))
+            self.account = v0
+            self.role = v1
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.account, forKey: Key("account"))
+            try fields.encode(self.role, forKey: Key("role"))
+        }
+    }
+
     /// The app type `ActivityEntry`.
     public struct ActivityEntry: Codable, Sendable, Equatable {
         public var id: String
@@ -1203,6 +1231,7 @@ public struct SheetsClient: Sendable {
         public var name: String
         public var created_by: String
         public var embed: String?
+        public var active: Bool
 
         public init(
             id: String,
@@ -1214,7 +1243,8 @@ public struct SheetsClient: Sendable {
             target_context: String,
             name: String,
             created_by: String,
-            embed: String? = nil
+            embed: String? = nil,
+            active: Bool
         ) {
             self.id = id
             self.sheet_id = sheet_id
@@ -1226,6 +1256,7 @@ public struct SheetsClient: Sendable {
             self.name = name
             self.created_by = created_by
             self.embed = embed
+            self.active = active
         }
 
         public init(from decoder: Decoder) throws {
@@ -1240,6 +1271,7 @@ public struct SheetsClient: Sendable {
             let v7 = try fields.decode(String.self, forKey: Key("name"))
             let v8 = try fields.decode(String.self, forKey: Key("created_by"))
             let v9 = try fields.decodeIfPresent(String.self, forKey: Key("embed"))
+            let v10 = try fields.decode(Bool.self, forKey: Key("active"))
             self.id = v0
             self.sheet_id = v1
             self.top_row_id = v2
@@ -1250,6 +1282,7 @@ public struct SheetsClient: Sendable {
             self.name = v7
             self.created_by = v8
             self.embed = v9
+            self.active = v10
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -1264,6 +1297,7 @@ public struct SheetsClient: Sendable {
             try fields.encode(self.name, forKey: Key("name"))
             try fields.encode(self.created_by, forKey: Key("created_by"))
             try fields.encode(self.embed, forKey: Key("embed"))
+            try fields.encode(self.active, forKey: Key("active"))
         }
     }
 
@@ -2099,6 +2133,16 @@ public struct SheetsClient: Sendable {
         return result
     }
 
+    /// view `getRoles`.
+    public func getRoles(
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> [AccountRole] {
+        let args = Args()
+        let result = try await invokeView("getRoles", args, stale: stale, minIndex: minIndex, as: [AccountRole].self)
+        return result
+    }
+
     /// view `getRules`.
     public func getRules(
         stale: Bool = false,
@@ -2206,6 +2250,7 @@ public struct SheetsClient: Sendable {
         docs: String,
         embed: String,
         name: String,
+        team: String? = nil,
         idempotencyKey: String? = nil
     ) async throws -> String {
         var args = Args()
@@ -2217,6 +2262,7 @@ public struct SheetsClient: Sendable {
         args.add("docs", docs)
         args.add("embed", embed)
         args.add("name", name)
+        if let value = team { args.add("team", value) }
         let result = try await invokeCall("publishEmbed", args, idempotencyKey: idempotencyKey, as: String.self)
         return result
     }
@@ -2231,6 +2277,7 @@ public struct SheetsClient: Sendable {
         rightColId: String,
         targetContext: String,
         name: String,
+        team: String? = nil,
         idempotencyKey: String? = nil
     ) async throws -> String {
         var args = Args()
@@ -2241,6 +2288,7 @@ public struct SheetsClient: Sendable {
         args.add("rightColId", rightColId)
         args.add("targetContext", targetContext)
         args.add("name", name)
+        if let value = team { args.add("team", value) }
         let result = try await invokeCall("publishRange", args, idempotencyKey: idempotencyKey, as: String.self)
         return result
     }

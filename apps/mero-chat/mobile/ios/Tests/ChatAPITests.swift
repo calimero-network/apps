@@ -120,7 +120,7 @@ final class ChatAPITests: XCTestCase {
         let args = ChatAPI.channelInitArgs(name: "random")
         XCTAssertEqual(
             CanonicalJSON.string(args),
-            #"{"contextType":"Channel","creatorUsername":"","description":"","name":"random"}"#)
+            #"{"contextType":"Channel","creatorUsername":"","description":"","name":"random","team":null}"#)
         XCTAssertEqual(ChatJSON.bytes(args), Array(CanonicalJSON.string(args).utf8).map { Int($0) })
     }
 

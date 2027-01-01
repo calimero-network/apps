@@ -33,6 +33,8 @@ const NETWORK_ROLES: { value: string; label: string }[] = [
 
 interface PeoplePanelProps {
   members: Member[];
+  /** Workbook roles an owner gave, by account: how someone who has not opened it will join. */
+  roles: ReadonlyMap<string, string>;
   group: GroupPerson[];
   selfId: string | null;
   workspaceName: string;
@@ -122,6 +124,8 @@ export default function PeoplePanel(props: PeoplePanelProps) {
           {rows.map(({ key, member, person }) => {
             const self = !!member && member.id === selfId;
             const name = rowName({ member, person }, props.nameOf);
+            // Everyone without a role of their own edits.
+            const workbookRole = member?.role ?? props.roles.get(key) ?? 'editor';
             return (
               <Item key={key} data-testid="item-Person">
                 <div className="who">
@@ -132,20 +136,18 @@ export default function PeoplePanel(props: PeoplePanelProps) {
                   )}
                 </div>
                 <div className="controls">
-                  {member && (
-                    <label>
-                      <span>Workbook</span>
-                      <select
-                        value={member.role}
-                        disabled={!props.canManageRoles}
-                        title={ROLE_HELP[member.role as keyof typeof ROLE_HELP] ?? ''}
-                        data-testid="field-workbook-role"
-                        onChange={(e) => void run(() => props.onSetRole(member.id, e.target.value))}
-                      >
-                        {WORKBOOK_ROLES.map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
-                      </select>
-                    </label>
-                  )}
+                  <label>
+                    <span>Workbook</span>
+                    <select
+                      value={workbookRole}
+                      disabled={!props.canManageRoles}
+                      title={ROLE_HELP[workbookRole as keyof typeof ROLE_HELP] ?? ''}
+                      data-testid="field-workbook-role"
+                      onChange={(e) => void run(() => props.onSetRole(key, e.target.value))}
+                    >
+                      {WORKBOOK_ROLES.map((r) => <option key={r} value={r}>{r[0].toUpperCase() + r.slice(1)}</option>)}
+                    </select>
+                  </label>
                   {person && (
                     <label>
                       <span>Workspace</span>

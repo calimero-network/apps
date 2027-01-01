@@ -145,6 +145,8 @@ export interface DeskSettings {
   me: string;
   admin: boolean;
   names: Record<string, string>;
+  /** The room visitors' files take on the desk, and how much there is. */
+  storage: { files: string; maxFiles: string; bytes: string; maxBytes: string };
 }
 
 export interface Stats {

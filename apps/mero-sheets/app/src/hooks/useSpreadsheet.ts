@@ -26,10 +26,10 @@ import type { EmbedOffer } from '@calimero-apps/connect';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { accessLost, useAppEvents } from './useAppEvents';
 import { useMaybeSignedIn } from '../sessionContext';
-import { read, u64, workbook } from '../api/spreadsheet/workbook';
+import { read, u64, workbook, type MeroSheetsClient } from '../api/spreadsheet/workbook';
 import type {
   Sheet, FunctionDef, Member, Project, NamedRange, SheetLayout, ActivityEntry, Comment,
-  NotedCell, NoteChange, Protection, SheetView, CellStyle, Rule, RuleInput, Chart, Attachment, Publication,
+  NotedCell, NoteChange, Protection, SheetView, CellStyle, Rule, RuleInput, Chart, Attachment, Publication, AccountRole,
 } from '../api/spreadsheet/types';
 import type { AxisOp as AxisOpWire, CellOp as CellOpWire } from '../api/spreadsheet/types';
 import { chunkOps, MAX_OPS_PER_APPLY, type CellOp } from '../spreadsheet/ops';
@@ -111,6 +111,8 @@ export interface UseSpreadsheetReturn {
    * a live cursor carries (see useSheetPresence), so it can be labelled.
    */
   members: Member[];
+  /** The workbook role of everyone an owner gave one, by account; anyone else edits. */
+  roles: ReadonlyMap<string, string>;
   /**
    * The project's own title, read from the contract. `init_project` has always
    * written it; until `get_project` existed nothing could read it back, which is
@@ -259,6 +261,12 @@ export interface UseSpreadsheetReturn {
   refresh: () => Promise<void>;
 }
 
+/** The roles owners gave, by account. */
+async function readRoles(client: MeroSheetsClient): Promise<ReadonlyMap<string, string>> {
+  const given = await read<AccountRole[]>(client.getRoles());
+  return new Map(given.map((r) => [r.account, r.role]));
+}
+
 // ── Hook ────────────────────────────────────────────────────────────────────
 
 export function useSpreadsheet({
@@ -273,6 +281,7 @@ export function useSpreadsheet({
   const [cellsSheet, setCellsSheet] = useState<string | null>(null);
   const [functions, setFunctions] = useState<FunctionDef[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
+  const [roles, setRoles] = useState<ReadonlyMap<string, string>>(new Map());
   const [membersLoaded, setMembersLoaded] = useState(false);
   const [project, setProject] = useState<Project | null>(null);
   const [selfId, setSelfId] = useState<string | null>(null);
@@ -459,7 +468,7 @@ export function useSpreadsheet({
       const [
         fetchedSheets, allCells,
         fetchedMembers, fetchedProject, me, layouts, named, fetchedComments, noted, prots,
-        mine, privateCells, views, fetchedStyles, fetchedRules, fetchedCharts, files, pubs,
+        mine, privateCells, views, fetchedStyles, fetchedRules, fetchedCharts, files, pubs, fetchedRoles,
       ] = await Promise.all([
         read<Sheet[]>(client.listSheets()),
         read<Cell[]>(client.getAllCells()),
@@ -479,7 +488,9 @@ export function useSpreadsheet({
         read<Chart[]>(client.getCharts()),
         read<Attachment[]>(client.getAttachments()),
         links.getPublications(),
+        readRoles(client),
       ]);
+      setRoles(fetchedRoles);
       setPublications(pubs);
       setCharts(fetchedCharts);
       setAttachments(files);
@@ -549,7 +560,7 @@ export function useSpreadsheet({
     // would find it empty and wipe it.
     if (sheetIds.size > 0 && active && !privateIdsRef.current.has(active)) sheetIds.add(active);
     const ids = [...sheetIds];
-    const [bySheet, fetchedSheets, fetchedMembers, layouts, named, fetchedComments, noted, prots, views, fetchedStyles, fetchedRules, fetchedCharts, files, pubs] = await Promise.all([
+    const [bySheet, fetchedSheets, fetchedMembers, layouts, named, fetchedComments, noted, prots, views, fetchedStyles, fetchedRules, fetchedCharts, files, pubs, fetchedRoles] = await Promise.all([
       Promise.all(ids.map((id) => read<Cell[]>(client.getCells({ sheetId: id })))),
       plan.sheetList ? read<Sheet[]>(client.listSheets()) : null,
       plan.members ? read<Member[]>(client.getMembers()) : null,
@@ -564,7 +575,9 @@ export function useSpreadsheet({
       plan.charts ? read<Chart[]>(client.getCharts()) : null,
       plan.attachments ? read<Attachment[]>(client.getAttachments()) : null,
       plan.publications ? links.getPublications() : null,
+      plan.members ? readRoles(client) : null,
     ]);
+    if (fetchedRoles) setRoles(fetchedRoles);
     if (pubs) setPublications(pubs);
     if (files) setAttachments(files);
     if (fetchedCharts) setCharts(fetchedCharts);
@@ -1061,7 +1074,9 @@ export function useSpreadsheet({
     async (memberId: string, role: string) => {
       if (!client) return;
       await enqueue(() => client.setRole({ memberId, role }));
-      setMembers(await read<Member[]>(client.getMembers()));
+      const [who, given] = await Promise.all([read<Member[]>(client.getMembers()), readRoles(client)]);
+      setMembers(who);
+      setRoles(given);
     },
     [client, enqueue],
   );
@@ -1449,6 +1464,7 @@ export function useSpreadsheet({
     cellsSheet,
     functions,
     members,
+    roles,
     membersLoaded,
     project,
     selfId,

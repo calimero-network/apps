@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """The demo company website on its own origin, for a cluster (the devserver has its own):
 serves demo-site/, /embed.json (where the widget comes from) and /api/identity, the site's
-backend signing a signed-in user's id with the desk's identity secret.
+backend signing a signed-in user's details with the desk's identity secret.
 
     scripts/site_server.py PORT SUPPORT_ORIGIN APP_ID PUBLIC_LINK_TOKEN [SECRET]
 """
-import hashlib
-import hmac
 import http.server
 import json
 import sys
 import urllib.parse
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "client"))
+from mero_support import signed_identity  # noqa: E402
 
 PORT, ORIGIN, APP, TOKEN = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
 SECRET = sys.argv[5] if len(sys.argv) > 5 else "demo-identity-secret-0123456789"
@@ -39,9 +40,7 @@ class Site(http.server.SimpleHTTPRequestHandler):
             return self.send_json({"server": ORIGIN, "desk": APP, "link": TOKEN})
         if url.path == "/api/identity":
             q = dict(urllib.parse.parse_qsl(url.query))
-            user = q.get("user", "")
-            mac = hmac.new(SECRET.encode(), user.encode(), hashlib.sha256).hexdigest()
-            return self.send_json({"userId": user, "name": q.get("name", ""), "email": q.get("email", ""), "hash": mac})
+            return self.send_json(signed_identity(SECRET, q.get("user", ""), q.get("name", ""), q.get("email", "")))
         return super().do_GET()
 
 

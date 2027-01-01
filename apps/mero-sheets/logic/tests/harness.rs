@@ -510,6 +510,229 @@ fn formulas_evaluate_and_recompute_on_read() {
     assert_eq!(computed(&mut t, &sid, "5", "0"), "#CYCLE!");
 }
 
+/// `getAllCells` and `getCells` of one sheet, as (row, computed) of column A.
+fn column_a(t: &mut TestApp, sheet: &str) -> Vec<(u32, String)> {
+    let read = |v: Value| -> Vec<(u32, String)> {
+        let mut out: Vec<_> = v
+            .as_array()
+            .expect("cells")
+            .iter()
+            .filter(|c| c["col_id"] == json!("0"))
+            .map(|c| (s(&c["row_id"]).parse().unwrap(), s(&c["computed_value"])))
+            .collect();
+        out.sort();
+        out
+    };
+    let all = read(view(t, "owner", "getAllCells", json!({})));
+    let one = read(view(t, "owner", "getCells", json!({ "sheetId": sheet })));
+    assert_eq!(all, one);
+    all
+}
+
+#[test]
+fn a_formula_past_a_limit_is_an_error_in_its_own_cell() {
+    let mut t = app();
+    let sid = workbook(&mut t);
+    let _ = set(&mut t, "bob", &sid, "0", "0", "7").unwrap();
+    let _ = set(&mut t, "bob", &sid, "1", "0", "=A1*2").unwrap();
+    // Every column but the formulas' own.
+    let _ = set(&mut t, "bob", &sid, "2", "0", "=COUNTBLANK(B:ZZ)").unwrap();
+    // A long sum is fine.
+    let _ = set(
+        &mut t,
+        "bob",
+        &sid,
+        "3",
+        "0",
+        &format!("=1{}", "+1".repeat(3000)),
+    )
+    .unwrap();
+    // Text that doubles down the column, until it is longer than a cell holds.
+    let _ = set(&mut t, "bob", &sid, "4", "0", &"x".repeat(1000)).unwrap();
+    for row in 5..25 {
+        let _ = set(
+            &mut t,
+            "bob",
+            &sid,
+            &row.to_string(),
+            "0",
+            &format!("=A{row}&A{row}"),
+        )
+        .unwrap();
+    }
+    let col = column_a(&mut t, &sid);
+    let value = |row: usize| col[row].1.as_str();
+    assert_eq!(value(0), "7");
+    assert_eq!(value(1), "14");
+    assert_eq!(value(2), "#LIMIT!");
+    assert_eq!(value(3), "3001");
+    assert_eq!(value(9).len(), 32_000);
+    for row in 10..25 {
+        assert_eq!(value(row), "#VALUE!");
+    }
+}
+
+#[test]
+fn many_costly_formulas_leave_the_rest_of_the_sheet_readable() {
+    let mut t = app();
+    let sid = workbook(&mut t);
+    let op = |row: u32, col: u32, raw: &str| {
+        json!({ "name": "Set", "payload": {
+            "row_id": row.to_string(), "col_id": col.to_string(), "raw_value": raw,
+        } })
+    };
+    for col in 1..4 {
+        let ops: Vec<Value> = (0..100)
+            .map(|r| op(r, col, "=COUNTBLANK(E:Z)+SUM(E1:E9)"))
+            .collect();
+        let _ = call(
+            &mut t,
+            "bob",
+            "applyCellOps",
+            json!({ "sheetId": sid, "ops": ops }),
+        );
+    }
+    let ops: Vec<Value> = (0..100).map(|r| op(r, 0, &format!("={r}+1"))).collect();
+    let _ = call(
+        &mut t,
+        "bob",
+        "applyCellOps",
+        json!({ "sheetId": sid, "ops": ops }),
+    );
+    let col = column_a(&mut t, &sid);
+    assert_eq!(col.len(), 100);
+    for (row, v) in col {
+        assert_eq!(v, (row + 1).to_string());
+    }
+    let wide = cells(&mut t, &sid)
+        .iter()
+        .filter(|c| c["computed_value"] == json!("#LIMIT!"))
+        .count();
+    assert!(wide > 200, "{wide}");
+}
+
+/// The evaluator's units stand for the contract's work: whatever 800 formulas
+/// spend them on, the sheet is read within one run.
+#[test]
+fn a_sheet_is_read_whatever_its_formulas_spend_their_share_on() {
+    for formula in [
+        "=UPPER(B$1)&1",
+        "=PROPER(B$1)",
+        "=SUBSTITUTE(B$1,\"a\",\"b\")",
+        "=SEARCH(\"a*q\",B$1)",
+        "=VLOOKUP(B$1,B$1,1,FALSE)",
+        "=TEXT(1,B$1)",
+        "=COUNTIFS(C:C,\">3\",C:C,\"<90\")",
+        "=CONCAT(C:C)",
+        "=XLOOKUP(1,C:C,B:C,1,1)",
+        "=MEDIAN(C:C)",
+    ] {
+        let mut t = app();
+        let sid = workbook(&mut t);
+        let mut ops = vec![("0".to_string(), "1", "ab ".repeat(10_000))];
+        ops.extend((0..300).map(|r| (r.to_string(), "2", format!("{}.5", r * 7 % 100))));
+        ops.extend((0..800).map(|r| (r.to_string(), "0", formula.to_string())));
+        for batch in ops.chunks(100) {
+            let batch: Vec<Value> = batch
+                .iter()
+                .map(|(row, col, raw)| {
+                    json!({ "name": "Set", "payload": {
+                        "row_id": row, "col_id": col, "raw_value": raw,
+                    } })
+                })
+                .collect();
+            let _ = call(
+                &mut t,
+                "bob",
+                "applyCellOps",
+                json!({ "sheetId": sid, "ops": batch }),
+            );
+        }
+        assert_eq!(cells(&mut t, &sid).len(), 1101, "{formula}");
+    }
+}
+
+#[test]
+fn a_sheet_of_formulas_over_whole_columns_is_computed_in_full() {
+    let mut t = app();
+    let sid = workbook(&mut t);
+    let op = |row: u32, col: u32, raw: String| {
+        json!({ "name": "Set", "payload": {
+            "row_id": row.to_string(), "col_id": col.to_string(), "raw_value": raw,
+        } })
+    };
+    let apply = |t: &mut TestApp, ops: Vec<Value>| {
+        for batch in ops.chunks(100) {
+            let _ = call(
+                t,
+                "bob",
+                "applyCellOps",
+                json!({ "sheetId": sid, "ops": batch }),
+            );
+        }
+    };
+    apply(
+        &mut t,
+        (0..600).map(|r| op(r, 1, (r + 1).to_string())).collect(),
+    );
+    apply(
+        &mut t,
+        (0..200)
+            .map(|r| op(r, 0, format!("=SUM(B:B)-SUM(B$1:B{})", r + 1)))
+            .collect(),
+    );
+    let col = column_a(&mut t, &sid);
+    assert_eq!(col.len(), 200);
+    for (row, v) in col {
+        let n = u64::from(row) + 1;
+        assert_eq!(v, (600 * 601 / 2 - n * (n + 1) / 2).to_string());
+    }
+}
+
+#[test]
+fn a_formula_too_long_to_keep_is_refused_when_written() {
+    let mut t = app();
+    let sid = workbook(&mut t);
+    let long = format!("=1{}", "+1".repeat(9000));
+    let (c, f) = fails(set(&mut t, "bob", &sid, "0", "0", &long));
+    assert_eq!(c, "Invalid");
+    assert_eq!(
+        f["message"],
+        json!("a formula is at most 16384 characters; this one has 18002")
+    );
+    let op = |raw: &str| json!([{ "name": "Set", "payload": { "row_id": "0", "col_id": "0", "raw_value": raw } }]);
+    assert_eq!(
+        code(
+            t.as_("bob")
+                .call("applyCellOps", json!({ "sheetId": sid, "ops": op(&long) }))
+        ),
+        "Invalid"
+    );
+    let mine = s(&call(
+        &mut t,
+        "bob",
+        "createPrivateSheet",
+        json!({ "name": "Mine" }),
+    ));
+    assert_eq!(
+        code(t.as_("bob").call(
+            "applyPrivateCellOps",
+            json!({ "sheetId": mine, "ops": op(&long) })
+        )),
+        "Invalid"
+    );
+    assert_eq!(
+        code(t.as_("bob").call(
+            "setNamedRange",
+            json!({ "name": "Far", "target": format!("A1{}", " ".repeat(20_000)) })
+        )),
+        "Invalid"
+    );
+    // Text that only looks long is text.
+    let _ = set(&mut t, "bob", &sid, "0", "0", &"x".repeat(18_002)).unwrap();
+    assert_eq!(computed(&mut t, &sid, "0", "0").len(), 18_002);
+}
+
 #[test]
 fn cross_sheet_references_and_unknown_sheets() {
     let mut t = app();
@@ -985,7 +1208,7 @@ fn only_owners_change_roles_and_the_last_owner_stays() {
     assert_eq!(
         code(
             t.as_("owner")
-                .call("setRole", json!({ "memberId": "cy", "role": "viewer" }))
+                .call("setRole", json!({ "memberId": "nobody", "role": "viewer" }))
         ),
         "NotFound"
     );
@@ -1025,6 +1248,55 @@ fn only_owners_change_roles_and_the_last_owner_stays() {
         .iter()
         .any(|e| e["summary"] == json!("made Ada a viewer")));
     assert!(event_names(&t, "cy").contains(&"RolesChanged".to_owned()));
+}
+
+#[test]
+fn a_role_can_be_set_before_someone_joins() {
+    let mut t = app();
+    let sid = workbook(&mut t);
+    let set_role = |t: &mut TestApp, who: &str, role: &str| {
+        let _ = call(
+            t,
+            "owner",
+            "setRole",
+            json!({ "memberId": who, "role": role }),
+        );
+    };
+    let _ = set(&mut t, "gus", &sid, "0", "0", "1").unwrap();
+    set_role(&mut t, "gus", "viewer");
+    set_role(&mut t, "cy", "commenter");
+    assert_eq!(code(set(&mut t, "gus", &sid, "0", "0", "2")), "Forbidden");
+    assert_eq!(
+        view(&mut t, "bob", "getRoles", json!({})),
+        json!([
+            { "account": "cy", "role": "commenter" },
+            { "account": "gus", "role": "viewer" },
+            { "account": "owner", "role": "owner" },
+        ])
+    );
+    let log = view(
+        &mut t,
+        "bob",
+        "getActivity",
+        json!({ "since": "0", "limit": 5 }),
+    );
+    assert!(log
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["summary"] == json!("made someone who has not joined yet a viewer")));
+
+    // The role stands when they join, and can change again after they left.
+    join(&mut t, "gus", "Gus");
+    assert_eq!(code(set(&mut t, "gus", &sid, "0", "0", "2")), "Forbidden");
+    t.remove_member("gus");
+    t.remove_member("cy");
+    set_role(&mut t, "gus", "editor");
+    set_role(&mut t, "cy", "editor");
+    assert_eq!(
+        view(&mut t, "bob", "getRoles", json!({})),
+        json!([{ "account": "owner", "role": "owner" }])
+    );
 }
 
 #[test]
@@ -1129,6 +1401,55 @@ fn a_protected_sheet_cannot_be_renamed_or_deleted_by_others() {
 }
 
 // ── private sheets ──────────────────────────────────────────────────────────
+
+#[test]
+fn a_sheet_is_deleted_only_by_those_who_may_change_every_range_on_it() {
+    let mut t = app();
+    let sid = workbook(&mut t);
+    let _ = set(&mut t, "owner", &sid, "0", "0", "total").unwrap();
+    let protect = |t: &mut TestApp, row: &str, editors: Value| {
+        let _ = call(
+            t,
+            "owner",
+            "protectRange",
+            json!({
+                "sheetId": sid, "topRowId": row, "leftColId": "0", "bottomRowId": row, "rightColId": "0",
+                "description": "Totals", "editors": editors,
+            }),
+        );
+    };
+    protect(&mut t, "0", json!(["cy"]));
+    for who in ["bob", "gus"] {
+        let (c, f) = fails(t.as_(who).call("deleteSheet", json!({ "sheetId": sid })));
+        assert_eq!(c, "Forbidden");
+        assert_eq!(
+            f["message"],
+            json!("this sheet has a protected range (\"Totals\")")
+        );
+    }
+    assert_eq!(computed(&mut t, &sid, "0", "0"), "total");
+    // Renaming changes no cell.
+    let _ = call(
+        &mut t,
+        "bob",
+        "renameSheet",
+        json!({ "sheetId": sid, "newName": "X" }),
+    );
+    protect(&mut t, "1", json!([]));
+    assert_eq!(
+        code(t.as_("cy").call("deleteSheet", json!({ "sheetId": sid }))),
+        "Forbidden"
+    );
+    let _ = call(&mut t, "owner", "deleteSheet", json!({ "sheetId": sid }));
+
+    let other = s(&call(
+        &mut t,
+        "bob",
+        "createSheet",
+        json!({ "name": "Free" }),
+    ));
+    let _ = call(&mut t, "bob", "deleteSheet", json!({ "sheetId": other }));
+}
 
 #[test]
 fn a_private_sheet_is_its_owners_alone() {
@@ -1529,27 +1850,133 @@ fn a_link_is_published_read_for_delivery_and_stopped_by_its_author_or_an_owner()
         code(t.as_("cy").call("unpublish", json!({ "id": id }))),
         "Forbidden"
     );
-    // A maker who may no longer edit: their link is no longer listed or pushed.
-    join(&mut t, "bob", "Bob");
+    let _ = call(&mut t, "owner", "unpublish", json!({ "id": id }));
+    assert_eq!(view(&mut t, "cy", "getPublications", json!({})), json!([]));
+}
+
+/// Publish A1:B1 of `sid` as `who`, to a document when `embed` names one.
+fn publish_as(t: &mut TestApp, who: &str, sid: &str, embed: Option<&str>, team: Value) -> Value {
+    let mut args = json!({
+        "sheetId": sid, "topRowId": "0", "leftColId": "0", "bottomRowId": "0", "rightColId": "1",
+        "name": "Rates", "team": team,
+    });
+    let method = match embed {
+        Some(embed) => {
+            args["docs"] = json!("docs-1");
+            args["embed"] = json!(embed);
+            "publishEmbed"
+        }
+        None => {
+            args["targetContext"] = json!("other-app");
+            "publishRange"
+        }
+    };
+    call(t, who, method, args)
+}
+
+#[test]
+fn a_role_that_may_not_edit_stops_what_the_person_published() {
+    let mut t = app();
+    let sid = workbook(&mut t);
+    let link = publish_as(&mut t, "bob", &sid, None, json!(null));
+    let _ = publish_as(&mut t, "bob", &sid, Some("e1"), json!(null));
+    let kept = publish_as(&mut t, "cy", &sid, None, json!(null));
     let _ = call(
         &mut t,
         "owner",
         "setRole",
         json!({ "memberId": "bob", "role": "viewer" }),
     );
-    assert_eq!(view(&mut t, "cy", "getPublications", json!({})), json!([]));
     assert_eq!(
-        code(t.as_("cy").view("pushPublication", json!({ "id": id }))),
-        "NotFound"
+        sent(&mut t),
+        [(
+            "docs-1".to_owned(),
+            "embedStopped".to_owned(),
+            json!({ "id": "e1" })
+        )]
     );
+    assert!(event_names(&t, "cy").contains(&"PublicationsChanged".to_owned()));
     let _ = call(
         &mut t,
         "owner",
         "setRole",
         json!({ "memberId": "bob", "role": "editor" }),
     );
-    let _ = call(&mut t, "owner", "unpublish", json!({ "id": id }));
+    let list = view(&mut t, "owner", "getPublications", json!({}));
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["id"], kept);
+    assert_eq!(list[0]["active"], json!(true));
+    assert_eq!(
+        code(t.as_("cy").view("pushPublication", json!({ "id": link }))),
+        "NotFound"
+    );
+}
+
+#[test]
+fn a_published_range_goes_out_only_while_its_maker_has_the_workbook() {
+    let mut t = app();
+    let sid = workbook(&mut t);
+    let link = publish_as(&mut t, "bob", &sid, None, json!(null));
+    let shown = publish_as(&mut t, "bob", &sid, Some("e1"), json!(null));
+    t.remove_member("bob");
+    assert_eq!(
+        code(t.as_("cy").view("pushPublication", json!({ "id": link }))),
+        "NotFound"
+    );
+    assert_eq!(
+        code(t.as_("cy").call("sendEmbed", json!({ "id": shown }))),
+        "NotFound"
+    );
+    assert_eq!(sent(&mut t), []);
+    // Owners still see both, as stopped going out, and take them away.
     assert_eq!(view(&mut t, "cy", "getPublications", json!({})), json!([]));
+    let list = view(&mut t, "owner", "getPublications", json!({}));
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert!(list
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|p| p["active"] == json!(false)));
+    assert_eq!(
+        code(t.as_("cy").call("unpublish", json!({ "id": shown }))),
+        "Forbidden"
+    );
+    let _ = call(&mut t, "owner", "unpublish", json!({ "id": link }));
+    let _ = call(&mut t, "owner", "unpublish", json!({ "id": shown }));
+    assert_eq!(
+        sent(&mut t),
+        [(
+            "docs-1".to_owned(),
+            "embedStopped".to_owned(),
+            json!({ "id": "e1" })
+        )]
+    );
+    assert_eq!(
+        view(&mut t, "owner", "getPublications", json!({})),
+        json!([])
+    );
+}
+
+#[test]
+fn a_range_is_published_through_a_team_of_its_makers() {
+    let mut t = common::app(
+        Org::new()
+            .members(["bob", "cy"])
+            .teams([("sales", ["bob"])]),
+    );
+    let sid = workbook(&mut t);
+    let id = publish_as(&mut t, "bob", &sid, None, json!("sales"));
+    let _ = view(&mut t, "cy", "pushPublication", json!({ "id": id }));
+    assert_eq!(
+        code(t.as_("cy").call(
+            "publishRange",
+            json!({
+                "sheetId": sid, "topRowId": "0", "leftColId": "0", "bottomRowId": "0", "rightColId": "1",
+                "targetContext": "other-app", "name": "Rates", "team": "sales",
+            })
+        )),
+        "Invalid"
+    );
 }
 
 #[test]

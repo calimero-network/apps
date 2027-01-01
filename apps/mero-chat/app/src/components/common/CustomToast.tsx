@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import styled, { css, keyframes } from 'styled-components';
-import { sanitizeHtml } from '../virtualized-chat/utils';
 
 // ── Design tokens ──────────────────────────────────────────────────────────
 
@@ -102,26 +101,6 @@ const Body = styled.div`
   font-weight: 400;
   line-height: 1.5;
   word-wrap: break-word;
-
-  p { margin: 0 0 0.25rem 0; padding: 0; }
-  p:last-child { margin-bottom: 0; }
-  a { color: ${ACCENT}; text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .mention {
-    background: color-mix(in srgb, var(--glass-accent) 12%, transparent);
-    color: ${ACCENT};
-    padding: 2px 6px;
-    border-radius: 8px;
-    font-weight: 500;
-  }
-  code {
-    background: color-mix(in srgb, var(--glass-ink) 6%, transparent);
-    color: var(--glass-ink);
-    padding: 1px 5px;
-    border-radius: 8px;
-    font-family: 'Monaco', 'Menlo', monospace;
-    font-size: 11.5px;
-  }
 `;
 
 const ProgressTrack = styled.div`
@@ -214,8 +193,6 @@ export const CustomToast: React.FC<CustomToastProps> = ({
     setTimeout(() => closeRef.current(), 280);
   };
 
-  const sanitizedMessage = sanitizeHtml(message);
-
   return (
     <ToastContainer
       $isVisible={isVisible}
@@ -245,7 +222,7 @@ export const CustomToast: React.FC<CustomToastProps> = ({
           </svg>
         </CloseButton>
       </Header>
-      <Body dangerouslySetInnerHTML={{ __html: sanitizedMessage }} />
+      <Body>{message}</Body>
       <ProgressTrack>
         <ProgressBar $duration={duration} $running={isVisible && !isPaused} />
       </ProgressTrack>

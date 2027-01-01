@@ -30,6 +30,7 @@ test.describe.configure({ mode: "serial" });
 let ann: Person;
 let bob: Person;
 let browser: Browsing;
+let org = "";
 let chat = "";
 let board = "";
 let pipeline = "";
@@ -63,7 +64,7 @@ test.beforeAll(async () => {
     for (const mpk of [seed.inferenceMpk, seed.chatMpk, seed.issuesMpk, seed.crmMpk, seed.calendarMpk, seed.feedMpk])
       await who.client.packages.upload({ body: new Uint8Array(readFileSync(mpk)), contentType: "application/octet-stream" });
   const confirm = { confirm: passkeyConfirm(ann.passkey) };
-  const { orgId: org } = await ann.client.orgs.create({ name: "Acme" });
+  ({ orgId: org } = await ann.client.orgs.create({ name: "Acme" }));
   // Members may add apps here, a feed of their own included.
   await ann.client.orgs.capabilities({ org, capabilities: ORG_CAPABILITIES.CREATE_APP | ORG_CAPABILITIES.JOIN_OPEN_TEAMS }, confirm);
   const { token } = await ann.client.orgs.inviteCreate({ org, role: "member", teams: [] }, confirm);
@@ -219,4 +220,12 @@ test("6. Turned off, Chat sends nothing more, and opening it does not turn it on
   await expect(page.getByTestId("channel-item").filter({ hasText: "launch" })).toBeVisible();
   expect((await bob.client.apps.view({ app: chat, method: "myFeed", args: {} })).result).toBeNull();
   await page.close();
+});
+
+test("7. A channel that knows its team connects the feeds of that team's people alone", async () => {
+  const { teamId: team } = await ann.client.orgs.teamCreate({ org, name: "Leads", join: "invite" });
+  const { appId } = await ann.client.apps.create({ package: CHAT, name: "leads", org, initArgs: { name: "leads", team } });
+  const args = { feed, code: "c", team: null };
+  await expect(call(bob, appId, "connectFeed", args)).rejects.toMatchObject({ details: { code: "Forbidden" } });
+  await call(ann, appId, "connectFeed", args);
 });

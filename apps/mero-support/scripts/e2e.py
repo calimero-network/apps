@@ -24,7 +24,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "client"))
-from mero_support import Agent, DeskError, Visitor, sign_identity  # noqa: E402
+from mero_support import Agent, DeskError, Visitor, signed_identity  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import feature_checks  # noqa: E402
@@ -100,20 +100,26 @@ cy.call("reply", id=tid, body="Refunded!", note=False, status="solved")
 eve.call("rate", id=tid, rating="good", comment="Thanks")
 check(cy.view("conversation", id=tid)["conversation"]["rating"] == "2", "solved, then rated good by the customer")
 
-# Identity verification: the website's backend signs the user's id with the desk's secret.
+# Identity verification: the website's backend signs the user's details with the desk's secret.
 ada.call("setIdentitySecret", secret="demo-identity-secret-0123456789")
 jane = Visitor(SERVER, DESK, token)
-check(refused(lambda: jane.call("identify", userId="user-7", name="Jane", email="jane@x.io", hash=sign_identity("wrong-secret-000000000", "user-7")), "BadIdentity"), "a forged identity is refused")
+check(refused(lambda: jane.call("identify", **signed_identity("wrong-secret-000000000", "user-7", "Jane", "jane@x.io")), "BadIdentity"), "an identity signed with another secret is refused")
 try:
     signed = json.loads(urllib.request.urlopen(f"{SITE}/api/identity?user=user-7&name=Jane+Cooper&email=jane%40x.io").read())
+    signed["expires"] = str(signed["expires"])  # a u64 argument, as the widget sends it
     via = "the demo website's backend"
 except urllib.error.URLError:
-    signed = {"userId": "user-7", "name": "Jane Cooper", "email": "jane@x.io", "hash": sign_identity("demo-identity-secret-0123456789", "user-7")}
+    signed = signed_identity("demo-identity-secret-0123456789", "user-7", "Jane Cooper", "jane@x.io")
     via = "a local signature"
 me = jane.call("identify", **signed)
 check(me["verified"] is True and me["userId"] == "user-7", f"a signed identity ({via}) verifies the customer")
+check(refused(lambda: jane.call("identify", **{**signed, "name": "Someone Else"}), "BadIdentity"), "the name is part of what is signed")
+check(refused(lambda: jane.call("identify", **signed_identity("demo-identity-secret-0123456789", "user-7", "Jane Cooper", "jane@x.io", ttl=-60)), "IdentityExpired"), "a signature past its expiry is refused")
+check(refused(lambda: jane.call("identify", **signed_identity("demo-identity-secret-0123456789", "user-8", "Joe", "joe@x.io")), "OtherUser"), "a visitor key stays one user's")
 jid = jane.call("start", kind="chat", subject="", body="Hello", name="", email="")
 check(bob.view("conversation", id=jid)["conversation"]["verified"] is True, "agents see the verified customer")
+check(bob.call("deleteConversation", id=jid) == {"done": True}, "an agent deletes a conversation")
+check(refused(lambda: bob.view("conversation", id=jid), "NoSuchConversation") and jane.view("myConversations") == [], "it is gone for the agents and the customer")
 check("demo-identity-secret" not in json.dumps(ada.view("settings")), "the identity secret is never read back")
 
 hits = bob.view("search", text="restore")

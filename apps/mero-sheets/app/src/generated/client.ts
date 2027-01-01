@@ -4,6 +4,12 @@
 
 import type { ConfirmCallback, NodeEvent } from '@calimero-network/mero-js';
 
+/** The app type `AccountRole`. */
+export interface AccountRole {
+  account: string;
+  role: string;
+}
+
 /** The app type `ActivityEntry`. */
 export interface ActivityEntry {
   id: string;
@@ -225,6 +231,7 @@ export interface Publication {
   name: string;
   created_by: string;
   embed: string | null;
+  active: boolean;
 }
 
 /** The app type `Rule`. */
@@ -472,6 +479,7 @@ export interface PublishEmbedArgs {
   docs: string;
   embed: string;
   name: string;
+  team?: string | null;
 }
 
 /** The arguments of `publishRange`. */
@@ -483,6 +491,7 @@ export interface PublishRangeArgs {
   rightColId: string;
   targetContext: string;
   name: string;
+  team?: string | null;
 }
 
 /** The arguments of `pushPublication`. */
@@ -1000,6 +1009,8 @@ export interface MeroSheetsApi {
   getProtections(options?: ViewOptions): Promise<Protection[]>;
   /** view `getPublications`. */
   getPublications(options?: ViewOptions): Promise<Publication[]>;
+  /** view `getRoles`. */
+  getRoles(options?: ViewOptions): Promise<AccountRole[]>;
   /** view `getRules`. */
   getRules(options?: ViewOptions): Promise<Rule[]>;
   /** view `getSheetViews`. */
@@ -1157,6 +1168,8 @@ export interface MeroSheetsRawApi {
   getProtections(options?: ViewOptions): Promise<ViewAnswer<Protection[]>>;
   /** view `getPublications`. */
   getPublications(options?: ViewOptions): Promise<ViewAnswer<Publication[]>>;
+  /** view `getRoles`. */
+  getRoles(options?: ViewOptions): Promise<ViewAnswer<AccountRole[]>>;
   /** view `getRules`. */
   getRules(options?: ViewOptions): Promise<ViewAnswer<Rule[]>>;
   /** view `getSheetViews`. */
@@ -1285,6 +1298,7 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
       getProject: (options = {}) => this.#view<Project>('getProject', {}, options),
       getProtections: (options = {}) => this.#view<Protection[]>('getProtections', {}, options),
       getPublications: (options = {}) => this.#view<Publication[]>('getPublications', {}, options),
+      getRoles: (options = {}) => this.#view<AccountRole[]>('getRoles', {}, options),
       getRules: (options = {}) => this.#view<Rule[]>('getRules', {}, options),
       getSheetViews: (options = {}) => this.#view<SheetView[]>('getSheetViews', {}, options),
       getStyles: (options = {}) => this.#view<CellStyle[]>('getStyles', {}, options),
@@ -1587,6 +1601,11 @@ export class MeroSheetsClient<T extends AppCallTransport = AppTransport> impleme
   /** view `getPublications`. */
   async getPublications(options: ViewOptions = {}): Promise<Publication[]> {
     return (await this.#view<Publication[]>('getPublications', {}, options)).result;
+  }
+
+  /** view `getRoles`. */
+  async getRoles(options: ViewOptions = {}): Promise<AccountRole[]> {
+    return (await this.#view<AccountRole[]>('getRoles', {}, options)).result;
   }
 
   /** view `getRules`. */

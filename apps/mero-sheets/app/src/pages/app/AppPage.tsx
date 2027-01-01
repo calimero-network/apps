@@ -2131,6 +2131,7 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
               id: p.id,
               name: p.name,
               canStop: p.created_by === ss.selfId || isOwner,
+              active: p.active,
               target: p.embed ? 'a Hyperfeed Docs document' : ws.workspaces.find((w) => w.contextId === p.target_context)?.name ?? `${p.target_context.slice(0, 8)}…`,
               where: a && b ? `${sheet ? sheetPrefix(sheet) : ''}${rangeRef(a, b)}` : null,
             };
@@ -2267,6 +2268,7 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
       {showPeople && (
         <PeoplePanel
           members={ss.members}
+          roles={ss.roles}
           group={groupMembers}
           selfId={ss.selfId}
           workspaceName={ws.namespaceName}

@@ -125,16 +125,18 @@ struct ChatAPI: Sendable {
         ["timestamp": .number(Double(timestamp))]
     }
 
-    /// `init(name?, contextType?, description?, creatorUsername?)` for a new
+    /// `init(name?, contextType?, description?, creatorUsername?, team?)` for a new
     /// channel, in the component ABI's names (the web's `initArgsFrom`). The
     /// node passes them to the instance as they are, so they skip
     /// ``ComponentChatContract``. `createdAt` comes from the log's clock.
-    static func channelInitArgs(name: String) -> JSONValue {
+    /// `team` is a private channel's own team: who its alerts may reach.
+    static func channelInitArgs(name: String, team: String? = nil) -> JSONValue {
         [
             "name": .string(name),
             "contextType": .string(ChannelKind.channel.rawValue),
             "description": "",
             "creatorUsername": "",
+            "team": team.map { .string($0) } ?? .null,
         ]
     }
 

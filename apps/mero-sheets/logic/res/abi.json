@@ -432,7 +432,7 @@
     "deleteSheet": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Delete a sheet and everything on it: cells, formats, authors, axes,\nsizes, styles, notes, comments, protections, rules, charts,\nattachments, links and its frozen panes.\n\nOne call removes at most 2,000 stored entries, so it stays inside a\nrun's write limits. `true`: the sheet is gone.\n`false`: part of it was removed and the sheet is still there (nothing\nis orphaned); call again until it answers `true`.",
+      "doc": "Delete a sheet and everything on it: cells, formats, authors, axes,\nsizes, styles, notes, comments, protections, rules, charts,\nattachments, links and its frozen panes.\n\nOne call removes at most 2,000 stored entries, so it stays inside a\nrun's write limits. `true`: the sheet is gone.\n`false`: part of it was removed and the sheet is still there (nothing\nis orphaned); call again until it answers `true`.\n\n`Forbidden` for anyone who may not change every cell on it: a protected\nrange that stops the caller stops this too.",
       "kind": "call",
       "params": [
         [
@@ -735,11 +735,20 @@
     "getPublications": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Every live link from this workbook: those whose maker may still edit.",
+      "doc": "The links from this workbook whose values go out (`active`). An owner\nalso gets those that stopped because whoever linked them can no longer\nedit here, to take them away with `unpublish`.",
       "kind": "view",
       "params": [],
       "public": false,
       "returns": "list<Publication>"
+    },
+    "getRoles": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The accounts whose role is not the editor everyone starts as, by\naccount, whether or not they joined.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<AccountRole>"
     },
     "getRules": {
       "allowSystem": false,
@@ -864,7 +873,7 @@
     "publishEmbed": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Show a range as `name` in a Hyperfeed Docs document: `embed` is the id\n`newEmbed` of the Docs instance `docs` made. Whoever can open the document\nsees it, with or without access to this workbook. Editors. Returns the\nlink's id: `sendEmbed` sends the values, now and after each change, and\n`unpublish` stops it.",
+      "doc": "Show a range as `name` in a Hyperfeed Docs document: `embed` is the id\n`newEmbed` of the Docs instance `docs` made. Whoever can open the document\nsees it, with or without access to this workbook. Editors. Returns the\nlink's id: `sendEmbed` sends the values, now and after each change, and\n`unpublish` stops it. `team` as in `publishRange`.",
       "kind": "call",
       "params": [
         [
@@ -898,6 +907,10 @@
         [
           "name",
           "string"
+        ],
+        [
+          "team",
+          "option<string>"
         ]
       ],
       "public": false,
@@ -906,7 +919,7 @@
     "publishRange": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Link a range to another workbook (its app instance id), where it shows\nas a read-only sheet called `name`. Editors. Returns the link's id.",
+      "doc": "Link a range to another workbook (its app instance id), where it shows\nas a read-only sheet called `name`. Editors. Returns the link's id.\n`team` is the team that gives the caller this workbook, and `null` where\neveryone in the organization has it: the link's values go out while the\ncaller is in it and may edit.",
       "kind": "call",
       "params": [
         [
@@ -936,6 +949,10 @@
         [
           "name",
           "string"
+        ],
+        [
+          "team",
+          "option<string>"
         ]
       ],
       "public": false,
@@ -1230,7 +1247,7 @@
     "setRole": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Set a member's workbook role: `owner`, `editor`, `commenter` or\n`viewer`. Owners only; the last owner stays one.",
+      "doc": "Set someone's workbook role: `owner`, `editor`, `commenter` or\n`viewer`. Anyone who can open the workbook has one, joined or not.\nOwners only; the last owner stays one. A role that may not edit stops\nthe ranges the person published. `NotFound` for an account that can\nneither open the workbook nor ever joined it.",
       "kind": "call",
       "params": [
         [
@@ -1280,7 +1297,7 @@
     "unpublish": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Stop a link. Whoever linked it, or an owner, may. The client removes\nits sheet from the other workbook with `dropLink`.",
+      "doc": "Stop a link, whether or not its values still go out. Whoever linked it,\nor an owner, may. The client removes its sheet from the other workbook\nwith `dropLink`.",
       "kind": "call",
       "params": [
         [
@@ -1394,6 +1411,19 @@
     "version": 1
   },
   "types": {
+    "AccountRole": {
+      "fields": [
+        [
+          "account",
+          "string"
+        ],
+        [
+          "role",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
     "ActivityEntry": {
       "fields": [
         [
@@ -2148,6 +2178,10 @@
         [
           "embed",
           "option<string>"
+        ],
+        [
+          "active",
+          "bool"
         ]
       ],
       "kind": "record"

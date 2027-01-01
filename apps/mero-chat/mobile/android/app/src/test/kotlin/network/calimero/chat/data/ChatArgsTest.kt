@@ -114,7 +114,7 @@ class ChatArgsTest {
     @Test
     fun `a channel is initialised with the component init's arguments`() {
         assertJson(
-            """{"name":"général","contextType":"Channel","description":"","creatorUsername":"droid"}""",
+            """{"name":"général","contextType":"Channel","description":"","creatorUsername":"droid","team":null}""",
             ChatArgs.channelInit("général", "droid"),
         )
     }

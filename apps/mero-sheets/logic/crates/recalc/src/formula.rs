@@ -13,10 +13,14 @@
 //! engine.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::cmp::Ordering::{self, Equal, Greater, Less};
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use crate::layout::{implicit_index, Axis, Layout};
+use crate::meter::Meter;
+pub use crate::meter::{MAX_FORMULA_CHARS, MAX_TEXT_CHARS};
 
 /// Rows a sheet has, and so what a whole-column reference (`A:A`) spans.
 pub const MAX_ROWS: u32 = 1000;
@@ -45,7 +49,7 @@ pub struct Env {
 }
 
 impl Env {
-    fn layout(&self, sheet: &str) -> Cow<'_, Layout> {
+    pub(crate) fn layout(&self, sheet: &str) -> Cow<'_, Layout> {
         match self.layouts.get(sheet) {
             Some(l) => Cow::Borrowed(l),
             None => Cow::Owned(Layout::identity(MAX_ROWS, MAX_COLS)),
@@ -53,109 +57,201 @@ impl Env {
     }
 }
 
-/// Evaluate a formula on sheet `home` against `env`.
-///
-/// References in `formula` are in stored form: rows and columns by id (see
-/// [`crate::layout`]). `get_value(sheet, row_id, col_id)` returns a cell's
-/// current computed value; `sheet` is `None` for the formula's own sheet and
-/// `Some(id)` for `[id]!A1`.
-pub fn evaluate_with(
-    formula: &str,
-    home: &str,
-    env: &Env,
-    get_value: impl Fn(Option<&str>, &str, &str) -> Option<String>,
-) -> String {
-    let body = formula.trim();
-    let body = body.strip_prefix('=').unwrap_or(body);
-    if body.trim().is_empty() {
-        return String::new();
+/// Whether a raw cell value is a formula: it starts with `=`, after any blanks.
+pub fn is_formula(raw: &str) -> bool {
+    raw.trim_start().starts_with('=')
+}
+
+/// How many characters a formula has, when that is more than
+/// [`MAX_FORMULA_CHARS`]. Text that is not a formula may be longer.
+pub fn too_long(raw: &str) -> Option<usize> {
+    if raw.len() <= MAX_FORMULA_CHARS || !is_formula(raw) {
+        return None;
     }
-    match parse(body) {
-        Ok(expr) => Ctx {
-            get: &get_value,
+    let chars = raw.chars().count();
+    (chars > MAX_FORMULA_CHARS).then_some(chars)
+}
+
+/// A formula read once: what it computes, or the error it always shows.
+pub(crate) struct Formula(Result<Expr, ErrCode>);
+
+impl Formula {
+    /// Read `raw`, a cell value that starts with `=`.
+    pub(crate) fn parse(raw: &str, meter: &Meter) -> Formula {
+        if too_long(raw).is_some() || !meter.spend(raw.len() * PARSE_UNITS) {
+            return Formula(Err(E::Limit));
+        }
+        let body = raw.trim();
+        let body = body.strip_prefix('=').unwrap_or(body);
+        if body.trim().is_empty() {
+            return Formula(Ok(Expr::Str(String::new())));
+        }
+        Formula(parse(body).map_err(|()| E::Parse))
+    }
+
+    /// The rectangles of cells the formula reads, with the sheet each is on.
+    /// Every branch of an `IF` is included, so the dependency order is valid
+    /// whichever branch runs.
+    pub(crate) fn reads(&self, home: &str, env: &Env, meter: &Meter) -> Vec<(String, Rect)> {
+        let mut refs = Vec::new();
+        if let Ok(expr) = &self.0 {
+            collect_refs(expr, env, meter, &mut refs);
+        }
+        refs.into_iter()
+            .filter_map(|r| {
+                let sheet = r.sheet.unwrap_or_else(|| home.to_string());
+                let rect = resolve(&r.ends, &env.layout(&sheet)).ok()?;
+                Some((sheet, rect))
+            })
+            .collect()
+    }
+
+    /// The value as its cell shows it, on sheet `home`.
+    pub(crate) fn value(&self, home: &str, env: &Env, cells: &impl Cells, meter: &Meter) -> String {
+        let ctx = Ctx {
+            cells,
             env,
             home,
+            meter,
+            no_sheet: Cell::new(false),
+        };
+        let value = match &self.0 {
+            Ok(expr) => ctx.eval(expr).scalar(),
+            Err(e) => Value::Err(*e),
+        };
+        let value = match value {
+            _ if meter.over() => Value::Err(E::Limit),
+            // A sheet that is gone is never read as empty.
+            _ if ctx.no_sheet.get() => Value::Err(E::Ref),
+            v => v,
+        };
+        let text = value.checked().and_then(short).map(Value::display);
+        let text = text.unwrap_or_else(|e| e.as_str().to_string());
+        // Keeping the text costs more the longer it is.
+        if meter.spend(text.len() / TEXT_KEPT) {
+            text
+        } else {
+            E::Limit.as_str().to_string()
         }
-        .eval(&expr)
-        .display(),
-        Err(()) => E::Parse.as_str().to_string(),
     }
 }
 
-/// Every cell a formula reads, as `(sheet_id, row_id, col_id)`, with `home`
-/// for unqualified references. Ranges expand through the sheet's layout and
-/// named ranges through `env.names`. Every branch of an `IF` is included, so
-/// the dependency order is valid whichever branch runs.
-pub fn precedents_with(formula: &str, home: &str, env: &Env) -> Vec<(String, String, String)> {
-    let Some(body) = formula.trim().strip_prefix('=') else {
-        return Vec::new();
-    };
-    let Ok(expr) = parse(body) else {
-        return Vec::new();
-    };
-    let mut refs = Vec::new();
-    collect_refs(&expr, &env.names, &mut refs);
-    let mut out = Vec::new();
-    for r in refs {
-        let sheet = r.sheet.as_deref().unwrap_or(home);
-        if let Ok((rows, cols)) = resolve(&r, &env.layout(sheet)) {
-            for row in &rows {
-                for col in &cols {
-                    out.push((sheet.to_string(), row.clone(), col.clone()));
+/// The cells of the workbook being evaluated.
+pub(crate) trait Cells {
+    /// Whether the workbook has this sheet.
+    fn has(&self, sheet: &str) -> bool;
+
+    /// Call `each` with every non-blank cell of `rect` on `sheet` (by position),
+    /// taking its units from `meter`, until those run out.
+    fn visit(
+        &self,
+        sheet: &str,
+        rect: &Rect,
+        meter: &Meter,
+        each: &mut dyn FnMut(usize, usize, &Value),
+    );
+}
+
+/// A rectangle of row and column positions on a sheet.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Rect {
+    pub(crate) rows: Range<usize>,
+    pub(crate) cols: Range<usize>,
+}
+
+/// Units to read one byte of a formula.
+const PARSE_UNITS: usize = 8;
+/// Bytes of text one unit copies, and keeps as a value. Going through a text
+/// takes a unit a byte.
+const TEXT_COPIED: usize = 32;
+const TEXT_KEPT: usize = 2;
+/// Units to write a number as text.
+const NUMBER_TEXT: usize = 120;
+/// Units to lay out `cells` of a range for a function, blanks included.
+fn grid_units(cells: usize) -> usize {
+    cells * 3 / 2
+}
+
+fn collect_refs(e: &Expr, env: &Env, meter: &Meter, out: &mut Vec<RefExpr>) {
+    match e {
+        Expr::Ref(r) => out.push((**r).clone()),
+        Expr::Name(n) => out.extend(name_ref(env, n, meter)),
+        Expr::Call(_, args) => args.iter().for_each(|a| collect_refs(a, env, meter, out)),
+        Expr::Neg(x) => collect_refs(x, env, meter, out),
+        Expr::Chain(first, steps) => {
+            collect_refs(first, env, meter, out);
+            for step in steps {
+                if let Step::Bin(_, x) = step {
+                    collect_refs(x, env, meter, out);
                 }
             }
-        }
-    }
-    out
-}
-
-fn collect_refs(e: &Expr, names: &BTreeMap<String, String>, out: &mut Vec<RefExpr>) {
-    match e {
-        Expr::Ref(r) => out.push(r.clone()),
-        Expr::Name(n) => out.extend(name_ref(names, n)),
-        Expr::Call(_, args) => args.iter().for_each(|a| collect_refs(a, names, out)),
-        Expr::Neg(x) | Expr::Percent(x) => collect_refs(x, names, out),
-        Expr::Bin(_, a, b) => {
-            collect_refs(a, names, out);
-            collect_refs(b, names, out);
         }
         Expr::Num(_) | Expr::Str(_) | Expr::Bool(_) | Expr::Err(_) | Expr::Blank => {}
     }
 }
 
+/// The ids of the sheets a formula may read: every `[id]!` in it, and the
+/// sheet of every name in `names` (see [`names_elsewhere`]) it uses.
+pub(crate) fn sheets_in(raw: &str, names: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    let mut out: Vec<String> = raw
+        .match_indices("]!")
+        .filter_map(|(end, _)| {
+            let start = raw[..end].rfind(['[', ']'])?;
+            raw[start..]
+                .starts_with('[')
+                .then(|| raw[start + 1..end].to_string())
+        })
+        .collect();
+    if !names.is_empty() {
+        let in_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '$');
+        for word in raw.split(|c| !in_word(c)).filter(|w| !w.is_empty()) {
+            let name = word.replace('$', "").to_ascii_uppercase();
+            out.extend(names.get(&name).into_iter().flatten().cloned());
+        }
+    }
+    out
+}
+
+/// The named ranges that are on a sheet they name, and that sheet.
+pub(crate) fn names_elsewhere(env: &Env) -> BTreeMap<String, Vec<String>> {
+    env.names
+        .iter()
+        .filter(|(_, target)| target.contains('['))
+        .map(|(name, target)| (name.clone(), sheets_in(target, &BTreeMap::new())))
+        .collect()
+}
+
 /// The reference a named range stands for, if the name is defined and its
 /// target is a reference.
-fn name_ref(names: &BTreeMap<String, String>, name: &str) -> Option<RefExpr> {
-    let target = names.get(name)?;
+fn name_ref(env: &Env, name: &str, meter: &Meter) -> Option<RefExpr> {
+    let target = env.names.get(name)?;
+    if !meter.spend(target.len() * PARSE_UNITS) {
+        return None;
+    }
     let target = target.trim();
     match parse(target.strip_prefix('=').unwrap_or(target)) {
-        Ok(Expr::Ref(r)) => Some(r),
+        Ok(Expr::Ref(r)) => Some(*r),
         _ => None,
     }
 }
 
-/// The row ids and column ids a reference covers, in order, or `#REF!` when
-/// an end names a deleted row or column.
-fn resolve(r: &RefExpr, layout: &Layout) -> Result<(Vec<String>, Vec<String>), ErrCode> {
+/// The positions a reference covers, or `#REF!` when an end names a deleted
+/// row or column.
+fn resolve(r: &Ends, layout: &Layout) -> Result<Rect, ErrCode> {
     let span =
-        |axis: &Axis, a: &Option<String>, b: &Option<String>| -> Result<Vec<String>, ErrCode> {
-            let (i, j) = match (a, b) {
-                (Some(a), Some(b)) => (
-                    axis.index_of(a).ok_or(E::Ref)?,
-                    axis.index_of(b).ok_or(E::Ref)?,
-                ),
+        |axis: &Axis, a: &Option<String>, b: &Option<String>| -> Result<Range<usize>, ErrCode> {
+            let (Some(a), Some(b)) = (a, b) else {
                 // A whole column or row: every position on the other axis.
-                _ if axis.is_empty() => return Ok(Vec::new()),
-                _ => (0, axis.len() - 1),
+                return Ok(0..axis.len());
             };
-            Ok((i.min(j)..=i.max(j))
-                .filter_map(|k| axis.id_at(k).map(Cow::into_owned))
-                .collect())
+            let i = axis.index_of(a).ok_or(E::Ref)?;
+            let j = axis.index_of(b).ok_or(E::Ref)?;
+            Ok(i.min(j)..i.max(j) + 1)
         };
-    Ok((
-        span(&layout.rows, &r.r1, &r.r2)?,
-        span(&layout.cols, &r.c1, &r.c2)?,
-    ))
+    Ok(Rect {
+        rows: span(&layout.rows, &r.r1, &r.r2)?,
+        cols: span(&layout.cols, &r.c1, &r.c2)?,
+    })
 }
 
 // ── Display ⇄ stored ────────────────────────────────────────────────────
@@ -227,7 +323,10 @@ fn rewrite_refs(formula: &str, home: &str, env: &Env, to_ids: bool) -> String {
         let layout = env.layout(sheet.unwrap_or(home));
         let rewritten: Option<Vec<String>> = ends
             .iter()
-            .map(|t| rewrite_end(&t.tok, &t.raw, &layout, to_ids))
+            .map(|t| {
+                let raw: String = chars[t.start..t.end].iter().collect();
+                rewrite_end(&t.tok, &raw, &layout, to_ids)
+            })
             .collect();
         let span_start = a.start;
         let span_end = ends[ends.len() - 1].end;
@@ -376,6 +475,10 @@ pub fn format_num(n: f64) -> String {
     if n == 0.0 {
         return "0".to_string();
     }
+    // A whole number below 1e15 is its own digits.
+    if n.fract() == 0.0 && n.abs() < 1e15 {
+        return (n as i64).to_string();
+    }
     // The leading digit's exponent, from Rust's own formatter rather than
     // `log10`, whose last bit can differ between the node and the browser.
     let exp: i32 = format!("{:e}", n.abs())
@@ -404,7 +507,7 @@ fn trim_zeros(s: &str) -> &str {
 // ── Errors ──────────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ErrCode {
+pub(crate) enum ErrCode {
     Div0,
     Val,
     Ref,
@@ -414,11 +517,13 @@ enum ErrCode {
     Null,
     Cycle,
     Parse,
+    /// Past a limit of the evaluation ([`crate::meter`]).
+    Limit,
 }
 type E = ErrCode;
 
 impl ErrCode {
-    const ALL: [ErrCode; 9] = [
+    const ALL: [ErrCode; 10] = [
         E::Div0,
         E::Val,
         E::Ref,
@@ -428,6 +533,7 @@ impl ErrCode {
         E::Null,
         E::Cycle,
         E::Parse,
+        E::Limit,
     ];
 
     fn as_str(self) -> &'static str {
@@ -441,6 +547,7 @@ impl ErrCode {
             E::Null => "#NULL!",
             E::Cycle => "#CYCLE!",
             E::Parse => "#ERROR!",
+            E::Limit => "#LIMIT!",
         }
     }
 
@@ -515,8 +622,6 @@ struct Lexed {
     /// Char offsets into the source.
     start: usize,
     end: usize,
-    /// The source text, `$` anchors included.
-    raw: String,
 }
 
 fn tokenize(src: &str) -> Result<Vec<Tok>, ()> {
@@ -603,7 +708,8 @@ fn lex(src: &str) -> Result<Vec<Lexed>, ()> {
                 Tok::IdRef { row, col }
             }
             '#' => {
-                let rest: String = c[i..].iter().collect::<String>().to_ascii_uppercase();
+                let rest: String = c[i..].iter().take(8).collect();
+                let rest = rest.to_ascii_uppercase();
                 let code = ErrCode::ALL
                     .into_iter()
                     .find(|e| rest.starts_with(e.as_str()))
@@ -638,12 +744,7 @@ fn lex(src: &str) -> Result<Vec<Lexed>, ()> {
                 tok
             }
         };
-        out.push(Lexed {
-            tok,
-            start,
-            end: i,
-            raw: c[start..i].iter().collect(),
-        });
+        out.push(Lexed { tok, start, end: i });
     }
     Ok(out)
 }
@@ -690,19 +791,32 @@ enum Expr {
     Err(ErrCode),
     /// An argument left empty, as in `IF(A1,,2)`.
     Blank,
-    Ref(RefExpr),
+    Ref(Box<RefExpr>),
     Name(String),
     Call(String, Vec<Expr>),
     Neg(Box<Expr>),
-    Percent(Box<Expr>),
-    Bin(Op, Box<Expr>, Box<Expr>),
+    /// A value and what follows it, applied left to right: `a+b-c%`. Kept as a
+    /// list, so a long sum is no deeper than a short one.
+    Chain(Box<Expr>, Vec<Step>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Step {
+    Percent,
+    Bin(Op, Expr),
+}
+
+/// A reference to cells, on the formula's own sheet when it names none.
+#[derive(Clone, Debug, PartialEq)]
+struct RefExpr {
+    sheet: Option<String>,
+    ends: Ends,
 }
 
 /// A rectangle of cells between two row ids and two column ids. `None` on an
 /// axis means all of it: `A:A` has no rows, `1:1` no columns.
 #[derive(Clone, Debug, PartialEq)]
-struct RefExpr {
-    sheet: Option<String>,
+struct Ends {
     r1: Option<String>,
     c1: Option<String>,
     r2: Option<String>,
@@ -807,12 +921,13 @@ impl Parser {
         if self.depth > MAX_DEPTH {
             return Err(());
         }
-        let mut lhs = self.prefix()?;
+        let first = self.prefix()?;
+        let mut steps = Vec::new();
         loop {
             match self.peek() {
                 Some(Tok::Percent) => {
                     self.pos += 1;
-                    lhs = Expr::Percent(Box::new(lhs));
+                    steps.push(Step::Percent);
                 }
                 Some(Tok::Op(op)) => {
                     let op = *op;
@@ -821,14 +936,17 @@ impl Parser {
                         break;
                     }
                     self.pos += 1;
-                    let rhs = self.expr(r)?;
-                    lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs));
+                    steps.push(Step::Bin(op, self.expr(r)?));
                 }
                 _ => break,
             }
         }
         self.depth -= 1;
-        Ok(lhs)
+        Ok(if steps.is_empty() {
+            first
+        } else {
+            Expr::Chain(Box::new(first), steps)
+        })
     }
 
     fn prefix(&mut self) -> Result<Expr, ()> {
@@ -898,22 +1016,21 @@ impl Parser {
                 _ => return Err(()),
             };
             self.pos += 2;
-            return Ok(Expr::Ref(RefExpr {
+            return Ok(Expr::Ref(Box::new(RefExpr {
                 sheet,
-                r1,
-                c1,
-                r2,
-                c2,
-            }));
+                ends: Ends { r1, c1, r2, c2 },
+            })));
         }
         match (start, first) {
-            (Some(Anchor::Cell(r, c)), _) => Ok(Expr::Ref(RefExpr {
+            (Some(Anchor::Cell(r, c)), _) => Ok(Expr::Ref(Box::new(RefExpr {
                 sheet,
-                r1: Some(r.clone()),
-                c1: Some(c.clone()),
-                r2: Some(r),
-                c2: Some(c),
-            })),
+                ends: Ends {
+                    r1: Some(r.clone()),
+                    c1: Some(c.clone()),
+                    r2: Some(r),
+                    c2: Some(c),
+                },
+            }))),
             (_, Tok::Word(w)) if sheet.is_none() => Ok(Expr::Name(w.to_ascii_uppercase())),
             _ => Err(()),
         }
@@ -923,7 +1040,7 @@ impl Parser {
 // ── Values ──────────────────────────────────────────────────────────────
 
 #[derive(Clone, Debug, PartialEq)]
-enum Value {
+pub(crate) enum Value {
     Num(f64),
     Str(String),
     Bool(bool),
@@ -934,7 +1051,7 @@ enum Value {
 
 /// The cells of a range, row-major.
 #[derive(Clone, Debug, PartialEq)]
-struct Grid {
+pub(crate) struct Grid {
     rows: usize,
     cols: usize,
     cells: Vec<Value>,
@@ -976,10 +1093,7 @@ fn bool_text(b: bool) -> &'static str {
 
 impl Value {
     /// A cell's stored or computed string, typed.
-    fn from_cell(raw: Option<String>) -> Value {
-        let Some(s) = raw else {
-            return Value::Empty;
-        };
+    pub(crate) fn from_cell(s: &str) -> Value {
         let t = s.trim();
         if t.is_empty() {
             Value::Empty
@@ -992,7 +1106,19 @@ impl Value {
         } else if let Some(n) = parse_number(t) {
             Value::Num(n)
         } else {
-            Value::Str(s)
+            Value::Str(s.to_string())
+        }
+    }
+
+    /// Units to copy this value out of its cell.
+    pub(crate) fn read_units(&self) -> usize {
+        3 + self.text_len() / TEXT_COPIED
+    }
+
+    fn text_len(&self) -> usize {
+        match self {
+            Value::Str(s) => s.len(),
+            _ => 0,
         }
     }
 
@@ -1059,6 +1185,28 @@ impl Value {
             Value::Str(_) | Value::Grid(_) => Err(E::Val),
             Value::Err(e) => Err(*e),
         }
+    }
+}
+
+/// `v`, unless it is text longer than a formula may make.
+fn short(v: Value) -> Result<Value, ErrCode> {
+    match &v {
+        Value::Str(s) if s.len() > MAX_TEXT_CHARS => fits(s.chars().count()).map(|()| v),
+        _ => Ok(v),
+    }
+}
+
+/// Units to sort `n` things: more than going through them once.
+fn sort_units(n: usize) -> usize {
+    n * (n.max(1).ilog2() as usize + 1) / 4
+}
+
+/// Whether a text of `chars` characters is one a formula may make.
+fn fits(chars: usize) -> Result<(), ErrCode> {
+    if chars > MAX_TEXT_CHARS {
+        Err(E::Val)
+    } else {
+        Ok(())
     }
 }
 
@@ -1194,65 +1342,107 @@ fn variance(v: &[f64]) -> Result<f64, ErrCode> {
 
 // ── Matching ────────────────────────────────────────────────────────────
 
-/// `*` matches any run, `?` one character, `~` escapes the next;
-/// case-insensitive; the whole text must match.
-fn wildcard(pattern: &str, text: &str) -> bool {
-    #[derive(PartialEq)]
-    enum P {
-        Lit(char),
-        One,
-        Any,
-    }
-    let mut pat = Vec::new();
-    let mut it = pattern.chars().flat_map(char::to_lowercase);
-    while let Some(c) = it.next() {
-        pat.push(match c {
-            '*' => P::Any,
-            '?' => P::One,
-            '~' => P::Lit(it.next().unwrap_or('~')),
-            c => P::Lit(c),
-        });
-    }
-    let t: Vec<char> = text.chars().flat_map(char::to_lowercase).collect();
-    let (mut pi, mut ti) = (0, 0);
-    let mut back: Option<(usize, usize)> = None;
-    while ti < t.len() {
-        match pat.get(pi) {
-            Some(P::Any) => {
-                back = Some((pi, ti));
-                pi += 1;
-            }
-            Some(P::One) => {
-                pi += 1;
-                ti += 1;
-            }
-            Some(P::Lit(c)) if *c == t[ti] => {
-                pi += 1;
-                ti += 1;
-            }
-            _ => match back {
-                Some((bp, bt)) => {
-                    pi = bp + 1;
-                    ti = bt + 1;
-                    back = Some((bp, bt + 1));
-                }
-                None => return false,
-            },
+/// A text pattern: `*` matches any run, `?` one character, `~` escapes the
+/// next; case-insensitive; the whole text must match.
+struct Pattern(Vec<Part>);
+
+#[derive(PartialEq)]
+enum Part {
+    Lit(char),
+    One,
+    Any,
+}
+
+impl Pattern {
+    /// Nothing, and the formula is over, when `meter` runs out.
+    fn new(pattern: &str, meter: &Meter) -> Pattern {
+        let mut parts = Vec::new();
+        if !meter.spend(3 * pattern.len()) {
+            return Pattern(parts);
         }
+        let mut it = pattern.chars().flat_map(char::to_lowercase);
+        while let Some(c) = it.next() {
+            parts.push(match c {
+                '*' => Part::Any,
+                '?' => Part::One,
+                '~' => Part::Lit(it.next().unwrap_or('~')),
+                c => Part::Lit(c),
+            });
+        }
+        Pattern(parts)
     }
-    pat[pi..].iter().all(|p| *p == P::Any)
+
+    fn matches(&self, text: &str, meter: &Meter) -> bool {
+        // Most texts differ in their first character.
+        if let (Some(Part::Lit(want)), Some(c)) = (self.0.first(), text.chars().next()) {
+            if c.to_lowercase().next() != Some(*want) {
+                return false;
+            }
+        }
+        if !meter.spend(text.len()) {
+            return false;
+        }
+        let mut lower = Vec::with_capacity(text.len());
+        text.chars().for_each(|c| push_lower(&mut lower, c));
+        self.matches_lower(&lower, meter)
+    }
+
+    /// Match text already in lower case.
+    fn matches_lower(&self, t: &[char], meter: &Meter) -> bool {
+        let pat = &self.0;
+        let (mut pi, mut ti) = (0, 0);
+        let mut back: Option<(usize, usize)> = None;
+        let mut steps = 0_usize;
+        while ti < t.len() {
+            steps += 1;
+            if steps.is_multiple_of(8) && !meter.spend(8) {
+                return false;
+            }
+            match pat.get(pi) {
+                // Everything left matches.
+                Some(Part::Any) if pi + 1 == pat.len() => return true,
+                Some(Part::Any) => {
+                    back = Some((pi, ti));
+                    pi += 1;
+                }
+                Some(Part::One) => {
+                    pi += 1;
+                    ti += 1;
+                }
+                Some(Part::Lit(c)) if *c == t[ti] => {
+                    pi += 1;
+                    ti += 1;
+                }
+                _ => match back {
+                    Some((bp, bt)) => {
+                        pi = bp + 1;
+                        ti = bt + 1;
+                        back = Some((bp, bt + 1));
+                    }
+                    None => return false,
+                },
+            }
+        }
+        pat[pi..].iter().all(|p| *p == Part::Any)
+    }
 }
 
 /// A `COUNTIF`-style criterion: `">5"`, `"<>done"`, `"a*"`, or a plain value.
 struct Criterion {
     op: Op,
     val: Value,
+    /// `val` as a pattern, when it is text.
+    pattern: Pattern,
 }
 
 impl Criterion {
-    fn new(v: Value) -> Criterion {
+    fn new(v: Value, meter: &Meter) -> Criterion {
         let Value::Str(s) = v else {
-            return Criterion { op: Op::Eq, val: v };
+            return Criterion {
+                op: Op::Eq,
+                val: v,
+                pattern: Pattern(Vec::new()),
+            };
         };
         let (op, rest) = [
             ("<=", Op::Le),
@@ -1268,12 +1458,16 @@ impl Criterion {
         let val = if rest.is_empty() {
             Value::Empty
         } else {
-            Value::from_cell(Some(rest.to_string()))
+            Value::from_cell(rest)
         };
-        Criterion { op, val }
+        let pattern = match &val {
+            Value::Str(s) => Pattern::new(s, meter),
+            _ => Pattern(Vec::new()),
+        };
+        Criterion { op, val, pattern }
     }
 
-    fn matches(&self, cell: &Value) -> bool {
+    fn matches(&self, cell: &Value, meter: &Meter) -> bool {
         match (&self.val, cell) {
             (Value::Empty, c) => {
                 let blank = matches!(c, Value::Empty) || matches!(c, Value::Str(s) if s.is_empty());
@@ -1283,13 +1477,15 @@ impl Criterion {
                     _ => false,
                 }
             }
-            (Value::Str(p), Value::Str(s)) if self.op == Op::Eq => wildcard(p, s),
-            (Value::Str(p), Value::Str(s)) if self.op == Op::Ne => !wildcard(p, s),
+            (Value::Str(_), Value::Str(s)) if self.op == Op::Eq => self.pattern.matches(s, meter),
+            (Value::Str(_), Value::Str(s)) if self.op == Op::Ne => !self.pattern.matches(s, meter),
             (Value::Num(want), Value::Str(s)) => parse_number(s.trim())
                 .map_or(self.op == Op::Ne, |n| {
                     holds(self.op, compare(&Value::Num(n), &Value::Num(*want)))
                 }),
-            (want, got) if same_kind(want, got) => holds(self.op, compare(got, want)),
+            (want, got) if same_kind(want, got) => {
+                comparable(want, got, meter) && holds(self.op, compare(got, want))
+            }
             _ => self.op == Op::Ne,
         }
     }
@@ -1311,14 +1507,36 @@ enum Find {
     NextLarger,
 }
 
-fn find(needle: &Value, hay: &[Value], mode: Find) -> Option<usize> {
-    let eq = |v: &Value| same_kind(v, needle) && compare(v, needle) == Equal;
+/// Add `c` in lower case, which can be more than one character.
+fn push_lower(out: &mut Vec<char>, c: char) {
+    if c.is_ascii() {
+        out.push(c.to_ascii_lowercase());
+    } else {
+        out.extend(c.to_lowercase());
+    }
+}
+
+/// Take the units to compare two values; `false` past a limit.
+fn comparable(a: &Value, b: &Value, meter: &Meter) -> bool {
+    meter.spend(a.text_len() + b.text_len())
+}
+
+/// Where `needle` is in `hay`; `None` too when the search went past a limit.
+fn find(needle: &Value, hay: &[Value], mode: Find, meter: &Meter) -> Option<usize> {
+    let same = |v: &Value| same_kind(v, needle) && comparable(v, needle, meter);
+    let eq = |v: &Value| same(v) && compare(v, needle) == Equal;
     match mode {
         Find::Exact => hay.iter().position(eq),
-        Find::Wild => hay.iter().position(|v| match (needle, v) {
-            (Value::Str(p), Value::Str(s)) => wildcard(p, s),
-            _ => eq(v),
-        }),
+        Find::Wild => {
+            let pattern = match needle {
+                Value::Str(p) => Some(Pattern::new(p, meter)),
+                _ => None,
+            };
+            hay.iter().position(|v| match (&pattern, v) {
+                (Some(p), Value::Str(s)) => p.matches(s, meter),
+                _ => eq(v),
+            })
+        }
         Find::SortedLe | Find::SortedGe => {
             let stop = if mode == Find::SortedLe {
                 Greater
@@ -1327,7 +1545,7 @@ fn find(needle: &Value, hay: &[Value], mode: Find) -> Option<usize> {
             };
             let mut best = None;
             for (i, v) in hay.iter().enumerate() {
-                if !same_kind(v, needle) {
+                if !same(v) {
                     continue;
                 }
                 if compare(v, needle) == stop {
@@ -1345,9 +1563,10 @@ fn find(needle: &Value, hay: &[Value], mode: Find) -> Option<usize> {
             };
             hay.iter()
                 .enumerate()
-                .filter(|(_, v)| same_kind(v, needle) && compare(v, needle) == want)
+                .filter(|(_, v)| same(v) && compare(v, needle) == want)
                 .reduce(|best, cur| {
-                    if compare(cur.1, best.1) == want.reverse() {
+                    if comparable(cur.1, best.1, meter) && compare(cur.1, best.1) == want.reverse()
+                    {
                         cur
                     } else {
                         best
@@ -1478,12 +1697,17 @@ fn date_arg(v: &Value) -> Result<f64, ErrCode> {
 
 /// Text as `VALUE()` reads it: `1,234`, `$5`, `12%`, or an ISO date.
 fn parse_value_text(s: &str) -> Option<f64> {
-    let t = s.trim();
-    if let Some(p) = t.strip_suffix('%') {
-        return parse_value_text(p).map(|n| n / 100.0);
+    let mut t = s.trim();
+    let mut percents = 0;
+    while let Some(p) = t.strip_suffix('%') {
+        t = p.trim();
+        percents += 1;
     }
+    let scaled = |n: f64| (0..percents).fold(n, |n, _| n / 100.0);
     let plain: String = t.chars().filter(|c| !matches!(c, ',' | '$')).collect();
-    parse_number(&plain).or_else(|| parse_iso_date(t))
+    parse_number(&plain)
+        .or_else(|| parse_iso_date(t))
+        .map(scaled)
 }
 
 // ── TEXT() formats ──────────────────────────────────────────────────────
@@ -1523,10 +1747,8 @@ fn format_pattern(n: f64, fmt: &str) -> String {
     let rounded = round_to(n.abs(), decimals as f64, f64::round);
     let s = format!("{rounded:.decimals$}");
     let (ip, fp) = s.split_once('.').unwrap_or((&s, ""));
-    let mut ip = ip.trim_start_matches('0').to_string();
-    while ip.len() < min_int {
-        ip.insert(0, '0');
-    }
+    let ip = ip.trim_start_matches('0');
+    let mut ip = "0".repeat(min_int.saturating_sub(ip.len())) + ip;
     if int_pat.contains(',') {
         let digits: Vec<char> = ip.chars().collect();
         ip = digits
@@ -1605,35 +1827,63 @@ fn format_date(serial: f64, fmt: &str) -> Result<String, ErrCode> {
 
 // ── Evaluation ──────────────────────────────────────────────────────────
 
-struct Ctx<'a, F> {
-    get: &'a F,
+struct Ctx<'a, C> {
+    cells: &'a C,
     env: &'a Env,
     home: &'a str,
+    meter: &'a Meter,
+    /// The formula read a sheet that does not exist.
+    no_sheet: Cell<bool>,
 }
 
-impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
+impl<C: Cells> Ctx<'_, C> {
+    /// Take units for work about to be done.
+    fn spend(&self, units: usize) -> Result<(), ErrCode> {
+        if self.meter.spend(units) {
+            Ok(())
+        } else {
+            Err(E::Limit)
+        }
+    }
+
+    /// Take units for going through `v`, when it is text.
+    fn taken(&self, v: &Value) -> Result<(), ErrCode> {
+        self.spend(v.text_len())
+    }
+
+    /// `v` as text.
+    fn text_of(&self, v: &Value) -> Result<String, ErrCode> {
+        self.spend(match v {
+            Value::Num(_) => NUMBER_TEXT,
+            v => v.text_len(),
+        })?;
+        v.text()
+    }
+
     fn eval(&self, e: &Expr) -> Value {
+        if let Err(e) = self.spend(3) {
+            return Value::Err(e);
+        }
         match e {
             Expr::Num(n) => Value::Num(*n),
             Expr::Str(s) => Value::Str(s.clone()),
             Expr::Bool(b) => Value::Bool(*b),
             Expr::Err(e) => Value::Err(*e),
             Expr::Blank => Value::Empty,
-            Expr::Ref(r) => self.range(r),
-            Expr::Name(n) => match name_ref(&self.env.names, n) {
-                Some(r) => self.range(&r),
+            Expr::Ref(r) => self.range(r).unwrap_or_else(Value::Err),
+            Expr::Name(n) => match name_ref(self.env, n, self.meter) {
+                Some(r) => self.range(&r).unwrap_or_else(Value::Err),
                 None => Value::Err(E::Name),
             },
-            Expr::Call(name, args) => self.call(name, args).unwrap_or_else(Value::Err),
+            Expr::Call(name, args) => self
+                .call(name, args)
+                .and_then(short)
+                .unwrap_or_else(Value::Err),
             Expr::Neg(x) => self
                 .scalar(x)
                 .num()
                 .map_or_else(Value::Err, |n| Value::Num(-n)),
-            Expr::Percent(x) => self
-                .scalar(x)
-                .num()
-                .map_or_else(Value::Err, |n| Value::Num(n / 100.0)),
-            Expr::Bin(op, a, b) => self.binary(*op, a, b).unwrap_or_else(Value::Err),
+            Expr::Chain(first, steps) => self.chain(first, steps).unwrap_or_else(Value::Err),
         }
     }
 
@@ -1641,32 +1891,70 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
         self.eval(e).scalar()
     }
 
-    fn range(&self, r: &RefExpr) -> Value {
-        let layout = self.env.layout(r.sheet.as_deref().unwrap_or(self.home));
-        let (rows, cols) = match resolve(r, &layout) {
-            Ok(span) => span,
-            Err(e) => return Value::Err(e),
-        };
-        let mut cells = Vec::with_capacity(rows.len() * cols.len());
-        for row in &rows {
-            for col in &cols {
-                cells.push(Value::from_cell((self.get)(r.sheet.as_deref(), row, col)));
-            }
+    /// The sheet a reference is on and the positions it covers.
+    fn rect<'r>(&'r self, r: &'r RefExpr) -> Result<(&'r str, Rect), ErrCode> {
+        let sheet = r.sheet.as_deref().unwrap_or(self.home);
+        let rect = resolve(&r.ends, &self.env.layout(sheet))?;
+        if r.sheet.is_some() && !self.cells.has(sheet) {
+            self.no_sheet.set(true);
         }
-        Value::Grid(Grid {
-            rows: rows.len(),
-            cols: cols.len(),
-            cells,
-        })
+        Ok((sheet, rect))
     }
 
-    fn binary(&self, op: Op, a: &Expr, b: &Expr) -> Result<Value, ErrCode> {
-        let x = self.scalar(a).checked()?;
-        let y = self.scalar(b).checked()?;
+    /// A range's numbers, row by row, without its blanks; the first error in
+    /// it is the result.
+    fn numbers_in(&self, r: &RefExpr, out: &mut Vec<f64>) -> Result<(), ErrCode> {
+        let (sheet, rect) = self.rect(r)?;
+        let mut found: Vec<(usize, usize, Result<f64, ErrCode>)> = Vec::new();
+        self.cells
+            .visit(sheet, &rect, self.meter, &mut |r, c, v| match v {
+                Value::Num(n) => found.push((r, c, Ok(*n))),
+                Value::Err(e) => found.push((r, c, Err(*e))),
+                _ => {}
+            });
+        if rect.cols.len() > 1 {
+            self.spend(sort_units(found.len()))?;
+            found.sort_unstable_by_key(|(r, c, _)| (*r, *c));
+        }
+        self.spend(0)?;
+        for (_, _, v) in found {
+            out.push(v?);
+        }
+        Ok(())
+    }
+
+    fn range(&self, r: &RefExpr) -> Result<Value, ErrCode> {
+        let (sheet, rect) = self.rect(r)?;
+        let (rows, cols) = (rect.rows.len(), rect.cols.len());
+        self.spend(grid_units(rows * cols))?;
+        let mut cells = vec![Value::Empty; rows * cols];
+        let (top, left) = (rect.rows.start, rect.cols.start);
+        self.cells.visit(sheet, &rect, self.meter, &mut |r, c, v| {
+            cells[(r - top) * cols + (c - left)] = v.clone();
+        });
+        self.spend(0)?;
+        Ok(Value::Grid(Grid { rows, cols, cells }))
+    }
+
+    /// `a+b-c%`, left to right. The first error is the result.
+    fn chain(&self, first: &Expr, steps: &[Step]) -> Result<Value, ErrCode> {
+        let mut x = self.scalar(first).checked()?;
+        for step in steps {
+            x = match step {
+                Step::Percent => Value::Num(x.num()? / 100.0),
+                Step::Bin(op, e) => self.binary(*op, x, self.scalar(e).checked()?)?,
+            };
+        }
+        Ok(x)
+    }
+
+    fn binary(&self, op: Op, x: Value, y: Value) -> Result<Value, ErrCode> {
         let (p, q) = match op {
-            Op::Cat => return Ok(Value::Str(x.text()? + &y.text()?)),
+            Op::Cat => return short(Value::Str(self.text_of(&x)? + &self.text_of(&y)?)),
             Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => {
-                return Ok(Value::Bool(holds(op, compare(&x, &y))))
+                self.taken(&x)?;
+                self.taken(&y)?;
+                return Ok(Value::Bool(holds(op, compare(&x, &y))));
             }
             Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow => (x.num()?, y.num()?),
         };
@@ -1708,6 +1996,16 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
     fn numbers(&self, args: &[Expr]) -> Result<Vec<f64>, ErrCode> {
         let mut out = Vec::new();
         for a in args {
+            // A range is read without its blanks: they add nothing here.
+            let range = match a {
+                Expr::Ref(r) => Some((**r).clone()),
+                Expr::Name(n) => name_ref(self.env, n, self.meter),
+                _ => None,
+            };
+            if let Some(r) = range {
+                self.numbers_in(&r, &mut out)?;
+                continue;
+            }
             match self.eval(a) {
                 Value::Grid(g) => {
                     for v in g.cells {
@@ -1725,16 +2023,22 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
         Ok(out)
     }
 
+    /// The texts a join reads, with no more characters than its result may
+    /// have.
     fn texts(&self, args: &[Expr]) -> Result<Vec<String>, ErrCode> {
         let mut out = Vec::new();
+        let mut chars = 0;
+        let mut add = |v: &Value| -> Result<(), ErrCode> {
+            let s = self.text_of(v)?;
+            chars += s.chars().count();
+            fits(chars)?;
+            out.push(s);
+            Ok(())
+        };
         for a in args {
             match self.eval(a) {
-                Value::Grid(g) => {
-                    for v in &g.cells {
-                        out.push(v.text()?);
-                    }
-                }
-                v => out.push(v.text()?),
+                Value::Grid(g) => g.cells.iter().try_for_each(&mut add)?,
+                v => add(&v)?,
             }
         }
         Ok(out)
@@ -1774,15 +2078,16 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
         let mut shape = (0, 0);
         for (i, pair) in pairs.chunks(2).enumerate() {
             let g = self.grid_of(&pair[0])?;
-            let crit = Criterion::new(self.scalar(&pair[1]).checked()?);
+            let crit = Criterion::new(self.scalar(&pair[1]).checked()?, self.meter);
             if i == 0 {
                 shape = (g.rows, g.cols);
                 mask = vec![true; g.cells.len()];
             } else if shape != (g.rows, g.cols) {
                 return Err(E::Val);
             }
+            self.spend(4 * g.cells.len())?;
             for (m, v) in mask.iter_mut().zip(&g.cells) {
-                *m &= crit.matches(v);
+                *m &= crit.matches(v, self.meter);
             }
         }
         Ok((mask, shape))
@@ -1825,11 +2130,25 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
         let given = |i: usize| i < n && a[i] != Expr::Blank;
         let val = |i: usize| self.scalar(&a[i]).checked();
         let num = |i: usize| self.scalar(&a[i]).num();
-        let text = |i: usize| self.scalar(&a[i]).text();
+        let text = |i: usize| self.text_of(&self.scalar(&a[i]));
         let truthy = |i: usize| self.scalar(&a[i]).truthy();
         let num_or = |i: usize, d: f64| if given(i) { num(i) } else { Ok(d) };
-        let date = |i: usize| date_arg(&self.scalar(&a[i]));
-        let chars = |i: usize| text(i).map(|t| t.chars().collect::<Vec<char>>());
+        let date = |i: usize| {
+            let v = self.scalar(&a[i]);
+            self.taken(&v)?;
+            date_arg(&v)
+        };
+        // Sorting takes more than going through a list once.
+        let sorted = |mut v: Vec<f64>| -> Result<Vec<f64>, ErrCode> {
+            self.spend(sort_units(v.len()))?;
+            v.sort_unstable_by(f64::total_cmp);
+            Ok(v)
+        };
+        let chars = |i: usize| {
+            let t = text(i)?;
+            self.spend(t.len())?;
+            Ok::<_, ErrCode>(t.chars().collect::<Vec<char>>())
+        };
         let str_of = |c: &[char]| Value::Str(c.iter().collect());
 
         match name {
@@ -2035,12 +2354,12 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
             }
             "LARGE" | "SMALL" => {
                 arity(2, 2)?;
-                let mut v = self.numbers(&a[..1])?;
+                let v = self.numbers(&a[..1])?;
                 let k = index(num(1)?).map_err(|_| E::Num)?;
                 if k > v.len() {
                     return Err(E::Num);
                 }
-                v.sort_by(f64::total_cmp);
+                let v = sorted(v)?;
                 number(if name == "LARGE" {
                     v[v.len() - k]
                 } else {
@@ -2053,11 +2372,11 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
                 number(v.into_iter().reduce(pick).unwrap_or(0.0))
             }
             "MEDIAN" => {
-                let mut v = self.numbers(a)?;
+                let v = self.numbers(a)?;
                 if v.is_empty() {
                     return Err(E::Num);
                 }
-                v.sort_by(f64::total_cmp);
+                let v = sorted(v)?;
                 let mid = v.len() / 2;
                 number(if v.len() % 2 == 0 {
                     (v[mid - 1] + v[mid]) / 2.0
@@ -2120,6 +2439,8 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
                         return Ok(self.eval(&pair[0]));
                     };
                     let c = self.scalar(case).checked()?;
+                    self.taken(&c)?;
+                    self.taken(&key)?;
                     if same_kind(&c, &key) && compare(&c, &key) == Equal {
                         return Ok(self.eval(result));
                     }
@@ -2162,7 +2483,7 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
                     .map(|i| if vertical { t.get(i, 0) } else { t.get(0, i) }.clone())
                     .collect();
                 let mode = if approx { Find::SortedLe } else { Find::Wild };
-                let pos = find(&needle, &keys, mode).ok_or(E::Na)?;
+                let pos = find(&needle, &keys, mode, self.meter).ok_or(E::Na)?;
                 Ok(if vertical {
                     t.get(pos, k - 1)
                 } else {
@@ -2196,7 +2517,7 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
                 } else {
                     Find::Wild
                 };
-                let pos = find(&needle, &hay, mode).ok_or(E::Na)?;
+                let pos = find(&needle, &hay, mode, self.meter).ok_or(E::Na)?;
                 number((pos + 1) as f64)
             }
             "XLOOKUP" => {
@@ -2213,9 +2534,9 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
                 };
                 let pos = if num_or(5, 1.0)? < 0.0 {
                     let rev: Vec<Value> = keys.iter().rev().cloned().collect();
-                    find(&needle, &rev, mode).map(|i| keys.len() - 1 - i)
+                    find(&needle, &rev, mode, self.meter).map(|i| keys.len() - 1 - i)
                 } else {
-                    find(&needle, &keys, mode)
+                    find(&needle, &keys, mode, self.meter)
                 };
                 let Some(pos) = pos else {
                     return if given(3) {
@@ -2242,18 +2563,33 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
             "FIND" | "SEARCH" => {
                 arity(2, 3)?;
                 let needle = text(0)?;
-                let hay = chars(1)?;
+                let hay = text(1)?;
                 let start = index(num_or(2, 1.0)?)?;
-                if start > hay.len() + 1 {
+                let chars = hay.chars().count();
+                if start > chars + 1 {
                     return Err(E::Val);
                 }
                 let found = if name == "FIND" {
-                    let nd: Vec<char> = needle.chars().collect();
-                    (start - 1..=hay.len()).find(|&i| hay[i..].starts_with(&nd))
+                    let from = hay
+                        .char_indices()
+                        .nth(start - 1)
+                        .map_or(hay.len(), |(at, _)| at);
+                    hay[from..]
+                        .find(&needle)
+                        .map(|at| start - 1 + hay[from..from + at].chars().count())
                 } else {
-                    let pattern = format!("{needle}*");
-                    (start - 1..=hay.len())
-                        .find(|&i| wildcard(&pattern, &hay[i..].iter().collect::<String>()))
+                    self.spend(3 * hay.len())?;
+                    let pattern = Pattern::new(&format!("{needle}*"), self.meter);
+                    // One character can be several in lower case.
+                    let mut lower = Vec::with_capacity(chars);
+                    let mut starts = Vec::with_capacity(chars + 1);
+                    for c in hay.chars() {
+                        starts.push(lower.len());
+                        push_lower(&mut lower, c);
+                    }
+                    starts.push(lower.len());
+                    (start - 1..=chars)
+                        .find(|&i| pattern.matches_lower(&lower[starts[i]..], self.meter))
                 };
                 found.map_or(Err(E::Val), |i| number((i + 1) as f64))
             }
@@ -2287,7 +2623,9 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
                 arity(1, 1)?;
                 let mut out = String::new();
                 let mut start = true;
-                for c in text(0)?.chars() {
+                let t = text(0)?;
+                self.spend(3 * t.len())?;
+                for c in t.chars() {
                     if start {
                         out.extend(c.to_uppercase());
                     } else {
@@ -2333,6 +2671,9 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
                 if old.is_empty() {
                     return Ok(Value::Str(t));
                 }
+                let count = |s: &str| s.chars().count();
+                let times = t.matches(&old).count();
+                fits(count(&t) - times * count(&old) + times * count(&new))?;
                 if !given(3) {
                     return Ok(Value::Str(t.replace(&old, &new)));
                 }
@@ -2344,7 +2685,10 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
             }
             "TEXT" => {
                 arity(2, 2)?;
-                Ok(Value::Str(text_format(&val(0)?, &text(1)?)?))
+                let (v, format) = (val(0)?, text(1)?);
+                self.taken(&v)?;
+                fits(format.chars().count())?;
+                Ok(Value::Str(text_format(&v, &format)?))
             }
             "TEXTJOIN" => {
                 if n < 3 {
@@ -2357,6 +2701,7 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
                     .into_iter()
                     .filter(|s| !(skip_empty && s.is_empty()))
                     .collect();
+                fits(delim.chars().count() * parts.len().saturating_sub(1))?;
                 Ok(Value::Str(parts.join(&delim)))
             }
             "TRIM" => {
@@ -2371,7 +2716,9 @@ impl<F: Fn(Option<&str>, &str, &str) -> Option<String>> Ctx<'_, F> {
             }
             "VALUE" => {
                 arity(1, 1)?;
-                match val(0)? {
+                let v = val(0)?;
+                self.taken(&v)?;
+                match v {
                     Value::Str(s) => number(parse_value_text(&s).ok_or(E::Val)?),
                     v => number(v.num()?),
                 }
@@ -2584,6 +2931,74 @@ pub const CATALOG: &[FnInfo] = catalog! {
 mod tests {
     use super::*;
     use crate::layout::{implicit_pos, AxisEntry};
+
+    /// Cells by a getter that takes `None` for the formula's own sheet, `s`,
+    /// and a row and column id.
+    struct Getter<'a, G> {
+        env: &'a Env,
+        get: G,
+    }
+
+    impl<G: Fn(Option<&str>, &str, &str) -> Option<String>> Cells for Getter<'_, G> {
+        fn has(&self, _sheet: &str) -> bool {
+            true
+        }
+
+        fn visit(
+            &self,
+            sheet: &str,
+            rect: &Rect,
+            meter: &Meter,
+            each: &mut dyn FnMut(usize, usize, &Value),
+        ) {
+            let layout = self.env.layout(sheet);
+            for r in rect.rows.clone() {
+                for c in rect.cols.clone() {
+                    let (row, col) = (layout.rows.id_at(r).unwrap(), layout.cols.id_at(c).unwrap());
+                    let Some(found) = (self.get)((sheet != "s").then_some(sheet), &row, &col)
+                    else {
+                        continue;
+                    };
+                    let value = Value::from_cell(&found);
+                    if meter.spend(value.read_units()) {
+                        each(r, c, &value);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Evaluate a formula alone, on sheet `s`.
+    fn evaluate_with(
+        formula: &str,
+        home: &str,
+        env: &Env,
+        get: impl Fn(Option<&str>, &str, &str) -> Option<String>,
+    ) -> String {
+        let meter = Meter::new(0, 0, 1);
+        meter.begin();
+        Formula::parse(formula, &meter).value(home, env, &Getter { env, get }, &meter)
+    }
+
+    /// Every cell a formula reads, as `(sheet_id, row_id, col_id)`.
+    fn precedents_with(formula: &str, home: &str, env: &Env) -> Vec<(String, String, String)> {
+        if !is_formula(formula) {
+            return Vec::new();
+        }
+        let meter = Meter::new(0, 0, 1);
+        meter.begin();
+        let mut out = Vec::new();
+        for (sheet, rect) in Formula::parse(formula, &meter).reads(home, env, &meter) {
+            let layout = env.layout(&sheet);
+            for r in rect.rows {
+                for c in rect.cols.clone() {
+                    let (row, col) = (layout.rows.id_at(r).unwrap(), layout.cols.id_at(c).unwrap());
+                    out.push((sheet.clone(), row.into_owned(), col.into_owned()));
+                }
+            }
+        }
+        out
+    }
 
     /// Evaluate on sheet `s` with the implicit layout, where row id `k` is row
     /// `k`, so a getter can take positions.
@@ -2925,6 +3340,96 @@ mod tests {
                 ("s1".into(), 2, 1)
             ]
         );
+    }
+
+    #[test]
+    fn a_long_row_of_operators_is_no_deeper_than_a_short_one() {
+        assert_eq!(evaluate(&format!("=1{}", "+1".repeat(8000)), none), "8001");
+        assert_eq!(evaluate(&format!("=0{}", "%".repeat(8000)), none), "0");
+        assert_eq!(evaluate("=10-2-3%*100+1", none), "6");
+        assert_eq!(evaluate("=1/0+A1%", none), "#DIV/0!");
+    }
+
+    #[test]
+    fn a_formula_past_its_length_is_a_limit_error() {
+        let long = format!("=1{}", "+1".repeat(MAX_FORMULA_CHARS / 2));
+        assert_eq!(too_long(&long), Some(MAX_FORMULA_CHARS + 2));
+        assert_eq!(evaluate(&long, none), "#LIMIT!");
+        // Characters, not bytes; and only formulas.
+        let accents = format!("=\"{}\"", "é".repeat(MAX_FORMULA_CHARS - 3));
+        assert_eq!(too_long(&accents), None);
+        assert_eq!(too_long(&"x".repeat(MAX_FORMULA_CHARS + 1)), None);
+        assert_eq!(too_long(&format!("  {long}")), Some(MAX_FORMULA_CHARS + 4));
+    }
+
+    #[test]
+    fn text_longer_than_a_cell_holds_is_a_value_error() {
+        let long = "x".repeat(20_000);
+        let gv = cells(&[(0, 0, &long), (1, 0, "xy"), (2, 0, "~")]);
+        for f in [
+            "=A1&A1",
+            "=CONCAT(A1, A1)",
+            "=CONCATENATE(A1, \"a\", A1)",
+            "=TEXTJOIN(A1, TRUE, 1, 2, 3)",
+            "=SUBSTITUTE(A1, \"x\", \"xy\")",
+            "=REPT(A1, 2)",
+            "=REPLACE(A1, 1, 0, A1)",
+        ] {
+            assert_eq!(evaluate(f, &gv), "#VALUE!", "{f}");
+            assert_eq!(evaluate(&format!("=LEN({})", &f[1..]), &gv), "#VALUE!");
+        }
+        assert_eq!(evaluate("=LEN(A1&LEFT(A1, 12767))", &gv), "32767");
+        assert_eq!(evaluate("=LEN(SUBSTITUTE(A1, \"x\", \"y\"))", &gv), "20000");
+        assert_eq!(evaluate("=LEN(TEXTJOIN(\"-\", TRUE, A1:A3))", &gv), "20005");
+        // A cell's own text is not cut, only what a formula makes of it.
+        let longer = "x".repeat(40_000);
+        let gv = cells(&[(0, 0, &longer)]);
+        assert_eq!(evaluate("=A1", &gv), "#VALUE!");
+        assert_eq!(evaluate("=LEN(A1)", &gv), "40000");
+    }
+
+    #[test]
+    fn work_past_a_formulas_share_is_a_limit_error() {
+        let digits = "9".repeat(30_000);
+        let gv = |_: Option<&str>, r: u32, c: u32| match (r, c) {
+            (_, 0) => Some("a".repeat(30_000)),
+            (0, 1) => Some(format!("{}b", "a".repeat(15_000))),
+            (1, 1) => Some("*a*b*a*c".into()),
+            (2, 1) => Some("%".repeat(30_000)),
+            (3, 1) => Some(format!("{}{digits}", "0".repeat(2_000))),
+            _ => None,
+        };
+        for f in [
+            "=COUNTBLANK(C:ZZ)",
+            "=MEDIAN(ROWS(C:ZZ), C:ZZ, D:ZZ)",
+            "=SUMPRODUCT(C:ZZ, C:ZZ, C:ZZ)",
+            "=COUNTIF(A:A, \"*a*a*a*b\")",
+            "=COUNTIF(A:A, B1)",
+            "=SEARCH(B2, A1)",
+            "=MATCH(A1&\"\", A:A, 1)",
+            // Past a limit, a fallback does not hide it.
+            "=IFERROR(COUNTBLANK(C:ZZ), 0)",
+        ] {
+            assert_eq!(evaluate(f, gv), "#LIMIT!", "{f}");
+        }
+        assert_eq!(evaluate("=FIND(B1, A1)", gv), "#VALUE!");
+        assert_eq!(evaluate("=VALUE(B3)", gv), "#VALUE!");
+        assert_eq!(evaluate("=LEN(TEXT(1, REPT(\"0\", 30000)))", gv), "30000");
+        assert_eq!(evaluate("=SUM(C:ZZ)", gv), "0");
+        assert_eq!(evaluate("=COUNTBLANK(C:IV)", gv), "254000");
+    }
+
+    #[test]
+    fn search_and_find_count_characters() {
+        let gv = cells(&[(0, 0, "aÉbéb"), (1, 0, "İxé")]);
+        assert_eq!(evaluate("=FIND(\"b\", A1)", &gv), "3");
+        assert_eq!(evaluate("=FIND(\"b\", A1, 4)", &gv), "5");
+        assert_eq!(evaluate("=FIND(\"\", A1, 6)", &gv), "6");
+        assert_eq!(evaluate("=FIND(\"b\", A1, 7)", &gv), "#VALUE!");
+        assert_eq!(evaluate("=SEARCH(\"é\", A1)", &gv), "2");
+        assert_eq!(evaluate("=SEARCH(\"é?\", A1, 3)", &gv), "4");
+        assert_eq!(evaluate("=SEARCH(\"x\", A2)", &gv), "2");
+        assert_eq!(evaluate("=VALUE(\"12%%\")", &gv), "0.0012");
     }
 
     #[test]

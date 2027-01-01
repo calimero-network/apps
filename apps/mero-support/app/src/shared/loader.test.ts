@@ -52,3 +52,49 @@ it("keeps today's frame beside the loader on the widget's own host (the fallback
   expect(f.searchParams.get("desk")).toBe("desk-1");
   expect(f.searchParams.get("host")).toBe(location.origin);
 });
+
+// The loader's side of signing in and out (widget/frame.js has the frame's): what it posts to
+// the frame, and what it says again once the frame has started afresh.
+it("says what it knows again when the frame starts afresh, and forgets who it was on sign-out", () => {
+  load("https://support.example.com/widget/widget.js");
+  const frame = document.getElementById("mero-support")!.shadowRoot!.querySelector("iframe")!;
+  const posted: unknown[] = [];
+  // jsdom loads no frame: a stand-in for its window.
+  const inside = Object.assign(new MessageChannel().port1, { postMessage: (m: unknown) => void posted.push(m) });
+  Object.defineProperty(frame, "contentWindow", { value: inside });
+  const from = (data: unknown) =>
+    window.dispatchEvent(new MessageEvent("message", { data, origin: "https://support.example.com", source: inside }));
+  const site = (window as unknown as { MeroSupport: { open(): void; identify(who: unknown): void; logout(): void } }).MeroSupport;
+  const after = (act: () => void) => {
+    posted.length = 0;
+    act();
+    return [...posted];
+  };
+  const jane = { userId: "user-7", hash: "a" };
+  const joe = { userId: "user-8", hash: "b" };
+
+  // Signed in and out before the frame is there: only the sign-out is left to say.
+  site.identify(jane);
+  site.logout();
+  expect(after(() => from({ type: "ready" }))).toEqual([{ type: "logout" }]);
+  from({ type: "restart", why: "logout" });
+  expect(after(() => from({ type: "ready" }))).toEqual([{ type: "closed" }]);
+
+  // Another user's identify: said again to the new visitor, once.
+  site.open();
+  expect(after(() => site.identify(joe))).toEqual([{ type: "identify", who: joe }]);
+  from({ type: "restart", why: "other-user" });
+  expect(after(() => from({ type: "ready" }))).toEqual([{ type: "open" }, { type: "identify", who: joe }]);
+  from({ type: "restart", why: "other-user" });
+  expect(after(() => from({ type: "ready" }))).toEqual([{ type: "open" }]);
+
+  // Signed out in another tab: this page's user is not said again.
+  site.identify(jane);
+  from({ type: "restart", why: "other-tab" });
+  expect(after(() => from({ type: "ready" }))).toEqual([{ type: "open" }]);
+  // Signed out and in as someone else before the frame is back.
+  site.logout();
+  site.identify(joe);
+  from({ type: "restart", why: "logout" });
+  expect(after(() => from({ type: "ready" }))).toEqual([{ type: "open" }, { type: "identify", who: joe }]);
+});

@@ -57,10 +57,11 @@ Whole-column (`A:A`) and whole-row ranges are also supported, but
 whole-column expansion is capped at `MAX_ROWS = 1000` rows — a formula that
 needs to sum more than 1000 rows in a single column should use an explicit
 range instead. Column references run from `A` to `ZZ` (`MAX_COLS = 702`),
-and a whole-row range (`1:1`) spans all of them. Ranges
-expand to their member cells individually rather than being tracked as a
-compressed block dependency — simple and correct, at the cost of a larger
-dependency graph on very wide ranges.
+and a whole-row range (`1:1`) spans all of them. A range is kept as a
+rectangle: only the cells in it that hold something are read, and only the
+formulas in it are dependencies, so `=SUM(A:Z)` costs what the sheet holds, not
+what it could hold. A function that works on the shape of a range
+(`COUNTBLANK`, `SUMPRODUCT`, a lookup) lays out its blank cells too.
 
 ## Named ranges
 
@@ -95,19 +96,44 @@ Errors are values in the family spreadsheet users already recognize:
 `#DIV/0!`, `#VALUE!` (a value of the wrong type), `#NAME?` (an unknown
 function or name), `#N/A` (a lookup that found nothing), `#NUM!`, `#REF!` for
 a reference to a cell or sheet that doesn't exist, `#ERROR!` for a formula
-that does not parse, and `#CYCLE!` for a cell that participates in — or
-depends on — a circular reference. An error in an `IF` condition is the
+that does not parse, `#LIMIT!` for a formula past one of the limits below, and
+`#CYCLE!` for a cell that participates in — or depends on — a circular
+reference. An error in an `IF` condition is the
 result; it is never read as "true". Because evaluation
 walks a topologically sorted dependency graph, cycle detection is exact: a
 cell either has a well-defined evaluation order or it doesn't, with no
 heuristic iteration limit involved. An error value read by a downstream
 formula propagates, the same way `#DIV/0!` or `#VALUE!` would.
 
+## Limits
+
+A read of the workbook computes its formulas in one run of the contract, which
+has a fixed allowance of work and memory. So each formula has a share
+(`meter.rs`), and one that asks for more shows an error in its own cell while
+every other cell is still read:
+
+- **Length:** a formula is at most 16,384 characters as stored. A longer one is
+  refused when it is written; one already stored shows `#LIMIT!`.
+- **Work:** what a formula reads, compares and writes is counted. Past its
+  share, or when the workbook's formulas together have used theirs, a formula
+  shows `#LIMIT!`, which `IFERROR` in the same formula does not hide. The
+  workbook's share is smaller the more cells it holds, and every formula keeps
+  enough of its own for everyday arithmetic. As a guide, 1,000 numbers with 400
+  sums over their whole column is about as much as one workbook computes.
+- **Text:** a formula makes at most 32,767 characters, as in Excel; more is
+  `#VALUE!`.
+- **Long chains:** `=A1+A2+…` is read and computed in a loop, so its length is
+  bounded only by the formula's. Functions and brackets inside one another keep
+  their own limit, past which the formula is `#ERROR!`.
+
+Raw values are not counted against a formula, but a workbook still has to fit
+in one read: about 4,000 filled cells, fewer when many of them are formulas.
+
 ## How evaluation works
 
-Evaluation happens in three phases. First, every formula is parsed to
-extract the cells it reads — single references, expanded ranges, and
-cross-sheet refs — producing a dependency graph. Second, that graph is
+Evaluation happens in three phases. First, every formula is parsed, once, to
+find what it reads — single references, ranges, and cross-sheet refs —
+producing a dependency graph of the formulas. Second, that graph is
 topologically sorted (using an iterative algorithm, not recursion, since
 the runtime has no deep-stack guarantee), which also identifies any cell
 that cannot be ordered because it sits on a cycle. Third, cells are
@@ -137,7 +163,7 @@ re-derives affected values locally, in-process, on every keystroke — with
 zero network round trip.
 
 Because both the node and the client run the same deterministic function
-over the same inputs, their outputs agree by construction: there is no
+over the same inputs, limits included, their outputs agree by construction: there is no
 reconciliation logic between two independently-implemented engines, only
 the client's usual job of merging its own optimistic, not-yet-synced edits
 with whatever the node's replicated state confirms. The client-side WASM
