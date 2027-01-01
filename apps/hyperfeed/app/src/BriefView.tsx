@@ -4,7 +4,10 @@ import type { Feed } from "./useFeed";
 import { appLook } from "./apps";
 import { choicesFor, flowOf, previewOf, progressLine, resolvable, timeLabel, type FlowStep } from "./format";
 import { canOpen } from "./links";
-import { AskAgent, Badge, Choices, GotIt, LATER_MS, Resolver, Status } from "./FeedView";
+import { AskAgent } from "./feed/AskAgent";
+import { Badge } from "./feed/Badge";
+import { Choices, GotIt, Resolver, Status } from "./feed/Resolver";
+import { LATER_MS } from "./feed/Row";
 import {
   allowOffer,
   autorunLine,

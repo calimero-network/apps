@@ -1,47 +1,36 @@
 import type { FeedItem, LinkView } from "./hyperfeedTypes";
 import { openQuery } from "@calimero-apps/connect";
+import { CATALOG, catalogApp, keysOf, pageOffCluster } from "./catalog";
 import type { LensHost } from "./lens/lens";
+
+/**
+ * Other apps in this repository a pasted link may name, with no entry of their
+ * own in the catalogue.
+ */
+const LINKED_ONLY = {
+  pixart: "https://mero-pixart.vercel.app",
+  blocks: "https://mero-blocks.vercel.app",
+  "kv-store": "https://mero-kv-store.vercel.app",
+};
 
 /**
  * Where each first-party app lives on the web, by app key: the `frontend` its
  * logic/Cargo.toml declares. Only these are opened from a row or the launcher.
  */
 export const FRONTENDS: Record<string, string> = {
-  chat: "https://chat.hyperfeed.me",
-  design: "https://design.hyperfeed.me",
-  calendar: "https://calendar.hyperfeed.me",
-  sheets: "https://sheets.hyperfeed.me",
-  "issue-tracker": "https://issues.hyperfeed.me",
-  issues: "https://issues.hyperfeed.me",
-  crm: "https://crm.hyperfeed.me",
-  sign: "https://sign.hyperfeed.me",
-  "drive-docs": "https://docs.hyperfeed.me",
-  docs: "https://docs.hyperfeed.me",
-  updates: "https://mero-updates.vercel.app",
-  vote: "https://mero-vote.vercel.app",
-  forms: "https://forms.hyperfeed.me",
-  pass: "https://pass.hyperfeed.me",
-  forum: "https://mero-forum.vercel.app",
-  stream: "https://mero-stream-neon.vercel.app",
-  pixart: "https://mero-pixart.vercel.app",
-  blocks: "https://mero-blocks.vercel.app",
-  "kv-store": "https://mero-kv-store.vercel.app",
+  ...Object.fromEntries(
+    CATALOG.flatMap((a) => {
+      const page = pageOffCluster(a);
+      return page ? keysOf(a).map((k) => [k, page]) : [];
+    }),
+  ),
+  ...LINKED_ONLY,
 };
 
 /** Whether a row has an app to open: a first-party app and the context it happened in. */
 export function canOpen(item: FeedItem): boolean {
   return Boolean(item.app && item.source_context && FRONTENDS[item.app]);
 }
-
-/** The apps with an address of their own for where a row happened, by app key; the others take `openQuery`. */
-const PLACES: Record<string, (context: string, fields: Record<string, unknown>) => string> = {
-  chat: (context) => `?context-id=${context}`,
-  design: (context, f) => `boards/${context}${query("comment", f.comment_id)}`,
-  sign: (context, f) => `agreements/${context}${query("document", f.document_id)}`,
-  pass: (context) => `vault/${context}`,
-};
-
-const query = (name: string, id: unknown) => (typeof id === "string" && id ? `?${name}=${encodeURIComponent(id)}` : "");
 
 /**
  * The address that shows a row where it happened. `page` is the app's page on
@@ -58,7 +47,7 @@ export function appLink(item: FeedItem, page?: string | null): string | null {
   } catch {
     // An app's own words: without them it opens on the instance.
   }
-  return base + (PLACES[item.app]?.(encodeURIComponent(item.source_context), fields) ??
+  return base + (catalogApp(item.app)?.place?.(encodeURIComponent(item.source_context), fields) ??
       openQuery({ app: item.source_context, item: typeof fields.item === "string" ? fields.item : "" }));
 }
 

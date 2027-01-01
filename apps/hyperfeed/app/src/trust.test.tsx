@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { DemoBackend } from "./demo";
-import { Choices, Resolver } from "./FeedView";
+import { Choices, Resolver } from "./feed/Resolver";
 import { sentenceOf } from "./people";
 import type { Feed } from "./useFeed";
 import type { ActionInput, FeedItem } from "./hyperfeedTypes";

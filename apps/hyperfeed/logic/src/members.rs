@@ -38,7 +38,7 @@
 //! (see the crate docs): these checks bind honest nodes. A cloud agent is
 //! attested code, which is why it is trusted with the agent's side at all.
 
-use calimero_sdk::prelude::*;
+use calimero_sdk::prelude::{Caller as SignedIn, *};
 use serde::{Deserialize, Serialize};
 
 use crate::store::{emit, forbidden, invalid};
@@ -311,5 +311,40 @@ impl Hyperfeed {
     /// The send call of a draft, or `None` for an action the agent carries out.
     pub(crate) fn send_call_of(&self, id: &str) -> app::Result<Option<String>> {
         Ok(self.sends.get(id)?.map(|s| s.call.clone()))
+    }
+}
+
+impl Hyperfeed {
+    /// The calling account: the account itself, or the account an API key
+    /// acts for. Anything else (the platform, another app) is `""`, which is
+    /// never the owner nor an agent you added.
+    pub(crate) fn caller() -> String {
+        match env::caller() {
+            SignedIn::Account(account) | SignedIn::ApiKey { account, .. } => account,
+            _ => String::new(),
+        }
+    }
+
+    /// You, signed in. An API key of yours is your agent (see
+    /// [`Self::require_agent`]): it never decides for you.
+    pub(crate) fn require_owner(&self) -> app::Result<()> {
+        match env::caller() {
+            SignedIn::Account(account) if account == env::app_owner() => Ok(()),
+            SignedIn::ApiKey { account, .. } if account == env::app_owner() => Err(forbidden(
+                "an API key works as your agent and cannot decide for you: sign in to do this",
+            )),
+            _ => Err(forbidden("only the feed's owner can write to it")),
+        }
+    }
+
+    /// Whoever may see the feed: you, your keys and the agents you added. Not
+    /// everyone the app instance reaches, which may be the whole organization.
+    pub(crate) fn require_reader(&self) -> app::Result<()> {
+        match self.require_agent() {
+            Ok(_) => Ok(()),
+            Err(_) => Err(forbidden(
+                "only the feed's owner, or an agent they added, can read it",
+            )),
+        }
     }
 }

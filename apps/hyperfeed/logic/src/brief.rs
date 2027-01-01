@@ -16,7 +16,10 @@
 
 use calimero_sdk::prelude::*;
 
-use crate::store::invalid;
+use crate::store::{emit, invalid};
+use crate::{
+    current, now_ms, Action, Ev, FeedItem, Hyperfeed, MAX_CHAIN, STATUS_APPROVED, STATUS_PENDING,
+};
 use serde::{Deserialize, Serialize};
 
 /// The card's headline: one line.
@@ -247,5 +250,175 @@ impl Autorun {
             stopped_at: self.stopped_at,
             fired_at: self.fired_at,
         }
+    }
+}
+
+impl Hyperfeed {
+    pub(crate) fn put_situation(
+        &mut self,
+        chain: String,
+        input: SituationInput,
+    ) -> app::Result<SituationView> {
+        Self::check_len("chain", &chain, MAX_CHAIN, true)?;
+        if !self.chain_exists(&chain)? {
+            return Err(invalid(format!("no chain {chain}")));
+        }
+        let prior_at = self.situations.get(&chain)?.map_or(0, |s| s.updated_at);
+        let situation = Situation::from_input(input, now_ms().max(prior_at + 1))?;
+        let view = situation.view(&chain);
+        if prior_at == 0 && self.situations.len()? >= MAX_SITUATIONS {
+            let oldest = self
+                .situations
+                .entries()?
+                .min_by_key(|(k, s)| (s.updated_at, k.clone()))
+                .map(|(k, _)| k);
+            if let Some(oldest) = oldest {
+                self.situations.remove(&oldest)?;
+            }
+        }
+        self.situations.insert(chain.clone(), situation)?;
+        emit(Ev::SituationChanged { chain: &chain })?;
+        Ok(view)
+    }
+
+    /// Why a proposal may not go ahead on its own, or `None` when it may: it
+    /// is pending, your agent could undo it, it is one of the app's actions you
+    /// approved, no guard of yours covers it, its
+    /// app lets your agent write, your agent is not paused, it is not a draft
+    /// only you send, and its ask (if any) has a draft or is a confirm.
+    /// Returns the answer the approval would carry.
+    pub(crate) fn autorun_answer(&self, action: &Action) -> app::Result<Result<String, String>> {
+        let id = &action.id;
+        if current(&action.history).status != STATUS_PENDING {
+            return Ok(Err(format!("action {id} is not waiting for you")));
+        }
+        if !action.undoable {
+            return Ok(Err(
+                "only a proposal your agent can undo may go ahead on its own".to_owned(),
+            ));
+        }
+        if self.sends.get(id)?.is_some() {
+            return Ok(Err(
+                "a draft you send yourself never goes ahead on its own".to_owned()
+            ));
+        }
+        let call =
+            self.resolve_call(&action.app, &action.method, &action.category, action.writes)?;
+        // What kind of call it is, is the agent's word until you approved the action.
+        if call.action.is_none() {
+            return Ok(Err(format!(
+                "only one of {}'s actions you approved may go ahead on its own",
+                action.app
+            )));
+        }
+        if self.guard_on(&call.category)? {
+            return Ok(Err(format!("\"{}\" always needs you", call.category)));
+        }
+        if self.is_paused()? {
+            return Ok(Err("your agent is paused".to_owned()));
+        }
+        let verdict = self.verdict_for(&action.app, &call)?;
+        if verdict.decision == "refuse" {
+            return Ok(Err(format!("not allowed: {}", verdict.reason)));
+        }
+        Ok(match action.ask.kind.as_str() {
+            "" | "confirm" => Ok(String::new()),
+            "reply" if !action.ask.draft.trim().is_empty() => Ok(action.ask.draft.clone()),
+            "reply" => Err("a reply goes ahead on its own only with a draft".to_owned()),
+            _ => Err("a choice is yours to make: it never goes ahead on its own".to_owned()),
+        })
+    }
+
+    /// [`Hyperfeed::schedule_autorun`].
+    pub(crate) fn autorun_schedule(&mut self, id: String, at: u64) -> app::Result<AutorunView> {
+        self.require_agent()?;
+        let action = self.get_action(&id)?;
+        if let Err(why) = self.autorun_answer(&action)? {
+            return Err(invalid(why));
+        }
+        let now = now_ms();
+        if at < now + MIN_AUTORUN_AHEAD_MS {
+            return Err(invalid(format!(
+                "a default gives at least {} minutes to stop it",
+                MIN_AUTORUN_AHEAD_MS / 60_000
+            )));
+        }
+        if at > now + MAX_AUTORUN_AHEAD_MS {
+            return Err(invalid("a default goes ahead within a week"));
+        }
+        let prior = self.autoruns.get(&id)?;
+        if prior.as_ref().is_some_and(|a| a.stopped_at > 0) {
+            return Err(invalid("you stopped this one: it waits for you"));
+        }
+        let autorun = Autorun {
+            chain: action.chain.clone(),
+            at,
+            set_at: now.max(prior.as_ref().map_or(0, |a| a.set_at) + 1),
+            stopped_at: 0,
+            fired_at: 0,
+        };
+        let view = autorun.view(&id, true);
+        self.autoruns.insert(id.clone(), autorun)?;
+        emit(Ev::AutorunChanged {
+            id: &id,
+            status: AUTORUN_WAITING,
+        })?;
+        Ok(view)
+    }
+
+    /// [`Hyperfeed::stop_autorun`].
+    pub(crate) fn autorun_stop(&mut self, id: String) -> app::Result<AutorunView> {
+        self.require_owner()?;
+        let mut autorun = self
+            .autoruns
+            .get(&id)?
+            .ok_or_else(|| invalid(format!("action {id} has no default")))?;
+        if autorun.fired_at > 0 {
+            return Err(invalid("it already went ahead: undo it instead"));
+        }
+        if autorun.stopped_at == 0 {
+            autorun.stopped_at = now_ms().max(autorun.set_at + 1);
+        }
+        let pending = current(&self.get_action(&id)?.history).status == STATUS_PENDING;
+        let view = autorun.view(&id, pending);
+        self.autoruns.insert(id.clone(), autorun)?;
+        emit(Ev::AutorunChanged {
+            id: &id,
+            status: AUTORUN_STOPPED,
+        })?;
+        Ok(view)
+    }
+
+    /// [`Hyperfeed::fire_autorun`].
+    pub(crate) fn autorun_fire(&mut self, id: String) -> app::Result<FeedItem> {
+        self.require_agent()?;
+        let mut autorun = self
+            .autoruns
+            .get(&id)?
+            .ok_or_else(|| invalid(format!("action {id} has no default")))?;
+        if autorun.stopped_at > 0 {
+            return Err(invalid("you stopped it: it waits for you"));
+        }
+        if autorun.fired_at > 0 {
+            return Err(invalid("it already went ahead"));
+        }
+        let now = now_ms();
+        if now < autorun.at.max(autorun.set_at + MIN_AUTORUN_AHEAD_MS) {
+            return Err(invalid("its time has not come"));
+        }
+        let action = self.get_action(&id)?;
+        let answer = match self.autorun_answer(&action)? {
+            Ok(answer) => answer,
+            Err(why) => return Err(invalid(why)),
+        };
+        autorun.fired_at = now.max(autorun.set_at + 1);
+        self.autoruns.insert(id.clone(), autorun)?;
+        emit(Ev::AutorunChanged {
+            id: &id,
+            status: AUTORUN_FIRED,
+        })?;
+        // The note is the approval's answer, which your agent carries out
+        // exactly: the draft, or nothing. `autoruns` says it went ahead.
+        self.push_step(action, STATUS_APPROVED, answer)
     }
 }

@@ -15,11 +15,19 @@ each app, and talk to it about any of it.
 | | |
 | --- | --- |
 | Package | `com.calimero.hyperfeed` |
-| Contract | [`logic/src/lib.rs`](logic/src/lib.rs) and its modules; [`logic/res/abi.json`](logic/res/abi.json) is its ABI, committed and checked in CI |
+| Contract | [`logic/src/lib.rs`](logic/src/lib.rs) has the state and the API, and its modules the rules behind it: `records.rs` (what is stored), `views.rs` (what is answered), `limits.rs`, `verdict.rs` (what the agent may do), and one for each part of the feed; [`logic/res/abi.json`](logic/res/abi.json) is its ABI, committed and checked in CI |
 | Tests | [`logic/tests/harness.rs`](logic/tests/harness.rs): every method on core's real wasmtime engine (`TestApp`), v1's `TestHost` tests one for one (`tests/harness/`); [`logic/scenarios/`](logic/scenarios): `feed.json` (v1's merobox workflow) and `access.json` (who may write what), run by `cargo test` and as real accounts on `merod local` in CI |
 | Frontend | [`app/`](app): Vite, React and mero-js `CalimeroClient` through [`@calimero-apps/connect`](../../packages/connect). `/` (feed), `/chat` and `/settings` run against your cluster; signed out, it is the one sign-in for Hyperfeed and its apps ([Signing in](#signing-in)). Settings has a section per path: `/settings/controls`, `/settings/rules` (the language your agents answer in, English by default, your general rules, which every agent keeps, and rules for one agent only), `/settings/agents`, `/settings/lenses`, `/settings/alerts` (`/controls` lands on the first). Controls lists the core apps (Chat, Calendar, Sheets, Issues, Docs, CRM, Sign, Pass): those you reach are set app by app. The apps grid in the top bar, beside the bell, is a launcher for every app Hyperfeed supports: each opens in a new tab and signs in on its own. The bell in the top bar counts what needs you, whatever the feed shows, with the lenses and rules your agent proposed in Settings, and lists it one line each: a click opens it in place on the feed, with its buttons, a question or approval from a chat included. **The feed is where you act; Chat is the history.** What you ask your agent, from the top of the feed or on a row (with images, picked, pasted or dropped, as in Chat), opens in place: your agent's steps as it works, with Stop, then its answer as markdown, with cards for the PRs and runs it links to and Merge on them. A task post opens its chain in place too, and Team does the same under its ask box: what you ask, a card you Discuss, your agent's chains and the bell's row. A long answer shows its first lines on the row, the rest behind More. Every conversation offers Open chat, or Continue in chat once it runs long, for its whole thread |
 
 | Site | [`landing/`](landing): the landing page, a page for each app (`/apps`, `/apps/crm`: words in [`src/apps.data.ts`](landing/src/apps.data.ts), pictures of the real apps from [`landing-media.record.ts`](../../e2e/cross-app/landing-media.record.ts)), the docs and `/demo` (the app's own screens in memory), at [hyperfeed.me](https://hyperfeed.me), a Vercel project of its own. It signs nobody in: "Open your feed" links to the app |
+
+**Adding an app**: its entry in [`app/src/catalog.ts`](app/src/catalog.ts) is everything this app knows of it (name, icon,
+page, launcher, what it sends the feed), and that file says what else an app needs outside it. `catalog.test.ts` fails on
+an app one of those lists lacks.
+
+**The demo** (`app/src/demo.ts`) runs in memory by the contract's rules. `contract.test.ts` holds it to them: it runs
+`logic/scenarios/feed.json`, the scenario the contract's own tests run, against the demo, and compares the limits in
+`app/src/contract.ts` with the contract's source. Its sample day is `demoSeed.ts`.
 
 ## Signing in
 
@@ -32,7 +40,7 @@ their own, and no landing page: each has its page on Hyperfeed's site, at `/apps
    and shows its sign-in.
 3. Signed in, it goes back to that app and page with `#sign-in`, and the app asks for the passkey.
 
-It opens only its own apps (`CORE_PACKAGES` in [`apps.ts`](app/src/apps.ts)), and only on the address the cluster serves them from. Signing
+It opens only its own apps (those with a package in [`catalog.ts`](app/src/catalog.ts)), and only on the address the cluster serves them from. Signing
 out of an app goes to Hyperfeed and stays there. An invitation is still accepted in the app it is
 for, and an app with no Hyperfeed beside it (a bare local node) shows a small sign-in of its own.
 

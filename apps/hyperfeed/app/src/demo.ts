@@ -16,12 +16,39 @@ import type {
   RuleProposalView,
   RuleView,
   SettingsView,
-  Step,
   TurnStep,
   Verdict,
 } from "./hyperfeedTypes";
 import { PAGE_SIZE, type ActionMode, type AgentMode, type Decision, type FeedBackend, type Filter, type NotificationMode } from "./backend";
-import { MAX_ATTACHMENTS, refuseImage, type BlobStore } from "./attachments";
+import { refuseImage, type BlobStore } from "./attachments";
+import {
+  GRANT_WINDOW_MS,
+  GUARDS,
+  MAX_ATTACHMENTS,
+  MAX_CHECKPOINT_AUTHOR,
+  MAX_CHECKPOINT_ENTRIES,
+  MAX_CHECKPOINT_ENTRY,
+  MAX_CHECKPOINT_TEXT,
+  MAX_FOLDERS,
+  MAX_HEADLINE,
+  MAX_HISTORY,
+  MAX_LINKS,
+  MAX_LONG_MESSAGE,
+  MAX_MESSAGE,
+  MAX_RULE,
+  MAX_RULES,
+  MAX_SITUATION_HEADLINE,
+  MAX_SITUATION_REASON,
+  MAX_SITUATION_RECOMMEND,
+  MAX_SITUATION_SCORE,
+  MAX_SITUATION_SUMMARY,
+  MAX_TITLE,
+  MESSAGE_MODES,
+  SESSION_GRANT,
+  STOPPED_BY_YOU,
+} from "./contract";
+import { action, blank, copy, fakeHash, NO_ASK } from "./demoRows";
+import { seedDemo } from "./demoSeed";
 import { mergeWatchInput, moveWatch, newWatch } from "./watches";
 import { replySubject, splitSubject } from "./subject";
 import type {
@@ -41,47 +68,18 @@ import type {
   WatchInput,
   WatchView,
 } from "./hyperfeedTypes";
-import chatLens from "./lens/fixtures/chat.json";
-import voteLens from "./lens/fixtures/vote.json";
-import chatActions from "./actions/fixtures/chat.json";
-import docsActions from "./actions/fixtures/docs.json";
-import calendarActions from "./actions/fixtures/calendar.json";
-import sheetsActions from "./actions/fixtures/sheets.json";
-import issuesActions from "./actions/fixtures/issues.json";
-import crmActions from "./actions/fixtures/crm.json";
-import signActions from "./actions/fixtures/sign.json";
-import passActions from "./actions/fixtures/pass.json";
-import nodeActions from "./actions/fixtures/node.json";
 
 /**
  * The Hyperfeed contract's rules, in memory, so the app can be tried without a
- * node. It answers every call the way `logic/src/lib.rs` does — the same
- * verdicts, status transitions, chains, asks and refusals — and `demo.test.ts`
- * holds it to the cases the contract's own tests assert.
+ * node. It answers every call the way the contract does: the same
+ * verdicts, status transitions, chains, asks and refusals. `contract.test.ts`
+ * runs the contract's own scenario (`logic/scenarios/feed.json`) against it, and
+ * `demo.test.ts` the cases the contract's tests assert.
  *
  * It also plays the agent: an approval, a retry, an undo or an answer is
  * carried out a moment later, the way a real agent watching the feed would
  * report back with `complete_action` or `complete_answer`.
  */
-
-const GUARDS: [string, boolean][] = [
-  ["sign", true],
-  ["money", true],
-  ["new_contact", true],
-  ["delete", true],
-  ["invite", false],
-  ["secret", false],
-];
-
-export const NO_ASK: Ask = { kind: "", prompt: "", options: [], draft: "" };
-
-/** The contract's limits on a message, a long one with a headline, a headline and a title. */
-const MAX_MESSAGE = 2_000;
-const MAX_LONG_MESSAGE = 32_000;
-const MAX_HEADLINE = 80;
-const MAX_TITLE = 200;
-/** How private a message of yours is, as the contract's `MESSAGE_MODES`. */
-const MESSAGE_MODES = ["private", "public"];
 
 /** The contract's `check_message`: the headline to keep, or "" for none. A headline lets the text run long. */
 function checkMessage(text: string, headline = ""): string {
@@ -102,12 +100,7 @@ export function headline(text: string): string {
 type Listener = () => void;
 
 const MINUTE = 60_000;
-/** Mirrors the contract's `SESSION_GRANT` and `GRANT_WINDOW_MS`. */
-const SESSION_GRANT = "Allow for this session";
-/** The note on a message whose turn you stopped, as the contract writes it. */
-export const STOPPED_BY_YOU = "Stopped by you";
-const GRANT_WINDOW_MS = 12 * 60 * MINUTE;
-
+/** A refusal the contract gives a decision on what changed meanwhile. */
 const CHANGED_SINCE = "your agent changed this since you were shown it: look at it again";
 
 export class DemoBackend implements FeedBackend {
@@ -150,9 +143,21 @@ export class DemoBackend implements FeedBackend {
     private readonly agentDelayMs = 1_400,
     private readonly now: () => number = () => Date.now(),
   ) {
-    if (seed) this.seed();
-    if (seed) this.seedLenses();
-    if (seed) this.seedActions();
+    if (!seed) return;
+    const { items, policies, lensRows, actionRows, actionModes, situationRows, autorunRows } = this;
+    seedDemo({
+      now: this.now,
+      put: (item) => this.put(item),
+      recordAction: (input, at) => this.recordAction(input, at),
+      recordNotification: (input, at) => this.recordNotification(input, at),
+      items,
+      policies,
+      lensRows,
+      actionRows,
+      actionModes,
+      situationRows,
+      autorunRows,
+    });
   }
 
   /** Called whenever the feed changes, as a node's event stream would. */
@@ -421,14 +426,14 @@ export class DemoBackend implements FeedBackend {
     const t = text.trim();
     if (!t) throw new Error("rule must not be empty");
     if (/[\r\n]/.test(t)) throw new Error("a rule is one line");
-    if (new TextEncoder().encode(t).length > 280) throw new Error("rule is longer than 280 bytes");
+    if (new TextEncoder().encode(t).length > MAX_RULE) throw new Error(`rule is longer than ${MAX_RULE} bytes`);
     return t;
   }
 
   private insertRule(text: string): RuleView {
     const same = this.rules.find((r) => r.text.toLowerCase() === text.toLowerCase());
     if (same) return { ...same };
-    if (this.rules.length >= 30) throw new Error("you have 30 rules, the limit; remove one first");
+    if (this.rules.length >= MAX_RULES) throw new Error(`you have ${MAX_RULES} rules, the limit; remove one first`);
     const rule = { id: `rule-${this.nextId++}`, text, created_at: this.tick() };
     this.rules.push(rule);
     this.changed();
@@ -452,7 +457,7 @@ export class DemoBackend implements FeedBackend {
     const mine = this.agentRules.filter((r) => r.agent === name);
     const same = mine.find((r) => r.text.toLowerCase() === t.toLowerCase());
     if (same) return { ...same };
-    if (mine.length >= 30) throw new Error(`${name} has 30 rules, the limit; remove one first`);
+    if (mine.length >= MAX_RULES) throw new Error(`${name} has ${MAX_RULES} rules, the limit; remove one first`);
     const rule = { id: `agent-rule-${this.nextId++}`, agent: name, text: t, created_at: this.tick() };
     this.agentRules.push(rule);
     this.changed();
@@ -679,69 +684,6 @@ export class DemoBackend implements FeedBackend {
     this.changed();
   }
 
-  /** What the pretend agent learned: Chat's actions in force (editing your messages set to act), the other core apps' and node management's waiting for you. */
-  private seedActions() {
-    const at = this.now();
-    this.actionRows.set("chat@demo-chat", {
-      app: "chat",
-      application_id: "demo-chat",
-      actions: chatActions as ActionDef[],
-      summary: "Reading, sending, editing and deleting your messages; drafts, reactions, your profile and roles.",
-      status: "approved",
-      updated_at: at - 3 * 60 * MINUTE,
-    });
-    this.actionModes.set("chat/edit", "act");
-    this.actionRows.set("docs@demo-docs", {
-      app: "docs",
-      application_id: "demo-docs",
-      actions: docsActions as ActionDef[],
-      summary: "Reading, creating, editing and commenting on documents; tags, archive, and deleting.",
-      status: "proposed",
-      updated_at: at - 4 * MINUTE,
-    });
-    // The other core apps' actions, learned and waiting for you.
-    const waiting: [string, unknown, string][] = [
-      ["calendar", calendarActions, "Reading, adding, changing and deleting events, and your display name."],
-      ["sheets", sheetsActions, "Reading and editing workbooks, comments, charts and links; roles, protected ranges and deleting."],
-      ["issues", issuesActions, "Reading, filing, triaging and commenting on issues, and deleting them."],
-      ["crm", crmActions, "Reading the pipeline; contacts, deals, activities and stages; deleting."],
-      ["sign", signActions, "Reading, uploading and signing documents; signers, shared spaces and deleting."],
-      ["pass", passActions, "Reading the vault and its secrets; adding, trashing and purging secrets; devices and members."],
-      ["node", nodeActions, "Seeing what's on your node; installing apps, making and joining spaces, inviting people, leaving and deleting."],
-    ];
-    waiting.forEach(([app, actions, summary], i) => {
-      this.actionRows.set(`${app}@demo-${app}`, {
-        app,
-        application_id: `demo-${app}`,
-        actions: actions as ActionDef[],
-        summary,
-        status: "proposed",
-        updated_at: at - (5 + i) * MINUTE,
-      });
-    });
-  }
-
-  /** What the pretend agent learned: Chat in use, Vote waiting for you. */
-  private seedLenses() {
-    const at = this.now();
-    this.lensRows.set("chat@demo-chat", {
-      app: "chat",
-      application_id: "demo-chat",
-      spec: JSON.stringify(chatLens),
-      summary: "DMs, mentions of you or of everyone, and your role changing; answers with send_message.",
-      status: "approved",
-      updated_at: at - 3 * 60 * MINUTE,
-    });
-    this.lensRows.set("vote@demo-vote", {
-      app: "vote",
-      application_id: "demo-vote",
-      spec: JSON.stringify(voteLens),
-      summary: "Polls you can vote in, as they open. Ballots are sealed: you vote in the Vote app.",
-      status: "proposed",
-      updated_at: at - 5 * MINUTE,
-    });
-  }
-
   /** What the pretend agent reports after you answer a notification. */
   private agentDelivers(id: string) {
     const item = this.items.get(id);
@@ -863,10 +805,10 @@ export class DemoBackend implements FeedBackend {
     const done = input.done.trim();
     const next = input.next.trim();
     if (!done && !next) throw new Error("a checkpoint says what is done or what is next");
-    if (done.length > 1_000 || next.length > 1_000) throw new Error("done and next are 1000 bytes at most");
+    if (done.length > MAX_CHECKPOINT_TEXT || next.length > MAX_CHECKPOINT_TEXT) throw new Error(`done and next are ${MAX_CHECKPOINT_TEXT} bytes at most`);
     const list = (field: string, values: string[]) => {
       const kept = values.map((v) => v.trim()).filter(Boolean);
-      if (kept.length > 10 || kept.some((v) => v.length > 300 || /[\r\n]/.test(v))) throw new Error(`${field}: up to 10 one-line entries of 300 bytes`);
+      if (kept.length > MAX_CHECKPOINT_ENTRIES || kept.some((v) => v.length > MAX_CHECKPOINT_ENTRY || /[\r\n]/.test(v))) throw new Error(`${field}: up to ${MAX_CHECKPOINT_ENTRIES} one-line entries of ${MAX_CHECKPOINT_ENTRY} bytes`);
       return kept;
     };
     const prior = this.checkpoints.get(chain);
@@ -878,7 +820,7 @@ export class DemoBackend implements FeedBackend {
       worktrees: list("worktrees", input.worktrees),
       prs: list("prs", input.prs),
       questions: list("questions", input.questions),
-      author: input.author.trim().slice(0, 120),
+      author: input.author.trim().slice(0, MAX_CHECKPOINT_AUTHOR),
       updated_at: Math.max(this.now(), (prior?.updated_at ?? 0) + 1),
     };
     this.checkpoints.set(chain, view);
@@ -913,9 +855,9 @@ export class DemoBackend implements FeedBackend {
     const headline = input.headline.trim();
     const summary = input.summary.trim();
     if (!headline || !summary) throw new Error("a situation has a headline and says what is going on");
-    if (headline.length > 140 || /[\r\n]/.test(headline)) throw new Error("headline is one line of 140 bytes at most");
-    if (summary.length > 1_000 || input.recommend.length > 400 || input.reason.length > 240) throw new Error("a situation is over its limits");
-    if (input.score > 100) throw new Error(`score is ${input.score}, limit is 100`);
+    if (headline.length > MAX_SITUATION_HEADLINE || /[\r\n]/.test(headline)) throw new Error(`headline is one line of ${MAX_SITUATION_HEADLINE} bytes at most`);
+    if (summary.length > MAX_SITUATION_SUMMARY || input.recommend.length > MAX_SITUATION_RECOMMEND || input.reason.length > MAX_SITUATION_REASON) throw new Error("a situation is over its limits");
+    if (input.score > MAX_SITUATION_SCORE) throw new Error(`score is ${input.score}, limit is ${MAX_SITUATION_SCORE}`);
     if (input.apps > input.sources) throw new Error("apps cannot be more than sources");
     const prior = this.situationRows.get(chain);
     const view: SituationView = {
@@ -933,6 +875,13 @@ export class DemoBackend implements FeedBackend {
     this.situationRows.set(chain, view);
     this.changed();
     return { ...view };
+  }
+
+  /** Mirrors `clear_situation`. */
+  clearSituation(chain: string): boolean {
+    const had = this.situationRows.delete(chain);
+    if (had) this.changed();
+    return had;
   }
 
   async situations(): Promise<SituationView[]> {
@@ -1085,8 +1034,8 @@ export class DemoBackend implements FeedBackend {
     const key = `${chain}|${subject}`;
     const prior = this.linkRows.get(key);
     if (prior?.removed && by !== "you") return;
-    if (!prior && [...this.linkRows.values()].filter((l) => l.chain === chain && !l.removed).length >= 30) {
-      if (by === "you") throw new Error("a task has at most 30 links; take one off first");
+    if (!prior && [...this.linkRows.values()].filter((l) => l.chain === chain && !l.removed).length >= MAX_LINKS) {
+      if (by === "you") throw new Error(`a task has at most ${MAX_LINKS} links; take one off first`);
       return;
     }
     const added = !prior || prior.removed;
@@ -1180,7 +1129,7 @@ export class DemoBackend implements FeedBackend {
     const m = this.get(id, "message");
     if (m.from !== "you") throw new Error(`message ${id} is the agent's own`);
     if (m.status === "waiting") throw new Error(`message ${id} is waiting; take it up with agent_ack first`);
-    if (steps.length > 64) throw new Error(`${steps.length} steps, limit is 64`);
+    if (steps.length > MAX_HISTORY) throw new Error(`${steps.length} steps, limit is ${MAX_HISTORY}`);
     for (const s of steps) {
       if (!s.id.trim() || !s.title.trim()) throw new Error("a step needs an id and a title");
       if (!["running", "waiting", "done", "failed"].includes(s.status)) throw new Error(`step status ${s.status}`);
@@ -1330,7 +1279,7 @@ export class DemoBackend implements FeedBackend {
 
   async setAccess(agent: string, folders: Folder[], shell: boolean, web: boolean): Promise<void> {
     if (!agent.trim()) throw new Error("agent must not be empty");
-    if (folders.length > 20) throw new Error(`${folders.length} folders, limit is 20`);
+    if (folders.length > MAX_FOLDERS) throw new Error(`${folders.length} folders, limit is ${MAX_FOLDERS}`);
     for (const f of folders) {
       if (!(f.path.startsWith("/") || f.path === "~" || f.path.startsWith("~/"))) throw new Error(`folder must be absolute or under ~, got "${f.path}"`);
       if (f.path.split("/").includes("..")) throw new Error(`folder must be one path with no '..', got "${f.path}"`);
@@ -1449,265 +1398,17 @@ export class DemoBackend implements FeedBackend {
       subject: input.subject ?? "",
       reply_call: input.send_call ?? "",
     });
-    // A thing you took off this task stays off it.
-    if (item.subject && !this.linkRows.get(`${item.chain}|${item.subject}`)?.removed) {
-      this.subjectChains.set(item.subject, item.chain);
-      this.link(item.chain, item.subject, "", "agent");
-    }
+    if (item.subject) this.touchSubject(item.chain, item.subject);
     this.changed();
     return item;
   }
 
-  // ── seed: the morning the design shows ────────────────────────────────────
-
-  private seed() {
-    const now = this.now();
-    const ago = (minutes: number) => now - minutes * MINUTE;
-    for (const [app, agent, n] of [
-      ["chat", "act", "push"],
-      ["calendar", "ask", "feed"],
-      ["sheets", "act", "feed"],
-      ["issues", "act", "push"],
-      ["docs", "ask", "feed"],
-      ["crm", "act", "feed"],
-      ["sign", "ask", "push"],
-      ["pass", "read", "feed"],
-      ["updates", "read", "feed"],
-      ["vote", "off", "feed"],
-    ] as const) {
-      this.policies.set(app, { app, agent, notifications: n });
-    }
-    const exec = { intent_hash: fakeHash(1), executor: "relay · tee-eu-3" };
-    const done = (minutes: number, input: Partial<ActionInput>) =>
-      void this.recordAction(action({ outcome: "done", ...exec, ...input }), ago(minutes));
-    const note = (minutes: number, input: Partial<NotificationInput> & { key: string }) =>
-      void this.recordNotification(notification(input), ago(minutes));
-
-    // Earlier today: replies your agent proposed and you approved, the record
-    // the brief's "Always allow" counts.
-    const approved = new Map<string, number>();
-    for (const [minutes, title, label] of [
-      [320, "Replied to Priya about the offsite budget", "DM · Priya Nair"],
-      [280, "Sent Tomás the release notes", "DM · Tomás Reid"],
-      [230, "Answered Jordan's question about seats", "DM · Jordan Lee"],
-    ] as const) {
-      approved.set(title, ago(minutes));
-      done(minutes, { app: "chat", source_label: label, method: "send_message", undoable: true, title, why: "Drafted from the thread; you approved it." });
-    }
-    // What your agent got on with by itself.
-    done(190, { app: "issues", source_label: "Hyperfeed", method: "create_issue", title: "Filed HF-52 from Tomás's bug report", why: "Tomás reported it in #eng; you asked me to file reports like that." });
-    done(170, { app: "sheets", source_label: "Metrics", method: "set_cells", undoable: true, title: "Refreshed last week's numbers in Metrics", why: "The board deck reads from it." });
-    done(140, { app: "crm", source_label: "Acme · Sales", method: "add_note", undoable: true, title: "Logged the Northwind call notes on the deal", why: "From the call summary in #sales." });
-    done(120, { app: "chat", source_label: "#launch", method: "send_message", undoable: true, title: "Shared the launch checklist in #launch", why: "Ronit asked for it this morning." });
-    // Your team, around you: nothing here needed you, so it is filtered out.
-    const general = ["Lunch order closes at 12", "Who has the HDMI adapter?", "Office closed Monday", "New coffee machine is in", "Reminder: expenses by Friday"];
-    general.forEach((text, i) =>
-      note(300 - i * 40, {
-        key: `chat-general:${i}`,
-        app: "chat",
-        source_context: "chat-general",
-        source_label: "#general",
-        from: ["Ana Ruiz", "Ben Okafor", "People team", "Ana Ruiz", "Finance"][i]!,
-        title: "Posted in #general",
-        body: text,
-        event: "MessageSent",
-      }),
-    );
-    ["Edited the pricing table", "Renamed a section", "Resolved a comment"].forEach((title, i) =>
-      note(200 - i * 30, { key: `docs-pricing:${i}`, app: "docs", source_context: "docs-context", source_label: "Pricing v4", from: "Maya Ortiz", title, event: "DocumentChanged" }),
-    );
-    note(25, { key: "chat-launch:t:0", app: "chat", source_label: "#launch", from: "Ronit Cohen", title: "Posted in #launch", body: "Board deck review moved to 2pm.", event: "MessageSent" });
-    note(15, { key: "chat-launch:t:1", app: "chat", source_label: "#launch", from: "Tomás Reid", title: "Posted in #launch", body: "QA signs off the release tonight.", event: "MessageSent" });
-
-    // The stand-up: a chain of one.
-    done(105, {
-      app: "chat",
-      source_label: "#eng-standup",
-      method: "send_message",
-      undoable: true,
-      title: "Posted your stand-up",
-      body: "Yesterday: shipped feed grouping. Today: HF-31 and the reconnect bug. Blockers: none.",
-      why: "Daily routine you set up, drafted from yesterday's closed issues.",
-    });
-
-    // Northwind: a failed CRM update, then a reply the agent drafted for you.
-    void this.recordAction(
-      action({
-        app: "crm",
-        source_label: "Acme · Sales",
-        method: "update_deal",
-        title: 'Couldn\'t move deal "Northwind" to Negotiation',
-        why: "Jordan at Northwind asked for the contract terms.",
-        outcome: "failed",
-        note: "No write grant in the Sales group yet.",
-        chain: "northwind",
-        ...exec,
-      }),
-      ago(93),
-    );
-    void this.recordAction(
-      action({
-        app: "chat",
-        source_label: "DM · Jordan Lee",
-        method: "send_message",
-        undoable: true,
-        title: "Reply to Jordan with the contract terms",
-        why: "Jordan asked for terms; I drafted a reply from the deal notes.",
-        outcome: "proposed",
-        chain: "northwind",
-        ask: {
-          kind: "reply",
-          prompt: "Send to Jordan",
-          options: [],
-          draft: "Hi Jordan, terms are attached: 12 months, net 30, annual billing. Happy to talk through them Thursday.",
-        },
-      }),
-      ago(90),
-    );
-
-    // The issue tracker assigns you something; you decide in place.
-    note(64, {
-      key: "issues-ctx:a>b:0",
-      app: "issues",
-      source_label: "Hyperfeed",
-      from: "Tomás Reid",
-      title: "Assigned HF-31 to you",
-      body: "Notification grouping drops events when two apps emit in the same block.",
-      event: "IssueAssigned",
-      needs_you: true,
-      ask: { kind: "choose", prompt: "Take it?", options: ["Take it this sprint", "Next sprint", "Hand back to Tomás"], draft: "" },
-      item_type: "assignment",
-      fields: JSON.stringify({ from: "Tomás Reid", what: "HF-31", detail: "Notification grouping drops events when two apps emit in the same block.", due: "This sprint" }),
-    });
-
-    // A calendar invite, answered straight into Calendar.
-    note(20, {
-      key: "cal-ctx:g>h:0",
-      app: "calendar",
-      source_label: "Design team",
-      from: "Maya Ortiz",
-      title: "Invited you to Q3 planning",
-      body: "",
-      event: "CalendarEventCreated",
-      needs_you: true,
-      ask: { kind: "choose", prompt: "Going?", options: ["Accept", "Decline"], draft: "" },
-      item_type: "invite",
-      fields: JSON.stringify({ from: "Maya Ortiz", what: "Q3 planning", when: "Thu 10:00–11:00", where: "Design team" }),
-      reply_call: JSON.stringify({ method: "respond", args: { event_id: "evt-q3", answer: "=answer" } }),
-    });
-
-    // The agent commented without asking: a breach to keep or undo.
-    done(52, {
-      app: "docs",
-      source_label: "Pricing v4",
-      method: "add_comment",
-      undoable: true,
-      title: 'Left 6 comments on "Pricing v4"',
-      body: "Flagged two numbers that disagree with the Metrics sheet.",
-      why: "You asked for a review before the pricing call.",
-    });
-
-    // A poll you vote in from the feed.
-    note(40, {
-      key: "vote-ctx:c>d:0",
-      app: "vote",
-      source_label: "Team offsite",
-      from: "Priya Nair",
-      title: 'Vote: "Offsite location"',
-      body: "",
-      event: "PollCreated",
-      ask: { kind: "choose", prompt: "Your vote", options: ["Lisbon", "Berlin", "Remote"], draft: "" },
-      item_type: "poll",
-      fields: JSON.stringify({ from: "Priya Nair", question: "Offsite location", options: ["Lisbon", "Berlin", "Remote"], closes_at: "Tomorrow 18:00" }),
-    });
-
-    // #launch: Maya's mention starts a chain the agent works through.
-    note(6, {
-      key: "chat-launch:e>f:0",
-      app: "chat",
-      source_label: "#launch",
-      from: "Maya Ortiz",
-      title: "Mentioned you",
-      body: "Can your agent pull last week's numbers into the board deck before 2? And we need the Northwind NDA out today.",
-      event: "MessageSent",
-      needs_you: true,
-      ask: { kind: "reply", prompt: "Reply in #launch", options: ["On it", "After 2pm", "Can you send the deck link?"], draft: "" },
-      // Typed by the Chat lens: your reply goes straight into #launch.
-      item_type: "message",
-      fields: JSON.stringify({ from: "Maya Ortiz", from_id: "maya", text: "Can your agent pull last week's numbers…", where: "#launch", is_dm: false }),
-      reply_call: JSON.stringify({"method": "send_message", "args": {"message": "=answer", "mentions": [], "mentions_usernames": [], "parent_message": null, "timestamp": "=str(now_s())", "files": null, "images": null}}),
-    });
-    done(4, {
-      app: "sheets",
-      source_label: "Q3 board deck",
-      method: "set_cells",
-      undoable: true,
-      title: 'Pulled 4 KPIs into "Q3 board deck"',
-      body: "Revenue, active teams, churn and NPS for last week, with source cells linked.",
-      why: "Maya asked for last week's numbers before 2.",
-      chain: "chat-launch:e>f:0",
-    });
-    void this.recordAction(
-      action({
-        app: "calendar",
-        source_label: "Design team",
-        method: "create_event",
-        undoable: true,
-        title: "Book 20 minutes with Maya to go through the numbers",
-        why: "The board deck is due at 2; both of you are free at these times.",
-        outcome: "proposed",
-        chain: "chat-launch:e>f:0",
-        ask: { kind: "choose", prompt: "Pick a slot", options: ["Today 12:30", "Today 13:15", "Tomorrow 09:30"], draft: "" },
-      }),
-      ago(2),
-    );
-    void this.recordAction(
-      action({
-        app: "sign",
-        source_label: "Acme · Legal",
-        method: "request_signature",
-        category: "sign",
-        title: 'Prepared "Vendor NDA — Northwind" for your signature',
-        body: "Two fields were filled from the CRM deal.",
-        why: "Maya asked to get the NDA out today. Signatures always need your approval.",
-        outcome: "proposed",
-        chain: "chat-launch:e>f:0",
-      }),
-      ago(1),
-    );
-    // The replies you approved: proposed, approved by you, then carried out.
-    for (const item of [...this.items.values()]) {
-      const at = approved.get(item.title);
-      if (at === undefined || item.kind !== "action") continue;
-      this.put({
-        ...item,
-        history: [
-          { status: "pending", note: "", at: at - 4 * MINUTE },
-          { status: "approved", note: "", at: at - 2 * MINUTE },
-          { status: "done", note: "Carried out by your agent.", at },
-        ],
-      });
-    }
-    // Your agent tells the launch chain as one card, from what it read there.
-    this.situationRows.set("chat-launch:e>f:0", {
-      chain: "chat-launch:e>f:0",
-      headline: "Maya needs the board numbers and the Northwind NDA before 2",
-      summary:
-        "Maya asked in #launch for last week's numbers in the board deck and the NDA out today. The numbers are in the deck already; the NDA waits for your signature, and Ronit moved the deck review to 2pm.",
-      recommend: "Sign the NDA now, then take the 12:30 slot with Maya to go through the numbers.",
-      reason: "The board deck review is at 2pm, and the NDA has to go out today.",
-      score: 85,
-      due_at: now + 40 * MINUTE,
-      sources: 6,
-      apps: 3,
-      author: "Hyperfeed",
-      draft: "",
-      draft_for: "",
-      updated_at: now,
-    });
-    // Jordan's reply goes ahead at the end of the day unless you stop it.
-    const jordan = [...this.items.values()].find((i) => i.title === "Reply to Jordan with the contract terms");
-    if (jordan) this.autorunRows.set(jordan.id, { chain: jordan.chain, at: now + 80 * MINUTE, set_at: ago(30), stopped_at: 0, fired_at: 0 });
+  /** Mirrors `touch_subject`: your agent worked on `subject` for this task, so news of it joins the task. */
+  touchSubject(chain: string, subject: string) {
+    // A thing you took off this task stays off it.
+    if (this.linkRows.get(`${chain}|${subject}`)?.removed) return;
+    this.subjectChains.set(subject, chain);
+    this.link(chain, subject, "", "agent");
   }
 
   /** The "simulate" button: what an agent might do next, recorded through the rules. */
@@ -1732,115 +1433,6 @@ function underway(i: FeedItem): boolean {
   if (i.kind === "action") return ["approved", "retrying", "undo_requested"].includes(i.status);
   if (i.kind === "message") return i.from === "you" && (i.status === "waiting" || i.status === "thinking");
   return i.kind === "notification" && i.status === "answered";
-}
-
-function action(input: Partial<ActionInput>): ActionInput {
-  return {
-    app: "chat",
-    source_context: `${input.app ?? "chat"}-context`,
-    source_label: "",
-    method: "",
-    category: "",
-    writes: true,
-    undoable: false,
-    title: "",
-    body: "",
-    why: "",
-    outcome: "done",
-    intent_hash: "",
-    executor: "",
-    note: "",
-    chain: "",
-    ask: NO_ASK,
-    grant: "",
-    subject: "",
-    send_call: "",
-    ...input,
-  };
-}
-
-function notification(input: Partial<NotificationInput> & { key: string }): NotificationInput {
-  return {
-    app: "chat",
-    source_context: `${input.app ?? "chat"}-context`,
-    source_label: "",
-    from: "",
-    title: "",
-    body: "",
-    event: "",
-    needs_you: false,
-    chain: "",
-    ask: NO_ASK,
-    item_type: "",
-    fields: "",
-    reply_call: "",
-    ...input,
-  };
-}
-
-function fakeHash(n: number): string {
-  let h = 2166136261 ^ n;
-  let out = "";
-  for (let i = 0; i < 16; i++) {
-    h = Math.imul(h ^ (h >>> 13), 16777619) >>> 0;
-    out += (h & 0xff).toString(16).padStart(2, "0");
-  }
-  return out;
-}
-
-function copy(item: FeedItem): FeedItem {
-  return {
-    ...item,
-    ask: { ...item.ask, options: [...item.ask.options] },
-    history: item.history.map((s: Step) => ({ ...s })),
-    attachments: item.attachments.map((a) => ({ ...a })),
-  };
-}
-
-function blank(id: string, kind: FeedItem["kind"], app: string, at: number, chain: string, ask: Ask): FeedItem {
-  return {
-    id,
-    kind,
-    chain,
-    chain_len: 1,
-    chain_at: at,
-    app,
-    source_context: "",
-    source_label: "",
-    title: "",
-    body: "",
-    at,
-    needs_you: false,
-    status: "",
-    status_at: at,
-    note: "",
-    ask,
-    history: [],
-    method: "",
-    category: "",
-    why: "",
-    intent_hash: "",
-    executor: "",
-    undoable: false,
-    breach: "",
-    reviewed_at: 0,
-    from: "",
-    event: "",
-    seen: kind !== "notification",
-    reply_to: "",
-    item_type: "",
-    fields: "",
-    reply_call: "",
-    doing: "",
-    doing_at: 0,
-    attachments: [],
-    steps: [],
-    draft: "",
-    stop_at: 0, headline: "", mode: "",
-    superseded_by: "",
-    answers: "",
-    answers_superseded: false, held_by: "", held_since: 0, subject: "",
-  };
 }
 
 /** What a call is, once the app's approved actions have had their say. Mirrors the contract's `Resolved`. */

@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Plugin } from "vite";
 import { APPS, HEADS, type PageHead } from "./src/apps.data";
@@ -42,8 +42,9 @@ export function pageHeads(root: string): Plugin {
       }
       mkdirSync(join(out, "og"), { recursive: true });
       for (const { slug } of APPS) {
-        const clip = ["chat", "sheets", "design"].includes(slug);
-        copyFileSync(join(root, "src/media", `${slug}${clip ? "-poster" : ""}.jpg`), join(out, "og", `${slug}.jpg`));
+        const picture = [`${slug}-poster.jpg`, `${slug}.jpg`].map((f) => join(root, "src/media", f)).find(existsSync);
+        if (!picture) throw new Error(`no picture of ${slug} in src/media`);
+        copyFileSync(picture, join(out, "og", `${slug}.jpg`));
       }
       const urls = ["/", "/docs", ...HEADS.map((h) => h.path)].map((p) => `  <url><loc>${SITE}${p}</loc></url>`);
       writeFileSync(join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`);

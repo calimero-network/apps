@@ -1,3 +1,4 @@
+import { WATCH_ACTIONS, WATCH_CONDITIONS } from "./contract";
 import type { WatchInput, WatchView } from "./hyperfeedTypes";
 import type { Tone } from "./format";
 
@@ -51,16 +52,13 @@ export function watchState(w: Pick<WatchView, "status">): { label: string; tone:
 /** A watch still waiting: shown on its task, and the only kind you can cancel. */
 export const isActive = (w: Pick<WatchView, "status">) => w.status === "watching" || w.status === "firing";
 
-const CONDITIONS = ["pr_green", "pr_red", "pr_merged", "branch_green", "branch_red"];
-const ACTIONS = ["merge", "turn", "notify"];
-
 /**
  * A new watch by the contract's rules (`add_watch`), for the demo feed: the
  * same checks, so the demo refuses what a real feed refuses.
  */
 export function newWatch(input: WatchInput, id: string, now: number): WatchView {
-  if (!CONDITIONS.includes(input.condition)) throw new Error(`condition must be one of ${CONDITIONS.join(", ")}`);
-  if (!ACTIONS.includes(input.action)) throw new Error(`action must be one of ${ACTIONS.join(", ")}`);
+  if (!WATCH_CONDITIONS.includes(input.condition)) throw new Error(`condition must be one of ${WATCH_CONDITIONS.join(", ")}`);
+  if (!WATCH_ACTIONS.includes(input.action)) throw new Error(`action must be one of ${WATCH_ACTIONS.join(", ")}`);
   if (!/^[\w.-]+\/[\w.-]+$/.test(input.repo.trim())) throw new Error(`repo must be owner/name, got "${input.repo}"`);
   const onPr = input.condition.startsWith("pr_");
   if (onPr && !input.pr) throw new Error(`${input.condition} needs the pull request's number in pr`);

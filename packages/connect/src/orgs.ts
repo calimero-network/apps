@@ -217,18 +217,12 @@ export async function orgsWithApp(
 }
 
 const KNOWN_TITLES: Record<string, string> = {
-  // The productivity apps are named after Calimero; the rest after Hyperfeed.
+  // Those whose package does not read as their name; `packageTitle` makes the rest.
   chat: "Hyperfeed Chat",
   docs: "Hyperfeed Docs",
   "mero-drive-docs": "Hyperfeed Docs",
-  "mero-calendar": "Hyperfeed Calendar",
   "mero-crm": "Hyperfeed CRM",
-  "mero-design": "Hyperfeed Design",
-  "mero-forms": "Hyperfeed Forms",
   "mero-issue-tracker": "Hyperfeed Issues",
-  "mero-pass": "Hyperfeed Pass",
-  "mero-sheets": "Hyperfeed Sheets",
-  "mero-sign": "Hyperfeed Sign",
   "kv-store": "KV Store",
 };
 

@@ -4,6 +4,7 @@ import { getOrgAll, isFrontendBound, type ClientRoutes } from "@calimero-apps/co
 import { confirmConsentHandoff } from "@calimero-apps/passkey";
 import { nodeBasename } from "./served";
 import type { FeedBackend } from "./backend";
+import { CATALOG } from "./catalog";
 import type { ConnectionView, HyperfeedClient } from "./generated/client";
 import type { FeedItem } from "./hyperfeedTypes";
 import { memberNamesOf } from "./lensHost";
@@ -20,87 +21,12 @@ import { camel, wireArgs, type OtherApps } from "./otherApps";
  * asked for the first time you answer in each chat or board.
  */
 
-/**
- * The apps that can be connected: each has the feed's methods
- * (`packages/feed-link`). `types` are the rows it sends by itself.
- */
-export const CONNECTABLE = [
-  {
-    app: "chat",
-    package: "com.calimero.chat",
-    sends: "Mentions, direct messages and @everyone",
-    place: "channel",
-    events: ["MessageSent", "MessageSentThread"],
-  },
-  {
-    app: "issue-tracker",
-    package: "com.calimero.mero-issue-tracker",
-    sends: "Issues assigned to you and comments on yours",
-    place: "project",
-    events: ["CommentAdded", "IssueAssigneeChanged"],
-  },
-  {
-    app: "crm",
-    package: "com.calimero.mero-crm",
-    sends: "Deals and activities given to you, and notes on your deals",
-    place: "pipeline",
-    events: ["DealCreated", "DealUpdated", "ActivityChanged", "AutomationFired", "NoteChanged"],
-  },
-  {
-    app: "calendar",
-    package: "com.calimero.mero-calendar",
-    sends: "Invitations, changes to them, and bookings through your links",
-    place: "calendar",
-    events: ["CalendarEventCreated", "CalendarEventEdited", "CalendarEventDeleted", "Booking"],
-  },
-  {
-    app: "drive-docs",
-    package: "com.calimero.mero-drive-docs",
-    sends: "New comments on the documents you wrote or commented on",
-    place: "folder",
-    events: ["CommentAdded"],
-  },
-  {
-    app: "sheets",
-    package: "com.calimero.mero-sheets",
-    sends: "Mentions, replies in your comment threads, and alerts that name you",
-    place: "spreadsheet",
-    events: ["CommentAdded", "AlertTriggered"],
-  },
-  {
-    app: "design",
-    package: "com.calimero.mero-design",
-    sends: "Comments and replies on your boards",
-    place: "board",
-    events: ["CommentAdded", "CommentUpdated"],
-  },
-  {
-    app: "sign",
-    package: "com.calimero.mero-sign",
-    sends: "Documents to sign, and yours once everyone has signed",
-    place: "agreement",
-    events: ["DocumentUploaded", "DocumentDeleted", "DocumentSigned"],
-  },
-  {
-    app: "forms",
-    package: "com.calimero.mero-forms",
-    sends: "New responses to your team's forms",
-    place: "workspace",
-    events: ["Submitted"],
-  },
-  {
-    app: "pass",
-    package: "com.calimero.mero-pass",
-    sends: "Devices asking to open a vault, and changes to your role. Never a secret",
-    place: "vault",
-    events: ["KeysChanged", "MembersChanged"],
-  },
-] as const;
+/** The apps that can be connected, in the order Settings lists them. */
+export const CONNECTABLE = CATALOG.flatMap((a) => (a.feed && a.package ? [{ app: a.installedAs ?? a.key, package: a.package, ...a.feed }] : [])).sort((a, b) => a.order - b.order);
 
 /** Whether `app`, once connected, sends what `event` is worth itself, so the page must not record it too. */
 export function sendsItself(app: string, event: string): boolean {
-  const events: readonly string[] = CONNECTABLE.find((c) => c.app === app)?.events ?? [];
-  return events.includes(event);
+  return CONNECTABLE.find((c) => c.app === app)?.events.includes(event) ?? false;
 }
 
 /** Whether `e` is the node saying you have not allowed this feed to act for you there. */

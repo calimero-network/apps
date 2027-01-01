@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { appLook } from "./apps";
+import { CATALOG, keysOf } from "./catalog";
 import { FRONTENDS } from "./links";
 
 /**
@@ -7,23 +8,7 @@ import { FRONTENDS } from "./links";
  * under. `installs` are the keys an installed package files under when it is
  * not the same (`com.calimero.mero-issue-tracker` → `issue-tracker`).
  */
-export const LAUNCHER_APPS: { key: string; installs: string[] }[] = [
-  { key: "chat", installs: ["chat"] },
-  { key: "calendar", installs: ["calendar"] },
-  { key: "sheets", installs: ["sheets"] },
-  { key: "issues", installs: ["issues", "issue-tracker"] },
-  { key: "docs", installs: ["docs", "drive-docs"] },
-  { key: "crm", installs: ["crm"] },
-  { key: "sign", installs: ["sign"] },
-  { key: "pass", installs: ["pass"] },
-  { key: "forms", installs: ["forms"] },
-  { key: "design", installs: ["design"] },
-  { key: "support", installs: ["support"] },
-  { key: "updates", installs: ["updates"] },
-  { key: "vote", installs: ["vote"] },
-  { key: "forum", installs: ["forum"] },
-  { key: "stream", installs: ["stream"] },
-];
+export const LAUNCHER_APPS: { key: string; installs: string[] }[] = CATALOG.filter((a) => a.launcher !== false).map((a) => ({ key: a.key, installs: keysOf(a) }));
 
 /**
  * The launcher's two groups: the apps you have, and the rest it supports.
