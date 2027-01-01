@@ -131,11 +131,11 @@ test("2. With every page closed, what needs him in each app reaches his feed", a
 
   await call(ann, app.design, "addComment", { id: "note-1", x: "0", y: "0", content: "Can the logo be bigger?", createdAt: String(Date.now()) });
 
+  const { result: lease } = await ann.client.callWithBody(app.sign, "addFile", {}, new TextEncoder().encode("%PDF-1.7 Office lease"));
   await call(ann, app.sign, "uploadDocument", {
     name: "Office lease.pdf",
-    hash: "a".repeat(64),
-    pdfBlobIdStr: "b".repeat(64),
-    fileSize: "1000",
+    pdfBlobIdStr: lease,
+    signers: null,
     embeddings: null,
     extractedText: null,
     chunks: null,

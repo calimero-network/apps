@@ -37,7 +37,9 @@ import type {
   DocumentInfo as WireDocumentInfo,
   DocumentSignature as WireDocumentSignature,
   IdentityMapping as WireIdentityMapping,
+  Mark as WireMark,
   SignatureRecord as WireSignature,
+  SignerChange as WireSignerChange,
 } from '../generated/client';
 
 /** What the generated client is built over: a signed-in `CalimeroClient` in the app. */
@@ -54,9 +56,25 @@ export interface IdentityMapping {
   created_at: number;
 }
 
+/** Where a signer's image goes: PDF points from the top left of the page as it is shown. */
+export type Mark = WireMark;
+
 export interface DocumentSignature {
   signer: string;
+  /** The SHA-256 of the file they signed. */
+  hash: string;
+  /** When they agreed to sign electronically, and when they signed: Unix milliseconds. */
+  consented_at: number;
   signed_at: number;
+  marks: Mark[];
+}
+
+/** Someone added to, or taken off, the people a document waits for. */
+export interface SignerChange {
+  user_id: string;
+  added: boolean;
+  changed_by: string;
+  changed_at: number;
 }
 
 // ── converters ───────────────────────────────────────────────────────────────
@@ -104,7 +122,8 @@ export function toDocumentInfo(d: WireDocumentInfo): DocumentInfo {
     status: d.status as DocumentStatus,
     pdf_blob_id: d.pdfBlobId,
     size: num(d.size),
-    required_signers: d.requiredSigners ?? [],
+    required_signers: d.requiredSigners,
+    signed_by: d.signedBy,
     embeddings: d.embeddings ?? undefined,
     extracted_text: d.extractedText ?? undefined,
   };
@@ -145,11 +164,29 @@ export const toContexts = (v: WireContextMetadata[] | null): ContextMetadata[] =
 /** `getIdentityMapping`'s answer. */
 export const toMapping = (v: WireIdentityMapping): IdentityMapping => toIdentityMapping(v);
 /** `getContextDetails`'s answer. */
-export const toDetails = (v: WireContextDetails): ContextDetails => toContextDetails(v);
-/** `listDocuments`'s answer. */
-export const toDocuments = (v: WireDocumentInfo[] | null): DocumentInfo[] => (v ?? []).map(toDocumentInfo);
+export const toDetails = (v: WireContextDetails): ContextDetails =>
+  toContextDetails(v);
+/** A page of `listDocuments`. */
+export const toDocuments = (v: WireDocumentInfo[]): DocumentInfo[] =>
+  v.map(toDocumentInfo);
 /** `getDocumentSignatures`'s answer. */
-export const toDocumentSignatures = (v: WireDocumentSignature[] | null): DocumentSignature[] =>
-  (v ?? []).map((r) => ({ signer: r.signer, signed_at: num(r.signedAt) }));
+export const toDocumentSignatures = (
+  v: WireDocumentSignature[],
+): DocumentSignature[] =>
+  v.map((r) => ({
+    signer: r.signer,
+    hash: r.hash,
+    consented_at: num(r.consentedAt),
+    signed_at: num(r.signedAt),
+    marks: r.marks,
+  }));
+/** `listSignerChanges`'s answer. */
+export const toSignerChanges = (v: WireSignerChange[]): SignerChange[] =>
+  v.map((c) => ({
+    user_id: c.userId,
+    added: c.added,
+    changed_by: c.changedBy,
+    changed_at: num(c.changedAt),
+  }));
 /** A u64 answer (`createSignature`'s id) as a number. */
 export const toNumber = (v: string): number => num(v);

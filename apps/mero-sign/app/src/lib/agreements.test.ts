@@ -128,6 +128,15 @@ describe('the private library', () => {
     ]);
   });
 
+  it('goes into an organization its owner owns, before one that only holds an agreement', async () => {
+    const c = fake([app('b1', 'NDA', 'org-b')]);
+    await ensurePrivateLibrary(c as never, 'bundle', ME);
+    expect(c.createApp).toHaveBeenCalledWith(LIBRARY_NAME, 'bundle', {
+      org: 'org-a',
+      grants: [],
+    });
+  });
+
   it('names an organization too for someone in several who has no agreement yet', async () => {
     const c = fake();
     await ensurePrivateLibrary(c as never, 'bundle', ME);

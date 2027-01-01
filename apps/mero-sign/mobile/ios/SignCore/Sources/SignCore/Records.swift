@@ -10,13 +10,14 @@ extension SignClient {
     public static let views: Set<String> = [
         "getContextDetails", "getContextId", "getDocumentSignatures", "getIdentityMapping",
         "getSharedIdentity", "getUserPermission", "hasConsented", "isDefaultPrivateContext", "listDocuments",
-        "listJoinedContexts", "listParticipants", "listSignatures", "myFeed", "resolvePrivateIdentity",
+        "listJoinedContexts", "listParticipants", "listSignatures", "listSignerChanges", "myFeed", "resolvePrivateIdentity",
         "searchDocumentByEmbedding", "whoami",
     ]
     /// The contract's calls, by ABI name.
     public static let calls: Set<String> = [
-        "addParticipant", "connectFeed", "createSignature", "deleteDocument", "deleteSignature",
+        "addParticipant", "addSigner", "connectFeed", "createSignature", "deleteDocument", "deleteSignature",
         "disconnectFeed", "feedClosed", "joinSharedContext", "leaveSharedContext", "markParticipantSigned", "registerSelfAsParticipant", "removeParticipant",
+        "removeSigner",
         "setConsent", "setParticipantPermission", "setup", "signDocument", "uploadDocument",
     ]
 }
@@ -36,6 +37,8 @@ public typealias DocumentSignature = SignClient.DocumentSignature
 public typealias DocumentStatus = SignClient.DocumentStatus
 /// Identity mapping for tracking user identities across contexts.
 public typealias IdentityMapping = SignClient.IdentityMapping
+/// A signature's image and where it is on the document.
+public typealias Mark = SignClient.Mark
 /// Participant information with permission level.
 public typealias ParticipantInfo = SignClient.ParticipantInfo
 /// Participant roles in shared contexts.

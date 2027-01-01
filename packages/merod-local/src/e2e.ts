@@ -10,13 +10,14 @@
  * account from the app's first index.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { basename } from "node:path";
 
-import { CalimeroClient, passkeyConfirm, type NodeEvent } from "@calimero-network/mero-js";
+import { AppError, CalimeroClient, passkeyConfirm, type NodeEvent } from "@calimero-network/mero-js";
 
 import { LOCAL_NODES, localClient, signUp, type Person } from "./cluster.ts";
-import { accounts, check, substitute, unsupported, type OrgSpec, type Outcome, type Step } from "./scenario.ts";
+import { accounts, check, filesNamed, nameFiles, substitute, unsupported, type OrgSpec, type Outcome, type Step } from "./scenario.ts";
 
 const EVENT_WAIT_MS = 15_000;
 
@@ -99,11 +100,16 @@ export async function runScenario(file: string, bundle: string, nodes: string[] 
     return person.accountId;
   };
 
+  const files = new Map(
+    (org.files ?? []).map((text) => [createHash("sha256").update(text).digest("hex"), new TextEncoder().encode(text)]),
+  );
+  /** A file's SHA-256 to its id on the node. */
+  const ids = new Map<string, string>();
   const vars = new Map<string, unknown>();
   try {
     for (const [n, step] of steps.entries()) {
       try {
-        const args = substitute(step.args ?? {}, vars, accountOf);
+        let args = substitute(step.args ?? {}, vars, accountOf);
         let outcome: Outcome;
         if (step.op === "removeMember") {
           const who = typeof step.args === "string" ? step.args : String(args);
@@ -118,6 +124,18 @@ export async function runScenario(file: string, bundle: string, nodes: string[] 
           const client = person?.client ?? anonymous;
           const method = step.method;
           if (!method) throw new Error("a call or view names its `method`");
+          for (const hash of filesNamed(args, files.keys())) {
+            if (ids.has(hash)) continue;
+            try {
+              const sent = await client.callWithBody(app, "addFile", {}, files.get(hash) as Uint8Array<ArrayBuffer>);
+              ids.set(hash, sent.result as string);
+            } catch (error) {
+              if (!(error instanceof AppError)) throw error;
+              // Refused to this account, as the step itself is about to be: the
+              // next step that names the file sends it.
+            }
+          }
+          args = nameFiles(args, (text) => ids.get(text) ?? text);
           try {
             const value =
               step.op === "view"

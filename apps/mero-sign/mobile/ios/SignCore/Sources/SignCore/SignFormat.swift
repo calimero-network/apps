@@ -80,7 +80,7 @@ public enum SignFormat {
         return Int(hash % UInt32(max(tones, 1)))
     }
 
-    /// A file name for sharing a document's current version.
+    /// A file name for sharing a document.
     public static func fileName(_ name: String, signed: Bool) -> String {
         var base = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if base.isEmpty { base = "document" }

@@ -3,8 +3,12 @@ import { DocumentInfo, Document } from './clientApi';
 import { blobClient } from '../lib/node';
 import { toBlobIdHex } from '../lib/blobIds';
 import { toHexId } from '../lib/participants';
+import type { Mark } from '../lib/meroSign';
 // TODO: Re-enable when AI chatbot is re-implemented
 // import { processPDFAndGenerateEmbeddings } from '../services/embeddingService';
+
+/** A mark about to be signed with: its image, and where it goes. */
+export type SigningMark = Omit<Mark, 'image'> & { image: Blob };
 
 export class DocumentService {
   private clientApi: ClientApiDataSource;
@@ -17,6 +21,7 @@ export class DocumentService {
     contextId: string,
     name: string,
     file: File,
+    signers: string[] | null,
     agreementContextID?: string,
     agreementContextUserID?: string,
     onBlobProgress?: (progress: number) => void,
@@ -47,11 +52,6 @@ export class DocumentService {
         console.error(`Failed to get blob ID from upload for ${file.name}`);
         return { error: { message: 'Failed to get blob ID from upload' } };
       }
-
-      // Calculate hash from file for verification
-      const arrayBuffer = await file.arrayBuffer();
-      const pdfData = new Uint8Array(arrayBuffer);
-      const hash = await this.calculateFileHash(pdfData);
 
       // TODO: Re-enable embedding generation when AI chatbot is re-implemented
       // let embeddings: number[] | undefined;
@@ -102,9 +102,8 @@ export class DocumentService {
       const response = await this.clientApi.uploadDocument(
         contextId,
         name,
-        hash,
         blobId,
-        file.size,
+        signers,
         embeddings,
         extractedText,
         chunks,
@@ -151,93 +150,37 @@ export class DocumentService {
   }
 
   /**
-   * Sign a document as the signed-in person.
-   *
-   * ⚠️ `signerId` is gone. It used to be `localStorage['agreementContextUserID']`
-   * — the context member DEVICE key — handed to a contract that wrote it into
-   * the signature unchecked. Two separate faults in one argument: anybody could
-   * name anybody, and the value named was the wrong KIND of id, so the recorded
-   * signer matched no row of the participant roster. The contract derives the
-   * signer from `env::account_id()` now.
+   * Signs a document as the signed-in person: sends the images of their marks,
+   * then records the signature on the file whose SHA-256 is `hash`. The
+   * contract takes the signer from the session, so none is passed.
    */
   async signDocument(
     contextId: string,
     documentId: string,
-    baseHash: string,
-    updatedPdfFile: File,
-    agreementContextID?: string,
-    agreementContextUserID?: string,
-    onProgress?: (progress: number) => void,
-  ): Promise<{ data?: void; error?: any }> {
+    hash: string,
+    placed: SigningMark[],
+  ): Promise<{ error?: any }> {
     try {
-      // Upload the new signed PDF via blob API
-      // Announced to the agreement, as above — a signed PDF nobody else can
-      // fetch is the failure this app exists to avoid.
-      const blobResponse = await blobClient.uploadBlob(
-        updatedPdfFile,
-        onProgress,
-        contextId,
-      );
-
-      if (blobResponse.error) {
-        console.error(
-          `Upload failed for signed PDF:`,
-          blobResponse.error.message,
-        );
-        return { error: blobResponse.error };
+      // Each image once, however often it was put on the document.
+      const images = new Map<Blob, string>();
+      for (const { image } of placed) {
+        if (images.has(image)) continue;
+        const sent = await blobClient.uploadBlob(image, undefined, contextId);
+        if (sent.error || !sent.data) {
+          return { error: sent.error ?? { message: 'Your signature could not be sent.' } };
+        }
+        images.set(image, toBlobIdHex(sent.data.blobId));
       }
-
-      if (!blobResponse.data?.blobId) {
-        console.error(`Failed to get blob ID from upload for signed PDF`);
-        return { error: { message: 'Failed to get blob ID from upload' } };
-      }
-
-      // Calculate hash from file for verification
-      const arrayBuffer = await updatedPdfFile.arrayBuffer();
-      const updatedPdfData = new Uint8Array(arrayBuffer);
-      const newHash = await this.calculateFileHash(updatedPdfData);
-
-      // HEX, as above.
-      const blobId = toBlobIdHex(blobResponse.data.blobId);
-      if (!blobId) {
-        return {
-          error: {
-            message: `The node returned a blob id this app cannot use: ${blobResponse.data.blobId}`,
-          },
-        };
-      }
-
-      // `baseHash` is the hash of the version this signer opened. Signing
-      // replaces the document's whole PDF, so if somebody else signed while
-      // this one was being filled in, saving would drop their mark — the
-      // contract compares and refuses rather than losing it silently.
       const response = await this.clientApi.signDocument(
         contextId,
         documentId,
-        baseHash,
-        blobId,
-        updatedPdfFile.size,
-        newHash,
-        agreementContextID,
-        agreementContextUserID,
+        hash,
+        placed.map(({ image, ...where }) => ({
+          ...where,
+          image: images.get(image)!,
+        })),
       );
-
-      if (!response.error) {
-        // Recomputes "has everybody signed?" against the participant roster.
-        // That comparison could never succeed before: signatures held the device
-        // key passed above and the roster holds accounts.
-        await this.clientApi.markParticipantSigned(
-          contextId,
-          documentId,
-          agreementContextID,
-          agreementContextUserID,
-        );
-      }
-
-      return {
-        data: response.data === null ? undefined : response.data,
-        error: response.error,
-      };
+      return { error: response.error ?? undefined };
     } catch (error) {
       console.error('Error signing document:', error);
       return { error: { message: 'Failed to sign document' } };
@@ -307,6 +250,8 @@ export class DocumentService {
       uploadedBy: uploadedBy,
       hash: documentInfo.hash,
       pdfBlobId: pdfBlobId,
+      requiredSigners: documentInfo.required_signers,
+      signedBy: documentInfo.signed_by,
     };
   }
 
@@ -316,13 +261,6 @@ export class DocumentService {
     const sizes = ['Bytes', 'KB', 'MB', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  }
-
-  private async calculateFileHash(data: Uint8Array): Promise<string> {
-    const buffer = new Uint8Array(data);
-    const hashBuffer = await crypto.subtle.digest('SHA-256', buffer);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
   private sanitizeDocumentId(documentId: string): string {

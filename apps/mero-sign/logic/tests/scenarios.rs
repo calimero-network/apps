@@ -11,7 +11,7 @@ fn every_scenario_passes() {
     let files = common::scenarios();
     assert!(!files.is_empty(), "no scenarios");
     for path in files {
-        let mut t = common::app(common::org_of(&path));
+        let mut t = common::app_of(&path);
         if let Err(e) = run_scenario(&mut t, &path) {
             panic!("{}: {e:#}", path.display());
         }

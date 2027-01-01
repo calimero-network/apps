@@ -209,7 +209,7 @@ private fun YourPart(
         }
     val text =
         when {
-            entry.isComplete -> "Everyone has signed. The version below carries every signature."
+            entry.isComplete -> "Everyone has signed. The document below shows every signature."
             entry.iSigned -> {
                 val left = entry.progress.second - entry.progress.first
                 if (left > 0) "You signed. Waiting on $left more ${if (left == 1) "signer" else "signers"}." else "You signed. Waiting on the others."
@@ -236,7 +236,7 @@ private fun YourPart(
     }
 }
 
-/** Share the current version as a PDF, through the app's FileProvider. */
+/** Share the document as a PDF, through the app's FileProvider. */
 fun sharePdf(
     context: Context,
     pdf: ByteArray,

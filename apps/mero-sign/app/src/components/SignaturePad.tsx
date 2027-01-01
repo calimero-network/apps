@@ -64,17 +64,9 @@ const SignaturePadComponent: React.FC<SignaturePadComponentProps> = ({
         pad.fromData(data);
       };
 
-      // Initial resize and background setup
-      setTimeout(() => {
-        resizeCanvas();
-
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const bgColor = '#ffffff';
-          ctx.fillStyle = bgColor;
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-        }
-      }, 100);
+      // Before the first stroke can land: done later, it would wipe one
+      // already drawn and leave a blank image to save.
+      resizeCanvas();
 
       window.addEventListener('resize', resizeCanvas);
 

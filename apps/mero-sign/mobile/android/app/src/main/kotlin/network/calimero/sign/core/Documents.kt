@@ -2,7 +2,6 @@ package network.calimero.sign.core
 
 import com.calimero.mero.crypto.Hex
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -10,6 +9,7 @@ import network.calimero.sign.generated.ContextDetails
 import network.calimero.sign.generated.ContractBytes
 import network.calimero.sign.generated.DocumentInfo
 import network.calimero.sign.generated.DocumentSignature
+import network.calimero.sign.generated.client.SignClient
 import network.calimero.sign.generated.client.SignClient.DocumentStatus
 import network.calimero.sign.generated.client.SignClient.PermissionLevel
 import java.security.MessageDigest
@@ -27,7 +27,7 @@ enum class InboxBucket(
 data class DocumentEntry(
     val agreement: AgreementRef,
     val document: DocumentInfo,
-    /** The signatures so far, in the order applied. Empty for a completed document read from a listing. */
+    /** The signatures so far, in the order applied. Empty in a listing: [DocumentModel] reads them. */
     val signatures: List<DocumentSignature>,
     /** The caller's ACCOUNT, from `whoami`. */
     val me: String,
@@ -38,7 +38,7 @@ data class DocumentEntry(
 
     val isComplete: Boolean get() = document.status == DocumentStatus.FullySigned
 
-    val iSigned: Boolean get() = signatures.any { SignIds.same(ContractBytes.Text(it.signer), me) }
+    val iSigned: Boolean get() = document.signedBy.any { SignIds.same(ContractBytes.Text(it), me) }
 
     val canSign: Boolean get() = myLevel != null && myLevel != PermissionLevel.Read && !isComplete && !iSigned
 
@@ -56,7 +56,7 @@ data class DocumentEntry(
     val progress: Pair<Int, Int>
         get() {
             val required = document.requiredSigners
-            val signed = required.count { r -> signatures.any { SignIds.same(ContractBytes.Text(it.signer), ContractBytes.Text(r)) } }
+            val signed = required.count { r -> document.signedBy.any { SignIds.same(ContractBytes.Text(it), ContractBytes.Text(r)) } }
             return (if (isComplete) required.size else signed) to required.size
         }
 }
@@ -73,16 +73,25 @@ data class AgreementSnapshot(
     val isParticipant: Boolean get() = myLevel != null
 }
 
-/** Read one agreement: details, who you are, its documents, and signatures of each open one. */
-suspend fun AgreementDirectory.snapshot(
-    agreement: AgreementRef,
-    signaturesForCompleted: Boolean = false,
-): AgreementSnapshot =
+/** Every document of an agreement, newest first: `listDocuments` answers them by id, a page at a time. */
+suspend fun SignClient.allDocuments(): List<DocumentInfo> {
+    val documents = mutableListOf<DocumentInfo>()
+    var after: String? = null
+    do {
+        val page = listDocuments(after)
+        documents += page.documents
+        after = page.next
+    } while (after != null)
+    return documents.sortedByDescending { it.uploadedAt }
+}
+
+/** Read one agreement: details, who you are, and its documents. */
+suspend fun AgreementDirectory.snapshot(agreement: AgreementRef): AgreementSnapshot =
     coroutineScope {
         val sign = client(agreement.contextId)
         val details = async { sign.getContextDetails(agreement.contextId) }
         val me = async { SignIds.hex(ContractBytes.Text(sign.whoami())) }
-        val documents = async { sign.listDocuments() }
+        val documents = async { sign.allDocuments() }
         val level =
             details
                 .await()
@@ -91,16 +100,7 @@ suspend fun AgreementDirectory.snapshot(
                 ?.permissionLevel
         val name = details.await().contextName.trim()
         val named = if (name.isEmpty() || name == agreement.name) agreement else agreement.copy(name = name)
-        val entries =
-            documents
-                .await()
-                .map { document ->
-                    async {
-                        val needs = document.status != DocumentStatus.FullySigned || signaturesForCompleted
-                        val signatures = if (needs) sign.getDocumentSignatures(document.id) else emptyList()
-                        DocumentEntry(named, document, signatures, me.await(), level)
-                    }
-                }.awaitAll()
+        val entries = documents.await().map { DocumentEntry(named, it, emptyList(), me.await(), level) }
         AgreementSnapshot(named, details.await(), me.await(), entries)
     }
 
@@ -137,7 +137,7 @@ object DocumentHash {
         val actual = sha256Hex(bytes)
         if (actual == expected) return null
         return "The file your relay returned doesn't match the fingerprint recorded for this document " +
-            "(recorded ${expected.take(12)}…, got ${actual.take(12)}…). Don't rely on what's shown " +
-            "without checking with the other parties."
+            "(recorded ${expected.take(12)}…, got ${actual.take(12)}…), so it can't be signed here. " +
+            "Check with the other parties before relying on what's shown."
     }
 }

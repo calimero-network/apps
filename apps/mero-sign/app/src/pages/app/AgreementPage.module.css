@@ -861,6 +861,105 @@
 .integrity {
   margin: 12px 16px 0;
 }
+.viewerBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.viewerMain {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ── Who signs the open document ───────────────────────────────────────── */
+.signers {
+  width: 280px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: 18px;
+  border-left: 1px solid var(--sign-line);
+  font-size: 13.5px;
+  color: var(--sign-ink);
+}
+.signersTitle {
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.signersToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--sign-ink-2);
+}
+.signersHead {
+  margin-top: 18px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.signerList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 14px 0;
+}
+.signerList li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.signerList li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.signerList svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--sign-muted);
+}
+.signerList .signerDone {
+  color: var(--sign-good-ink);
+}
+.signerSub {
+  display: block;
+  font-size: 12.5px;
+  color: var(--sign-muted);
+}
+.signerAdd {
+  width: 100%;
+}
+.signerNotes {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--sign-muted);
+}
+.fingerprint {
+  display: block;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.askWho {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  margin-top: 16px;
+  font-size: 14px;
+  color: var(--sign-ink);
+}
+.askWho legend {
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+.askWho label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
 @keyframes fade {
   from {
@@ -951,5 +1050,22 @@
 @media (max-width: 420px) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  .viewerBody {
+    flex-direction: column;
+  }
+  .viewerMain {
+    min-height: 0;
+  }
+  .signers {
+    order: -1;
+    width: auto;
+    max-height: 50%;
+    padding: 12px 16px;
+    border-left: 0;
+    border-bottom: 1px solid var(--sign-line);
   }
 }

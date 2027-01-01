@@ -1,5 +1,6 @@
 package network.calimero.sign.core
 
+import network.calimero.sign.generated.Mark
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -23,6 +24,9 @@ data class SignaturePlacement(
     val pageIndex: Int,
     val rect: Box,
 ) {
+    /** What the agreement records of it (its pages count from 1); [image] is the PNG's file id. */
+    fun mark(image: String): Mark = Mark(image, (pageIndex + 1).toUInt(), rect.x, rect.y, rect.width, rect.height)
+
     /** The same rectangle kept on a page of [pageWidth] × [pageHeight]. */
     fun clamped(
         pageWidth: Float,
@@ -42,6 +46,8 @@ data class SignaturePlacement(
     }
 
     companion object {
+        fun of(mark: Mark): SignaturePlacement = SignaturePlacement(mark.page.toInt() - 1, Box(mark.x, mark.y, mark.width, mark.height))
+
         /** A third of the page wide, lower right, where a signature line usually is. */
         fun initial(
             pageIndex: Int,
@@ -190,7 +196,7 @@ class SignatureInk {
     }
 }
 
-/** Puts a signature image onto one page of a PDF and returns the new PDF. */
+/** Draws a signature image onto one page of a PDF, as ink on it, and returns the new PDF. */
 fun interface PdfStamping {
     fun stamp(
         pdf: ByteArray,

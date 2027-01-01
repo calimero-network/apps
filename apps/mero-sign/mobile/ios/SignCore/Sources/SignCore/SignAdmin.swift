@@ -22,7 +22,7 @@ public struct SignInstance: Hashable, Sendable {
 /// What Hyperfeed Sign needs beyond ``MeroInstanceBackend``'s screens, from the signed-in
 /// ``CalimeroClient``, the same calls the web makes (`app/src/lib/agreements.ts`):
 ///
-/// - files: a document's PDF and every signed version, the signature images
+/// - files: a document's PDF, the signature images
 ///   (the contract's `addFile` with the bytes as the call's body, which
 ///   answers the 64-hex id the contract stores; read back with its
 ///   `fileContent` stream view);
@@ -39,6 +39,8 @@ public protocol SignAdmin: Sendable {
     func getBlob(_ blobId: String, contextId: String) async throws -> Data
     /// Hyperfeed Sign's instances the account reaches.
     func instances() async throws -> [SignInstance]
+    /// The ids of the organizations the account owns.
+    func ownedOrgs() async throws -> Set<String>
     /// Create an instance of Hyperfeed Sign named `name` in `org` that only the account reaches. Without
     /// `org` the node uses the account's only organization, or makes one. Returns its app id.
     func createPrivateInstance(name: String, org: String?) async throws -> String
@@ -93,6 +95,11 @@ public struct ClientSignAdmin: SignAdmin {
         }
         let apps = try MeroJSON.decode([AppInfo].self, from: MeroJSON.encode(listed))
         return apps.map { SignInstance(appId: $0.appId, name: $0.name, owner: $0.owner, org: $0.org) }
+    }
+
+    public func ownedOrgs() async throws -> Set<String> {
+        let orgs = try await signedIn().auth.me().orgs
+        return Set(orgs.filter { $0.role == .owner }.map(\.orgId))
     }
 
     public func createPrivateInstance(name: String, org: String?) async throws -> String {

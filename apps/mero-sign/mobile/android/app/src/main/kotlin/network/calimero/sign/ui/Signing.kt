@@ -317,7 +317,7 @@ private fun DoneCard(complete: Boolean) {
         }
         Text("Signed", fontFamily = Display, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, color = Palette.Ink)
         Text(
-            if (complete) "Everyone has signed. The final version is ready to share." else "Your signature is recorded. The others see the signed version as it syncs to them.",
+            if (complete) "Everyone has signed. The signed copy is ready to share." else "Your signature is recorded. The others see it on the document as it syncs to them.",
             fontSize = 15.sp,
             color = Palette.Muted,
             textAlign = TextAlign.Center,

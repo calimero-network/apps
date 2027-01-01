@@ -208,8 +208,10 @@ export async function publishWorkspaceName(
 /**
  * The account's private library: the instance named {@link LIBRARY_NAME} it
  * owns, created and set up on first use. Every instance is in an organization,
- * so a new one goes into the first that holds an agreement, else the account's
- * first, with no `grants`: nobody else there reaches it.
+ * so a new one goes into one the account owns where it owns any (an
+ * organization's admins can export its data), else the first that holds an
+ * agreement, else the account's first, with no `grants`: nobody else there can
+ * open it.
  */
 export async function ensurePrivateLibrary(
   client: ClientRoutes<{ auth: 'me'; apps: 'list' | 'create' | 'call' | 'view' }> & Transport,
@@ -228,7 +230,12 @@ export async function ensurePrivateLibrary(
     }
     return found.appId;
   }
-  const org = ((await orgsWithApp(client, source))[0] ?? (await myOrgs(client))[0])?.orgId;
+  const [held, all] = await Promise.all([
+    orgsWithApp(client, source),
+    myOrgs(client),
+  ]);
+  const mine = (o: { role: string }) => o.role === 'owner';
+  const org = (held.find(mine) ?? all.find(mine) ?? held[0] ?? all[0])?.orgId;
   const appId = (
     await client.apps.create({ name: LIBRARY_NAME, ...appTarget(source), ...(org ? { org } : {}), grants: [] })
   ).appId;

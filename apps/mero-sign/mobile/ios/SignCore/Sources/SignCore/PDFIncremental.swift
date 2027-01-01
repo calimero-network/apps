@@ -4,7 +4,8 @@ import ImageIO
 
 /// Draws a signature into a PDF the way the web's `pdf-lib` `page.drawImage`
 /// does — an image XObject added to the page's resources and painted by a new
-/// content stream (`q w 0 0 h x y cm /Name Do Q`), the page's existing content
+/// content stream (`q /Ink gs w 0 0 h x y cm /Name Do Q`, `Ink` being a
+/// graphics state that multiplies), the page's existing content
 /// wrapped in `q … Q` first — but written as an INCREMENTAL UPDATE: the
 /// original file's bytes are kept verbatim and the changed page plus the new
 /// objects are appended after them with a new cross-reference section. Every
@@ -509,18 +510,21 @@ enum PDFIncremental {
         let drawNumber = next()
 
         // Resources: the effective dictionary (pdf-lib's `normalize()` copies
-        // inherited ones onto the page too), plus the image under a free name.
+        // inherited ones onto the page too), plus the image and its
+        // blend mode, each under a free name.
         var resources = (try doc.resolve(page.inherited["Resources"] ?? .dict([]))).pairs ?? []
-        var xobjects = (try resources.last { $0.0 == "XObject" }.map { try doc.resolve($0.1) })?.pairs ?? []
-        var name = "MeroSignature1"
-        var k = 1
-        while xobjects.contains(where: { $0.0 == name }) {
-            k += 1
-            name = "MeroSignature\(k)"
+        func add(_ value: Value, as prefix: String, to kind: String) throws -> String {
+            var entries = (try resources.last { $0.0 == kind }.map { try doc.resolve($0.1) })?.pairs ?? []
+            var k = 1
+            while entries.contains(where: { $0.0 == "\(prefix)\(k)" }) { k += 1 }
+            entries.append(("\(prefix)\(k)", value))
+            resources.removeAll { $0.0 == kind }
+            resources.append((kind, .dict(entries)))
+            return "\(prefix)\(k)"
         }
-        xobjects.append((name, .ref(imageNumber, 0)))
-        resources.removeAll { $0.0 == "XObject" }
-        resources.append(("XObject", .dict(xobjects)))
+        let name = try add(.ref(imageNumber, 0), as: "MeroSignature", to: "XObject")
+        let ink = try add(
+            .dict([("Type", .name("ExtGState")), ("BM", .name("Multiply"))]), as: "MeroInk", to: "ExtGState")
 
         // Contents: [q, …existing…, Q-and-draw], as pdf-lib wraps them.
         var contents: [Value] = [.ref(openNumber, 0)]
@@ -538,7 +542,7 @@ enum PDFIncremental {
 
         let m = SignaturePlacement.imageMatrix(
             placement.rect, cropBox: crop, rotation: rotation)
-        var draw: [UInt8] = Array("\nQ\nq\n".utf8)
+        var draw: [UInt8] = Array("\nQ\nq\n/\(ink) gs\n".utf8)
         for value in m {
             write(number(value), into: &draw)
             draw.append(32)

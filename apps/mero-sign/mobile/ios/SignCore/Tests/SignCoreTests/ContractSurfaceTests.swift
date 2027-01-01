@@ -10,12 +10,14 @@ import XCTest
 final class ContractSurfaceTests: XCTestCase {
     /// The `option` parameters the calls below leave unset: the client leaves them out.
     static let unsetOptions: [String: Set<String>] = [
-        "connectFeed": ["team"], "uploadDocument": ["embeddings", "extractedText", "chunks"],
+        "connectFeed": ["team"], "listDocuments": ["after"],
+        "uploadDocument": ["signers", "embeddings", "extractedText", "chunks"],
     ]
 
     /// `methods` of the ABI, without `init`: name → parameter names.
     static let abi: [String: [String]] = [
         "addParticipant": ["userIdStr", "permission"],
+        "addSigner": ["documentId", "userIdStr"],
         "connectFeed": ["feed", "code", "name", "team"],
         "createSignature": ["name", "blobIdStr", "dataSize"],
         "deleteDocument": ["documentId"],
@@ -32,28 +34,30 @@ final class ContractSurfaceTests: XCTestCase {
         "isDefaultPrivateContext": [],
         "joinSharedContext": ["contextIdStr", "sharedIdentityStr", "contextName"],
         "leaveSharedContext": ["contextIdStr"],
-        "listDocuments": [],
+        "listDocuments": ["after"],
         "listJoinedContexts": [],
         "listParticipants": [],
         "listSignatures": [],
+        "listSignerChanges": ["documentId"],
         "markParticipantSigned": ["documentId"],
         "myFeed": [],
         "registerSelfAsParticipant": [],
         "removeParticipant": ["userIdStr"],
+        "removeSigner": ["documentId", "userIdStr"],
         "resolvePrivateIdentity": ["sharedIdentityStr"],
         "searchDocumentByEmbedding": ["queryEmbedding", "documentId"],
         "setConsent": ["documentId"],
         "setParticipantPermission": ["userIdStr", "permission"],
         "setup": ["isPrivate", "contextName"],
-        "signDocument": ["documentId", "baseHash", "pdfBlobIdStr", "fileSize", "newHash"],
-        "uploadDocument": ["name", "hash", "pdfBlobIdStr", "fileSize", "embeddings", "extractedText", "chunks"],
+        "signDocument": ["documentId", "hash", "marks"],
+        "uploadDocument": ["name", "pdfBlobIdStr", "signers", "embeddings", "extractedText", "chunks"],
         "whoami": [],
     ]
 
     static let viewNames: Set<String> = [
         "getContextDetails", "getContextId", "getDocumentSignatures", "getIdentityMapping", "getSharedIdentity",
         "getUserPermission", "hasConsented", "isDefaultPrivateContext", "listDocuments", "listJoinedContexts",
-        "listParticipants", "listSignatures", "myFeed", "resolvePrivateIdentity", "searchDocumentByEmbedding",
+        "listParticipants", "listSignatures", "listSignerChanges", "myFeed", "resolvePrivateIdentity", "searchDocumentByEmbedding",
         "whoami",
     ]
 
@@ -86,10 +90,11 @@ final class ContractSurfaceTests: XCTestCase {
             "getUserPermission": #""Sign""#,
             "hasConsented": "false",
             "isDefaultPrivateContext": "true",
-            "listDocuments": "[\(documentJSON(hash: "h"))]",
+            "listDocuments": pageJSON(documentJSON(hash: "h")),
             "listJoinedContexts": "[]",
             "listParticipants": "[\(quoted(IDs.me))]",
             "listSignatures": "[]",
+            "listSignerChanges": "[]",
             "resolvePrivateIdentity": "null",
             "searchDocumentByEmbedding": #""""#,
             "uploadDocument": #""doc_9""#,
@@ -101,6 +106,7 @@ final class ContractSurfaceTests: XCTestCase {
         let r = Recorder()
         let c = SignClient(contract: r)
         try await c.addParticipant(userIdStr: IDs.bob, permission: .sign)
+        try await c.addSigner(documentId: "d", userIdStr: IDs.bob)
         try await c.connectFeed(feed: "f", code: "k", name: "Lease")
         _ = try await c.createSignature(name: "S", blobIdStr: IDs.blob, dataSize: 3)
         try await c.deleteDocument(documentId: "d")
@@ -121,17 +127,20 @@ final class ContractSurfaceTests: XCTestCase {
         _ = try await c.listJoinedContexts()
         _ = try await c.listParticipants()
         _ = try await c.listSignatures()
+        _ = try await c.listSignerChanges(documentId: "d")
         try await c.markParticipantSigned(documentId: "d")
         _ = try await c.myFeed()
         try await c.registerSelfAsParticipant()
         try await c.removeParticipant(userIdStr: IDs.bob)
+        try await c.removeSigner(documentId: "d", userIdStr: IDs.bob)
         _ = try await c.resolvePrivateIdentity(sharedIdentityStr: IDs.me)
         _ = try await c.searchDocumentByEmbedding(queryEmbedding: [0.5], documentId: "d")
         try await c.setConsent(documentId: "d")
         try await c.setParticipantPermission(userIdStr: IDs.bob, permission: .read)
         try await c.setup(isPrivate: false, contextName: "Lease")
-        try await c.signDocument(documentId: "d", baseHash: "a", pdfBlobIdStr: IDs.blob, fileSize: 9, newHash: "b")
-        _ = try await c.uploadDocument(name: "n", hash: "h", pdfBlobIdStr: IDs.blob, fileSize: 9)
+        try await c.signDocument(
+            documentId: "d", hash: "a", marks: [Mark(image: IDs.blob, page: 2, x: 1, y: 2, width: 90, height: 30)])
+        _ = try await c.uploadDocument(name: "n", pdfBlobIdStr: IDs.blob)
         _ = try await c.whoami()
 
         XCTAssertEqual(Set(r.sent.map(\.method)), Set(Self.abi.keys), "every ABI method, and only those")
@@ -145,7 +154,9 @@ final class ContractSurfaceTests: XCTestCase {
             XCTAssertEqual(request.view, Self.viewNames.contains(request.method), request.method)
         }
         let sign = try XCTUnwrap(r.sent.first { $0.method == "signDocument" }?.args)
-        XCTAssertEqual(sign["fileSize"] as? String, "9", "a u64 goes as a decimal string")
+        let mark = try XCTUnwrap((sign["marks"] as? [[String: Any]])?.first)
+        XCTAssertEqual(Set(mark.keys), ["image", "page", "x", "y", "width", "height"])
+        XCTAssertEqual(mark["page"] as? Int, 2)
         let upload = try XCTUnwrap(r.sent.first { $0.method == "uploadDocument" }?.args)
         XCTAssertNil(upload["embeddings"], "an unset option is left out")
         XCTAssertEqual(r.sent.first { $0.method == "deleteSignature" }?.args["signatureId"] as? String, "7")
@@ -154,7 +165,7 @@ final class ContractSurfaceTests: XCTestCase {
 
     func testAnswersReadTheComponentWire() async throws {
         let c = SignClient(contract: Recorder())
-        let documents = try await c.listDocuments()
+        let documents = try await c.listDocuments().documents
         let document = try XCTUnwrap(documents.first)
         XCTAssertEqual(document.size, 1234)
         XCTAssertEqual(document.uploadedAt, 1_788_952_411_519)

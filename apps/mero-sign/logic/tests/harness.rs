@@ -96,9 +96,8 @@ fn upload(t: &mut TestApp, who: &str) -> String {
         "uploadDocument",
         json!({
             "name": "nda.pdf",
-            "hash": "h0",
             "pdfBlobIdStr": pdf,
-            "fileSize": "1000",
+            "signers": null,
             "embeddings": null,
             "extractedText": null,
             "chunks": null,
@@ -109,8 +108,13 @@ fn upload(t: &mut TestApp, who: &str) -> String {
     .to_owned()
 }
 
+/// The first page of the agreement's documents.
+fn documents(t: &mut TestApp, who: &str) -> Value {
+    view(t, who, "listDocuments", json!({ "after": null }))["documents"].clone()
+}
+
 fn document(t: &mut TestApp, id: &str) -> Value {
-    view(t, "owner", "listDocuments", json!({}))
+    documents(t, "owner")
         .as_array()
         .expect("a list")
         .iter()
@@ -123,29 +127,28 @@ fn consent(t: &mut TestApp, who: &str, doc: &str) {
     call(t, who, "setConsent", json!({ "documentId": doc }));
 }
 
-/// Signs `doc` as `who` from its current version, to `new`.
-fn sign(t: &mut TestApp, who: &str, doc: &str, new: &str) -> Result<Value, Failure> {
-    let base = document(t, doc)["hash"].as_str().expect("hash").to_owned();
-    sign_from(t, who, doc, &base, new)
+/// A mark with the image `image` near the bottom of page 1.
+fn mark(image: &str) -> Value {
+    json!({ "image": image, "page": 1, "x": 72.0, "y": 600.5, "width": 180.0, "height": 60.0 })
 }
 
-fn sign_from(
+/// Signs `doc` as `who`, on the file it is, with one mark.
+fn sign(t: &mut TestApp, who: &str, doc: &str) -> Result<Value, Failure> {
+    let hash = document(t, doc)["hash"].clone();
+    let image = blob(t, 9);
+    sign_with(t, who, doc, hash, json!([mark(&image)]))
+}
+
+fn sign_with(
     t: &mut TestApp,
     who: &str,
     doc: &str,
-    base: &str,
-    new: &str,
+    hash: Value,
+    marks: Value,
 ) -> Result<Value, Failure> {
-    let pdf = blob(t, 9);
     t.as_(who).call(
         "signDocument",
-        json!({
-            "documentId": doc,
-            "baseHash": base,
-            "pdfBlobIdStr": pdf,
-            "fileSize": "2000",
-            "newHash": new,
-        }),
+        json!({ "documentId": doc, "hash": hash, "marks": marks }),
     )
 }
 
@@ -173,7 +176,10 @@ fn signers(t: &mut TestApp, doc: &str) -> Vec<Value> {
 fn nothing_works_before_setup_and_setup_runs_once() {
     let mut t = common::app(Org::new().members(["bob"]));
     assert_eq!(
-        code(t.as_("owner").view("listDocuments", json!({}))),
+        code(
+            t.as_("owner")
+                .view("listDocuments", json!({ "after": null }))
+        ),
         "Invalid"
     );
     assert_eq!(
@@ -239,7 +245,7 @@ fn a_participant_cannot_delete_a_document() {
         "deleteDocument",
         json!({ "documentId": doc }),
     );
-    assert_eq!(view(&mut t, "owner", "listDocuments", json!({})), json!([]));
+    assert_eq!(documents(&mut t, "owner"), json!([]));
 }
 
 #[test]
@@ -411,9 +417,12 @@ fn a_document_is_attributed_to_whoever_uploaded_it() {
     assert!(doc.starts_with("doc_") && doc.len() == 36, "{doc}");
     assert_eq!(d["uploadedBy"], json!("bob"));
     assert_eq!(d["name"], json!("nda.pdf"));
-    assert_eq!(d["hash"], json!("h0"));
+    // The SHA-256 and the size are the file's own. In the harness its id is its
+    // SHA-256 too; on a node it is not.
+    assert_eq!(d["hash"], json!(blob(&t, 1)));
     assert_eq!(d["pdfBlobId"], json!(blob(&t, 1)));
-    assert_eq!(d["size"], json!("1000"));
+    assert_eq!(d["size"], json!("64"));
+    assert_eq!(d["signedBy"], json!([]));
     assert_eq!(d["uploadedAt"], json!(common::T0.to_string()));
     assert_eq!(d["status"], json!("Pending"));
     assert_eq!(d["requiredSigners"], json!(["bob", "owner"]));
@@ -427,12 +436,12 @@ fn a_document_is_attributed_to_whoever_uploaded_it() {
 }
 
 #[test]
-fn a_blob_id_must_be_64_hex_digits() {
+fn a_document_is_a_file_the_app_holds() {
     let mut t = agreement();
     let result = t.as_("owner").call(
         "uploadDocument",
         json!({
-            "name": "x", "hash": "h", "pdfBlobIdStr": "2Xk9base58", "fileSize": "1",
+            "name": "x", "pdfBlobIdStr": "2Xk9base58", "signers": null,
             "embeddings": null, "extractedText": null, "chunks": null,
         }),
     );
@@ -444,29 +453,25 @@ fn a_blob_id_must_be_64_hex_digits() {
         "owner",
         "uploadDocument",
         json!({
-            "name": "x", "hash": "h", "pdfBlobIdStr": held.to_uppercase(), "fileSize": "1",
+            "name": "x", "pdfBlobIdStr": held.to_uppercase(), "signers": null,
             "embeddings": null, "extractedText": null, "chunks": null,
         }),
     );
     let doc = doc.as_str().expect("id").to_owned();
     assert_eq!(document(&mut t, &doc)["pdfBlobId"], json!(held));
-    // An id of bytes the app does not hold is recorded, with nothing to stream.
+    // A file nobody sent is refused, as a document and as a mark.
     let unheld = "ab".repeat(32);
-    let doc = call(
-        &mut t,
-        "owner",
+    let result = t.as_("owner").call(
         "uploadDocument",
         json!({
-            "name": "x", "hash": "h", "pdfBlobIdStr": unheld, "fileSize": "1",
+            "name": "x", "pdfBlobIdStr": unheld, "signers": null,
             "embeddings": null, "extractedText": null, "chunks": null,
         }),
     );
-    let doc = doc.as_str().expect("id").to_owned();
-    assert_eq!(document(&mut t, &doc)["pdfBlobId"], json!(unheld));
-    let read = t
-        .as_("owner")
-        .view("fileContent", json!({ "blobId": unheld }));
-    assert_eq!(code(read), "NotFound");
+    assert_eq!(code(result), "NotFound");
+    consent(&mut t, "owner", &doc);
+    let result = sign_with(&mut t, "owner", &doc, json!(held), json!([mark(&unheld)]));
+    assert_eq!(code(result), "NotFound");
 }
 
 #[test]
@@ -475,7 +480,7 @@ fn a_signature_is_always_attributed_to_the_caller() {
     join(&mut t, "bob");
     let doc = upload(&mut t, "owner");
     consent(&mut t, "bob", &doc);
-    sign(&mut t, "bob", &doc, "h1").expect("bob signs");
+    sign(&mut t, "bob", &doc).expect("bob signs");
     assert_eq!(signers(&mut t, &doc), [json!("bob")]);
     let sigs = view(
         &mut t,
@@ -506,7 +511,7 @@ fn consent_is_recorded_for_the_caller_and_nobody_else() {
     };
     assert_eq!(has(&mut t, "bob"), json!(true));
     assert_eq!(has(&mut t, "owner"), json!(false));
-    let (c, message) = error(sign(&mut t, "owner", &doc, "h1"));
+    let (c, message) = error(sign(&mut t, "owner", &doc));
     assert_eq!(c, "Forbidden");
     assert_eq!(
         message,
@@ -515,13 +520,43 @@ fn consent_is_recorded_for_the_caller_and_nobody_else() {
 }
 
 #[test]
-fn a_non_participant_cannot_sign() {
+fn a_non_participant_can_neither_consent_nor_sign() {
     let mut t = agreement();
     let doc = upload(&mut t, "owner");
-    consent(&mut t, "cy", &doc);
-    let (c, message) = error(sign(&mut t, "cy", &doc, "h1"));
-    assert_eq!(c, "Forbidden");
-    assert_eq!(message, "You are not a participant in this agreement");
+    let consented = t.as_("cy").call("setConsent", json!({ "documentId": doc }));
+    for result in [consented, sign(&mut t, "cy", &doc)] {
+        let (c, message) = error(result);
+        assert_eq!(c, "Forbidden");
+        assert_eq!(message, "You are not a participant in this agreement");
+    }
+}
+
+#[test]
+fn consent_is_to_a_document_that_exists() {
+    let mut t = agreement();
+    let result = t
+        .as_("owner")
+        .call("setConsent", json!({ "documentId": "doc_missing" }));
+    assert_eq!(code(result), "NotFound");
+}
+
+#[test]
+fn consenting_and_signing_are_done_in_person_not_with_an_api_key() {
+    let mut t = agreement();
+    let doc = upload(&mut t, "owner");
+    let consent_args = json!({ "documentId": doc });
+    assert_eq!(
+        code(t.api_key("k", "owner").call("setConsent", consent_args)),
+        "LoginRequired"
+    );
+    consent(&mut t, "owner", &doc);
+    let image = blob(&t, 9);
+    let args = json!({ "documentId": doc, "hash": blob(&t, 1), "marks": [mark(&image)] });
+    assert_eq!(
+        code(t.api_key("k", "owner").call("signDocument", args)),
+        "LoginRequired"
+    );
+    sign(&mut t, "owner", &doc).expect("in person");
 }
 
 #[test]
@@ -534,26 +569,31 @@ fn a_reader_can_neither_upload_nor_sign_until_promoted() {
         json!({ "userIdStr": "bob", "permission": "Read" }),
     );
     let doc = upload(&mut t, "owner");
-    consent(&mut t, "bob", &doc);
-    let (c, message) = error(sign(&mut t, "bob", &doc, "h1"));
-    assert_eq!(c, "Forbidden");
-    assert_eq!(
-        message,
-        "Sign permission or higher is required for this operation"
-    );
+    let consented = t
+        .as_("bob")
+        .call("setConsent", json!({ "documentId": doc }));
+    for result in [consented, sign(&mut t, "bob", &doc)] {
+        let (c, message) = error(result);
+        assert_eq!(c, "Forbidden");
+        assert_eq!(
+            message,
+            "Sign permission or higher is required for this operation"
+        );
+    }
     let pdf = blob(&t, 2);
     assert_eq!(
         code(t.as_("bob").call(
             "uploadDocument",
             json!({
-                "name": "x", "hash": "h", "pdfBlobIdStr": pdf, "fileSize": "1",
+                "name": "x", "pdfBlobIdStr": pdf, "signers": null,
                 "embeddings": null, "extractedText": null, "chunks": null,
             }),
         )),
         "Forbidden"
     );
     set_level(&mut t, "owner", "bob", "Sign").expect("promote");
-    sign(&mut t, "bob", &doc, "h1").expect("now bob signs");
+    consent(&mut t, "bob", &doc);
+    sign(&mut t, "bob", &doc).expect("now bob signs");
 }
 
 #[test]
@@ -563,20 +603,16 @@ fn a_document_reaches_fully_signed_once_every_required_signer_signed() {
     let doc = upload(&mut t, "owner");
     consent(&mut t, "owner", &doc);
     consent(&mut t, "bob", &doc);
-    sign(&mut t, "owner", &doc, "h1").expect("owner");
+    sign(&mut t, "owner", &doc).expect("owner");
     assert_eq!(status(&mut t, &doc), json!("PartiallySigned"));
-    // The document now reads at the signed version.
-    let d = document(&mut t, &doc);
-    assert_eq!(d["hash"], json!("h1"));
-    assert_eq!(d["pdfBlobId"], json!(blob(&t, 9)));
-    assert_eq!(d["size"], json!("2000"));
-    sign(&mut t, "bob", &doc, "h2").expect("bob");
+    assert_eq!(document(&mut t, &doc)["signedBy"], json!(["owner"]));
+    sign(&mut t, "bob", &doc).expect("bob");
     assert_eq!(status(&mut t, &doc), json!("FullySigned"));
     assert_eq!(signers(&mut t, &doc), [json!("owner"), json!("bob")]);
     // Terminal: no more signatures, from anyone.
     join(&mut t, "cy");
     consent(&mut t, "cy", &doc);
-    assert_eq!(code(sign(&mut t, "cy", &doc, "h3")), "Conflict");
+    assert_eq!(code(sign(&mut t, "cy", &doc)), "Conflict");
 }
 
 #[test]
@@ -585,8 +621,8 @@ fn signing_twice_is_refused() {
     join(&mut t, "bob");
     let doc = upload(&mut t, "owner");
     consent(&mut t, "owner", &doc);
-    sign(&mut t, "owner", &doc, "h1").expect("owner");
-    let (c, message) = error(sign(&mut t, "owner", &doc, "h2"));
+    sign(&mut t, "owner", &doc).expect("owner");
+    let (c, message) = error(sign(&mut t, "owner", &doc));
     assert_eq!(c, "Conflict");
     assert_eq!(message, "You have already signed this document");
 }
@@ -602,29 +638,262 @@ fn marking_yourself_signed_without_having_signed_is_refused() {
     assert_eq!(code(mark(&mut t)), "Forbidden");
     consent(&mut t, "owner", &doc);
     assert_eq!(code(mark(&mut t)), "Invalid");
-    sign(&mut t, "owner", &doc, "h1").expect("sign");
+    sign(&mut t, "owner", &doc).expect("sign");
     mark(&mut t).expect("signed");
 }
 
-/// v1's fork: two signers built on the same version. One log orders them, so
-/// the second is refused and re-signs from the new version.
+/// The document is the file it was uploaded as, whoever signs: each signature
+/// names it, and keeps that signer's marks beside it.
 #[test]
-fn a_signature_built_from_a_stale_copy_is_refused_and_re_signing_works() {
+fn everyone_signs_the_file_that_was_uploaded() {
     let mut t = agreement();
     join(&mut t, "bob");
     let doc = upload(&mut t, "owner");
-    consent(&mut t, "owner", &doc);
-    consent(&mut t, "bob", &doc);
-    sign_from(&mut t, "owner", &doc, "h0", "h-owner").expect("owner first");
-    let (c, message) = error(sign_from(&mut t, "bob", &doc, "h0", "h-bob"));
-    assert_eq!(c, "Conflict");
-    assert!(
-        message.starts_with("This document changed while you were signing it"),
-        "{message}"
+    let before = document(&mut t, &doc);
+    let file = before["hash"].clone();
+    for (who, n) in [("owner", 20), ("bob", 21)] {
+        consent(&mut t, who, &doc);
+        let image = blob(&t, n);
+        // No other file is signed in its place.
+        let other = json!(blob(&t, 5));
+        let result = sign_with(&mut t, who, &doc, other, json!([mark(&image)]));
+        assert_eq!(code(result), "Conflict");
+        sign_with(&mut t, who, &doc, file.clone(), json!([mark(&image)])).expect("signed");
+    }
+    let after = document(&mut t, &doc);
+    for field in ["hash", "pdfBlobId", "size", "name", "uploadedBy"] {
+        assert_eq!(after[field], before[field], "{field}");
+    }
+    let signatures = view(
+        &mut t,
+        "gus",
+        "getDocumentSignatures",
+        json!({ "documentId": doc }),
     );
-    sign_from(&mut t, "bob", &doc, "h-owner", "h-both").expect("bob re-signs");
+    let time = json!(common::T0.to_string());
+    let expected = |who: &str, image: String| {
+        json!({
+            "signer": who, "hash": file, "consentedAt": time, "signedAt": time,
+            "marks": [mark(&image)],
+        })
+    };
+    assert_eq!(
+        signatures,
+        json!([
+            expected("owner", blob(&t, 20)),
+            expected("bob", blob(&t, 21))
+        ])
+    );
+}
+
+#[test]
+fn a_signature_has_one_to_ten_marks_each_on_a_page() {
+    let mut t = agreement();
+    let doc = upload(&mut t, "owner");
+    consent(&mut t, "owner", &doc);
+    let file = json!(blob(&t, 1));
+    let image = blob(&t, 9);
+    let with = |field: &str, value: Value| {
+        let mut m = mark(&image);
+        m[field] = value;
+        json!([m])
+    };
+    let large = t.add_file(&vec![7; 1024 * 1024 + 1]).id();
+    for marks in [
+        json!([]),
+        json!(vec![mark(&image); 11]),
+        with("page", json!(0)),
+        with("width", json!(0.0)),
+        with("height", json!(-1.0)),
+        with("image", json!("not-a-file")),
+        with("image", json!(large)),
+    ] {
+        let result = sign_with(&mut t, "owner", &doc, file.clone(), marks.clone());
+        assert_eq!(code(result), "Invalid", "{marks}");
+    }
+    sign_with(&mut t, "owner", &doc, file, json!(vec![mark(&image); 10])).expect("ten");
+}
+
+// ── who a document waits for ─────────────────────────────────────────────────
+
+fn upload_for(t: &mut TestApp, who: &str, signers: Value) -> Result<Value, Failure> {
+    let pdf = blob(t, 1);
+    t.as_(who).call(
+        "uploadDocument",
+        json!({
+            "name": "nda.pdf", "pdfBlobIdStr": pdf, "signers": signers,
+            "embeddings": null, "extractedText": null, "chunks": null,
+        }),
+    )
+}
+
+fn signer_call(
+    t: &mut TestApp,
+    by: &str,
+    method: &str,
+    doc: &str,
+    who: &str,
+) -> Result<Value, Failure> {
+    t.as_(by)
+        .call(method, json!({ "documentId": doc, "userIdStr": who }))
+}
+
+#[test]
+fn whoever_uploads_a_document_chooses_who_signs_it() {
+    let mut t = connected_agreement();
+    for signers in [
+        json!([]),
+        json!(["gus"]),
+        json!(["mallory"]),
+        json!(["bob", "mallory"]),
+    ] {
+        assert_eq!(
+            code(upload_for(&mut t, "bob", signers.clone())),
+            "Invalid",
+            "{signers}"
+        );
+    }
+    let doc = upload_for(&mut t, "bob", json!(["cy", "cy"])).expect("uploaded");
+    let doc = doc.as_str().expect("an id").to_owned();
+    assert_eq!(document(&mut t, &doc)["requiredSigners"], json!(["cy"]));
+    assert_eq!(
+        notes(&mut t),
+        [told("cy", "Needs your signature: nda.pdf")],
+        "only whoever was chosen is asked"
+    );
+    consent(&mut t, "cy", &doc);
+    sign(&mut t, "cy", &doc).expect("cy");
     assert_eq!(status(&mut t, &doc), json!("FullySigned"));
-    assert_eq!(document(&mut t, &doc)["hash"], json!("h-both"));
+}
+
+#[test]
+fn a_document_s_signers_change_in_the_open() {
+    let mut t = connected_agreement();
+    let doc = upload_for(&mut t, "bob", json!(["bob", "cy"])).expect("uploaded");
+    let doc = doc.as_str().expect("an id").to_owned();
+    let _ = sent(&mut t);
+
+    // Its uploader and the admins choose; nobody else does.
+    assert_eq!(
+        code(signer_call(&mut t, "cy", "removeSigner", &doc, "bob")),
+        "Forbidden"
+    );
+    assert_eq!(
+        code(signer_call(&mut t, "gus", "addSigner", &doc, "gus")),
+        "Forbidden"
+    );
+    assert_eq!(
+        code(signer_call(&mut t, "bob", "addSigner", &doc, "gus")),
+        "Invalid"
+    );
+    assert_eq!(
+        code(signer_call(&mut t, "bob", "addSigner", &doc, "cy")),
+        "Conflict"
+    );
+    assert_eq!(
+        code(signer_call(&mut t, "bob", "removeSigner", &doc, "owner")),
+        "NotFound"
+    );
+
+    consent(&mut t, "cy", &doc);
+    sign(&mut t, "cy", &doc).expect("cy");
+    assert_eq!(
+        code(signer_call(&mut t, "bob", "removeSigner", &doc, "cy")),
+        "Conflict",
+        "cy signed"
+    );
+    // Taking off the last one it waits for completes it.
+    signer_call(&mut t, "owner", "removeSigner", &doc, "bob").expect("an admin");
+    assert_eq!(status(&mut t, &doc), json!("FullySigned"));
+    assert_eq!(
+        notes(&mut t),
+        [
+            told("bob", "No longer needs your signature: nda.pdf"),
+            told("bob", "Everyone signed nda.pdf"),
+        ]
+    );
+    // One more signer opens it again.
+    signer_call(&mut t, "bob", "addSigner", &doc, "owner").expect("the uploader");
+    assert_eq!(status(&mut t, &doc), json!("PartiallySigned"));
+    assert_eq!(
+        notes(&mut t),
+        [told("owner", "Needs your signature: nda.pdf")]
+    );
+    consent(&mut t, "owner", &doc);
+    sign(&mut t, "owner", &doc).expect("owner");
+    assert_eq!(status(&mut t, &doc), json!("FullySigned"));
+
+    let time = json!(common::T0.to_string());
+    assert_eq!(
+        view(
+            &mut t,
+            "gus",
+            "listSignerChanges",
+            json!({ "documentId": doc })
+        ),
+        json!([
+            { "userId": "bob", "added": false, "changedBy": "owner", "changedAt": time },
+            { "userId": "owner", "added": true, "changedBy": "bob", "changedAt": time },
+        ])
+    );
+    let changes: Vec<Value> = t
+        .events_for("gus")
+        .into_iter()
+        .filter(|(n, _)| n == "SignersChanged")
+        .map(|(_, d)| d)
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            json!({ "documentId": doc, "userId": "bob", "added": false }),
+            json!({ "documentId": doc, "userId": "owner", "added": true }),
+        ]
+    );
+}
+
+#[test]
+fn a_document_keeps_at_least_one_signer() {
+    let mut t = agreement();
+    let doc = upload(&mut t, "owner");
+    assert_eq!(
+        code(signer_call(&mut t, "owner", "removeSigner", &doc, "owner")),
+        "Conflict"
+    );
+}
+
+#[test]
+fn documents_are_listed_a_page_at_a_time() {
+    let mut t = agreement();
+    let mut added: Vec<Value> = (0..53).map(|_| json!(upload(&mut t, "owner"))).collect();
+    added.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+    let first = view(&mut t, "owner", "listDocuments", json!({ "after": null }));
+    let second = view(
+        &mut t,
+        "owner",
+        "listDocuments",
+        json!({ "after": first["next"] }),
+    );
+    assert_eq!(second["next"], json!(null));
+    let pages = [&first, &second].map(|p| p["documents"].as_array().expect("a list").clone());
+    assert_eq!(pages.each_ref().map(Vec::len), [50, 3]);
+    let listed: Vec<Value> = pages.concat().iter().map(|d| d["id"].clone()).collect();
+    assert_eq!(listed, added);
+}
+
+#[test]
+fn a_document_s_name_is_bounded() {
+    let mut t = agreement();
+    let pdf = blob(&t, 1);
+    for (name, ok) in [("x".repeat(255), true), ("x".repeat(256), false)] {
+        let result = t.as_("owner").call(
+            "uploadDocument",
+            json!({
+                "name": name, "pdfBlobIdStr": pdf, "signers": null,
+                "embeddings": null, "extractedText": null, "chunks": null,
+            }),
+        );
+        assert_eq!(result.is_ok(), ok);
+    }
 }
 
 #[test]
@@ -639,7 +908,7 @@ fn a_viewer_does_not_block_completion() {
     let doc = upload(&mut t, "owner");
     assert_eq!(document(&mut t, &doc)["requiredSigners"], json!(["owner"]));
     consent(&mut t, "owner", &doc);
-    sign(&mut t, "owner", &doc, "h1").expect("owner");
+    sign(&mut t, "owner", &doc).expect("owner");
     assert_eq!(status(&mut t, &doc), json!("FullySigned"));
 }
 
@@ -648,7 +917,7 @@ fn a_completed_document_stays_completed_when_somebody_new_joins() {
     let mut t = agreement();
     let doc = upload(&mut t, "owner");
     consent(&mut t, "owner", &doc);
-    sign(&mut t, "owner", &doc, "h1").expect("owner");
+    sign(&mut t, "owner", &doc).expect("owner");
     join(&mut t, "bob");
     assert_eq!(status(&mut t, &doc), json!("FullySigned"));
 }
@@ -658,7 +927,7 @@ fn deleting_a_document_takes_its_signatures_and_consents_with_it() {
     let mut t = agreement();
     let doc = upload(&mut t, "owner");
     consent(&mut t, "owner", &doc);
-    sign(&mut t, "owner", &doc, "h1").expect("owner");
+    sign(&mut t, "owner", &doc).expect("owner");
     call(
         &mut t,
         "owner",
@@ -693,7 +962,7 @@ fn upload_with(t: &mut TestApp, embeddings: Value, text: Value, chunks: Value) -
         "owner",
         "uploadDocument",
         json!({
-            "name": "nda.pdf", "hash": "h0", "pdfBlobIdStr": pdf, "fileSize": "10",
+            "name": "nda.pdf", "pdfBlobIdStr": pdf, "signers": null,
             "embeddings": embeddings, "extractedText": text, "chunks": chunks,
         }),
     )
@@ -912,7 +1181,7 @@ fn upload_file(t: &mut TestApp, who: &str, pdf: &str) -> String {
         who,
         "uploadDocument",
         json!({
-            "name": "nda.pdf", "hash": "h0", "pdfBlobIdStr": pdf, "fileSize": "15",
+            "name": "nda.pdf", "pdfBlobIdStr": pdf, "signers": null,
             "embeddings": null, "extractedText": null, "chunks": null,
         }),
     )
@@ -939,26 +1208,24 @@ fn a_document_s_files_are_sent_streamed_and_go_with_it() {
         .expect("streamed");
     assert_eq!(t.last_stream_bytes(), Some(original));
 
-    // A signature's version is sent the same way.
+    // A signature's mark is sent the same way.
     consent(&mut t, "owner", &doc);
-    let signed = b"%PDF-1.7 signed by owner".to_vec();
-    let next = file_id(send(&mut t, "owner", &signed));
-    t.as_("owner")
-        .call(
-            "signDocument",
-            json!({
-                "documentId": doc, "baseHash": "h0", "pdfBlobIdStr": next,
-                "fileSize": "24", "newHash": "h1",
-            }),
-        )
-        .expect("signed");
-    assert_eq!(document(&mut t, &doc)["pdfBlobId"], json!(next));
+    let png = b"\x89PNG the owner's mark".to_vec();
+    let image = file_id(send(&mut t, "owner", &png));
+    sign_with(
+        &mut t,
+        "owner",
+        &doc,
+        json!(pdf),
+        json!([mark(&image), mark(&image)]),
+    )
+    .expect("signed");
     t.as_("bob")
-        .view("fileContent", json!({ "blobId": next.to_uppercase() }))
+        .view("fileContent", json!({ "blobId": image.to_uppercase() }))
         .expect("streamed");
-    assert_eq!(t.last_stream_bytes(), Some(signed));
+    assert_eq!(t.last_stream_bytes(), Some(png));
 
-    // Deleting the document lets every version go: no stored value names
+    // Deleting the document lets its files go: no stored value names
     // them, so the node collects their bytes (the harness keeps its files).
     call(
         &mut t,
@@ -967,7 +1234,7 @@ fn a_document_s_files_are_sent_streamed_and_go_with_it() {
         json!({ "documentId": doc }),
     );
     assert_eq!(t.blob_refs(&pdf), 0);
-    assert_eq!(t.blob_refs(&next), 0);
+    assert_eq!(t.blob_refs(&image), 0);
 }
 
 #[test]
@@ -1062,13 +1329,19 @@ fn a_signature_image_is_sent_streamed_to_its_owner_and_goes_with_it() {
 #[test]
 fn anonymous_callers_and_outsiders_are_refused_before_the_app_runs() {
     let mut t = agreement();
-    match t.anonymous().view("listDocuments", json!({})) {
+    match t
+        .anonymous()
+        .view("listDocuments", json!({ "after": null }))
+    {
         Err(Failure::Refused { status, code }) => {
             assert_eq!((status, code.as_str()), (401, "UNAUTHENTICATED"));
         }
         other => panic!("expected a refusal, got {other:?}"),
     }
-    match t.as_("mallory").view("listDocuments", json!({})) {
+    match t
+        .as_("mallory")
+        .view("listDocuments", json!({ "after": null }))
+    {
         Err(Failure::Refused { status, code }) => {
             assert_eq!((status, code.as_str()), (404, "NOT_FOUND"));
         }
@@ -1081,13 +1354,13 @@ fn a_guest_reads_but_cannot_upload() {
     let mut t = agreement();
     let doc = upload(&mut t, "owner");
     assert_eq!(document(&mut t, &doc)["id"], json!(doc));
-    view(&mut t, "gus", "listDocuments", json!({}));
+    let _ = documents(&mut t, "gus");
     let pdf = blob(&t, 2);
     assert_eq!(
         code(t.as_("gus").call(
             "uploadDocument",
             json!({
-                "name": "x", "hash": "h", "pdfBlobIdStr": pdf, "fileSize": "1",
+                "name": "x", "pdfBlobIdStr": pdf, "signers": null,
                 "embeddings": null, "extractedText": null, "chunks": null,
             }),
         )),
@@ -1210,13 +1483,13 @@ fn a_document_asks_its_signers_and_its_uploader_hears_when_all_signed() {
         json!({ "from_id": "bob", "what": "nda.pdf", "where": "NDA with Acme", "document_id": doc })
     );
 
-    for (who, hash) in [("owner", "h1"), ("bob", "h2")] {
+    for who in ["owner", "bob"] {
         consent(&mut t, who, &doc);
-        sign(&mut t, who, &doc, hash).unwrap();
+        sign(&mut t, who, &doc).unwrap();
         assert!(notes(&mut t).is_empty(), "{who}: not everyone signed yet");
     }
     consent(&mut t, "cy", &doc);
-    sign(&mut t, "cy", &doc, "h3").unwrap();
+    sign(&mut t, "cy", &doc).unwrap();
     let got = sent(&mut t);
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].0, "feed-bob");
@@ -1233,7 +1506,7 @@ fn whoever_signs_last_is_not_told_of_their_own_document() {
     connect(&mut t, "owner", "NDA with Acme");
     let doc = upload(&mut t, "owner");
     consent(&mut t, "owner", &doc);
-    sign(&mut t, "owner", &doc, "h1").unwrap();
+    sign(&mut t, "owner", &doc).unwrap();
     assert!(notes(&mut t).is_empty());
 }
 
@@ -1242,7 +1515,7 @@ fn a_deleted_document_tells_whoever_still_had_to_sign_it() {
     let mut t = connected_agreement();
     let doc = upload(&mut t, "bob");
     consent(&mut t, "cy", &doc);
-    sign(&mut t, "cy", &doc, "h1").unwrap();
+    sign(&mut t, "cy", &doc).unwrap();
     let _ = sent(&mut t);
     call(
         &mut t,
@@ -1260,7 +1533,7 @@ fn a_deleted_document_tells_whoever_still_had_to_sign_it() {
     let mut t = agreement();
     let doc = upload(&mut t, "owner");
     consent(&mut t, "owner", &doc);
-    sign(&mut t, "owner", &doc, "h1").unwrap();
+    sign(&mut t, "owner", &doc).unwrap();
     join(&mut t, "bob");
     connect(&mut t, "bob", "NDA with Acme");
     set_level(&mut t, "owner", "bob", "Admin").unwrap();

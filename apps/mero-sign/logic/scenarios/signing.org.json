@@ -1,5 +1,9 @@
 {
  "members": [
   "bob"
+ ],
+ "files": [
+  "mero-sign scenario file",
+  "mero-sign scenario signed file"
  ]
 }

@@ -1,5 +1,5 @@
-//! MeroSign: document signing (a PDF, its signers, their consents and every
-//! signed version) on core's component SDK (`calimero-sdk`).
+//! MeroSign: document signing (a PDF, its signers, their consents and their
+//! signatures) on core's component SDK (`calimero-sdk`).
 //!
 //! One app instance is either an account's **private** library (its saved
 //! signatures and the agreements it joined, v1's "default private context") or
@@ -11,8 +11,12 @@
 //! replicated log, so the state is plain maps: v1's CRDT plumbing (the
 //! `lww_take` tie-break, `Mergeable` rules, per-owner keys and the "lowest
 //! holder" pick, write-once entries and the signature-chain fork resolution)
-//! has nothing left to decide. A signature is accepted only on the version the
-//! document is at, so the signed versions form one chain by construction.
+//! has nothing left to decide.
+//!
+//! A document is one file that never changes. Everyone signs that file: a
+//! signature names its SHA-256 and holds the signer's marks (an image and where
+//! it goes on which page) beside it. Clients draw the marks over the original
+//! to show the signed document.
 //!
 //! | v1 (`calimero-storage`) | here |
 //! |---|---|
@@ -21,19 +25,19 @@
 //! | `UnorderedMap<String, ContextMetadata>` / `<String, IdentityMapping>` | the same maps, keyed by the agreement's app id |
 //! | `AccessControl` (admin tier, `signer` / `viewer` / `removed` roles) + `UserStorage` self-registrations | `participants: UnorderedMap<account, PermissionLevel>`, `admins: Set`, `removed: Set` |
 //! | `ModeratedOnce<UnorderedMap<String, StoredDocument>>` | `documents`, with the search content in `documentContent` and `documentChunks` |
-//! | `WriteOnce<SortedMap<"{doc}/{signer}/{nonce}", SignedVersion>>` | `documentSignatures: UnorderedMap<(doc, position), SignedVersion>` |
-//! | `UserStorage<Consents>` | `consents: UnorderedMap<(doc, account), bool>` |
+//! | `WriteOnce<SortedMap<"{doc}/{signer}/{nonce}", SignedVersion>>` | `documentSignatures: UnorderedMap<(doc, position), DocumentSignature>` |
+//! | `UserStorage<Consents>` | `consents: UnorderedMap<(doc, account), time>` |
 //!
 //! # Blobs
 //!
 //! PDFs and signature images are files the app holds. The client sends the
 //! bytes as the byte body of [`MeroSign::add_file`] (at most 16 MiB), which
-//! answers the file's id (64 lowercase hex digits, its SHA-256), and passes
+//! answers the file's id (64 lowercase hex digits), and passes
 //! that id to `createSignature`, `uploadDocument` or `signDocument`, which
 //! keep the file for as long as a record names it. [`MeroSign::file_content`]
-//! streams a file back. The records store the id as a string, as they did
-//! before files: ids stored then stay readable and are streamed while the app
-//! still holds their bytes. The contract never reads the bytes.
+//! streams a file back. A file the app does not hold is refused (`NotFound`).
+//! The contract never reads the bytes: a file's size and SHA-256 are the
+//! node's, not the client's.
 //!
 //! # Who may do what
 //!
@@ -42,12 +46,15 @@
 //! do there, checked in each method against `env::caller()`:
 //!
 //! - **Admin** (the agreement's creator, then whoever an admin promotes):
-//!   add, remove and re-level participants, delete documents. The last admin
-//!   cannot step down or be removed.
-//! - **Sign**: upload documents and sign them.
-//! - **Read**: read; consenting is open to every caller, signing is not.
+//!   add, remove and re-level participants, choose any document's signers,
+//!   delete documents. The last admin cannot step down or be removed.
+//! - **Sign**: upload documents, choose who must sign the ones they uploaded,
+//!   consent and sign.
+//! - **Read**: read.
 //! - A member of the organization (not a guest) joins as `Sign` with
 //!   `registerSelfAsParticipant`, unless an admin removed them.
+//! - Consent and signatures are the person's own: an API key of theirs is
+//!   refused (`LoginRequired`).
 //!
 //! A private library answers its owner only (`Forbidden` for anyone else).
 //!
@@ -68,6 +75,16 @@ const MAX_SAFE_ID: u64 = (1 << 53) - 1;
 /// Files one account may have sent with `addFile` and not used yet. Sending
 /// one more past it forgets the earlier ones (abandoned uploads).
 const MAX_PENDING_FILES: u32 = 16;
+/// Documents one `listDocuments` page holds.
+const DOCUMENT_PAGE: u32 = 50;
+/// Most bytes of a document's name.
+const MAX_NAME: usize = 255;
+/// Most marks one signature puts on a document.
+const MAX_MARKS: usize = 10;
+/// Most bytes of a mark's image.
+const MAX_MARK_IMAGE: u64 = 1024 * 1024;
+/// Most changes to a document's signers that are kept, and so allowed.
+const MAX_SIGNER_CHANGES: u64 = 1000;
 
 // ── stored records and results ───────────────────────────────────────────────
 
@@ -166,8 +183,8 @@ impl PermissionLevel {
     }
 }
 
-/// Document status, derived from the document's signatures. `FullySigned` is
-/// terminal: the signers a document waits for are fixed at upload.
+/// Document status: whether everyone it waits for has signed. Asking one more
+/// person to sign a `FullySigned` document makes it `PartiallySigned` again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, AbiType)]
 pub enum DocumentStatus {
     Pending,
@@ -175,19 +192,7 @@ pub enum DocumentStatus {
     FullySigned,
 }
 
-/// One version of a document's PDF.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Version {
-    pub hash: String,
-    /// 64 lowercase hex digits.
-    pub pdf_blob_id: String,
-    #[serde(with = "calimero_sdk::json::u64_auto")]
-    pub size: u64,
-}
-
-/// A document as stored. `required_signers` is at most one page of
-/// participants (1,000), fixed at upload; `current` moves with each signature.
+/// A document as stored. Its file is set at upload and never changes.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StoredDocument {
@@ -195,14 +200,19 @@ pub struct StoredDocument {
     pub uploaded_by: String,
     #[serde(with = "calimero_sdk::json::u64_auto")]
     pub uploaded_at: u64,
-    /// The version as uploaded.
-    pub original: Version,
-    /// The last signature's version, or the upload's.
-    pub current: Version,
-    pub required_signers: Vec<String>,
-    /// How many signatures `documentSignatures` holds for it.
+    /// The PDF: its file id, 64 lowercase hex digits.
+    pub pdf_blob_id: String,
+    /// The PDF's SHA-256, 64 lowercase hex digits: what everyone signs.
+    pub hash: String,
     #[serde(with = "calimero_sdk::json::u64_auto")]
-    pub signature_count: u64,
+    pub size: u64,
+    /// At most one page of participants (1,000), in account order.
+    pub required_signers: Vec<String>,
+    /// Who has signed, in order: the signers of its `documentSignatures`.
+    pub signed_by: Vec<String>,
+    /// How many changes `signerChanges` holds for it.
+    #[serde(with = "calimero_sdk::json::u64_auto")]
+    pub signer_changes: u64,
 }
 
 /// The search content of a document, kept apart from it.
@@ -215,23 +225,52 @@ pub struct DocumentContent {
     pub chunk_count: u64,
 }
 
-/// One signature: the signer took the version at `base_hash`, put their mark
-/// on it and produced `new_hash`, stored as `pdf_blob_id`. Never changed.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// Where a signer's mark goes on the document, and its image.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, AbiType)]
 #[serde(rename_all = "camelCase")]
-pub struct SignedVersion {
+pub struct Mark {
+    /// The image (PNG): a file sent with `addFile`, 64 lowercase hex digits.
+    pub image: String,
+    /// The page, from 1.
+    pub page: u32,
+    /// The rectangle in PDF points, from the top left of the page as it is
+    /// shown (its crop box, turned by its rotation).
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// A signature on a document. Never changed.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentSignature {
     pub signer: String,
-    pub base_hash: String,
-    pub new_hash: String,
-    pub pdf_blob_id: String,
+    /// The SHA-256 of the file they signed: the document's.
+    pub hash: String,
+    /// When they agreed to sign it electronically, Unix milliseconds.
     #[serde(with = "calimero_sdk::json::u64_auto")]
-    pub size: u64,
+    pub consented_at: u64,
     /// Unix milliseconds.
     #[serde(with = "calimero_sdk::json::u64_auto")]
     pub signed_at: u64,
+    pub marks: Vec<Mark>,
 }
 
-/// A document as read: its current version and status. `embeddings`,
+/// Someone added to, or taken off, the people a document waits for.
+#[derive(Clone, Debug, Serialize, Deserialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct SignerChange {
+    pub user_id: String,
+    /// `true`: added. `false`: taken off.
+    pub added: bool,
+    pub changed_by: String,
+    /// Unix milliseconds.
+    #[serde(with = "calimero_sdk::json::u64_auto")]
+    pub changed_at: u64,
+}
+
+/// A document as read, with its status. `embeddings`,
 /// `extractedText` and `chunks` are always `null` (as in v1's
 /// `list_documents`); search reads them in place.
 #[derive(Serialize, AbiType)]
@@ -248,18 +287,21 @@ pub struct DocumentInfo {
     #[serde(with = "calimero_sdk::json::u64_str")]
     pub size: u64,
     pub required_signers: Vec<String>,
+    /// Who has signed, in order.
+    pub signed_by: Vec<String>,
     pub embeddings: Option<Vec<f32>>,
     pub extracted_text: Option<String>,
     pub chunks: Option<Vec<DocumentChunk>>,
 }
 
-/// A signature on a document, as read.
+/// One page of an agreement's documents.
 #[derive(Serialize, AbiType)]
 #[serde(rename_all = "camelCase")]
-pub struct DocumentSignature {
-    pub signer: String,
-    #[serde(with = "calimero_sdk::json::u64_str")]
-    pub signed_at: u64,
+pub struct DocumentPage {
+    /// In id order, which says nothing about when they were added.
+    pub documents: Vec<DocumentInfo>,
+    /// `after` for the next page; `null` on the last one.
+    pub next: Option<String>,
 }
 
 /// A participant and their level.
@@ -335,16 +377,18 @@ pub struct MeroSign {
     /// `(documentId, position)`.
     document_chunks: UnorderedMap<(String, u64), DocumentChunk>,
     /// `(documentId, position)`: a document's signatures in the order applied.
-    document_signatures: UnorderedMap<(String, u64), SignedVersion>,
-    /// `(documentId, account)` → consented.
-    consents: UnorderedMap<(String, String), bool>,
+    document_signatures: UnorderedMap<(String, u64), DocumentSignature>,
+    /// `(documentId, position)`: changes to who a document waits for.
+    signer_changes: UnorderedMap<(String, u64), SignerChange>,
+    /// `(documentId, account)` → when they consented, Unix milliseconds.
+    consents: UnorderedMap<(String, String), u64>,
     /// Account → the Hyperfeed feed the documents it must sign are also sent to.
     feeds: UnorderedMap<String, feed_link::Link>,
 
     // Files (both kinds).
     /// `(account, fileId)`: files sent with `addFile` and not used yet.
     pending_files: UnorderedMap<(String, String), BlobRef>,
-    /// File id → the file, while a signature or a document version names it.
+    /// File id → the file, while a signature or a document names it.
     files: UnorderedMap<String, HeldFile>,
 }
 
@@ -405,7 +449,7 @@ impl MeroSign {
         data_size: u64,
     ) -> app::Result<u64> {
         let me = self.private_owner("Signatures can only be created in private context")?;
-        let blob_id = self.use_file(&me, &blob_id_str)?;
+        let (blob_id, _) = self.use_file(&me, &blob_id_str)?;
         let id = loop {
             let bytes = env::random_bytes(8);
             let mut raw = [0_u8; 8];
@@ -738,45 +782,45 @@ impl MeroSign {
     // ── agreement: documents ─────────────────────────────────────────────────
 
     /// Adds a document the caller sent with `addFile` as file `pdfBlobIdStr` and returns
-    /// its id. `Sign` or above (`Forbidden`). Its required signers are every
-    /// participant at `Sign` or above now (at most 1,000). Emits
+    /// its id. `Sign` or above (`Forbidden`). `signers` are who must sign it:
+    /// participants at `Sign` or above (`Invalid` otherwise), at least one and
+    /// at most 1,000; `null` is every one of them now. Emits
     /// `DocumentUploaded`.
-    #[allow(clippy::too_many_arguments)]
     pub fn upload_document(
         &mut self,
         name: String,
-        hash: String,
         pdf_blob_id_str: String,
-        file_size: u64,
+        signers: Option<Vec<String>>,
         embeddings: Option<Vec<f32>>,
         extracted_text: Option<String>,
         chunks: Option<Vec<DocumentChunk>>,
     ) -> app::Result<String> {
         let me = self.require_level(PermissionLevel::Sign)?;
-        let pdf_blob_id = self.use_file(&me, &pdf_blob_id_str)?;
+        let name = non_empty("name", name)?;
+        if name.len() > MAX_NAME {
+            return Err(invalid(format!(
+                "A document's name is at most {MAX_NAME} bytes"
+            )));
+        }
+        let chunks = chunks.unwrap_or_default();
+        if chunks.len() > PAGE as usize {
+            return Err(invalid(format!("A document has at most {PAGE} chunks")));
+        }
+        let required_signers = self.chosen_signers(signers)?;
+        let (pdf_blob_id, file) = self.use_file(&me, &pdf_blob_id_str)?;
         let id = format!("doc_{}", hex(&env::random_bytes(16)));
-        let required_signers = self
-            .participant_page()?
-            .into_iter()
-            .filter(|(_, l)| l.rank() >= PermissionLevel::Sign.rank())
-            .map(|(a, _)| a)
-            .collect();
-        let version = Version {
-            hash,
-            pdf_blob_id,
-            size: file_size,
-        };
         let doc = StoredDocument {
             name: name.clone(),
             uploaded_by: me.clone(),
             uploaded_at: env::time_now(),
-            original: version.clone(),
-            current: version,
+            pdf_blob_id,
+            hash: hex(&file.sha256),
+            size: file.size,
             required_signers,
-            signature_count: 0,
+            signed_by: Vec::new(),
+            signer_changes: 0,
         };
         let _ = self.documents.insert(&id, &doc)?;
-        let chunks = chunks.unwrap_or_default();
         for (i, chunk) in chunks.iter().enumerate() {
             let _ = self
                 .document_chunks
@@ -804,6 +848,68 @@ impl MeroSign {
         Ok(id)
     }
 
+    /// Asks one more participant at `Sign` or above (`Invalid` otherwise) to
+    /// sign a document, also one that everyone else has signed. Whoever
+    /// uploaded it, or an admin (`Forbidden`); `Conflict` for someone it waits
+    /// for already. Kept in `listSignerChanges`. Emits `SignersChanged`.
+    pub fn add_signer(&mut self, document_id: String, user_id_str: String) -> app::Result<()> {
+        let (me, mut doc) = self.signers_editor(&document_id)?;
+        if doc.required_signers.contains(&user_id_str) {
+            return Err(conflict("This document waits for them already"));
+        }
+        if doc.required_signers.len() >= PAGE as usize {
+            return Err(invalid(format!("A document has at most {PAGE} signers")));
+        }
+        self.may_be_signer(&user_id_str)?;
+        doc.required_signers.push(user_id_str.clone());
+        doc.required_signers.sort();
+        self.signers_changed(&me, &document_id, &mut doc, &user_id_str, true)?;
+        if !doc.signed_by.contains(&user_id_str) {
+            self.alert_signers(&me, &document_id, &doc, &[user_id_str], News::ToSign)?;
+        }
+        Ok(())
+    }
+
+    /// Stops a document waiting for someone who has not signed it. Whoever
+    /// uploaded it, or an admin (`Forbidden`); `NotFound` for someone it does
+    /// not wait for; `Conflict` for someone who signed, and for the last one.
+    /// Kept in `listSignerChanges`. Emits `SignersChanged`.
+    pub fn remove_signer(&mut self, document_id: String, user_id_str: String) -> app::Result<()> {
+        let (me, mut doc) = self.signers_editor(&document_id)?;
+        if !doc.required_signers.contains(&user_id_str) {
+            return Err(not_found("signer", &user_id_str));
+        }
+        if doc.signed_by.contains(&user_id_str) {
+            return Err(conflict("They have signed this document"));
+        }
+        if doc.required_signers.len() == 1 {
+            return Err(conflict("A document needs at least one signer"));
+        }
+        doc.required_signers.retain(|who| *who != user_id_str);
+        self.signers_changed(&me, &document_id, &mut doc, &user_id_str, false)?;
+        self.alert_signers(&me, &document_id, &doc, &[user_id_str], News::NotNeeded)?;
+        if status_of(&doc) == DocumentStatus::FullySigned {
+            self.alert_uploader(&me, &document_id, &doc)?;
+        }
+        Ok(())
+    }
+
+    /// Who was added to, or taken off, the people a document waits for since
+    /// its upload, in order (at most 1,000).
+    #[app::view]
+    pub fn list_signer_changes(&self, document_id: String) -> app::Result<Vec<SignerChange>> {
+        Ok(self
+            .signer_changes
+            .prefix(
+                &[KeyPart::Str(document_id)],
+                FindOpts::default().limit(PAGE),
+            )?
+            .items
+            .into_iter()
+            .map(|(_, c)| c)
+            .collect())
+    }
+
     /// Deletes a document with its search content, signatures and consents.
     /// Admins only (`Forbidden`); `NotFound` for an unknown id. Its files go
     /// when no other record names them. Emits `DocumentDeleted`.
@@ -812,108 +918,115 @@ impl MeroSign {
         let Some(removed) = self.documents.remove(&document_id)? else {
             return Err(not_found("document", &document_id));
         };
-        let signed = self.signers(&document_id)?;
         let mut waiting = removed.required_signers.clone();
-        waiting.retain(|who| !signed.contains(who));
+        waiting.retain(|who| !removed.signed_by.contains(who));
         self.alert_signers(&me, &document_id, &removed, &waiting, News::Deleted)?;
-        self.release_file(&removed.original.pdf_blob_id)?;
-        for version in self.signature_page(&document_id)? {
-            self.release_file(&version.pdf_blob_id)?;
+        self.release_file(&removed.pdf_blob_id)?;
+        for signature in self.signature_page(&document_id)? {
+            for mark in &signature.marks {
+                self.release_file(&mark.image)?;
+            }
         }
         let _ = self.document_content.remove(&document_id)?;
         clear_prefix(&mut self.document_chunks, &document_id)?;
         clear_prefix(&mut self.document_signatures, &document_id)?;
+        clear_prefix(&mut self.signer_changes, &document_id)?;
         clear_prefix(&mut self.consents, &document_id)?;
         env::emit(Event::DocumentDeleted { id: document_id }, Audience::All)?;
         Ok(())
     }
 
-    /// Every document (at most 1,000, in id order) with its current version
-    /// and status, without its search content.
+    /// The agreement's documents with their status, without their search
+    /// content: at most 50 a page, continued from `after` (`next` of the page
+    /// before; `null` for the first).
     #[app::view]
-    pub fn list_documents(&self) -> app::Result<Vec<DocumentInfo>> {
+    pub fn list_documents(&self, after: Option<String>) -> app::Result<DocumentPage> {
         self.info()?;
-        let page = self.documents.page(FindOpts::default().limit(PAGE))?;
-        page.items
-            .into_iter()
-            .map(|(id, doc)| self.document_info(id, doc))
-            .collect()
+        let mut opts = FindOpts::default().limit(DOCUMENT_PAGE);
+        if let Some(after) = after {
+            opts = opts.cursor(after);
+        }
+        let page = self.documents.page(opts)?;
+        Ok(DocumentPage {
+            documents: page
+                .items
+                .into_iter()
+                .map(|(id, doc)| document_info(id, doc))
+                .collect(),
+            next: page.next,
+        })
     }
 
-    /// Records the CALLER's consent to sign a document. Nobody can consent for
-    /// you, so there is no account parameter.
+    /// Records the CALLER's consent to sign a document electronically. `Sign`
+    /// or above (`Forbidden`), in person: not with an API key
+    /// (`LoginRequired`). `NotFound` for an unknown document. Nobody can
+    /// consent for you, so there is no account parameter.
     pub fn set_consent(&mut self, document_id: String) -> app::Result<()> {
-        let me = account()?;
-        let _ = self.consents.insert(&(document_id, me), &true)?;
+        let me = self.signing_person()?;
+        self.stored(&document_id)?;
+        let key = (document_id, me);
+        if self.consents.get(&key)?.is_none() {
+            let _ = self.consents.insert(&key, &env::time_now())?;
+        }
         Ok(())
     }
 
     /// Whether `userIdStr` consented to sign a document.
     #[app::view]
     pub fn has_consented(&self, user_id_str: String, document_id: String) -> app::Result<bool> {
-        Ok(self
-            .consents
-            .get(&(document_id, user_id_str))?
-            .unwrap_or(false))
+        Ok(self.consents.get(&(document_id, user_id_str))?.is_some())
     }
 
-    /// Records the CALLER's signature: the PDF at the document's current
-    /// version (`baseHash`) with their mark on it, sent with `addFile` as file
-    /// `pdfBlobIdStr`, is the document's new version `newHash`. `Sign` or
-    /// above (`Forbidden`), after consenting (`Forbidden`); `Conflict` for a
-    /// fully signed document, a second signature, or a `baseHash` that is no
-    /// longer current (someone signed in between: reopen and sign again).
+    /// Records the CALLER's signature on the document's file, whose SHA-256 is
+    /// `hash`, with their `marks` on it: one to ten, each an image they sent
+    /// with `addFile` (at most 1 MiB) and where it goes. `Sign` or above
+    /// (`Forbidden`), in person: not with an API key (`LoginRequired`), after
+    /// consenting (`Forbidden`). `Conflict` for another `hash` than the
+    /// document's, a second signature, and a document that waits for nobody.
     /// Emits `DocumentSigned`.
     pub fn sign_document(
         &mut self,
         document_id: String,
-        base_hash: String,
-        pdf_blob_id_str: String,
-        file_size: u64,
-        new_hash: String,
+        hash: String,
+        marks: Vec<Mark>,
     ) -> app::Result<()> {
-        let me = self.require_level(PermissionLevel::Sign)?;
-        if !self.consented(&me, &document_id)? {
+        let me = self.signing_person()?;
+        let mut doc = self.stored(&document_id)?;
+        let Some(consented_at) = self.consents.get(&(document_id.clone(), me.clone()))? else {
             return Err(forbidden(
                 "You must provide consent before signing this document",
             ));
-        }
-        let mut doc = self.stored(&document_id)?;
-        let signed = self.signers(&document_id)?;
-        if status_of(&doc, &signed) == DocumentStatus::FullySigned {
+        };
+        if status_of(&doc) == DocumentStatus::FullySigned {
             return Err(conflict(
                 "This document is fully signed and takes no more signatures",
             ));
         }
-        if signed.contains(&me) {
+        if doc.signed_by.contains(&me) {
             return Err(conflict("You have already signed this document"));
         }
-        if doc.current.hash != base_hash {
+        if doc.signed_by.len() >= PAGE as usize {
             return Err(conflict(format!(
-                "This document changed while you were signing it: you started from {}, \
-                 but it is now at {}. Somebody else signed in the meantime, and saving \
-                 this copy would erase their signature. Reopen the document and sign again.",
-                base_hash, doc.current.hash
+                "A document has at most {PAGE} signatures"
             )));
         }
-        let pdf_blob_id = self.use_file(&me, &pdf_blob_id_str)?;
+        if doc.hash != hash.to_ascii_lowercase() {
+            return Err(conflict(
+                "This is not the file you opened. Reopen the document and sign again.",
+            ));
+        }
+        let marks = self.use_marks(&me, marks)?;
         let _ = self.document_signatures.insert(
-            &(document_id.clone(), doc.signature_count),
-            &SignedVersion {
+            &(document_id.clone(), doc.signed_by.len() as u64),
+            &DocumentSignature {
                 signer: me.clone(),
-                base_hash,
-                new_hash: new_hash.clone(),
-                pdf_blob_id: pdf_blob_id.clone(),
-                size: file_size,
+                hash: doc.hash.clone(),
+                consented_at,
                 signed_at: env::time_now(),
+                marks,
             },
         )?;
-        doc.signature_count += 1;
-        doc.current = Version {
-            hash: new_hash,
-            pdf_blob_id,
-            size: file_size,
-        };
+        doc.signed_by.push(me.clone());
         let _ = self.documents.insert(&document_id, &doc)?;
         env::emit(
             Event::DocumentSigned {
@@ -922,8 +1035,7 @@ impl MeroSign {
             },
             Audience::All,
         )?;
-        let signed = self.signers(&document_id)?;
-        if status_of(&doc, &signed) == DocumentStatus::FullySigned {
+        if status_of(&doc) == DocumentStatus::FullySigned {
             self.alert_uploader(&me, &document_id, &doc)?;
         }
         self.keep_feed(&me)
@@ -936,27 +1048,20 @@ impl MeroSign {
         &self,
         document_id: String,
     ) -> app::Result<Vec<DocumentSignature>> {
-        Ok(self
-            .signature_page(&document_id)?
-            .into_iter()
-            .map(|v| DocumentSignature {
-                signer: v.signer,
-                signed_at: v.signed_at,
-            })
-            .collect())
+        self.signature_page(&document_id)
     }
 
     /// Confirms the CALLER's signature is on a document: `Forbidden` without
     /// consent, `Invalid` if they have not signed it. Writes nothing.
     pub fn mark_participant_signed(&mut self, document_id: String) -> app::Result<()> {
         let me = account()?;
-        if !self.consented(&me, &document_id)? {
+        let doc = self.stored(&document_id)?;
+        if !self.consents.contains(&(document_id, me.clone()))? {
             return Err(forbidden(
                 "You must provide consent before being marked as signed",
             ));
         }
-        self.stored(&document_id)?;
-        if !self.signers(&document_id)?.contains(&me) {
+        if !doc.signed_by.contains(&me) {
             return Err(invalid("You have not signed this document yet"));
         }
         Ok(())
@@ -1072,8 +1177,8 @@ impl MeroSign {
     }
 
     /// The bytes of file `blobId`: a saved signature image (private library,
-    /// owner only) or a version of a document (an agreement: whoever reads its
-    /// documents). `NotFound` for a file the app does not hold.
+    /// owner only), a document or a signer's mark on one (an agreement: whoever
+    /// reads its documents). `NotFound` for a file the app does not hold.
     #[app::view]
     #[app::answers_stream]
     pub fn file_content(&self, blob_id: String) -> app::Result<()> {
@@ -1165,8 +1270,8 @@ pub enum Error {
     /// An argument is unusable, or the instance is not set up yet.
     Invalid { message: String },
     /// The state does not allow it now: already set up, already a
-    /// participant, already signed, fully signed, a stale version, the last
-    /// admin.
+    /// participant, already signed, fully signed, another file, the last
+    /// admin, the last signer.
     Conflict { message: String },
 }
 
@@ -1201,6 +1306,13 @@ pub enum Event {
         document_id: String,
         signer: String,
     },
+    /// Someone was added to (`added`) or taken off the people a document
+    /// waits for.
+    SignersChanged {
+        document_id: String,
+        user_id: String,
+        added: bool,
+    },
     ParticipantJoined {
         user_id: String,
     },
@@ -1220,6 +1332,7 @@ pub enum Event {
 #[derive(Clone, Copy)]
 enum News {
     ToSign,
+    NotNeeded,
     Deleted,
 }
 
@@ -1262,6 +1375,11 @@ impl MeroSign {
                 feed_link::Kind::Assignment,
                 format!("Needs your signature: {}", doc.name),
             ),
+            News::NotNeeded => (
+                "DocumentDeleted",
+                feed_link::Kind::Change,
+                format!("No longer needs your signature: {}", doc.name),
+            ),
             News::Deleted => (
                 "DocumentDeleted",
                 feed_link::Kind::Change,
@@ -1282,7 +1400,9 @@ impl MeroSign {
             });
             match news {
                 News::ToSign => fields["document_id"] = document_id.into(),
-                News::Deleted => fields["summary"] = "You no longer need to sign it.".into(),
+                News::NotNeeded | News::Deleted => {
+                    fields["summary"] = "You no longer need to sign it.".into();
+                }
             }
             send(&link, document_id, event, kind, title.clone(), fields)?;
         }
@@ -1352,6 +1472,115 @@ impl MeroSign {
         }
     }
 
+    /// The caller at `Sign` or above, in person: signing is never done by a key.
+    fn signing_person(&self) -> app::Result<String> {
+        self.require_level(PermissionLevel::Sign)?;
+        person()
+    }
+
+    /// Whoever may choose a document's signers, and the document: an admin, or
+    /// the participant who uploaded it.
+    fn signers_editor(&self, document_id: &str) -> app::Result<(String, StoredDocument)> {
+        let me = self.require_level(PermissionLevel::Sign)?;
+        let doc = self.stored(document_id)?;
+        if doc.uploaded_by != me && !self.admins.contains(&me)? {
+            return Err(forbidden(
+                "Only whoever uploaded this document, or an admin, chooses who signs it",
+            ));
+        }
+        if doc.signer_changes >= MAX_SIGNER_CHANGES {
+            return Err(conflict("This document's signers changed too many times"));
+        }
+        Ok((me, doc))
+    }
+
+    fn may_be_signer(&self, who: &String) -> app::Result<()> {
+        match self.participants.get(who)? {
+            Some(level) if level.rank() >= PermissionLevel::Sign.rank() => Ok(()),
+            _ => Err(invalid(format!(
+                "{who} cannot sign in this agreement: add them to it as a signer first"
+            ))),
+        }
+    }
+
+    /// The signers `chosen` for a document, in account order, each once:
+    /// everyone who may sign when none are chosen.
+    fn chosen_signers(&self, chosen: Option<Vec<String>>) -> app::Result<Vec<String>> {
+        let Some(mut chosen) = chosen else {
+            return Ok(self
+                .participant_page()?
+                .into_iter()
+                .filter(|(_, l)| l.rank() >= PermissionLevel::Sign.rank())
+                .map(|(a, _)| a)
+                .collect());
+        };
+        chosen.sort();
+        chosen.dedup();
+        if chosen.is_empty() || chosen.len() > PAGE as usize {
+            return Err(invalid(format!(
+                "Choose at least one signer, and at most {PAGE}"
+            )));
+        }
+        for who in &chosen {
+            self.may_be_signer(who)?;
+        }
+        Ok(chosen)
+    }
+
+    /// Stores `doc` with its changed signers, and keeps the change.
+    fn signers_changed(
+        &mut self,
+        by: &str,
+        document_id: &str,
+        doc: &mut StoredDocument,
+        who: &str,
+        added: bool,
+    ) -> app::Result<()> {
+        let _ = self.signer_changes.insert(
+            &(document_id.to_owned(), doc.signer_changes),
+            &SignerChange {
+                user_id: who.to_owned(),
+                added,
+                changed_by: by.to_owned(),
+                changed_at: env::time_now(),
+            },
+        )?;
+        doc.signer_changes += 1;
+        let _ = self.documents.insert(&document_id.to_owned(), doc)?;
+        env::emit(
+            Event::SignersChanged {
+                document_id: document_id.to_owned(),
+                user_id: who.to_owned(),
+                added,
+            },
+            Audience::All,
+        )?;
+        Ok(())
+    }
+
+    /// Checks a signature's `marks` and holds their images.
+    fn use_marks(&mut self, me: &str, mut marks: Vec<Mark>) -> app::Result<Vec<Mark>> {
+        if marks.is_empty() || marks.len() > MAX_MARKS {
+            return Err(invalid(format!(
+                "A signature has at least one mark, and at most {MAX_MARKS}"
+            )));
+        }
+        for mark in &mut marks {
+            let placed = [mark.x, mark.y, mark.width, mark.height]
+                .iter()
+                .all(|v| v.is_finite());
+            if mark.page == 0 || !placed || mark.width <= 0.0 || mark.height <= 0.0 {
+                return Err(invalid("A mark goes on a page, in a rectangle with a size"));
+            }
+            let (image, file) = self.use_file(me, &mark.image)?;
+            if file.size > MAX_MARK_IMAGE {
+                return Err(invalid("A mark's image is at most 1 MiB"));
+            }
+            mark.image = image;
+        }
+        Ok(marks)
+    }
+
     fn require_admin(&self) -> app::Result<String> {
         self.require_level(PermissionLevel::Admin)
             .map_err(|e| match e.code.as_str() {
@@ -1384,7 +1613,7 @@ impl MeroSign {
             .ok_or_else(|| not_found("document", document_id))
     }
 
-    fn signature_page(&self, document_id: &str) -> app::Result<Vec<SignedVersion>> {
+    fn signature_page(&self, document_id: &str) -> app::Result<Vec<DocumentSignature>> {
         Ok(self
             .document_signatures
             .prefix(
@@ -1397,51 +1626,31 @@ impl MeroSign {
             .collect())
     }
 
-    fn signers(&self, document_id: &str) -> app::Result<Vec<String>> {
-        Ok(self
-            .signature_page(document_id)?
-            .into_iter()
-            .map(|v| v.signer)
-            .collect())
-    }
-
-    fn consented(&self, account: &str, document_id: &str) -> app::Result<bool> {
-        Ok(self
-            .consents
-            .get(&(document_id.to_owned(), account.to_owned()))?
-            .unwrap_or(false))
-    }
-
     /// Holds file `id` for one more record: a file `account` sent with
-    /// `addFile`, or one a record already names. Answers the id in lowercase.
-    /// An id whose bytes the app does not hold is recorded as before files,
-    /// with nothing to stream: `fileContent` answers `NotFound` for it.
-    fn use_file(&mut self, account: &str, id: &str) -> app::Result<String> {
+    /// `addFile`, or one a record already names. Answers the id in lowercase
+    /// and what the node knows of the file; `NotFound` when the app does not
+    /// hold it.
+    fn use_file(&mut self, account: &str, id: &str) -> app::Result<(String, files::FileInfo)> {
         let id = blob_id(id)?;
         let pending = self
             .pending_files
             .remove(&(account.to_owned(), id.clone()))?;
-        let held = match self.files.get(&id)? {
-            Some(mut held) => {
-                held.uses += 1;
-                held
-            }
-            None => {
-                let Some(file) = pending
+        let mut held = match self.files.get(&id)? {
+            Some(held) => held,
+            None => HeldFile {
+                file: pending
                     .or_else(|| BlobRef::parse(&id))
-                    .filter(|f| files::info(f).is_some())
-                else {
-                    return Ok(id);
-                };
-                HeldFile { file, uses: 1 }
-            }
+                    .ok_or_else(|| not_found("file", &id))?,
+                uses: 0,
+            },
         };
+        let info = files::info(&held.file).ok_or_else(|| not_found("file", &id))?;
+        held.uses += 1;
         let _ = self.files.insert(&id, &held)?;
-        Ok(id)
+        Ok((id, info))
     }
 
-    /// One record less names file `id`; it goes when none does. Ids stored
-    /// before files (not held here) are ignored.
+    /// One record less names file `id`; it goes when none does.
     fn release_file(&mut self, id: &str) -> app::Result<()> {
         let id = id.to_owned();
         let Some(mut held) = self.files.get(&id)? else {
@@ -1455,28 +1664,27 @@ impl MeroSign {
         }
         Ok(())
     }
-
-    fn document_info(&self, id: String, doc: StoredDocument) -> app::Result<DocumentInfo> {
-        let signed = self.signers(&id)?;
-        let status = status_of(&doc, &signed);
-        Ok(DocumentInfo {
-            id,
-            name: doc.name,
-            hash: doc.current.hash,
-            uploaded_by: doc.uploaded_by,
-            uploaded_at: doc.uploaded_at,
-            status,
-            pdf_blob_id: doc.current.pdf_blob_id,
-            size: doc.current.size,
-            required_signers: doc.required_signers,
-            embeddings: None,
-            extracted_text: None,
-            chunks: None,
-        })
-    }
 }
 
 // ── free helpers ─────────────────────────────────────────────────────────────
+
+fn document_info(id: String, doc: StoredDocument) -> DocumentInfo {
+    DocumentInfo {
+        id,
+        status: status_of(&doc),
+        name: doc.name,
+        hash: doc.hash,
+        uploaded_by: doc.uploaded_by,
+        uploaded_at: doc.uploaded_at,
+        pdf_blob_id: doc.pdf_blob_id,
+        size: doc.size,
+        required_signers: doc.required_signers,
+        signed_by: doc.signed_by,
+        embeddings: None,
+        extracted_text: None,
+        chunks: None,
+    }
+}
 
 /// The calling account; `LoginRequired` for anything that is not one.
 fn account() -> app::Result<String> {
@@ -1522,17 +1730,21 @@ fn send(
     env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))
 }
 
-fn status_of(doc: &StoredDocument, signed: &[String]) -> DocumentStatus {
-    if signed.is_empty() {
+fn status_of(doc: &StoredDocument) -> DocumentStatus {
+    if doc.signed_by.is_empty() {
         DocumentStatus::Pending
-    } else if doc.required_signers.iter().all(|r| signed.contains(r)) {
+    } else if doc
+        .required_signers
+        .iter()
+        .all(|r| doc.signed_by.contains(r))
+    {
         DocumentStatus::FullySigned
     } else {
         DocumentStatus::PartiallySigned
     }
 }
 
-/// A blob id: 64 hex digits (a SHA-256), answered in lowercase.
+/// A blob id: 64 hex digits, answered in lowercase.
 fn blob_id(id: &str) -> app::Result<String> {
     if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(invalid(format!(

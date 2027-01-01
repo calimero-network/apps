@@ -1,3 +1,4 @@
+import type { DocumentSignature, Mark, SignerChange } from '../lib/meroSign';
 import { type ApiResponse } from '../lib/node';
 
 export type UserId = string;
@@ -76,8 +77,10 @@ export interface DocumentInfo {
   status: DocumentStatus;
   pdf_blob_id: string;
   size: number;
-  /** Who must sign it: fixed when it was uploaded. */
-  required_signers?: UserId[];
+  /** Who must sign it. */
+  required_signers: UserId[];
+  /** Who has signed, in order. */
+  signed_by: UserId[];
   embeddings?: number[]; // New: Vector embeddings from frontend
   extracted_text?: string; // New: Extracted text from PDF
 }
@@ -91,6 +94,8 @@ export interface Document {
   uploadedBy: UserId;
   hash: string;
   pdfBlobId: string;
+  requiredSigners: UserId[];
+  signedBy: UserId[];
   file?: File;
   embeddings?: number[];
   extractedText?: string;
@@ -133,9 +138,9 @@ export interface ClientApi {
   uploadDocument(
     contextId: string,
     name: string,
-    hash: string,
     pdfBlobIdStr: string,
-    fileSize: number,
+    /** Who must sign it; `null` for everyone who may. */
+    signers: UserId[] | null,
     embeddings?: number[],
     extractedText?: string,
     chunks?: DocumentChunk[],
@@ -159,19 +164,34 @@ export interface ClientApi {
   // The signer is the CALLER's account, derived inside the contract. There is
   // deliberately no signer parameter: the one that used to be here let any
   // member record a signature attributed to another member.
-  // `baseHash` is the hash of the version the signer actually opened. Signing
-  // replaces the whole PDF, so a signature built from a stale copy would erase
-  // whoever signed in between; the contract refuses that rather than losing it.
+  // `hash` is the SHA-256 of the file the signer opened, which is what they
+  // sign: the contract refuses any other. `marks` is what they put on it.
   signDocument(
     contextId: string,
     documentId: string,
-    baseHash: string,
-    pdfBlobIdStr: string,
-    fileSize: number,
-    newHash: string,
+    hash: string,
+    marks: Mark[],
     agreementContextID?: string,
     agreementContextUserID?: string,
   ): ApiResponse<void>;
+  getDocumentSignatures(
+    contextId: string,
+    documentId: string,
+  ): ApiResponse<DocumentSignature[]>;
+  addSigner(
+    contextId: string,
+    documentId: string,
+    userIdStr: UserId,
+  ): ApiResponse<void>;
+  removeSigner(
+    contextId: string,
+    documentId: string,
+    userIdStr: UserId,
+  ): ApiResponse<void>;
+  listSignerChanges(
+    contextId: string,
+    documentId: string,
+  ): ApiResponse<SignerChange[]>;
   // Contract expects: user_id_str (base58 public key string)
   addParticipant(
     contextId: string,

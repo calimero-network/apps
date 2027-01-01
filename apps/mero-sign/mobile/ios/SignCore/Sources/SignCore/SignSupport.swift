@@ -170,7 +170,7 @@ public enum SignErrorText {
         return body.hasSuffix(".") ? body : body + "."
     }
 
-    /// The contract's `Conflict` (already registered, already joined, a stale version).
+    /// The contract's `Conflict` (already registered, already joined, already signed).
     public static func isConflict(_ error: Error) -> Bool { (error as? AppError)?.appCode == "Conflict" }
 
     /// The contract's `Forbidden`.

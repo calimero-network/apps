@@ -26,8 +26,8 @@ public enum InboxBucket: String, CaseIterable, Identifiable, Sendable {
 public struct DocumentEntry: Identifiable, Equatable, Sendable {
     public let agreement: AgreementRef
     public let document: DocumentInfo
-    /// The signatures so far, in the order applied (`get_document_signatures`).
-    /// Empty for a completed document read from a listing.
+    /// The signatures so far, in the order applied (`getDocumentSignatures`).
+    /// Empty in a listing: ``DocumentModel`` reads them.
     public let signatures: [DocumentSignature]
     /// The caller's ACCOUNT, from the contract's `whoami` (never a device key).
     public let me: String
@@ -50,7 +50,7 @@ public struct DocumentEntry: Identifiable, Equatable, Sendable {
     public var isComplete: Bool { document.status == .fullySigned }
 
     /// Whether you have signed it.
-    public var iSigned: Bool { signatures.contains { SignIds.same(ContractBytes.text($0.signer), me) } }
+    public var iSigned: Bool { document.signedBy.contains { SignIds.same(ContractBytes.text($0), me) } }
 
     /// Whether the contract would take your signature: Sign or Admin, and the
     /// document not complete and not already signed by you.
@@ -70,7 +70,7 @@ public struct DocumentEntry: Identifiable, Equatable, Sendable {
     /// Required signers who have signed, of all required signers.
     public var progress: (signed: Int, required: Int) {
         let required = document.requiredSigners
-        let signed = required.filter { r in signatures.contains { SignIds.same(ContractBytes.text($0.signer), ContractBytes.text(r)) } }.count
+        let signed = required.filter { r in document.signedBy.contains { SignIds.same(ContractBytes.text($0), ContractBytes.text(r)) } }.count
         return (isComplete ? required.count : signed, required.count)
     }
 }
@@ -89,37 +89,31 @@ public struct AgreementSnapshot: Equatable, Sendable {
     public var isParticipant: Bool { myLevel != nil }
 }
 
+extension SignClient {
+    /// Every document of an agreement, newest first: `listDocuments` answers
+    /// them by id, a page at a time.
+    public func allDocuments() async throws -> [DocumentInfo] {
+        var documents: [DocumentInfo] = []
+        var after: String?
+        repeat {
+            let page = try await listDocuments(after: after)
+            documents += page.documents
+            after = page.next
+        } while after != nil
+        return documents.sorted { $0.uploadedAt > $1.uploadedAt }
+    }
+}
+
 extension AgreementDirectory {
-    /// Read one agreement: its details, who you are in it, its documents and,
-    /// for each document still open, its signatures.
-    public func snapshot(_ agreement: AgreementRef, signaturesForCompleted: Bool = false) async throws
-        -> AgreementSnapshot
-    {
+    /// Read one agreement: its details, who you are in it, and its documents.
+    public func snapshot(_ agreement: AgreementRef) async throws -> AgreementSnapshot {
         let sign = client(agreement.contextId)
         async let detailsCall = sign.getContextDetails(contextIdStr: agreement.contextId)
         async let meCall = sign.whoami()
-        async let documentsCall = sign.listDocuments()
-        let (detailsJSON, rawMe, documentsJSON) = try await (detailsCall, meCall, documentsCall)
-        let details = detailsJSON
-        let documents = documentsJSON
+        async let documentsCall = sign.allDocuments()
+        let (details, rawMe, documents) = try await (detailsCall, meCall, documentsCall)
         let me = SignIds.hex(ContractBytes.text(rawMe))
         let level = details.participants.first { SignIds.same(ContractBytes.text($0.userId), me) }?.permissionLevel
-        let entries = try await withThrowingTaskGroup(of: (Int, DocumentEntry).self) { group in
-            for (index, document) in documents.enumerated() {
-                group.addTask {
-                    let needs = document.status != .fullySigned || signaturesForCompleted
-                    let signatures = needs ? try await sign.getDocumentSignatures(documentId: document.id) : []
-                    return (
-                        index,
-                        DocumentEntry(
-                            agreement: agreement, document: document, signatures: signatures, me: me, myLevel: level)
-                    )
-                }
-            }
-            var out: [(Int, DocumentEntry)] = []
-            for try await item in group { out.append(item) }
-            return out.sorted { $0.0 < $1.0 }.map(\.1)
-        }
         let name = details.contextName.trimmingCharacters(in: .whitespacesAndNewlines)
         let named =
             name.isEmpty || name == agreement.name
@@ -129,9 +123,8 @@ extension AgreementDirectory {
                 agreementId: agreement.agreementId, name: name, contextId: agreement.contextId)
         return AgreementSnapshot(
             agreement: named, details: details, me: me,
-            documents: entries.map {
-                DocumentEntry(
-                    agreement: named, document: $0.document, signatures: $0.signatures, me: me, myLevel: level)
+            documents: documents.map {
+                DocumentEntry(agreement: named, document: $0, signatures: [], me: me, myLevel: level)
             })
     }
 }
@@ -170,7 +163,7 @@ public enum DocumentHash {
         let actual = sha256Hex(bytes)
         guard actual != expected else { return nil }
         return "The file your cluster returned doesn't match the fingerprint recorded for this document "
-            + "(recorded \(expected.prefix(12))…, got \(actual.prefix(12))…). Don't rely on what's shown "
-            + "without checking with the other parties."
+            + "(recorded \(expected.prefix(12))…, got \(actual.prefix(12))…), so it can't be signed here. "
+            + "Check with the other parties before relying on what's shown."
     }
 }

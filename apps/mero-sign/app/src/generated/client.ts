@@ -45,15 +45,25 @@ export interface DocumentInfo {
   pdfBlobId: string;
   size: string;
   requiredSigners: string[];
+  signedBy: string[];
   embeddings: number[] | null;
   extractedText: string | null;
   chunks: DocumentChunk[] | null;
 }
 
+/** The app type `DocumentPage`. */
+export interface DocumentPage {
+  documents: DocumentInfo[];
+  next: string | null;
+}
+
 /** The app type `DocumentSignature`. */
 export interface DocumentSignature {
   signer: string;
+  hash: string;
+  consentedAt: string;
   signedAt: string;
+  marks: Mark[];
 }
 
 /** The app type `DocumentStatus`. */
@@ -68,6 +78,16 @@ export interface IdentityMapping {
   sharedIdentity: string;
   contextId: string;
   createdAt: string;
+}
+
+/** The app type `Mark`. */
+export interface Mark {
+  image: string;
+  page: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 /** The app type `MyFeed`. */
@@ -105,10 +125,24 @@ export interface SignatureRecord {
   createdAt: string;
 }
 
+/** The app type `SignerChange`. */
+export interface SignerChange {
+  userId: string;
+  added: boolean;
+  changedBy: string;
+  changedAt: string;
+}
+
 /** The arguments of `addParticipant`. */
 export interface AddParticipantArgs {
   userIdStr: string;
   permission: PermissionLevel;
+}
+
+/** The arguments of `addSigner`. */
+export interface AddSignerArgs {
+  documentId: string;
+  userIdStr: string;
 }
 
 /** The arguments of `connectFeed`. */
@@ -184,6 +218,16 @@ export interface LeaveSharedContextArgs {
   contextIdStr: string;
 }
 
+/** The arguments of `listDocuments`. */
+export interface ListDocumentsArgs {
+  after?: string | null;
+}
+
+/** The arguments of `listSignerChanges`. */
+export interface ListSignerChangesArgs {
+  documentId: string;
+}
+
 /** The arguments of `markParticipantSigned`. */
 export interface MarkParticipantSignedArgs {
   documentId: string;
@@ -191,6 +235,12 @@ export interface MarkParticipantSignedArgs {
 
 /** The arguments of `removeParticipant`. */
 export interface RemoveParticipantArgs {
+  userIdStr: string;
+}
+
+/** The arguments of `removeSigner`. */
+export interface RemoveSignerArgs {
+  documentId: string;
   userIdStr: string;
 }
 
@@ -225,18 +275,15 @@ export interface SetupArgs {
 /** The arguments of `signDocument`. */
 export interface SignDocumentArgs {
   documentId: string;
-  baseHash: string;
-  pdfBlobIdStr: string;
-  fileSize: string;
-  newHash: string;
+  hash: string;
+  marks: Mark[];
 }
 
 /** The arguments of `uploadDocument`. */
 export interface UploadDocumentArgs {
   name: string;
-  hash: string;
   pdfBlobIdStr: string;
-  fileSize: string;
+  signers?: string[] | null;
   embeddings?: number[] | null;
   extractedText?: string | null;
   chunks?: DocumentChunk[] | null;
@@ -323,6 +370,13 @@ export interface SignatureDeletedEvent {
   id: string;
 }
 
+/** The fields of the event `SignersChanged`. */
+export interface SignersChangedEvent {
+  added: boolean;
+  documentId: string;
+  userId: string;
+}
+
 /** An event of the app, as a call's answer (`events`) and the event stream carry it. */
 export type AppEvent =
   | { kind: 'ContextJoined'; data: ContextJoinedEvent }
@@ -334,7 +388,8 @@ export type AppEvent =
   | { kind: 'ParticipantLeft'; data: ParticipantLeftEvent }
   | { kind: 'ParticipantPermissionChanged'; data: ParticipantPermissionChangedEvent }
   | { kind: 'SignatureCreated'; data: SignatureCreatedEvent }
-  | { kind: 'SignatureDeleted'; data: SignatureDeletedEvent };
+  | { kind: 'SignatureDeleted'; data: SignatureDeletedEvent }
+  | { kind: 'SignersChanged'; data: SignersChangedEvent };
 
 /** Options of a call. */
 export interface CallOptions {
@@ -450,6 +505,8 @@ export interface MeroSignApi {
   addFile(data: Uint8Array | Blob, options?: BodyCallOptions): Promise<string>;
   /** call `addParticipant`. */
   addParticipant(args: AddParticipantArgs, options?: CallOptions): Promise<null>;
+  /** call `addSigner`. */
+  addSigner(args: AddSignerArgs, options?: CallOptions): Promise<null>;
   /** call `connectFeed`. */
   connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<null>;
   /** call `createSignature`. */
@@ -485,13 +542,15 @@ export interface MeroSignApi {
   /** call `leaveSharedContext`. */
   leaveSharedContext(args: LeaveSharedContextArgs, options?: CallOptions): Promise<null>;
   /** view `listDocuments`. */
-  listDocuments(options?: ViewOptions): Promise<DocumentInfo[]>;
+  listDocuments(args: ListDocumentsArgs, options?: ViewOptions): Promise<DocumentPage>;
   /** view `listJoinedContexts`. */
   listJoinedContexts(options?: ViewOptions): Promise<ContextMetadata[]>;
   /** view `listParticipants`. */
   listParticipants(options?: ViewOptions): Promise<string[]>;
   /** view `listSignatures`. */
   listSignatures(options?: ViewOptions): Promise<SignatureRecord[]>;
+  /** view `listSignerChanges`. */
+  listSignerChanges(args: ListSignerChangesArgs, options?: ViewOptions): Promise<SignerChange[]>;
   /** call `markParticipantSigned`. */
   markParticipantSigned(args: MarkParticipantSignedArgs, options?: CallOptions): Promise<null>;
   /** view `myFeed`. */
@@ -500,6 +559,8 @@ export interface MeroSignApi {
   registerSelfAsParticipant(options?: CallOptions): Promise<null>;
   /** call `removeParticipant`. */
   removeParticipant(args: RemoveParticipantArgs, options?: CallOptions): Promise<null>;
+  /** call `removeSigner`. */
+  removeSigner(args: RemoveSignerArgs, options?: CallOptions): Promise<null>;
   /** view `resolvePrivateIdentity`. */
   resolvePrivateIdentity(args: ResolvePrivateIdentityArgs, options?: ViewOptions): Promise<string | null>;
   /** view `searchDocumentByEmbedding`. */
@@ -527,6 +588,8 @@ export interface MeroSignApi {
 export interface MeroSignRawApi {
   /** call `addParticipant`. */
   addParticipant(args: AddParticipantArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `addSigner`. */
+  addSigner(args: AddSignerArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `connectFeed`. */
   connectFeed(args: ConnectFeedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `createSignature`. */
@@ -560,13 +623,15 @@ export interface MeroSignRawApi {
   /** call `leaveSharedContext`. */
   leaveSharedContext(args: LeaveSharedContextArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `listDocuments`. */
-  listDocuments(options?: ViewOptions): Promise<ViewAnswer<DocumentInfo[]>>;
+  listDocuments(args: ListDocumentsArgs, options?: ViewOptions): Promise<ViewAnswer<DocumentPage>>;
   /** view `listJoinedContexts`. */
   listJoinedContexts(options?: ViewOptions): Promise<ViewAnswer<ContextMetadata[]>>;
   /** view `listParticipants`. */
   listParticipants(options?: ViewOptions): Promise<ViewAnswer<string[]>>;
   /** view `listSignatures`. */
   listSignatures(options?: ViewOptions): Promise<ViewAnswer<SignatureRecord[]>>;
+  /** view `listSignerChanges`. */
+  listSignerChanges(args: ListSignerChangesArgs, options?: ViewOptions): Promise<ViewAnswer<SignerChange[]>>;
   /** call `markParticipantSigned`. */
   markParticipantSigned(args: MarkParticipantSignedArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `myFeed`. */
@@ -575,6 +640,8 @@ export interface MeroSignRawApi {
   registerSelfAsParticipant(options?: CallOptions): Promise<CallAnswer<null>>;
   /** call `removeParticipant`. */
   removeParticipant(args: RemoveParticipantArgs, options?: CallOptions): Promise<CallAnswer<null>>;
+  /** call `removeSigner`. */
+  removeSigner(args: RemoveSignerArgs, options?: CallOptions): Promise<CallAnswer<null>>;
   /** view `resolvePrivateIdentity`. */
   resolvePrivateIdentity(args: ResolvePrivateIdentityArgs, options?: ViewOptions): Promise<ViewAnswer<string | null>>;
   /** view `searchDocumentByEmbedding`. */
@@ -613,6 +680,7 @@ export class MeroSignClient<T extends AppCallTransport = AppTransport> implement
     this.#after = options.after;
     this.raw = {
       addParticipant: (args, options = {}) => this.#call<null>('addParticipant', args, options),
+      addSigner: (args, options = {}) => this.#call<null>('addSigner', args, options),
       connectFeed: (args, options = {}) => this.#call<null>('connectFeed', args, options),
       createSignature: (args, options = {}) => this.#call<string>('createSignature', args, options),
       deleteDocument: (args, options = {}) => this.#call<null>('deleteDocument', args, options),
@@ -629,14 +697,16 @@ export class MeroSignClient<T extends AppCallTransport = AppTransport> implement
       isDefaultPrivateContext: (options = {}) => this.#view<boolean>('isDefaultPrivateContext', {}, options),
       joinSharedContext: (args, options = {}) => this.#call<null>('joinSharedContext', args, options),
       leaveSharedContext: (args, options = {}) => this.#call<null>('leaveSharedContext', args, options),
-      listDocuments: (options = {}) => this.#view<DocumentInfo[]>('listDocuments', {}, options),
+      listDocuments: (args, options = {}) => this.#view<DocumentPage>('listDocuments', args, options),
       listJoinedContexts: (options = {}) => this.#view<ContextMetadata[]>('listJoinedContexts', {}, options),
       listParticipants: (options = {}) => this.#view<string[]>('listParticipants', {}, options),
       listSignatures: (options = {}) => this.#view<SignatureRecord[]>('listSignatures', {}, options),
+      listSignerChanges: (args, options = {}) => this.#view<SignerChange[]>('listSignerChanges', args, options),
       markParticipantSigned: (args, options = {}) => this.#call<null>('markParticipantSigned', args, options),
       myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       registerSelfAsParticipant: (options = {}) => this.#call<null>('registerSelfAsParticipant', {}, options),
       removeParticipant: (args, options = {}) => this.#call<null>('removeParticipant', args, options),
+      removeSigner: (args, options = {}) => this.#call<null>('removeSigner', args, options),
       resolvePrivateIdentity: (args, options = {}) => this.#view<string | null>('resolvePrivateIdentity', args, options),
       searchDocumentByEmbedding: (args, options = {}) => this.#view<string>('searchDocumentByEmbedding', args, options),
       setConsent: (args, options = {}) => this.#call<null>('setConsent', args, options),
@@ -710,6 +780,11 @@ export class MeroSignClient<T extends AppCallTransport = AppTransport> implement
   /** call `addParticipant`. */
   async addParticipant(args: AddParticipantArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('addParticipant', args, options)).result;
+  }
+
+  /** call `addSigner`. */
+  async addSigner(args: AddSignerArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('addSigner', args, options)).result;
   }
 
   /** call `connectFeed`. */
@@ -797,8 +872,8 @@ export class MeroSignClient<T extends AppCallTransport = AppTransport> implement
   }
 
   /** view `listDocuments`. */
-  async listDocuments(options: ViewOptions = {}): Promise<DocumentInfo[]> {
-    return (await this.#view<DocumentInfo[]>('listDocuments', {}, options)).result;
+  async listDocuments(args: ListDocumentsArgs, options: ViewOptions = {}): Promise<DocumentPage> {
+    return (await this.#view<DocumentPage>('listDocuments', args, options)).result;
   }
 
   /** view `listJoinedContexts`. */
@@ -814,6 +889,11 @@ export class MeroSignClient<T extends AppCallTransport = AppTransport> implement
   /** view `listSignatures`. */
   async listSignatures(options: ViewOptions = {}): Promise<SignatureRecord[]> {
     return (await this.#view<SignatureRecord[]>('listSignatures', {}, options)).result;
+  }
+
+  /** view `listSignerChanges`. */
+  async listSignerChanges(args: ListSignerChangesArgs, options: ViewOptions = {}): Promise<SignerChange[]> {
+    return (await this.#view<SignerChange[]>('listSignerChanges', args, options)).result;
   }
 
   /** call `markParticipantSigned`. */
@@ -834,6 +914,11 @@ export class MeroSignClient<T extends AppCallTransport = AppTransport> implement
   /** call `removeParticipant`. */
   async removeParticipant(args: RemoveParticipantArgs, options: CallOptions = {}): Promise<null> {
     return (await this.#call<null>('removeParticipant', args, options)).result;
+  }
+
+  /** call `removeSigner`. */
+  async removeSigner(args: RemoveSignerArgs, options: CallOptions = {}): Promise<null> {
+    return (await this.#call<null>('removeSigner', args, options)).result;
   }
 
   /** view `resolvePrivateIdentity`. */

@@ -27,7 +27,9 @@
   "as": "@anonymous",
   "op": "view",
   "method": "listDocuments",
-  "args": {},
+  "args": {
+   "after": null
+  },
   "expect": {
    "refused": "UNAUTHENTICATED"
   }
@@ -36,7 +38,9 @@
   "as": "mallory",
   "op": "view",
   "method": "listDocuments",
-  "args": {},
+  "args": {
+   "after": null
+  },
   "expect": {
    "refused": "NOT_FOUND"
   }
@@ -45,9 +49,14 @@
   "as": "gus",
   "op": "view",
   "method": "listDocuments",
-  "args": {},
+  "args": {
+   "after": null
+  },
   "expect": {
-   "ok": []
+   "ok": {
+    "documents": [],
+    "next": null
+   }
   }
  },
  {
@@ -68,9 +77,8 @@
   "method": "uploadDocument",
   "args": {
    "name": "x",
-   "hash": "h",
    "pdfBlobIdStr": "90aed64dd20171247abacf7a1ad009ada902cd14d498697ba0aa686530eb2bb8",
-   "fileSize": "1",
+   "signers": null,
    "embeddings": null,
    "extractedText": null,
    "chunks": null
@@ -115,9 +123,8 @@
   "method": "uploadDocument",
   "args": {
    "name": "Series A Agreement.pdf",
-   "hash": "h0",
    "pdfBlobIdStr": "90aed64dd20171247abacf7a1ad009ada902cd14d498697ba0aa686530eb2bb8",
-   "fileSize": "1024",
+   "signers": null,
    "embeddings": null,
    "extractedText": null,
    "chunks": null
@@ -196,9 +203,8 @@
   "method": "uploadDocument",
   "args": {
    "name": "x",
-   "hash": "h",
    "pdfBlobIdStr": "not-a-blob-id",
-   "fileSize": "1",
+   "signers": null,
    "embeddings": null,
    "extractedText": null,
    "chunks": null

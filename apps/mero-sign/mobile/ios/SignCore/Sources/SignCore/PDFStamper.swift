@@ -5,8 +5,7 @@ import PDFKit
 
 /// Where a signature goes: a page (0-based) and a rectangle on it in PDF
 /// points, measured from the page's TOP-LEFT as the page is shown (rotation
-/// applied). The web app measures the same way and converts at save time
-/// (`generateSignedPDF`).
+/// applied), as the agreement records it (``Mark``, whose pages count from 1).
 public struct SignaturePlacement: Equatable, Sendable {
     public var pageIndex: Int
     public var rect: CGRect
@@ -14,6 +13,20 @@ public struct SignaturePlacement: Equatable, Sendable {
     public init(pageIndex: Int, rect: CGRect) {
         self.pageIndex = pageIndex
         self.rect = rect
+    }
+
+    /// Where a recorded signature is.
+    public init(mark: Mark) {
+        self.init(
+            pageIndex: Int(mark.page) - 1,
+            rect: CGRect(x: CGFloat(mark.x), y: CGFloat(mark.y), width: CGFloat(mark.width), height: CGFloat(mark.height)))
+    }
+
+    /// What the agreement records of it; `image` is the PNG's file id.
+    public func mark(image: String) -> Mark {
+        Mark(
+            image: image, page: UInt32(pageIndex + 1), x: Float(rect.minX), y: Float(rect.minY),
+            width: Float(rect.width), height: Float(rect.height))
     }
 
     /// A first position for a signature on a page of `pageSize`: a third of the
@@ -58,7 +71,8 @@ public enum PDFStampError: Error, LocalizedError, Equatable {
     }
 }
 
-/// Puts a signature image onto one page of a PDF and returns the new PDF.
+/// Draws a signature image onto one page of a PDF, as ink on it (its white
+/// never covers the text), and returns the new PDF.
 public protocol PDFStamping: Sendable {
     func stamp(pdf: Data, signaturePNG: Data, at placement: SignaturePlacement) throws -> Data
 }
@@ -68,7 +82,8 @@ public protocol PDFStamping: Sendable {
 /// 1. **Incremental update** (``PDFIncremental``), the normal path: the
 ///    signature is drawn exactly as the web's `pdf-lib` `page.drawImage` draws
 ///    it — an image XObject in the page's resources, painted by an appended
-///    content stream, the existing content wrapped in `q … Q` — and the file is
+///    content stream, the existing content wrapped in `q … Q`, multiplied with
+///    what is under it — and the file is
 ///    written as the original bytes followed by an update section. Nothing in
 ///    the original is rewritten: form fields, links, annotations, fonts and
 ///    metadata are byte-for-byte what they were.
@@ -184,6 +199,7 @@ final class SignatureStampAnnotation: PDFAnnotation {
     override func draw(with box: PDFDisplayBox, in context: CGContext) {
         context.saveGState()
         context.interpolationQuality = .high
+        context.setBlendMode(.multiply)
         let b = bounds
         context.translateBy(x: b.midX, y: b.midY)
         // The page is shown turned `pageRotation` degrees clockwise; turn the

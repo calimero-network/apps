@@ -23,6 +23,7 @@ const WIRE_DOC: DocumentInfo = {
   pdfBlobId: HEX,
   size: '2048',
   requiredSigners: ['acct-alice', 'acct-bob'],
+  signedBy: ['acct-alice'],
   embeddings: null,
   extractedText: null,
   chunks: null,
@@ -54,6 +55,7 @@ describe('the adapter, over the generated client', () => {
       pdf_blob_id: HEX,
       size: 2048,
       required_signers: ['acct-alice', 'acct-bob'],
+      signed_by: ['acct-alice'],
       embeddings: undefined,
       extracted_text: undefined,
     });
@@ -73,8 +75,13 @@ describe('the adapter, over the generated client', () => {
   });
 
   it('sends 64-bit integers as decimal strings, through the log for calls and to a node for views', async () => {
-    const call = vi.fn().mockResolvedValue({ index: 3, result: '7', events: [] });
-    const view = vi.fn().mockResolvedValue({ index: 3, result: [WIRE_DOC] });
+    const call = vi
+      .fn()
+      .mockResolvedValue({ index: 3, result: '7', events: [] });
+    const view = vi.fn().mockResolvedValue({
+      index: 3,
+      result: { documents: [WIRE_DOC], next: null },
+    });
     const after = vi.fn();
     const m = new MeroSignClient(withRoutes({ call, view }), 'app-1', { after });
 
@@ -86,24 +93,26 @@ describe('the adapter, over the generated client', () => {
     });
     await m.uploadDocument({
       name: 'n',
-      hash: 'h',
       pdfBlobIdStr: HEX,
-      fileSize: String(5),
+      signers: null,
       embeddings: [0.5],
       extractedText: 't',
       chunks: [{ text: 'c', embedding: [0.5], start_position: 0, end_position: 1 }].map(toWireChunk),
     });
     expect(call).toHaveBeenLastCalledWith('app-1', 'uploadDocument', {
       name: 'n',
-      hash: 'h',
       pdfBlobIdStr: HEX,
-      fileSize: '5',
+      signers: null,
       embeddings: [0.5],
       extractedText: 't',
       chunks: [{ text: 'c', embedding: [0.5], startPosition: 0, endPosition: 1 }],
     });
-    const docs = toDocuments(await m.listDocuments());
-    expect(view).toHaveBeenCalledWith('app-1', 'listDocuments', {});
+    const docs = toDocuments(
+      (await m.listDocuments({ after: null })).documents,
+    );
+    expect(view).toHaveBeenCalledWith('app-1', 'listDocuments', {
+      after: null,
+    });
     expect(docs[0]?.size).toBe(2048);
     expect(after).toHaveBeenCalledTimes(3);
   });

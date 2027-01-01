@@ -13,7 +13,7 @@ import { resolve } from 'node:path';
 // reader for the app never having asked for the bytes.
 //
 // ⚠️ THE FIRST FIX WAS NOT ENOUGH, which is why this test exists. Fetching
-// the blob and passing `file={viewingFile}` still leaves the viewer mounted
+// the blob and passing the fetched file still leaves the viewer mounted
 // with null WHILE the download is in flight, and again AFTER a failure —
 // where it sat underneath the real error, contradicting it. So the property
 // is not "we pass a file", it is "the viewer is not mounted until there is
@@ -25,7 +25,7 @@ import { resolve } from 'node:path';
 // reason — and the property is about what the file is allowed to contain,
 // which is a thing source can answer honestly.
 
-const page = readFileSync(resolve(__dirname, 'AgreementPage.tsx'), 'utf8');
+const page = readFileSync(resolve(__dirname, 'DocumentView.tsx'), 'utf8');
 
 describe('the document viewer', () => {
   it('is mounted exactly once', () => {
@@ -38,17 +38,15 @@ describe('the document viewer', () => {
   });
 
   it('is handed the fetched bytes', () => {
-    expect(page).toMatch(/<PDFViewer[\s\S]{0,200}?file=\{viewingFile\}/);
+    expect(page).toMatch(/<PDFViewer[\s\S]{0,200}?file=\{shown\}/);
   });
 
   it('is behind a guard on those bytes, so the empty state cannot flash', () => {
-    // The mount has to sit in the branch where `viewingFile` is known set.
+    // The mount has to sit in the branch where `shown` is known set.
     // Without this, a slow node shows "No PDF selected" on every open.
-    const guard = page.indexOf('!viewingFile ?');
+    const guard = page.indexOf('!shown ?');
     const mount = page.indexOf('<PDFViewer');
-    expect(guard, 'no `!viewingFile` guard before the viewer').toBeGreaterThan(
-      -1,
-    );
+    expect(guard, 'no `!shown` guard before the viewer').toBeGreaterThan(-1);
     expect(mount).toBeGreaterThan(guard);
   });
 

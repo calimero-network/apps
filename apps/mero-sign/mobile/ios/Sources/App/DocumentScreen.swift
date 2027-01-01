@@ -187,7 +187,7 @@ struct DocumentScreen: View {
     }
 
     private func partText(_ entry: DocumentEntry) -> String {
-        if entry.isComplete { return "Everyone has signed. The version below carries every signature." }
+        if entry.isComplete { return "Everyone has signed. The document below shows every signature." }
         if entry.iSigned {
             let left = entry.progress.required - entry.progress.signed
             return left > 0
@@ -199,7 +199,7 @@ struct DocumentScreen: View {
         return "You're not a signer of this agreement."
     }
 
-    /// The current version, written where the share sheet can read it.
+    /// The document with its signatures, written where the share sheet can read it.
     private func shareURL(_ entry: DocumentEntry) -> URL? {
         guard let pdf = model.pdf else { return nil }
         let url = FileManager.default.temporaryDirectory

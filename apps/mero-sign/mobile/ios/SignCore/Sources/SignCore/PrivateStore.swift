@@ -137,13 +137,17 @@ public actor PrivateStore {
     }
 
     /// Where a new library goes: every instance is in an organization, and the
-    /// node asks which one of an account in several. The first that holds an
-    /// agreement, else the account's first; nil in none.
+    /// node asks which one of an account in several. One the account owns where
+    /// it owns any (an organization's admins can export its data), and of those
+    /// the first that holds an agreement; nil in none.
     private func libraryOrg() async throws -> String? {
         let inUse = Set(try await admin.instances().compactMap(\.org))
         let orgs = try await backend.listOrganizations()
             .sorted { ($0.name ?? "").localizedCaseInsensitiveCompare($1.name ?? "") == .orderedAscending }
-        return (orgs.first { inUse.contains($0.id) } ?? orgs.first)?.id
+        let owned = try await admin.ownedOrgs()
+        let ownOrgs = orgs.filter { owned.contains($0.id) }
+        let choices = ownOrgs.isEmpty ? orgs : ownOrgs
+        return (choices.first { inUse.contains($0.id) } ?? choices.first)?.id
     }
 
     private func isPrivate(_ contextId: String) async -> Bool {

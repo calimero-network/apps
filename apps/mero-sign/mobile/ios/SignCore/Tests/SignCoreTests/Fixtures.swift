@@ -63,6 +63,7 @@ final class FakeSignAdmin: SignAdmin, @unchecked Sendable {
     private(set) var blobs: [String: (data: Data, contextId: String, contentType: String)] = [:]
     var instanceList: [SignInstance] = []
     var names: [String: String] = [:]
+    var owned: Set<String> = []
     private(set) var uploads: [(contextId: String, size: Int, contentType: String)] = []
     private(set) var created: [(name: String, org: String?)] = []
     private var next = 0
@@ -95,6 +96,8 @@ final class FakeSignAdmin: SignAdmin, @unchecked Sendable {
         defer { lock.unlock() }
         return instanceList
     }
+
+    func ownedOrgs() async throws -> Set<String> { owned }
 
     func createPrivateInstance(name: String, org: String?) async throws -> String {
         lock.lock()
@@ -142,13 +145,32 @@ func samplePNG() -> Data {
 /// The JSON `listDocuments` answers with: camelCase, accounts as strings, u64s as decimal strings.
 func documentJSON(
     id: String = "doc_1", name: String = "NDA.pdf", hash: String, status: String = "Pending",
-    blob: String = IDs.blob, required: [String] = [IDs.me, IDs.alice], uploadedAt: UInt64 = 1_788_952_411_519
+    blob: String = IDs.blob, required: [String] = [IDs.me, IDs.alice], signedBy: [String] = [],
+    uploadedAt: UInt64 = 1_788_952_411_519
 ) -> String {
     """
     {"id":"\(id)","name":"\(name)","hash":"\(hash)","uploadedBy":"\(IDs.alice)","uploadedAt":"\(uploadedAt)",\
     "status":"\(status)","pdfBlobId":"\(blob)","size":"1234",\
-    "requiredSigners":[\(required.map { "\"\($0)\"" }.joined(separator: ","))],"embeddings":null,"extractedText":null,"chunks":null}
+    "requiredSigners":[\(required.map { "\"\($0)\"" }.joined(separator: ","))],\
+    "signedBy":[\(signedBy.map { "\"\($0)\"" }.joined(separator: ","))],"embeddings":null,"extractedText":null,"chunks":null}
     """
+}
+
+/// A page of `listDocuments`.
+func pageJSON(_ documents: String..., next: String? = nil) -> String {
+    "{\"documents\":[\(documents.joined(separator: ","))],\"next\":\(next.map(quoted) ?? "null")}"
+}
+
+/// One of `getDocumentSignatures`'s answers, with a mark for each of `images`.
+func signatureJSON(_ signer: String, images: [String] = [], at rect: CGRect = CGRect(x: 380, y: 640, width: 150, height: 50))
+    -> String
+{
+    let marks = images.map {
+        "{\"image\":\"\($0)\",\"page\":1,\"x\":\(rect.minX),\"y\":\(rect.minY),\"width\":\(rect.width),\"height\":\(rect.height)}"
+    }
+    return """
+        {"signer":"\(signer)","hash":"h","consentedAt":"6","signedAt":"7","marks":[\(marks.joined(separator: ","))]}
+        """
 }
 
 /// An id as the JSON string the contract answers with.

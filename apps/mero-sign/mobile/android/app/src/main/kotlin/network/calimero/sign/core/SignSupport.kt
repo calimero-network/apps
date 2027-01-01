@@ -163,7 +163,7 @@ object SignErrorText {
         return if (body.endsWith(".")) body else "$body."
     }
 
-    /** The contract's `Conflict` (already registered, already joined, a stale version). */
+    /** The contract's `Conflict` (already registered, already joined, already signed). */
     fun isConflict(error: Throwable): Boolean = (error as? AppError)?.appCode == "Conflict"
 
     fun isForbidden(error: Throwable): Boolean = (error as? AppError)?.appCode == "Forbidden"

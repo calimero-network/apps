@@ -12,11 +12,14 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import network.calimero.sign.generated.ContractBytes
 import network.calimero.sign.generated.DocumentSignature
+import network.calimero.sign.generated.client.SignClient
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -26,7 +29,7 @@ class SupportTest {
     @Test
     fun `ids decode from text and u64s from decimal strings`() {
         val json = Json { ignoreUnknownKeys = true }
-        val signature = json.decodeFromString(DocumentSignature.serializer(), """{"signer":"${IDs.alice}","signedAt":"18446744073709551615"}""")
+        val signature = json.decodeFromString(DocumentSignature.serializer(), signatureJson(IDs.alice).replace("\"7\"", "\"18446744073709551615\""))
         assertEquals(IDs.alice, ContractBytes.Text(signature.signer).hex)
         assertEquals(ULong.MAX_VALUE, signature.signedAt)
         assertEquals(IDs.alice, ContractBytes.Text(IDs.alice.uppercase()).hex)
@@ -173,6 +176,16 @@ class PrivateStoreTest {
         }
 
     @Test
+    fun `a new library goes into an organization the account owns, before one that only holds an agreement`() =
+        runTest {
+            val backend = seededBackend()
+            backend.organizations = backend.organizations + Organization(IDs.personal, "Zebra", backend.applicationId)
+            val admin = seededAdmin().apply { owned = setOf(IDs.personal) }
+            PrivateStore(backend, admin).ensure()
+            assertEquals(listOf("mero-sign:library" to IDs.personal), admin.created)
+        }
+
+    @Test
     fun `a new library names an organization too with no agreement yet`() =
         runTest {
             val backend = seededBackend()
@@ -300,11 +313,13 @@ class InboxTest {
                     json("listParticipants", "[${quoted(IDs.me)}]", IDs.agreementContext)
                     json("listParticipants", "[${quoted(IDs.alice)}]", IDs.privateContext)
                     json("whoami", quoted(IDs.me))
-                    json(
-                        "listDocuments",
-                        "[${documentJson("doc_a", "h1")},${documentJson("doc_b", "h2", "PartiallySigned")},${documentJson("doc_c", "h3", "FullySigned")}]",
-                    )
-                    on("getDocumentSignatures") { call -> if (call.text("documentId") == "doc_b") """[{"signer":"${IDs.me}","signedAt":"7"}]""" else "[]" }
+                    on("listDocuments") { call ->
+                        if (call.text("after") == null) {
+                            pageJson(documentJson("doc_a", "h1"), documentJson("doc_b", "h2", "PartiallySigned", signedBy = listOf(IDs.me)), next = "doc_b")
+                        } else {
+                            pageJson(documentJson("doc_c", "h3", "FullySigned", signedBy = listOf(IDs.me, IDs.alice)))
+                        }
+                    }
                 }.install(backend)
             val model = InboxModel(directory(backend, admin))
             model.load()
@@ -316,7 +331,8 @@ class InboxTest {
             val waiting = model.entries(InboxBucket.WAITING).single()
             assertEquals("1 of 2 signed", SignFormat.progress(waiting))
             assertEquals(1_788_952_411_519uL, waiting.document.uploadedAt)
-            assertFalse(backend.recording.calls("getDocumentSignatures").any { it.text("documentId") == "doc_c" })
+            assertEquals(listOf(null, "doc_b"), backend.recording.calls("listDocuments").map { it.text("after") })
+            assertTrue(backend.recording.calls("getDocumentSignatures").isEmpty())
         }
 
     @Test
@@ -328,8 +344,7 @@ class InboxTest {
                     json("getContextDetails", detailsJson(listOf(IDs.me to "Read", IDs.alice to "Admin")))
                     json("whoami", "\"${IDs.me}\"")
                     json("listParticipants", "[${quoted(IDs.me)}]")
-                    json("listDocuments", "[${documentJson(hash = "h", required = listOf(IDs.alice))}]")
-                    json("getDocumentSignatures", "[]")
+                    json("listDocuments", pageJson(documentJson(hash = "h", required = listOf(IDs.alice))))
                 }.install(backend)
             val model = InboxModel(directory(backend))
             model.load()
@@ -350,7 +365,7 @@ class SigningTest {
                 json("getContextDetails", detailsJson())
                 json("whoami", quoted(IDs.me))
                 json("listParticipants", "[${quoted(IDs.me)}]")
-                json("listDocuments", "[${documentJson(hash = DocumentHash.sha256Hex(pdf))}]")
+                json("listDocuments", pageJson(documentJson(hash = DocumentHash.sha256Hex(pdf))))
                 json("getDocumentSignatures", "[]")
                 json("hasConsented", if (consented) "true" else "false")
                 json("listSignatures", "[]")
@@ -395,14 +410,17 @@ class SigningTest {
             assertNull(model.error.value)
             assertEquals(SigningStep.DONE, model.step.value)
             assertEquals(listOf(IDs.agreementContext, IDs.privateContext), admin.uploads)
-            assertEquals(listOf("application/pdf", "image/png"), admin.contentTypes)
+            assertEquals(listOf("image/png", "image/png"), admin.contentTypes)
             val sign = backend.recording.calls("signDocument").single()
             assertEquals(RecordedContractCall.Path.EXECUTE, sign.path)
             assertEquals("doc_1", sign.text("documentId"))
-            assertEquals(DocumentHash.sha256Hex(admin.blobs[IDs.blob]!!.first), sign.text("baseHash"))
-            val signed = admin.blobs[sign.text("pdfBlobIdStr")]!!.first
-            assertEquals(DocumentHash.sha256Hex(signed), sign.text("newHash"))
-            assertEquals(signed.size.toString(), sign.text("fileSize"))
+            assertEquals(DocumentHash.sha256Hex(admin.blobs[IDs.blob]!!.first), sign.text("hash"))
+            val mark = sign.arg("marks")!!.jsonArray.single()
+            assertEquals(
+                SignClient.Mark(mark.jsonObject["image"]!!.jsonPrimitive.content, 1u, 380f, 680f, 150f, 50f),
+                Json.decodeFromJsonElement(SignClient.Mark.serializer(), mark),
+            )
+            assertArrayEquals(png, admin.blobs[mark.jsonObject["image"]!!.jsonPrimitive.content]!!.first)
             assertNull(sign.arg("signer"))
             assertEquals(1, backend.recording.calls("markParticipantSigned").size)
             assertEquals(
@@ -415,11 +433,47 @@ class SigningTest {
         }
 
     @Test
-    fun `a stale version is reloaded not lost`() =
+    fun `the document is shown with every signature on it, and whose is missing is said`() =
+        runTest {
+            val (_, admin, pair) = setUp(consented = true)
+            val (script, model) = pair
+            val pdf = admin.blobs[IDs.blob]!!.first
+            val ink = byteArrayOf(9, 9)
+            admin.blobs[IDs.personal] = ink to IDs.agreementContext
+            admin.names[IDs.alice] = "Alice"
+            model.load()
+            model.loadPdf()
+            assertArrayEquals(pdf, model.pdf.value)
+            script.json("getDocumentSignatures", "[${signatureJson(IDs.me, images = listOf(IDs.personal))},${signatureJson(IDs.alice, images = listOf(IDs.workspace))}]")
+            model.load()
+            model.loadPdf()
+            assertArrayEquals(pdf + ink, model.pdf.value)
+            assertTrue(model.integrityWarning.value!!.contains("The signature of Alice could not be drawn"))
+        }
+
+    @Test
+    fun `a file that is not the recorded one is not signed`() =
+        runTest {
+            val (backend, admin, pair) = setUp(consented = true)
+            val model = pair.second
+            admin.blobs[IDs.blob] = "%PDF-1.4 other".toByteArray() to IDs.agreementContext
+            model.load()
+            model.loadPdf()
+            assertNotNull(model.integrityWarning.value)
+            model.beginSigning()
+            model.choose(byteArrayOf(1), isNew = false)
+            model.submit(SignaturePlacement(0, Box(0f, 0f, 90f, 30f)), saveToLibrary = false)
+            assertEquals(model.integrityWarning.value, model.error.value)
+            assertTrue(admin.uploads.isEmpty())
+            assertTrue(backend.recording.calls("signDocument").isEmpty())
+        }
+
+    @Test
+    fun `a document that takes no more signatures is reloaded`() =
         runTest {
             val (backend, _, pair) = setUp(consented = true)
             val (script, model) = pair
-            script.on("signDocument") { throw appError("Conflict", "this document changed while you were signing it") }
+            script.on("signDocument") { throw appError("Conflict", "This document is fully signed and takes no more signatures") }
             model.load()
             model.loadPdf()
             model.beginSigning()
@@ -427,7 +481,7 @@ class SigningTest {
             model.choose(byteArrayOf(1), isNew = false)
             model.submit(SignaturePlacement(0, Box(0f, 0f, 90f, 30f)), saveToLibrary = true)
             assertEquals(SigningStep.IDLE, model.step.value)
-            assertTrue(model.error.value!!.contains("sign again"))
+            assertTrue(model.error.value!!.contains("no more signatures"))
             assertTrue(backend.recording.calls("markParticipantSigned").isEmpty())
             assertTrue(backend.recording.calls("setConsent").isEmpty())
         }

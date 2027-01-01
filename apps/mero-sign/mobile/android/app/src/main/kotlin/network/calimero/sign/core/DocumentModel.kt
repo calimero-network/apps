@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import network.calimero.sign.generated.ContractBytes
+import network.calimero.sign.generated.DocumentSignature
 
 /** Someone whose signature a document waits for, or who signed it. (Swift `SignerRow`.) */
 data class SignerRow(
@@ -22,8 +23,9 @@ enum class SigningStep { IDLE, CHECKING, CONSENT, CHOOSE, PLACING, SUBMITTING, D
 
 /**
  * One document: who signs it, its PDF, and signing it, in the web viewer's order — `whoami`,
- * `has_consented`, `set_consent`, choose, place, upload the signed PDF into the agreement's context,
- * `sign_document(document, base_hash, blob, size, new_hash)`, `mark_participant_signed`.
+ * `hasConsented`, `setConsent`, choose, place, send the signature's PNG to the agreement's instance,
+ * `signDocument(document, hash, marks)`, `markParticipantSigned`. The agreement keeps the file as it
+ * was uploaded; [pdf] is that file with everyone's signatures drawn on it.
  * (Swift `DocumentModel`.)
  */
 class DocumentModel(
@@ -41,9 +43,15 @@ class DocumentModel(
     private val _phase = MutableStateFlow<LoadPhase>(LoadPhase.Loading)
     val phase: StateFlow<LoadPhase> = _phase.asStateFlow()
 
+    /** The document as shown and shared: the uploaded file with the signatures on it. */
     private val _pdf = MutableStateFlow<ByteArray?>(null)
     val pdf: StateFlow<ByteArray?> = _pdf.asStateFlow()
-    private var pdfHash: String? = null
+
+    /** What [pdf] shows: the file's hash, and who signed it. */
+    private var shown: Pair<String, List<String>>? = null
+
+    /** The uploaded file is the one the agreement recorded, so it can be signed. */
+    private var intact = false
     private val _pdfError = MutableStateFlow<String?>(null)
     val pdfError: StateFlow<String?> = _pdfError.asStateFlow()
     private val _integrityWarning = MutableStateFlow<String?>(null)
@@ -66,16 +74,19 @@ class DocumentModel(
 
     suspend fun load() {
         if (_entry.value == null) _phase.value = LoadPhase.Loading
-        attempt { directory.snapshot(agreement, signaturesForCompleted = true) }
+        attempt { directory.snapshot(agreement) }
             .onSuccess { snapshot ->
                 val found = snapshot.documents.firstOrNull { it.document.id == documentId }
                 if (found == null) {
                     _phase.value = LoadPhase.Failed("This document isn't in the agreement any more.")
                     return
                 }
-                _entry.value = found
+                val signatures = attempt { client.getDocumentSignatures(documentId) }
+                signatures.onFailure { error.value = SignErrorText.describe(it) }
+                val entry = found.copy(signatures = signatures.getOrDefault(_entry.value?.signatures.orEmpty()))
+                _entry.value = entry
                 _phase.value = LoadPhase.Loaded
-                loadSigners(found)
+                loadSigners(entry)
             }.onFailure {
                 if (_entry.value == null) {
                     _phase.value = LoadPhase.Failed(SignErrorText.describe(it))
@@ -104,10 +115,11 @@ class DocumentModel(
             }
     }
 
-    /** The current version's PDF, read through the agreement's context and checked against its hash. */
+    /** The uploaded file, read through the agreement's instance and checked against its hash, with the signatures on it. */
     suspend fun loadPdf(force: Boolean = false) {
         val entry = _entry.value ?: return
-        if (!force && _pdf.value != null && pdfHash == entry.document.hash) return
+        val wanted = entry.document.hash to entry.signatures.map { it.signer }
+        if (!force && _pdf.value != null && shown == wanted) return
         _pdfError.value = null
         val blobId = SignIds.blobHex(ContractBytes.Text(entry.document.pdfBlobId))
         if (blobId.isEmpty()) {
@@ -115,11 +127,35 @@ class DocumentModel(
             return
         }
         attempt { admin.getBlob(blobId, agreement.contextId) }
-            .onSuccess { bytes ->
-                _integrityWarning.value = DocumentHash.integrityWarning(bytes, entry.document.hash)
-                pdfHash = entry.document.hash
-                _pdf.value = bytes
+            .onSuccess { original ->
+                val mismatch = DocumentHash.integrityWarning(original, entry.document.hash)
+                val (signed, missing) = withSignatures(original, entry.signatures)
+                intact = mismatch == null
+                _integrityWarning.value = mismatch ?: missing
+                _pdf.value = signed
+                shown = wanted
             }.onFailure { _pdfError.value = SignErrorText.describe(it) }
+    }
+
+    /** [original] with each of [signatures]' marks drawn on it, and whose could not be. */
+    private suspend fun withSignatures(
+        original: ByteArray,
+        signatures: List<DocumentSignature>,
+    ): Pair<ByteArray, String?> {
+        var pdf = original
+        val missing = mutableListOf<String>()
+        for (signature in signatures) {
+            attempt {
+                for (mark in signature.marks) {
+                    pdf = stamper.stamp(pdf, admin.getBlob(mark.image, agreement.contextId), SignaturePlacement.of(mark))
+                }
+            }.onFailure {
+                val account = SignIds.hex(ContractBytes.Text(signature.signer))
+                missing += names.name(account, agreement.namespaceId) ?: SignIds.short(account)
+            }
+        }
+        if (missing.isEmpty()) return pdf to null
+        return pdf to "The signature of ${missing.joinToString(" and ")} could not be drawn on this copy."
     }
 
     /** Step 1: who you are, and whether you consented to this document. */
@@ -176,26 +212,31 @@ class DocumentModel(
         _chosenIsNew.value = false
     }
 
-    /** Steps 4–6. [saveToLibrary] also keeps a newly drawn signature, after the document is signed. */
+    /**
+     * Steps 4–6: the PNG goes to the agreement, and `signDocument` records where it is on the file
+     * whose hash is the one shown. [saveToLibrary] also keeps a newly drawn signature, after the
+     * document is signed.
+     */
     suspend fun submit(
         placement: SignaturePlacement,
         saveToLibrary: Boolean,
     ) {
         val entry = _entry.value ?: return
         val png = _chosenSignature.value ?: return
-        val original = _pdf.value
-        if (original == null || pdfHash != entry.document.hash) {
+        if (_pdf.value == null || shown?.first != entry.document.hash) {
             error.value = "The document is still loading. Try again in a moment."
+            return
+        }
+        if (!intact) {
+            error.value = _integrityWarning.value
             return
         }
         error.value = null
         _step.value = SigningStep.SUBMITTING
         attempt {
-            val signed = stamper.stamp(original, png, placement)
-            val newHash = DocumentHash.sha256Hex(signed)
-            val blobId = SignIds.blobHex(admin.uploadBlob(signed, "application/pdf", agreement.contextId))
-            if (blobId.isEmpty()) throw SignModelException("Your cluster returned a blob id this app can't use.")
-            client.signDocument(documentId, entry.document.hash, blobId, signed.size.toULong(), newHash)
+            val image = SignIds.blobHex(admin.uploadBlob(png, "image/png", agreement.contextId))
+            if (image.isEmpty()) throw SignModelException("Your cluster returned a file id this app can't use.")
+            client.signDocument(documentId, entry.document.hash, listOf(placement.mark(image)))
             client.markParticipantSigned(documentId)
             if (saveToLibrary && _chosenIsNew.value) {
                 attempt { directory.store.saveSignature(png, "Signature ${_savedSignatures.value.size + 1}") }
@@ -206,17 +247,15 @@ class DocumentModel(
             load()
             loadPdf(force = true)
         }.onFailure {
-            val text = SignErrorText.describe(it)
-            if (SignErrorText.isConflict(it) || text.contains("changed while you were signing", ignoreCase = true)) {
-                error.value = "Someone signed this document while you were placing your signature. " +
-                    "It has been reloaded — sign again on the new version."
+            if (SignErrorText.isConflict(it)) {
+                // It takes no more signatures, or has yours: shown as it is now.
                 _step.value = SigningStep.IDLE
                 load()
                 loadPdf(force = true)
             } else {
                 _step.value = SigningStep.PLACING
-                error.value = text
             }
+            error.value = SignErrorText.describe(it)
         }
     }
 
