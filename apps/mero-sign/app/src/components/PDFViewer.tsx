@@ -125,8 +125,6 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
 
   const agreementContextID =
     localStorage.getItem('agreementContextID') || undefined;
-  const agreementContextUserID =
-    localStorage.getItem('agreementContextUserID') || undefined;
 
   const loadPDF = useCallback(async () => {
     if (!file) return;
@@ -518,8 +516,6 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
       });
       const agreementContextID =
         localStorage.getItem('agreementContextID') || undefined;
-      const agreementContextUserID =
-        localStorage.getItem('agreementContextUserID') || undefined;
 
       // Use DocumentService for signing
       // `documentHash` is what this viewer opened. The contract refuses the
@@ -531,8 +527,6 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
         documentHash,
         signedFile,
         agreementContextID,
-        agreementContextUserID,
-        undefined,
       );
 
       if (response.error) {
@@ -680,16 +674,12 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
 
   // Call this when user clicks "Sign Document"
   const handleSignDocument = async () => {
-    if (!agreementContextID || !agreementContextUserID) {
-      setError('Missing user identity for consent check.');
+    if (!agreementContextID) {
+      setError('Open this document from its agreement to sign it.');
       return;
     }
-    // ⚠️ The ACCOUNT, asked of the contract. This used to pass
-    // `agreementContextUserID` — the context member DEVICE key — while consent
-    // is stored against the account, and since core rc.27 both are 64 hex
-    // characters, so the lookup type-checked and always missed. The consent
-    // modal therefore reappeared for someone who had already consented.
-    const me = await api.whoami(agreementContextID, agreementContextUserID);
+    // Consent is stored against the account, which the contract names.
+    const me = await api.whoami(agreementContextID);
     if (me.error || !me.data) {
       setError('Could not confirm your identity with the agreement.');
       return;
@@ -699,7 +689,6 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
       me.data,
       documentId!,
       agreementContextID,
-      agreementContextUserID,
     );
 
     if (resp.data) {
@@ -1242,7 +1231,6 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
         open={showConsentModal}
         documentId={documentId!}
         agreementContextID={agreementContextID}
-        agreementContextUserID={agreementContextUserID}
         onAccept={handleConsentAccept}
         onClose={handleConsentClose}
       />
@@ -1254,7 +1242,6 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
           documentID={documentId!}
           contextId={contextId}
           agreementContextID={agreementContextID}
-          agreementContextUserID={agreementContextUserID}
         />
       )}
     </>
