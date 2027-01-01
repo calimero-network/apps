@@ -7,14 +7,9 @@ import ui from './ui/controls.module.css';
 import styles from './ConsentModal.module.css';
 interface ConsentModalProps {
   open: boolean;
-  // ⚠️ No `userId`. Consent is recorded for the caller's own account inside the
-  // contract; this modal used to pass `agreementContextUserID` — the context
-  // member DEVICE key — into a `set_consent` that stored it unchecked, which is
-  // both how consent was recorded against the wrong identity and how one member
-  // could consent on another's behalf.
+  // No `userId`: the contract records consent for the caller's own account.
   documentId: string;
   agreementContextID?: string;
-  agreementContextUserID?: string;
   onAccept: () => void;
   onClose: () => void;
 }
@@ -79,7 +74,6 @@ const ConsentModal: React.FC<ConsentModalProps> = ({
   open,
   documentId,
   agreementContextID,
-  agreementContextUserID,
   onAccept,
   onClose,
 }) => {
@@ -95,11 +89,7 @@ const ConsentModal: React.FC<ConsentModalProps> = ({
     setLoading(true);
     setError(null);
 
-    const resp = await api.setConsent(
-      documentId,
-      agreementContextID,
-      agreementContextUserID,
-    );
+    const resp = await api.setConsent(documentId, agreementContextID);
 
     if (resp.error) {
       setError(resp.error.message);

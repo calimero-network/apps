@@ -7,6 +7,7 @@
 // feed-apps.spec.ts the other productivity apps, and a form to a CRM pipeline.
 // sign-in.spec.ts opens each Hyperfeed app at its own sign-in.
 // design-pan.spec.ts pans a Hyperfeed Design board over a shape.
+// sign.spec.ts signs a document in Hyperfeed Sign that someone else uploaded.
 // docs-files.spec.ts adds files to a Hyperfeed Docs document and its folder, and reads them back.
 // docs-embeds.spec.ts shows a Hyperfeed Sheets range and a Hyperfeed Design board in a document.
 //
