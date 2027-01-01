@@ -22,7 +22,7 @@ enum Theme {
     static let radius: CGFloat = 14
     static let gutter: CGFloat = 16
 
-    /// Status dots, as on the web (`--it-open`, `--it-high`, `--it-urgent`, `--it-done`).
+    /// Status dots, as on the web (`--ws-open`, `--ws-high`, `--ws-urgent`, `--ws-done`).
     static func status(_ status: String) -> Color {
         switch status {
         case "In progress": return Brand.warning

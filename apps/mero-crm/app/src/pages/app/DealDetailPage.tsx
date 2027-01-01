@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import styled from 'styled-components';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useToast } from '@calimero-network/mero-design';
+import { formatDate, relativeTime } from '@calimero-apps/workspace';
 import { tokens as t, HEALTH_COLOR } from '../../theme';
 import { APP_ROUTE } from '../../config';
 import LostReasonModal from '../../components/LostReasonModal';
@@ -13,8 +14,7 @@ import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, buildAssistantPrompt, dealHealth, draftFollowUpEmail, dueInDays,
   formatMoney, fromDateInput, nextBestActions, parseMoney, toDateInput, type NextAction,
 } from '../../utils/crm';
-import { describeError } from '../../utils/errors';
-import { formatDate, relativeTime } from '../../utils/display';
+import { describeAppError } from '@calimero-apps/connect';
 import type { DealDetail } from '../../hooks/useCrm';
 import { useAppCtx } from './appContext';
 import { optU64, u64 } from '../../crm';
@@ -78,7 +78,7 @@ export default function DealDetailPage(): React.ReactElement {
       await fn();
       if (ok) toast.show({ variant: 'success', description: ok });
     } catch (err) {
-      toast.show({ variant: 'error', description: describeError(err) });
+      toast.show({ variant: 'error', description: describeAppError(err) });
     }
   }, [toast]);
 

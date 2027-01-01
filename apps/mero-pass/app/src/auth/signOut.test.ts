@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { copySecret } from '../lib/clipboard';
 import { deviceKeeper } from '../lib/deviceKey';
 import { readLastVisit, rememberVault } from '../lib/lastVisit';
-import { THEME_KEY } from '../lib/theme';
+import { themeChoice } from '../lib/theme';
 import { signOut } from './signOut';
 
 describe('signOut', () => {
@@ -69,8 +69,8 @@ describe('signOut', () => {
   });
 
   it('keeps the light/dark choice: it belongs to the browser, not the account', () => {
-    localStorage.setItem(THEME_KEY, 'dark');
+    localStorage.setItem(themeChoice.key, 'dark');
     signOut(() => {});
-    expect(localStorage.getItem(THEME_KEY)).toBe('dark');
+    expect(localStorage.getItem(themeChoice.key)).toBe('dark');
   });
 });

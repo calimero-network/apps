@@ -14,9 +14,8 @@
  *    you still reach it (see `lib/lastWorkspace`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { openAtPending, orgsWithApp, otherOrgs, takeOpenAt, targetKey, type OtherOrg } from '@calimero-apps/connect';
+import { openAtPending, orgsWithApp, otherOrgs, takeOpenAt, targetKey, type OtherOrg, describeAppError } from '@calimero-apps/connect';
 import { useInstanceRelease } from '@calimero-apps/passkey';
-import { describeError } from '../utils/errors';
 import { APP_DISPLAY_NAME } from '../config';
 import { useSignedIn } from '../sessionContext';
 import {
@@ -138,7 +137,7 @@ export function useWorkspace(): UseWorkspaceReturn {
       setListError(null);
       setListed(true);
     } catch (e) {
-      setListError(e instanceof Error ? e : new Error(describeError(e)));
+      setListError(e instanceof Error ? e : new Error(describeAppError(e)));
     } finally {
       setListing(false);
       after();
@@ -203,7 +202,7 @@ export function useWorkspace(): UseWorkspaceReturn {
         setPendingInitName(name); // AppPage runs init_project once ready
         await refresh();
       } catch (err) {
-        setError(err instanceof Error ? err : new Error(describeError(err)));
+        setError(err instanceof Error ? err : new Error(describeAppError(err)));
       } finally {
         creatingRef.current = false;
         setBusy(false);

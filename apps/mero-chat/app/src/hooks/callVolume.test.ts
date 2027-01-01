@@ -9,7 +9,7 @@ vi.mock("../api/dataSource/clientApiDataSource", () => ({
 
 import { markRead, READ_MARKER_INTERVAL_MS, resetReadMarkers } from "./useUnreadCounts";
 import { ensureAdminRole, resetEnsureAdminRole } from "./ensureAdminRole";
-import { visibleInterval } from "../utils/visibleInterval";
+import { visibleInterval } from "@calimero-apps/connect";
 
 describe("markRead", () => {
   beforeEach(() => {

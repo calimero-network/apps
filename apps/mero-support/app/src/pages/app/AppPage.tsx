@@ -17,6 +17,7 @@ import { lastUsedName } from '@calimero-apps/names';
 import { ManageInHomeLink, NodeShield, reviewRelease, useNodeShieldApp } from '@calimero-apps/passkey';
 import '@calimero-apps/passkey/passkey.css';
 
+import { SelectMenu } from '@calimero-apps/workspace';
 import { tokens as t } from '../../theme';
 import { APP_PACKAGE, PRODUCT_NAME } from '../../config';
 import { useWorkspace } from '../../hooks/useWorkspace';
@@ -28,7 +29,6 @@ import { useSignOut } from '../../auth/signOut';
 import NsEmptyState from '../../components/NsEmptyState';
 import AliasGate from '../../components/AliasGate';
 import AddDeskDialog from '../../components/AddDeskDialog';
-import { SelectMenu } from '../../components/Dropdown';
 import { Switcher } from '../../components/Sidebar';
 import { IconPlus } from '../../components/icons';
 import DeskWorkspace from './DeskWorkspace';

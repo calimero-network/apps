@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { NodeShield } from '@calimero-apps/passkey';
 import { tokens as t } from '../theme';
 import { APP_ROUTE } from '../config';
-import { shortIssueId } from '../utils/display';
+import { shortIssueId } from '../utils/issueId';
 import { IconExternal, IconMenu, IconPlus, IconProject, IconSearch } from './icons';
 import { InstallAppIconButton } from '@calimero-apps/install';
 import ThemeToggle from './ThemeToggle';

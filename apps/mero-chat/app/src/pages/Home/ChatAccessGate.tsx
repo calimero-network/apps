@@ -5,7 +5,7 @@ import { chatAccessIn, type ChatAccess } from "../../api/platform";
 import { clearWorkspaceSelection, getGroupId } from "../../constants/config";
 import { clearNamespaceReady } from "../../utils/session";
 import { nodeBasename } from "../../utils/servedByNode";
-import { visibleInterval } from "../../utils/visibleInterval";
+import { visibleInterval } from "@calimero-apps/connect";
 
 /** How often an open workspace re-asks whether Chat is still the account's there. */
 const POLL_MS = 30_000;

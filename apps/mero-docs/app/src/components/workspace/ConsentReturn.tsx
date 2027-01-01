@@ -47,7 +47,7 @@ export function ConsentReturn() {
         toast('Not approved', { description: 'Nothing was changed.' });
         return;
       }
-      const { intent } = back;
+      const { intent, result } = back;
       // A role whose permissions differ too: those are a request of their own.
       if (intent?.kind === 'setMemberRole' && intent.then) {
         toast.success('Their role was changed. Next, approve the permissions that come with it.');
@@ -62,10 +62,10 @@ export function ConsentReturn() {
         }
         return;
       }
-      if (DONE[back.kind]) toast.success(DONE[back.kind]);
+      if (DONE[result.kind]) toast.success(DONE[result.kind]);
       const here = current.current;
       // Out of the workspace this tab was in: back to the workspace list.
-      if ((back.kind === 'leaveOrg' || back.kind === 'deleteOrg') && intent?.org === here.namespaceId) {
+      if ((result.kind === 'leaveOrg' || result.kind === 'deleteOrg') && intent?.org === here.namespaceId) {
         here.clearNamespace();
       }
       await here.refetch().catch(() => undefined);

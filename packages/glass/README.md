@@ -37,6 +37,13 @@ property or a `glass-` class, so nothing collides with an app's own.
    rule), and the app header the floating look (`glass-header`, or its declarations).
 5. Restyle the frame, not the content.
 
+## Light and dark
+
+`@calimero-apps/glass/theme` is the switch: `themeStore("my-app:theme")` keeps the choice under the
+app's own key and puts `data-theme="dark"` on `<html>`, and `useThemeStore(store)` gives a screen the
+theme and its setters. The app's `public/theme-init.js` applies the same key before the first paint;
+`themeInitProblems` (`@calimero-apps/glass/testing`) checks the two agree.
+
 ## The Calimero brand book
 
 `import '@calimero-apps/glass/calimero.css';` in place of `glass.css` (which it includes) makes an

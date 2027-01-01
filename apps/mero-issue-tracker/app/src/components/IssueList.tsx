@@ -1,12 +1,12 @@
 import React from 'react';
 import styled from 'styled-components';
+import { relativeTime, AvatarGlyph } from '@calimero-apps/workspace';
 import { tokens as t, STATUSES, STATUS_COLOR } from '../theme';
 import type { IssueView } from '../hooks/useItems';
 import type { UseAliasesReturn } from '../hooks/useAliases';
-import { relativeTime, shortIssueId } from '../utils/display';
+import { shortIssueId } from '../utils/issueId';
 import PriorityGlyph from './PriorityGlyph';
 import StatusDot from './StatusDot';
-import AvatarGlyph from './AvatarGlyph';
 import LabelChip from './LabelChip';
 import KindGlyph from './KindGlyph';
 import DueBadge from './DueBadge';

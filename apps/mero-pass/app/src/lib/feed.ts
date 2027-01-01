@@ -5,7 +5,7 @@
  * pages meet once to connect (`FeedConnect` in `@calimero-apps/passkey`).
  */
 import { useMemo } from 'react';
-import type { FeedMethods, FeedSource } from '@calimero-apps/connect';
+import { feedMethods, type FeedSource } from '@calimero-apps/connect';
 
 import { useCalimero } from '../calimero';
 import { MeroPassClient } from '../generated/client';
@@ -16,12 +16,7 @@ export function useFeedApp() {
   const { client, isAuthenticated, source, after } = useCalimero();
   return useMemo(() => {
     if (!client || !isAuthenticated) return null;
-    const vault = (app: string) => new MeroPassClient(client, app, { after });
-    const methods: FeedMethods = {
-      myFeed: (app) => vault(app).myFeed(),
-      connectFeed: (app, args) => vault(app).connectFeed(args),
-      disconnectFeed: (app) => vault(app).disconnectFeed(),
-    };
+    const methods = feedMethods((app) => new MeroPassClient(client, app, { after }));
     const sources = async (org: string): Promise<FeedSource[]> =>
       (await listInstances({ client, source }))
         .filter((a) => a.org === org)

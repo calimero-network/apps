@@ -1,17 +1,17 @@
 import React from 'react';
 import styled from 'styled-components';
 import { useNavigate } from 'react-router-dom';
+import { relativeTime, AvatarGlyph } from '@calimero-apps/workspace';
 import { tokens as t, STATUSES, STATUS_COLOR } from '../../theme';
 import { APP_ROUTE } from '../../config';
 import PriorityGlyph from '../../components/PriorityGlyph';
 import StatusDot from '../../components/StatusDot';
-import AvatarGlyph from '../../components/AvatarGlyph';
 import LabelChip from '../../components/LabelChip';
 import KindGlyph from '../../components/KindGlyph';
 import DueBadge from '../../components/DueBadge';
 import { EmptyCard } from '../../components/ui';
 import { matchesQuery } from '../../utils/search';
-import { relativeTime, shortIssueId } from '../../utils/display';
+import { shortIssueId } from '../../utils/issueId';
 import { useAppCtx } from './appContext';
 
 /** Kanban board grouped by status, secondary to the list view: one frosted

@@ -11,7 +11,6 @@ import {
   useSubscription,
   type SubscriptionEventData,
 } from '@/calimero/react';
-import { classifyError } from '@/calimero/errors';
 import { type Change as WireChange, type MeroDocsClient, toApplied, wireOps, toBlocks, toBlock } from '@/lib/docsApi';
 import {
   diffBlocks,
@@ -50,7 +49,8 @@ import type { SaveStatus } from '@/components/editor/types';
 import { isContextEvent } from './useContextEvents';
 import { useRetry } from './useRetry';
 import { useStreamReconnect } from './useStreamReconnect';
-import { visibleInterval } from '@/utils/visibleInterval';
+import { visibleInterval } from '@calimero-apps/connect';
+import { classifyError } from '@/calimero/errors';
 
 export const FLUSH_DEBOUNCE_MS = 300; // a typing burst per write; correctness does not depend on it
 export const FLUSH_MAX_WAIT_MS = 1000; // steady typing still reaches peers this often

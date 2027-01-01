@@ -21,7 +21,7 @@ import type { SaveStatus } from '@/components/editor/types';
 import { isContextEvent } from './useContextEvents';
 import { useRetry } from './useRetry';
 import { useStreamReconnect } from './useStreamReconnect';
-import { visibleInterval } from '@/utils/visibleInterval';
+import { visibleInterval } from '@calimero-apps/connect';
 
 const CARET_DEBOUNCE_MS = 200; // one anchor mint per pause, not per keystroke
 const REFRESH_DEBOUNCE_MS = 50; // coalesces a typing peer's event burst

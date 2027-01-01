@@ -23,7 +23,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styled, { keyframes } from 'styled-components';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { appInviteTeams, appOnlyInviteNote, embedPending, openAtPending, placeKey, takeOpenAt, targetKey, type OtherOrg } from '@calimero-apps/connect';
+import { appInviteTeams, appOnlyInviteNote, embedPending, openAtPending, placeKey, takeOpenAt, targetKey, type OtherOrg, describeAppError } from '@calimero-apps/connect';
 import { CreateWorkspaceDialog, InviteDialog } from '@calimero-network/mero-react';
 import { lastUsedName } from '@calimero-apps/names';
 import { ConnectExistingOrg, DocsPicker, FeedSetting, ManageInHomeLink, NodeShield, reviewRelease, type DocsPick, useFeedSync, useResolvedSource } from '@calimero-apps/passkey';
@@ -40,7 +40,6 @@ import { useWorkspace } from '../../hooks/useWorkspace';
 import { addressOf } from '../../lib/address';
 import { inviteBase, leaveWorkspace, leaveWorkspaceOrg, removeFromWorkspace } from '../../lib/workspaces';
 import { useSpreadsheet } from '../../hooks/useSpreadsheet';
-import { describeError } from '../../utils/errors';
 import { cellRef } from '../../components/FormulaBar';
 import { isFormula, insertReference, type AutoRef } from '../../spreadsheet/formulaEdit';
 import { columnLabel, normalizeRect, parseRange, rangeRef, sheetPrefix, rectCells, type CellCoord, type Rect } from '../../spreadsheet/refs';
@@ -257,7 +256,7 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
       setInviteTeams(await appInviteTeams(client, ws.namespaceId, source));
       setShowInvite(true);
     } catch (err) {
-      setInviteError(describeError(err));
+      setInviteError(describeAppError(err));
     } finally {
       after();
     }
@@ -318,7 +317,7 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
       try {
         await setMyName(name);
       } catch (err) {
-        setNicknameError(describeError(err));
+        setNicknameError(describeAppError(err));
       } finally {
         setSavingNickname(false);
       }
@@ -1188,7 +1187,7 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
     try {
       await fn();
     } catch (err) {
-      setRulesError(describeError(err));
+      setRulesError(describeAppError(err));
     } finally {
       setRulesSaving(false);
     }
@@ -1200,7 +1199,7 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
     try {
       await fn();
     } catch (err) {
-      setProtectError(describeError(err));
+      setProtectError(describeAppError(err));
     } finally {
       setProtectSaving(false);
     }
@@ -1212,7 +1211,7 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
     try {
       await fn();
     } catch (err) {
-      setNamesError(describeError(err));
+      setNamesError(describeAppError(err));
     } finally {
       setNamesSaving(false);
     }
@@ -1470,7 +1469,7 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
       setActiveSheetId(ids[0] ?? activeSheetId);
       setImporting(clipped > 0 ? `Imported. ${clipped} cells past row ${GRID_ROWS} or column ZZ were left out.` : null);
     } catch (err) {
-      setImporting(`Import failed: ${describeError(err)}`);
+      setImporting(`Import failed: ${describeAppError(err)}`);
     }
   }, [ss, nameToId, activeSheetId]);
 
@@ -1601,7 +1600,7 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
               </ButtonRow>
 
               {ws.status && <StatusLine>{ws.status}</StatusLine>}
-              {ws.error && <ErrLine>{describeError(ws.error)}</ErrLine>}
+              {ws.error && <ErrLine>{describeAppError(ws.error)}</ErrLine>}
 
               {/* Secondary and explicit: an org the account has for another
                   app is never the default, only offered here. */}
@@ -1653,7 +1652,7 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
                 never coming. It now names each step, and a failure ends here
                 instead of in a spinner. */}
             <p>{ws.status ?? 'Getting you into this spreadsheet.'}</p>
-            {ws.error && <ErrLine>{describeError(ws.error)}</ErrLine>}
+            {ws.error && <ErrLine>{describeAppError(ws.error)}</ErrLine>}
             <SecondaryBtn onClick={ws.leaveWorkspace}>← Back to spreadsheets</SecondaryBtn>
           </Card>
         </OpeningWrap>
@@ -2261,7 +2260,7 @@ function Spreadsheets({ onPicking, askedOrg }: { onPicking: (picking: Picking) =
       )}
       {writeError != null && (
         <ErrorToast role="alert" data-testid="toast-write-error">
-          <span>Not saved: {describeError(writeError)}</span>
+          <span>Not saved: {describeAppError(writeError)}</span>
           <button type="button" aria-label="Dismiss" onClick={dismissWriteError}>×</button>
         </ErrorToast>
       )}

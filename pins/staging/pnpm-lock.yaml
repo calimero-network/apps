@@ -1145,6 +1145,9 @@ importers:
       '@calimero-apps/passkey':
         specifier: workspace:*
         version: link:../../../packages/passkey
+      '@calimero-apps/workspace':
+        specifier: workspace:*
+        version: link:../../../packages/workspace
       '@calimero-network/mero-design':
         specifier: 'catalog:'
         version: 1.0.0-rc.48(@floating-ui/dom@1.8.0)(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -1817,6 +1820,9 @@ importers:
       '@calimero-apps/passkey':
         specifier: workspace:*
         version: link:../../../packages/passkey
+      '@calimero-apps/workspace':
+        specifier: workspace:*
+        version: link:../../../packages/workspace
       '@calimero-network/mero-design':
         specifier: 'catalog:'
         version: 1.0.0-rc.48(@floating-ui/dom@1.8.0)(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -2771,6 +2777,9 @@ importers:
       '@calimero-apps/passkey':
         specifier: workspace:*
         version: link:../../../packages/passkey
+      '@calimero-apps/workspace':
+        specifier: workspace:*
+        version: link:../../../packages/workspace
       '@calimero-network/mero-design':
         specifier: 'catalog:'
         version: 1.0.0-rc.48(@floating-ui/dom@1.8.0)(@tiptap/core@3.30.5(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -3321,6 +3330,25 @@ importers:
       '@fontsource-variable/jetbrains-mono':
         specifier: ^5.3.0
         version: 5.3.0
+    devDependencies:
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.2.18
+      jsdom:
+        specifier: 'catalog:'
+        version: 25.0.1
+      react:
+        specifier: 'catalog:'
+        version: 19.2.8
+      typescript:
+        specifier: 'catalog:'
+        version: 5.8.3
+      vite:
+        specifier: 'catalog:'
+        version: 6.4.6(@types/node@26.4.0)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.103.1)(terser@5.51.4)(tsx@4.23.13)
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@types/node@26.4.0)(jsdom@25.0.1)(vite@6.4.6(@types/node@26.4.0)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.103.1)(terser@5.51.4)(tsx@4.23.13))
 
   packages/image-shrink:
     devDependencies:
@@ -3600,6 +3628,73 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 4.1.12(@types/node@22.20.1)(jsdom@25.0.1)(vite@6.4.6(@types/node@22.20.1)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.103.1)(terser@5.51.4)(tsx@4.23.13))
+
+  packages/workspace:
+    dependencies:
+      '@calimero-apps/connect':
+        specifier: workspace:*
+        version: link:../connect
+      '@calimero-apps/glass':
+        specifier: workspace:*
+        version: link:../glass
+      '@calimero-apps/names':
+        specifier: workspace:*
+        version: link:../names
+      '@calimero-apps/node-served':
+        specifier: workspace:*
+        version: link:../node-served
+      '@calimero-apps/passkey':
+        specifier: workspace:*
+        version: link:../passkey
+      '@calimero-network/mero-react':
+        specifier: catalog:component
+        version: 1.0.0-rc.48(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+    devDependencies:
+      '@calimero-network/mero-js':
+        specifier: catalog:component
+        version: 1.0.0-rc.48
+      '@testing-library/react':
+        specifier: 'catalog:'
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.2.5(@types/react@19.2.18)
+      eslint:
+        specifier: 'catalog:'
+        version: 9.39.5(jiti@2.7.0)
+      eslint-plugin-react-hooks:
+        specifier: 'catalog:'
+        version: 5.2.0(eslint@9.39.5(jiti@2.7.0))
+      jsdom:
+        specifier: 'catalog:'
+        version: 25.0.1
+      react:
+        specifier: 'catalog:'
+        version: 19.2.8
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.2.8(react@19.2.8)
+      react-router-dom:
+        specifier: 'catalog:'
+        version: 7.18.8(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      styled-components:
+        specifier: ^6.1.11
+        version: 6.5.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      typescript:
+        specifier: 'catalog:'
+        version: 5.8.3
+      typescript-eslint:
+        specifier: 'catalog:'
+        version: 8.68.0(eslint@9.39.5(jiti@2.7.0))(typescript@5.8.3)
+      vite:
+        specifier: 'catalog:'
+        version: 6.4.6(@types/node@26.4.0)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.103.1)(terser@5.51.4)(tsx@4.23.13)
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@types/node@26.4.0)(jsdom@25.0.1)(vite@6.4.6(@types/node@26.4.0)(jiti@2.7.0)(lightningcss@1.33.0)(sass@1.103.1)(terser@5.51.4)(tsx@4.23.13))
 
 packages:
 

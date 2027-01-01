@@ -21,6 +21,7 @@
     "@calimero-apps/names": "workspace:*",
     "@calimero-apps/node-served": "workspace:*",
     "@calimero-apps/passkey": "workspace:*",
+    "@calimero-apps/workspace": "workspace:*",
     "@calimero-network/mero-design": "catalog:",
     "@calimero-network/mero-icons": "catalog:",
     "@calimero-network/mero-js": "catalog:component",

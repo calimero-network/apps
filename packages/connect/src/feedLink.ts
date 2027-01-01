@@ -173,6 +173,25 @@ export interface FeedMethods {
   disconnectFeed(app: string): Promise<unknown>;
 }
 
+/** The feed methods of an app's generated client, for one instance. */
+export interface FeedClient {
+  myFeed(): Promise<MyFeedLink | null>;
+  connectFeed(args: { feed: string; code: string; name: string; team: string | null }): Promise<unknown>;
+  disconnectFeed(): Promise<unknown>;
+}
+
+/**
+ * {@link FeedMethods} over an app's generated client. `after` runs after each
+ * call (the session's `after`); leave it out for a client that runs it itself.
+ */
+export function feedMethods(instance: (app: string) => FeedClient, after: () => void = () => {}): FeedMethods {
+  return {
+    myFeed: (app) => instance(app).myFeed().finally(after),
+    connectFeed: (app, args) => instance(app).connectFeed(args).finally(after),
+    disconnectFeed: (app) => instance(app).disconnectFeed().finally(after),
+  };
+}
+
 /** Links with less left than this are renewed when the app opens. */
 const RENEW_BELOW_MS = 15 * 24 * 60 * 60 * 1_000;
 const AT_ONCE = 5;

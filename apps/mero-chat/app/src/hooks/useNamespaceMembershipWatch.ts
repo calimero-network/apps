@@ -6,7 +6,7 @@ import { clearNamespaceReady } from "../utils/session";
 import { useToast } from "../contexts/ToastContext";
 import { log } from "../utils/logger";
 import { nodeBasename } from "../utils/servedByNode";
-import { visibleInterval } from "../utils/visibleInterval";
+import { visibleInterval } from "@calimero-apps/connect";
 
 const POLL_INTERVAL_MS = 30_000;
 /** Polls in a row that must say "removed" before the user is bounced. */

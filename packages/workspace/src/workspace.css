@@ -1,0 +1,52 @@
+/* The workspace apps' tokens (`tokens.ts`) over the shared glass values. Import
+   after `@calimero-apps/glass/hyperfeed.css` and before the app's own CSS. */
+:root {
+  --glass-tint: #3e63f5;
+
+  --ws-bg: var(--glass-ground);
+  --ws-panel: var(--glass-surface-solid);
+  --ws-glass: var(--glass-surface);
+  --ws-raised: var(--glass-surface-solid);
+  --ws-raised2: var(--glass-sunken);
+  --ws-hover: var(--glass-sunken);
+  --ws-border: var(--glass-line);
+  --ws-border-strong: var(--glass-line-strong);
+  --ws-edge: var(--glass-edge);
+  --ws-text: var(--glass-ink);
+  --ws-text2: var(--glass-ink-2);
+  --ws-text3: var(--glass-muted);
+  --ws-accent: var(--glass-primary);
+  --ws-accent-hover: var(--glass-primary-hover);
+  --ws-accent-text: var(--glass-accent);
+  --ws-accent-dim: var(--glass-accent-tint);
+  --ws-accent-border: color-mix(in srgb, var(--glass-accent) 40%, transparent);
+  --ws-on-accent: var(--glass-on-primary);
+  --ws-scrim: rgba(19, 18, 21, 0.28);
+  --ws-open: #7a8094;
+  --ws-urgent: var(--glass-bad-ink);
+  --ws-high: var(--glass-wait-ink);
+  --ws-medium: var(--glass-accent);
+  --ws-low: var(--glass-muted);
+  --ws-done: var(--glass-good-ink);
+  --ws-good-bg: var(--glass-good-bg);
+  --ws-bad-bg: var(--glass-bad-bg);
+  --ws-log-bg: var(--glass-sunken);
+  --ws-danger: var(--glass-bad-ink);
+  --ws-danger-border: color-mix(in srgb, var(--glass-bad-ink) 35%, transparent);
+  --ws-shadow: var(--glass-shadow);
+  --ws-shadow-float: var(--glass-shadow-float);
+  /* Board lanes: a lighter frost than a panel, so the cards on them read
+     as the content. */
+  --ws-lane: var(--glass-sunken);
+  /* Solid content cards (board cards, the active nav item) sitting on glass. */
+  --ws-shadow-card: var(--glass-shadow);
+  --ws-shadow-lift: var(--glass-shadow-float);
+  --ws-focus: var(--glass-accent-tint);
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --ws-open: #a3aabd;
+  --ws-scrim: rgba(4, 6, 12, 0.6);
+  color-scheme: dark;
+}

@@ -12,14 +12,14 @@ import { THEME } from './config';
 import { capturePlace } from './lib/address';
 import { captureInvite } from './lib/workspaces';
 import { setupConsent } from './lib/orgConsent';
-import { applyTheme, getStoredTheme } from './theme';
+import { themeChoice } from './theme';
 import { registerServiceWorker } from "@calimero-apps/install";
 
 // Installable as an app (Chrome, Edge); not in dev and not on a node.
 registerServiceWorker();
 
 // Apply the saved light/dark theme before first paint (avoids a flash).
-applyTheme(getStoredTheme());
+themeChoice.apply(themeChoice.stored());
 
 // Before React mounts: a person opening an invitation link (`?invite=`) is
 // usually not signed in yet, and the token has to survive the passkey sign-up.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { peekApi } from "./client";
 import { readTeam, setTeamName } from "./rpc";
-import { visibleInterval } from "../utils/visibleInterval";
+import { visibleInterval } from "@calimero-apps/connect";
 
 /**
  * What to call people and teams: the name each person set once for the whole

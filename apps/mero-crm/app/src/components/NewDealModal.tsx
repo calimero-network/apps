@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import styled from 'styled-components';
+import { Overlay } from '@calimero-apps/workspace';
 import { tokens as t } from '../theme';
-import { Overlay } from './modalKit';
 import { Button, Input, Label, Select } from './ui';
 import type { ContactView, StageView } from '../hooks/useCrm';
 import { fromDateInput, parseMoney, toDateInput, DAY_MS } from '../utils/crm';

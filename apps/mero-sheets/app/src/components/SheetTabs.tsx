@@ -13,7 +13,7 @@ import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import styled from 'styled-components';
 import { C } from '../theme';
 import { type Sheet } from '../hooks/useSpreadsheet';
-import { describeError } from '../utils/errors';
+import { describeAppError } from '@calimero-apps/connect';
 
 function LockGlyph() {
   return (
@@ -101,7 +101,7 @@ export default function SheetTabs({
     } catch (err) {
       // The engine rejects a duplicate or forbidden name — keep the editor open
       // and surface why, instead of silently reverting.
-      setRenameError(describeError(err));
+      setRenameError(describeAppError(err));
       inputRef.current?.focus();
     }
   };

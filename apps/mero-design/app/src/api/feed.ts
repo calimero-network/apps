@@ -4,16 +4,12 @@
  * (`logic/src/lib.rs`, `connect_feed`); the pages meet once to connect
  * (`FeedConnect` in `@calimero-apps/passkey`).
  */
-import type { FeedMethods, FeedSource } from "@calimero-apps/connect";
+import { feedMethods as methodsOf, type FeedSource } from "@calimero-apps/connect";
 
 import { boardName, design, listBoards } from "./rpc";
 
-/** Constants, so the hooks that take them do not start over on a render. */
-export const feedMethods: FeedMethods = {
-  myFeed: (app) => design(app).myFeed(),
-  connectFeed: (app, args) => design(app).connectFeed(args),
-  disconnectFeed: (app) => design(app).disconnectFeed(),
-};
+/** A constant, so the hooks that take it do not start over on a render. */
+export const feedMethods = methodsOf(design);
 
 /** A team's boards, each by the name its owner gave it. */
 export const feedSources = async (org: string): Promise<FeedSource[]> =>

@@ -2,13 +2,12 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import styled, { keyframes } from 'styled-components';
 import { useToast } from '@calimero-network/mero-design';
 
+import { SelectMenu, AvatarGlyph } from '@calimero-apps/workspace';
 import { tokens as t } from '../../theme';
 import { useDesk } from '../../desk/DeskProvider';
 import { when } from '../../desk/format';
 import type { Attachment, Thread } from '../../desk/types';
 import { size } from '../../shared/util';
-import AvatarGlyph from '../../components/AvatarGlyph';
-import { SelectMenu } from '../../components/Dropdown';
 import { IconEye, IconFile, IconLock, IconPaperclip, IconX } from '../../components/icons';
 import { Button } from '../../components/ui';
 import { Column } from './ConversationList';

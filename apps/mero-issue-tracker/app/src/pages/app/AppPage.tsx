@@ -9,7 +9,7 @@ import { Outlet, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
 import { useToast } from "@calimero-network/mero-design";
 import { CreateWorkspaceDialog, InviteDialog } from "@calimero-network/mero-react";
-import { appOnlyInviteNote } from "@calimero-apps/connect";
+import { appOnlyInviteNote, describeAppError } from "@calimero-apps/connect";
 import { lastUsedName } from "@calimero-apps/names";
 import { FeedConnect, reviewRelease, useFeedSync, useNodeShieldApp } from "@calimero-apps/passkey";
 import "@calimero-apps/passkey/passkey.css";
@@ -23,7 +23,6 @@ import { inviteLinkBase } from "../../workspaces";
 import { finishOrgConsent } from "../../orgConsent";
 import { makeAliases } from "../../hooks/useAliases";
 import { assigneeValues } from "../../utils/assignee";
-import { describeError } from "../../utils/errors";
 import Shell from "../../components/Shell";
 import NewIssueModal from "../../components/NewIssueModal";
 import AddProjectDialog from "../../components/AddProjectDialog";
@@ -137,7 +136,7 @@ export default function AppPage(): React.ReactElement | null {
       lastToastRef.current = null;
       return;
     }
-    const description = describeError(data.error);
+    const description = describeAppError(data.error);
     if (description === lastToastRef.current) return;
     lastToastRef.current = description;
     toast.show({ variant: "error", description });
@@ -190,7 +189,7 @@ export default function AppPage(): React.ReactElement | null {
       try {
         await data.createIssue(issue);
       } catch (err) {
-        toast.show({ variant: "error", description: describeError(err) });
+        toast.show({ variant: "error", description: describeAppError(err) });
         throw err;
       }
     },
@@ -234,7 +233,7 @@ export default function AppPage(): React.ReactElement | null {
     activeProject: ws.activeProject,
     onSelectProject: ws.selectProject,
     onAddProject: () => setShowAddProject(true),
-    canAddProject: ws.roles.canAddProject,
+    canAddProject: ws.roles.canAddInstance,
   };
 
   // Shared modals rendered regardless of which pane is up, so the empty-state
@@ -352,7 +351,7 @@ export default function AppPage(): React.ReactElement | null {
             <p>
               Add a project to this workspace to start tracking its issues.
             </p>
-            {ws.roles.canAddProject ? (
+            {ws.roles.canAddInstance ? (
               <button
                 className="primary"
                 data-testid="project-add-cta"

@@ -1,6 +1,7 @@
 // The fleet's shared light-glass look. First, so this app's own stylesheet
 // (index.css maps its tokens onto these) overrides it, never the reverse.
 import '@calimero-apps/glass/hyperfeed.css';
+import '@calimero-apps/workspace/workspace.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@calimero-network/mero-design/styles.css';
@@ -10,7 +11,7 @@ import { ConsentPopupReturn } from '@calimero-network/mero-react';
 import { THEME } from './config';
 import { nodeBasename } from '@calimero-apps/node-served';
 import { invites, migrateLegacyInvite } from './workspaces';
-import { applyTheme, readStoredTheme } from './theme';
+import { themeChoice } from './theme';
 import { registerServiceWorker } from "@calimero-apps/install";
 import { installConsentDefaults } from './orgConsent';
 import { captureFeedConnect, captureOpenAt } from '@calimero-apps/connect';
@@ -24,7 +25,7 @@ installConsentDefaults();
 
 // index.html already put the saved theme on <html> before the first paint;
 // this re-applies it in case that inline script could not run.
-applyTheme(readStoredTheme());
+themeChoice.apply(themeChoice.stored());
 
 // Before React mounts: a person opening an invitation link is usually not
 // signed in yet, and the token has to survive the passkey sign-up.

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { MeroCrmClient, type ConnectedForms as Forms } from '../generated/client';
 import type { UseCrmReturn } from '../hooks/useCrm';
 import { useSignedIn } from '../sessionContext';
-import { describeError } from '../utils/errors';
+import { describeAppError } from '@calimero-apps/connect';
 import { Button, Panel, Row } from './ui';
 
 /** The Hyperfeed Forms workspaces that add deals to this pipeline, and how to stop one. Nothing when there is none. */
@@ -40,7 +40,7 @@ export default function ConnectedForms({
           <span>
             <strong>{f.name || 'Forms workspace'}</strong>, connected by {nameOf(f.connectedBy)}
           </span>
-          <Button onClick={() => void act((c) => c.disconnectForms({ app: f.app })).catch((e: unknown) => setError(describeError(e)))}>
+          <Button onClick={() => void act((c) => c.disconnectForms({ app: f.app })).catch((e: unknown) => setError(describeAppError(e)))}>
             Disconnect
           </Button>
         </Row>

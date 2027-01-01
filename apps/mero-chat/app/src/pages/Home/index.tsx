@@ -12,7 +12,7 @@ import {
   updateSessionChat,
 } from "../../utils/session";
 import { ensureAdminRole } from "../../hooks/ensureAdminRole";
-import { visibleInterval } from "../../utils/visibleInterval";
+import { visibleInterval } from "@calimero-apps/connect";
 import { ClientApiDataSource } from "../../api/dataSource/clientApiDataSource";
 import { ContextApiDataSource } from "../../api/dataSource/nodeApiDataSource";
 import { GroupApiDataSource } from "../../api/dataSource/groupApiDataSource";

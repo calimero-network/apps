@@ -111,6 +111,12 @@ export {
 } from "./upgrade";
 export { useInstanceRelease } from "./release";
 export { CHECKING_RELEASE, useResolvedSource } from "./useResolvedSource";
+export {
+  createSessionContext,
+  type SessionContextOptions,
+  type SessionValue,
+  type SignedIn,
+} from "./sessionContext";
 export { ConnectExistingOrg, type ConnectExistingOrgProps } from "./ConnectExistingOrg";
 export { ManageInHomeLink, useHomeLink, type ManageInHomeLinkProps } from "./HomeLink";
 export { NativeApproval, type NativeApprovalProps } from "./NativeApproval";

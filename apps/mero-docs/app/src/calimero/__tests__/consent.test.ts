@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PasskeyProvider } from '@calimero-network/mero-js';
 import { orgCluster } from '@calimero-apps/connect/testing';
 import { OrgAdmin } from '../orgs';
-import { CONSENT_INTENT_KEY, consentIntent, returnFromConsent, StayedInDocs } from '../consent';
+import { CONSENT_INTENT_KEY, consentIntent, returnFromConsent, stayedInDocs } from '../consent';
 
 const handoff = vi.hoisted(() => ({ answer: true }));
 vi.mock('@calimero-apps/passkey', () => ({
@@ -97,7 +97,7 @@ describe('a session bound to Docs', () => {
   it('changes nothing when the person stays', async () => {
     const { cluster, admin, org } = await workspace(true);
     handoff.answer = false;
-    await expect(admin.deleteNamespace(org)).rejects.toBeInstanceOf(StayedInDocs);
+    await expect(admin.deleteNamespace(org)).rejects.toSatisfy(stayedInDocs);
     expect(sessionStorage.getItem(CONSENT_INTENT_KEY)).toBeNull();
     expect(cluster.callsOf('deleteOrg')).toEqual([]);
   });
@@ -118,7 +118,7 @@ describe('the return', () => {
     const back = await returnFromConsent({
       resumeConsent: async () => ({ kind: 'leaveOrg', status: 'approved' }),
     } as never);
-    expect(back).toEqual({ intent: { kind: 'leaveOrg', org: 'org-1' }, kind: 'leaveOrg', approved: true });
+    expect(back).toMatchObject({ intent: { kind: 'leaveOrg', org: 'org-1' }, approved: true });
     expect(consentIntent()).toBeNull();
   });
 

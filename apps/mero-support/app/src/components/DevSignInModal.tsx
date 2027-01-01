@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { SelectMenu, Close, Dialog, ErrorLine, Overlay, AvatarGlyph } from '@calimero-apps/workspace';
 import { APP_ROUTE, PRODUCT_NAME } from '../config';
 import { agentBackend, type DevAccount } from '../shared/backend';
 import { readDevSession, writeDevSession } from '../devSession';
-import AvatarGlyph from './AvatarGlyph';
-import { SelectMenu } from './Dropdown';
-import { Close, Dialog, ErrorLine, Overlay } from './modalKit';
 import styled from 'styled-components';
 import { tokens as t } from '../theme';
 

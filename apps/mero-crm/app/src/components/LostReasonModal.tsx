@@ -1,5 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Overlay, Dialog, Close, Field, Actions, SecondaryBtn, PrimaryBtn, Spin } from './modalKit';
+import {
+  Overlay,
+  Dialog,
+  Close,
+  Field,
+  Actions,
+  SecondaryBtn,
+  PrimaryBtn,
+  Spin,
+} from '@calimero-apps/workspace';
 import { Chip } from './ui';
 import { tokens as t } from '../theme';
 

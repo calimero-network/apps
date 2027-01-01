@@ -1,5 +1,5 @@
 import { Moon, Sun } from 'lucide-react';
-import { useTheme } from '../../contexts/ThemeContext';
+import { useTheme } from '../../theme';
 import styles from './AppShell.module.css';
 
 /** Sun / moon button in the top bar: flips Hyperfeed Sign between light and dark. */

@@ -14,7 +14,7 @@ import {
 } from '@calimero-network/mero-pass';
 import { vaultAudience } from '../lib/vaults';
 import { useDeviceUnlocked } from './useDeviceLock';
-import { visibleInterval } from '../lib/visibleInterval';
+import { visibleInterval } from '@calimero-apps/connect';
 import { describeError, isTransient } from '../lib/errors';
 
 /** How often a device waiting for the vault key looks again. */

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { consentReturn } from "@calimero-network/mero-js";
 
-import { consentIntent, returnFromConsent, type ConsentReturned } from "../../api/consent";
+import { consentIntent, returnFromConsent } from "../../api/consent";
 import { invalidate } from "../../api/platform";
 import { clearWorkspaceSelection, getGroupId, setStoredGroupAlias } from "../../constants/config";
 import { useToast } from "../../contexts/ToastContext";
@@ -27,7 +27,7 @@ export default function ConsentReturn({ enabled }: { enabled: boolean }) {
     if (!enabled || started.current || !consentReturn(window.location.href) || !consentIntent()) return;
     started.current = true;
     void (async () => {
-      let returned: ConsentReturned | null;
+      let returned: Awaited<ReturnType<typeof returnFromConsent>>;
       try {
         returned = await returnFromConsent();
       } catch (e) {

@@ -6,10 +6,10 @@ import styled from 'styled-components';
 import { useTheme } from '../theme';
 
 export default function ThemeToggle() {
-  const { theme, toggle } = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const label = theme === 'dark' ? 'Use light theme' : 'Use dark theme';
   return (
-    <Button type="button" onClick={toggle} aria-label={label} title={label} data-testid="theme-toggle">
+    <Button type="button" onClick={toggleTheme} aria-label={label} title={label} data-testid="theme-toggle">
       {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
     </Button>
   );

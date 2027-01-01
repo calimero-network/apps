@@ -1,7 +1,7 @@
 import React from 'react';
 import styled from 'styled-components';
+import { labelColor } from '@calimero-apps/workspace';
 import { tokens as t } from '../theme';
-import { labelColor } from '../utils/display';
 
 /** Rounded label pill with a deterministic colour dot. Optional remove button. */
 export default function LabelChip({

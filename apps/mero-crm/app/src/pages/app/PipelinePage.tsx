@@ -2,14 +2,14 @@ import React, { useMemo, useState } from 'react';
 import styled from 'styled-components';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '@calimero-network/mero-design';
+import { AvatarGlyph } from '@calimero-apps/workspace';
 import { tokens as t } from '../../theme';
 import { APP_ROUTE } from '../../config';
-import AvatarGlyph from '../../components/AvatarGlyph';
 import LostReasonModal from '../../components/LostReasonModal';
 import { Chip, DueChip, Empty, HealthDot, Money } from '../../components/ui';
 import { IconPlus } from '../../components/icons';
 import { dealHealth, dealMatches, formatMoney } from '../../utils/crm';
-import { describeError } from '../../utils/errors';
+import { describeAppError } from '@calimero-apps/connect';
 import type { DealView } from '../../hooks/useCrm';
 import { useAppCtx } from './appContext';
 
@@ -40,7 +40,7 @@ export default function PipelinePage(): React.ReactElement {
   );
 
   const run = async (fn: () => Promise<unknown>) => {
-    try { await fn(); } catch (err) { toast.show({ variant: 'error', description: describeError(err) }); }
+    try { await fn(); } catch (err) { toast.show({ variant: 'error', description: describeAppError(err) }); }
   };
 
   const drop = (target: string) => {

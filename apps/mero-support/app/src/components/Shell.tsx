@@ -2,8 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import styled, { keyframes } from 'styled-components';
 import { useLocation } from 'react-router-dom';
+import { NARROW_QUERY, useMediaQuery } from '@calimero-apps/workspace';
 import { tokens as t } from '../theme';
-import { NARROW_QUERY, useMediaQuery } from '../hooks/useMediaQuery';
 import Sidebar, { type SidebarProps } from './Sidebar';
 import Topbar from './Topbar';
 

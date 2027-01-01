@@ -11,7 +11,7 @@ import ConnectedForms from '../../components/ConnectedForms';
 import TrustPanel from '../../components/TrustPanel';
 import UpdatesPanel from '../../components/UpdatesPanel';
 import { ACTIVITY_KINDS, ACTIVITY_LABEL } from '../../utils/crm';
-import { describeError } from '../../utils/errors';
+import { describeAppError } from '@calimero-apps/connect';
 import type { StageView } from '../../hooks/useCrm';
 import { useAppCtx } from './appContext';
 
@@ -28,7 +28,7 @@ export default function SettingsPage(): React.ReactElement {
       await fn();
       if (ok) toast.show({ variant: 'success', description: ok });
     } catch (err) {
-      toast.show({ variant: 'error', description: describeError(err) });
+      toast.show({ variant: 'error', description: describeAppError(err) });
     }
   };
 
