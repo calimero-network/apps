@@ -20,7 +20,8 @@ export type IntegrityResult =
   | { checked: false; reason: 'no-hash-recorded' };
 
 export async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  // A view, since Node 20 refuses an ArrayBuffer of jsdom's.
+  const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');

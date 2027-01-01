@@ -8,14 +8,14 @@ import XCTest
 final class WireAndIdTests: XCTestCase {
     func testIdsDecodeFromTextAndU64sFromDecimalStrings() throws {
         let raw = """
-            {"signer":"\(IDs.alice)", "signedAt":"18446744073709551615"}
+            {"signer":"\(IDs.alice)", "hash":"h", "consentedAt":"6", "signedAt":"18446744073709551615", "marks":[]}
             """
         let decoded = try JSONDecoder().decode(DocumentSignature.self, from: Data(raw.utf8))
         XCTAssertEqual(ContractBytes.text(decoded.signer).hex, IDs.alice)
         // A u64 past 2^53 survives digit for digit.
         XCTAssertEqual(decoded.signedAt, UInt64.max)
         let text = try JSONDecoder().decode(DocumentSignature.self, from: Data(
-            "{\"signer\":\"\(IDs.bob.uppercased())\",\"signedAt\":1}".utf8))
+            "{\"signer\":\"\(IDs.bob.uppercased())\",\"hash\":\"h\",\"consentedAt\":1,\"signedAt\":1,\"marks\":[]}".utf8))
         XCTAssertEqual(ContractBytes.text(text.signer).hex, IDs.bob)
         XCTAssertTrue(SignIds.same(ContractBytes.text(decoded.signer), IDs.alice))
         let base58 = InviteCodec.base58Encode(try Hex.decode(IDs.blob, label: "b", bytes: 32))
