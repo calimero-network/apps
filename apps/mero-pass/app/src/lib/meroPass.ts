@@ -12,6 +12,7 @@ export const PACKAGE = 'com.calimero.mero-pass';
 // ── What the contract answers (u64 fields are decimal strings) ──────────────
 
 export type {
+  ApprovalView as ApprovalWire,
   AuditView as AuditWire,
   DeviceView as DeviceWire,
   KeyWrapInput as KeyWrapInputWire,

@@ -69,6 +69,7 @@ class FakeSignAdmin : SignAdmin {
     val uploads = mutableListOf<String>()
     val instanceList = mutableListOf<SignInstance>()
     val created = mutableListOf<Pair<String, String?>>()
+    var owned = emptySet<String>()
     private var next = 0
 
     override suspend fun uploadBlob(
@@ -90,6 +91,8 @@ class FakeSignAdmin : SignAdmin {
     ): ByteArray = blobs[blobId]?.first ?: throw ContractFailure("blob not found")
 
     override suspend fun instances(): List<SignInstance> = instanceList.toList()
+
+    override suspend fun ownedOrgs(): Set<String> = owned
 
     override suspend fun createPrivateInstance(
         name: String,
@@ -124,11 +127,29 @@ fun documentJson(
     hash: String,
     status: String = "Pending",
     required: List<String> = listOf(IDs.me, IDs.alice),
+    signedBy: List<String> = emptyList(),
     uploadedAt: String = "1788952411519",
 ): String =
     """{"id":"$id","name":"NDA.pdf","hash":"$hash","uploadedBy":"${IDs.alice}","uploadedAt":"$uploadedAt",""" +
         """"status":"$status","pdfBlobId":"${IDs.blob}","size":"1234","requiredSigners":[${required.joinToString(",") { quoted(it) }}],""" +
+        """"signedBy":[${signedBy.joinToString(",") { quoted(it) }}],""" +
         """"embeddings":null,"extractedText":null,"chunks":null}"""
+
+/** A page of `listDocuments`. */
+fun pageJson(
+    vararg documents: String,
+    next: String? = null,
+): String = """{"documents":[${documents.joinToString(",")}],"next":${next?.let(::quoted)}}"""
+
+/** One of `getDocumentSignatures`'s answers, with a mark for each of [images]. */
+fun signatureJson(
+    signer: String,
+    hash: String = "h",
+    images: List<String> = emptyList(),
+): String {
+    val marks = images.joinToString(",") { """{"image":"$it","page":1,"x":10,"y":20,"width":90,"height":30}""" }
+    return """{"signer":"$signer","hash":"$hash","consentedAt":"6","signedAt":"7","marks":[$marks]}"""
+}
 
 fun detailsJson(
     participants: List<Pair<String, String>> = listOf(IDs.me to "Sign", IDs.alice to "Admin"),

@@ -52,6 +52,11 @@
     },
     "SignatureDeleted": {
       "id": "u64"
+    },
+    "SignersChanged": {
+      "added": "bool",
+      "documentId": "string",
+      "userId": "string"
     }
   },
   "methods": {
@@ -78,6 +83,24 @@
         [
           "permission",
           "PermissionLevel"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "addSigner": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Asks one more participant at `Sign` or above (`Invalid` otherwise) to\nsign a document, also one that everyone else has signed. Whoever\nuploaded it, or an admin (`Forbidden`); `Conflict` for someone it waits\nfor already. Kept in `listSignerChanges`. Emits `SignersChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "documentId",
+          "string"
+        ],
+        [
+          "userIdStr",
+          "string"
         ]
       ],
       "public": false,
@@ -184,7 +207,7 @@
       "allowSystem": false,
       "answersStream": true,
       "confirm": false,
-      "doc": "The bytes of file `blobId`: a saved signature image (private library,\nowner only) or a version of a document (an agreement: whoever reads its\ndocuments). `NotFound` for a file the app does not hold.",
+      "doc": "The bytes of file `blobId`: a saved signature image (private library,\nowner only), a document or a signer's mark on one (an agreement: whoever\nreads its documents). `NotFound` for a file the app does not hold.",
       "kind": "view",
       "params": [
         [
@@ -349,11 +372,16 @@
     "listDocuments": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Every document (at most 1,000, in id order) with its current version\nand status, without its search content.",
+      "doc": "The agreement's documents with their status, without their search\ncontent: at most 50 a page, continued from `after` (`next` of the page\nbefore; `null` for the first).",
       "kind": "view",
-      "params": [],
+      "params": [
+        [
+          "after",
+          "option<string>"
+        ]
+      ],
       "public": false,
-      "returns": "list<DocumentInfo>"
+      "returns": "DocumentPage"
     },
     "listJoinedContexts": {
       "allowSystem": false,
@@ -381,6 +409,20 @@
       "params": [],
       "public": false,
       "returns": "list<SignatureRecord>"
+    },
+    "listSignerChanges": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Who was added to, or taken off, the people a document waits for since\nits upload, in order (at most 1,000).",
+      "kind": "view",
+      "params": [
+        [
+          "documentId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "list<SignerChange>"
     },
     "markParticipantSigned": {
       "allowSystem": false,
@@ -428,6 +470,24 @@
       "public": false,
       "returns": null
     },
+    "removeSigner": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Stops a document waiting for someone who has not signed it. Whoever\nuploaded it, or an admin (`Forbidden`); `NotFound` for someone it does\nnot wait for; `Conflict` for someone who signed, and for the last one.\nKept in `listSignerChanges`. Emits `SignersChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "documentId",
+          "string"
+        ],
+        [
+          "userIdStr",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "resolvePrivateIdentity": {
       "allowSystem": false,
       "confirm": false,
@@ -463,7 +523,7 @@
     "setConsent": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Records the CALLER's consent to sign a document. Nobody can consent for\nyou, so there is no account parameter.",
+      "doc": "Records the CALLER's consent to sign a document electronically. `Sign`\nor above (`Forbidden`), in person: not with an API key\n(`LoginRequired`). `NotFound` for an unknown document. Nobody can\nconsent for you, so there is no account parameter.",
       "kind": "call",
       "params": [
         [
@@ -513,7 +573,7 @@
     "signDocument": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Records the CALLER's signature: the PDF at the document's current\nversion (`baseHash`) with their mark on it, sent with `addFile` as file\n`pdfBlobIdStr`, is the document's new version `newHash`. `Sign` or\nabove (`Forbidden`), after consenting (`Forbidden`); `Conflict` for a\nfully signed document, a second signature, or a `baseHash` that is no\nlonger current (someone signed in between: reopen and sign again).\nEmits `DocumentSigned`.",
+      "doc": "Records the CALLER's signature on the document's file, whose SHA-256 is\n`hash`, with their `marks` on it: one to ten, each an image they sent\nwith `addFile` (at most 1 MiB) and where it goes. `Sign` or above\n(`Forbidden`), in person: not with an API key (`LoginRequired`), after\nconsenting (`Forbidden`). `Conflict` for another `hash` than the\ndocument's, a second signature, and a document that waits for nobody.\nEmits `DocumentSigned`.",
       "kind": "call",
       "params": [
         [
@@ -521,20 +581,12 @@
           "string"
         ],
         [
-          "baseHash",
+          "hash",
           "string"
         ],
         [
-          "pdfBlobIdStr",
-          "string"
-        ],
-        [
-          "fileSize",
-          "u64"
-        ],
-        [
-          "newHash",
-          "string"
+          "marks",
+          "list<Mark>"
         ]
       ],
       "public": false,
@@ -543,7 +595,7 @@
     "uploadDocument": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Adds a document the caller sent with `addFile` as file `pdfBlobIdStr` and returns\nits id. `Sign` or above (`Forbidden`). Its required signers are every\nparticipant at `Sign` or above now (at most 1,000). Emits\n`DocumentUploaded`.",
+      "doc": "Adds a document the caller sent with `addFile` as file `pdfBlobIdStr` and returns\nits id. `Sign` or above (`Forbidden`). `signers` are who must sign it:\nparticipants at `Sign` or above (`Invalid` otherwise), at least one and\nat most 1,000; `null` is every one of them now. Emits\n`DocumentUploaded`.",
       "kind": "call",
       "params": [
         [
@@ -551,16 +603,12 @@
           "string"
         ],
         [
-          "hash",
-          "string"
-        ],
-        [
           "pdfBlobIdStr",
           "string"
         ],
         [
-          "fileSize",
-          "u64"
+          "signers",
+          "option<list<string>>"
         ],
         [
           "embeddings",
@@ -604,7 +652,8 @@
       "participants": "unorderedMap",
       "pendingFiles": "unorderedMap",
       "removed": "set",
-      "signatures": "unorderedMap"
+      "signatures": "unorderedMap",
+      "signerChanges": "unorderedMap"
     },
     "version": 1
   },
@@ -735,6 +784,10 @@
           "list<string>"
         ],
         [
+          "signedBy",
+          "list<string>"
+        ],
+        [
           "embeddings",
           "option<list<f32>>"
         ],
@@ -749,6 +802,19 @@
       ],
       "kind": "record"
     },
+    "DocumentPage": {
+      "fields": [
+        [
+          "documents",
+          "list<DocumentInfo>"
+        ],
+        [
+          "next",
+          "option<string>"
+        ]
+      ],
+      "kind": "record"
+    },
     "DocumentSignature": {
       "fields": [
         [
@@ -756,8 +822,20 @@
           "string"
         ],
         [
+          "hash",
+          "string"
+        ],
+        [
+          "consentedAt",
+          "u64"
+        ],
+        [
           "signedAt",
           "u64"
+        ],
+        [
+          "marks",
+          "list<Mark>"
         ]
       ],
       "kind": "record"
@@ -793,6 +871,35 @@
         [
           "createdAt",
           "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Mark": {
+      "fields": [
+        [
+          "image",
+          "string"
+        ],
+        [
+          "page",
+          "u32"
+        ],
+        [
+          "x",
+          "f32"
+        ],
+        [
+          "y",
+          "f32"
+        ],
+        [
+          "width",
+          "f32"
+        ],
+        [
+          "height",
+          "f32"
         ]
       ],
       "kind": "record"
@@ -878,6 +985,27 @@
         ],
         [
           "createdAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "SignerChange": {
+      "fields": [
+        [
+          "userId",
+          "string"
+        ],
+        [
+          "added",
+          "bool"
+        ],
+        [
+          "changedBy",
+          "string"
+        ],
+        [
+          "changedAt",
           "u64"
         ]
       ],

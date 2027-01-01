@@ -20,12 +20,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import {
-  blobClient,
-  errorMessage,
-  setContextId,
-  useCalimero,
-} from '../../lib/node';
+import { errorMessage, setContextId, useCalimero } from '../../lib/node';
 import { ClientApiDataSource } from '../../api/dataSource/ClientApiDataSource';
 import { DocumentService } from '../../api/documentService';
 import {
@@ -35,11 +30,6 @@ import {
 } from '../../api/clientApi';
 import { useActiveWorkspace } from '../../lib/activeWorkspace';
 import { useAgreementEvents } from '../../lib/agreementEvents';
-import { toBlobIdHex } from '../../lib/blobIds';
-import {
-  integrityWarning,
-  verifyDocumentBytes,
-} from '../../lib/documentIntegrity';
 import { inviteBase } from '../../lib/invites';
 import { PRODUCT_NAME, publishWorkspaceName, readMembers } from '../../lib/agreements';
 import {
@@ -52,10 +42,11 @@ import {
   levelChangesFor,
   participantInitials,
   participantName,
+  rankOf,
   toHexId,
 } from '../../lib/participants';
 import { AppShell } from '../../components/shell/AppShell';
-import PDFViewer from '../../components/PDFViewer';
+import { DocumentView } from './DocumentView';
 import styles from './AgreementPage.module.css';
 
 // ── One agreement ────────────────────────────────────────────────────────────
@@ -122,6 +113,7 @@ export default function AgreementPage() {
   const [details, setDetails] = useState<ContextDetails | null>(null);
   const [selfAccountId, setSelfAccountId] = useState('');
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
+  const [documentsError, setDocumentsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -132,90 +124,21 @@ export default function AgreementPage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  // Who was taken off the signers of the document being uploaded.
+  const [notAsked, setNotAsked] = useState<Set<string>>(new Set());
 
-  const [viewing, setViewing] = useState<DocumentRow | null>(null);
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  // As last listed: someone signing it shows while it is open.
+  const viewing = documents.find((d) => d.id === viewingId);
+  const closeDocument = useCallback(() => setViewingId(null), []);
   // A link to one document (`?document=`) opens it, once.
   const linkedDocument = useRef(useSearchParams()[0].get('document'));
   useEffect(() => {
     const doc = documents.find((d) => d.id === linkedDocument.current);
     if (!doc) return;
     linkedDocument.current = null;
-    setViewing(doc);
+    setViewingId(doc.id);
   }, [documents]);
-  // ⚠️ THE VIEWER WAS PASSED `file={null}`, HARDCODED. Nothing ever fetched
-  // the document's bytes, so opening any document — however healthy —
-  // rendered "No PDF selected. Please upload a PDF to get started.", forever,
-  // for everyone. The blob id was sitting on the row the whole time.
-  const [viewingFile, setViewingFile] = useState<File | null>(null);
-  // Set when the fetched bytes do not hash to what the agreement recorded.
-  const [integrity, setIntegrity] = useState<string | null>(null);
-  const [viewingError, setViewingError] = useState<string | null>(null);
-
-  // ⚠️ A SECOND WAY OUT, that does not depend on the viewer rendering one.
-  // `PDFViewer` early-returns for loading, error and no-file, and none of
-  // those branches used to render its close button — so a document that
-  // failed to load opened a modal with no exit. Those branches are fixed too,
-  // but Escape and a backdrop click are the escapes that cannot be forgotten
-  // by a future branch.
-  useEffect(() => {
-    if (!viewing) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setViewing(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [viewing]);
-
-  // Fetch the bytes whenever a document is opened, and drop them when it is
-  // closed so a second open cannot show the first one's pages.
-  useEffect(() => {
-    if (!viewing) {
-      setViewingFile(null);
-      setViewingError(null);
-      setIntegrity(null);
-      return;
-    }
-    let cancelled = false;
-    setViewingFile(null);
-    setViewingError(null);
-    setIntegrity(null);
-    void (async () => {
-      try {
-        const blobId = toBlobIdHex(viewing.pdfBlobId);
-        if (!blobId) {
-          throw new Error(
-            'This document has no readable blob id recorded against it.',
-          );
-        }
-        const blob = await blobClient.downloadBlob(blobId, contextId);
-        if (cancelled) return;
-
-        // The hash has always been recorded and shown; nothing ever checked
-        // it, so a blob that came back as something else rendered without a
-        // word. A mismatch warns rather than blocking — see `documentIntegrity`.
-        const integrity = await verifyDocumentBytes(
-          await blob.arrayBuffer(),
-          viewing.hash,
-        );
-        if (cancelled) return;
-        setIntegrity(integrityWarning(integrity));
-
-        setViewingFile(
-          new File([blob], viewing.name || 'document.pdf', {
-            type: 'application/pdf',
-          }),
-        );
-      } catch (e) {
-        if (cancelled) return;
-        setViewingError(
-          e instanceof Error ? e.message : 'Could not load that document.',
-        );
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [viewing, contextId]);
   const [roleBusyFor, setRoleBusyFor] = useState<string | null>(null);
 
   // The workspace's app team, read when the invite dialog opens; `null` while it is closed.
@@ -310,13 +233,16 @@ export default function AgreementPage() {
   const loadDocuments = useCallback(async () => {
     if (!contextId) return;
     try {
-      const res = await documentService.listDocuments(
-        contextId,
-        contextId,
-      );
+      const res = await documentService.listDocuments(contextId, contextId);
+      // What was listed stays on a failed read: it is not an empty agreement.
+      if (res.error) {
+        setDocumentsError(res.error.message);
+        return;
+      }
+      setDocumentsError(null);
       setDocuments(res.data ?? []);
-    } catch {
-      setDocuments([]);
+    } catch (e) {
+      setDocumentsError(errorMessage(e));
     }
   }, [documentService, contextId]);
 
@@ -363,6 +289,16 @@ export default function AgreementPage() {
   const iAmAdmin = useMemo(
     () => isAdmin(roster, selfAccountId),
     [roster, selfAccountId],
+  );
+
+  // Who can be asked to sign a document, and who is for the one being uploaded.
+  const signers = useMemo(
+    () => roster.filter((p) => rankOf(p.level) >= rankOf(PermissionLevel.Sign)),
+    [roster],
+  );
+  const asked = useMemo(
+    () => signers.map((p) => p.id).filter((id) => !notAsked.has(id)),
+    [signers, notAsked],
   );
 
   const changeLevel = useCallback(
@@ -492,6 +428,8 @@ export default function AgreementPage() {
         contextId,
         uploadFile.name,
         uploadFile,
+        // Everyone: whoever that is when it arrives.
+        notAsked.size === 0 ? null : asked,
         contextId,
       );
       if (res.error) {
@@ -500,6 +438,7 @@ export default function AgreementPage() {
       }
       setUploadOpen(false);
       setUploadFile(null);
+      setNotAsked(new Set());
       await loadDocuments();
       flash('Document uploaded.');
     } finally {
@@ -507,6 +446,8 @@ export default function AgreementPage() {
     }
   }, [
     uploadFile,
+    asked,
+    notAsked,
     documentService,
     contextId,
     loadDocuments,
@@ -607,21 +548,32 @@ export default function AgreementPage() {
               </button>
             </div>
 
+            {documentsError && (
+              <p className={styles.error} data-testid="documents-error">
+                The documents could not be read. {documentsError}{' '}
+                <button
+                  className={styles.smallBtn}
+                  onClick={() => void loadDocuments()}
+                >
+                  Try again
+                </button>
+              </p>
+            )}
             {loading ? (
               <div className={styles.grid} aria-label="Loading…">
                 <span className={styles.skeleton} />
                 <span className={styles.skeleton} />
                 <span className={styles.skeleton} />
               </div>
-            ) : documents.length === 0 ? (
+            ) : documents.length === 0 &&
+              documentsError ? null : documents.length === 0 ? (
               <div className={styles.emptyState}>
                 <span className={styles.emptyIcon}>
                   <FileText size={24} />
                 </span>
                 <p className={styles.emptyTitle}>No documents yet</p>
                 <p className={styles.empty} data-testid="documents-empty">
-                  No documents yet. Upload a PDF and the people in this
-                  agreement can sign it.
+                  No documents yet. Upload a PDF and choose who signs it.
                 </p>
               </div>
             ) : (
@@ -635,7 +587,7 @@ export default function AgreementPage() {
                   >
                     <button
                       className={styles.card}
-                      onClick={() => setViewing(doc)}
+                      onClick={() => setViewingId(doc.id)}
                     >
                       <span
                         className={`${styles.cardThumb} ${thumbClass(doc.status)}`}
@@ -662,6 +614,16 @@ export default function AgreementPage() {
                             {statusIcon(doc.status)}
                             {statusLabel(doc.status)}
                           </span>
+                          {doc.status === 'PartiallySigned' && (
+                            <span className={styles.signerSub}>
+                              {
+                                doc.requiredSigners.filter((id) =>
+                                  doc.signedBy.includes(id),
+                                ).length
+                              }{' '}
+                              of {doc.requiredSigners.length} signed
+                            </span>
+                          )}
                         </span>
                       </span>
                     </button>
@@ -686,7 +648,7 @@ export default function AgreementPage() {
                           role="menuitem"
                           onClick={() => {
                             setMenuOpenId(null);
-                            setViewing(doc);
+                            setViewingId(doc.id);
                           }}
                         >
                           <Eye size={16} />
@@ -896,10 +858,9 @@ export default function AgreementPage() {
                 </button>
               </div>
               <p className={styles.note}>
-                A document is complete once every signer has signed it; viewers
-                are never waited on. A viewer can be made a signer later, but a
-                signer cannot be made a viewer — to undo that you have to remove
-                them and invite them again.
+                Whoever uploads a document chooses which signers it waits for;
+                viewers are never asked. An admin can change what someone can do
+                later, from the People tab.
               </p>
               {targetedLink && (
                 <div className={styles.tokenBox}>
@@ -934,8 +895,8 @@ export default function AgreementPage() {
               Upload a document
             </h2>
             <p className={styles.modalDesc}>
-              A PDF. Everyone in this agreement will be able to read it and sign
-              it; it is stored with this agreement.
+              A PDF. Everyone in this agreement can read it. It stays as you
+              upload it: everyone signs this same file.
             </p>
             <label
               className={`${styles.drop} ${uploadFile ? styles.dropPicked : ''}`}
@@ -961,6 +922,26 @@ export default function AgreementPage() {
                 data-testid="upload-input"
               />
             </label>
+            <fieldset className={styles.askWho}>
+              <legend>Who must sign it</legend>
+              {signers.map((p) => (
+                <label key={p.id}>
+                  <input
+                    type="checkbox"
+                    checked={!notAsked.has(p.id)}
+                    onChange={() =>
+                      setNotAsked((prev) => {
+                        const next = new Set(prev);
+                        if (!next.delete(p.id)) next.add(p.id);
+                        return next;
+                      })
+                    }
+                  />
+                  {personName(p.id)}
+                  {p.isSelf && ' (you)'}
+                </label>
+              ))}
+            </fieldset>
             <div className={styles.modalRow}>
               <button
                 className={styles.btnGhost}
@@ -971,7 +952,7 @@ export default function AgreementPage() {
               <button
                 className={styles.btn}
                 onClick={() => void upload()}
-                disabled={!uploadFile || uploading}
+                disabled={!uploadFile || uploading || asked.length === 0}
               >
                 {uploading ? <span className={styles.spinner} /> : null}
                 {uploading ? 'Uploading…' : 'Upload'}
@@ -982,77 +963,17 @@ export default function AgreementPage() {
       )}
 
       {viewing && (
-        <div
-          className={styles.viewerScrim}
-          onClick={() => setViewing(null)}
-          data-testid="document-backdrop"
-        >
-          <div
-            className={styles.viewerPanel}
-            role="dialog"
-            aria-modal="true"
-            aria-label={viewing.name}
-            // Clicks inside the panel are not a click on the backdrop.
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* ⚠️ THE VIEWER IS NOT MOUNTED UNTIL THERE ARE BYTES.
-                `PDFViewer` renders "No PDF selected. Please upload a PDF to
-                get started." for a null `file` — the exact copy this change
-                exists to stop showing. Mounting it while the blob is still
-                downloading flashes that message on every open, and mounting
-                it after a failure leaves it sitting under the real error,
-                contradicting it. So: fetching says fetching, a failure says
-                what failed, and the viewer appears when it has something to
-                view. */}
-            {viewingError ? (
-              <div className={styles.viewerState}>
-                <p className={styles.error} data-testid="document-error">
-                  {viewingError}
-                </p>
-                <button
-                  className={styles.btnGhost}
-                  onClick={() => setViewing(null)}
-                >
-                  Close
-                </button>
-              </div>
-            ) : !viewingFile ? (
-              <div className={styles.viewerState}>
-                <span className={styles.spinnerLarge} />
-                <p className={styles.empty} data-testid="document-loading">
-                  Loading {viewing.name}…
-                </p>
-              </div>
-            ) : (
-              <>
-                {integrity && (
-                  <p
-                    className={`${styles.error} ${styles.integrity}`}
-                    data-testid="integrity-warning"
-                  >
-                    {integrity}
-                  </p>
-                )}
-                <PDFViewer
-                  file={viewingFile}
-                  onClose={() => setViewing(null)}
-                  title={viewing.name}
-                  showDownload
-                  showClose
-                  maxHeight="100%"
-                  contextId={contextId}
-                  documentId={viewing.id}
-                  documentHash={viewing.hash}
-                  showSaveToContext
-                  onDocumentSaved={() => {
-                    setViewing(null);
-                    void loadDocuments();
-                  }}
-                />
-              </>
-            )}
-          </div>
-        </div>
+        <DocumentView
+          key={viewing.id}
+          api={clientApi}
+          contextId={contextId}
+          doc={viewing}
+          roster={roster}
+          selfAccountId={selfAccountId}
+          nameOf={nameOf}
+          onClose={closeDocument}
+          onChanged={() => void loadDocuments()}
+        />
       )}
 
       {!contextId && (

@@ -11,15 +11,26 @@
  * Calimero 1.0 the caller is the account on every instance, so they are
  * accepted and ignored.
  */
-import { getContextId, meroSignApp, wrap, type ApiResponse, type ErrorResponse } from '../../lib/node';
-import type { MeroSignClient } from '../../generated/client';
+import {
+  getContextId,
+  meroSignApp,
+  wrap,
+  type ApiResponse,
+  type ErrorResponse,
+} from '../../lib/node';
+import type { DocumentPage, MeroSignClient } from '../../generated/client';
 import {
   toContexts,
   toDetails,
+  toDocumentSignatures,
   toDocuments,
   toNumber,
   toSignatures,
+  toSignerChanges,
   toWireChunk,
+  type DocumentSignature,
+  type Mark,
+  type SignerChange,
 } from '../../lib/meroSign';
 import type {
   ClientApi,
@@ -202,9 +213,8 @@ export class ClientApiDataSource implements ClientApi {
   async uploadDocument(
     contextId: string,
     name: string,
-    hash: string,
     pdfBlobIdStr: string,
-    fileSize: number,
+    signers: UserId[] | null,
     embeddings?: number[],
     extractedText?: string,
     chunks?: DocumentChunk[],
@@ -214,9 +224,8 @@ export class ClientApiDataSource implements ClientApi {
     return this.run(this.shared(agreementContextID, contextId), (c) =>
       c.uploadDocument({
         name,
-        hash,
         pdfBlobIdStr,
-        fileSize: String(fileSize),
+        signers,
         embeddings: embeddings ?? null,
         extractedText: extractedText ?? null,
         chunks: chunks ? chunks.map(toWireChunk) : null,
@@ -239,30 +248,68 @@ export class ClientApiDataSource implements ClientApi {
     agreementContextID?: string,
     _agreementContextUserID?: string,
   ): ApiResponse<DocumentInfo[]> {
-    return this.run(this.shared(agreementContextID, contextId), (c) =>
-      c.listDocuments().then(toDocuments),
-    );
+    return this.run(this.shared(agreementContextID, contextId), async (c) => {
+      const documents: DocumentInfo[] = [];
+      let after: string | null = null;
+      do {
+        const page: DocumentPage = await c.listDocuments({ after });
+        documents.push(...toDocuments(page.documents));
+        after = page.next;
+      } while (after);
+      // Newest first: the contract lists them by id, which says nothing.
+      return documents.sort((a, b) => b.uploaded_at - a.uploaded_at);
+    });
   }
 
   async signDocument(
     contextId: string,
     documentId: string,
-    baseHash: string,
-    pdfBlobIdStr: string,
-    fileSize: number,
-    newHash: string,
+    hash: string,
+    marks: Mark[],
     agreementContextID?: string,
     _agreementContextUserID?: string,
   ): ApiResponse<void> {
     return this.run(this.shared(agreementContextID, contextId), async (c) => {
-      await c.signDocument({
-        documentId,
-        baseHash,
-        pdfBlobIdStr,
-        fileSize: String(fileSize),
-        newHash,
-      });
+      await c.signDocument({ documentId, hash, marks });
     });
+  }
+
+  async getDocumentSignatures(
+    contextId: string,
+    documentId: string,
+  ): ApiResponse<DocumentSignature[]> {
+    return this.run(contextId, (c) =>
+      c.getDocumentSignatures({ documentId }).then(toDocumentSignatures),
+    );
+  }
+
+  async addSigner(
+    contextId: string,
+    documentId: string,
+    userIdStr: UserId,
+  ): ApiResponse<void> {
+    return this.run(contextId, async (c) => {
+      await c.addSigner({ documentId, userIdStr });
+    });
+  }
+
+  async removeSigner(
+    contextId: string,
+    documentId: string,
+    userIdStr: UserId,
+  ): ApiResponse<void> {
+    return this.run(contextId, async (c) => {
+      await c.removeSigner({ documentId, userIdStr });
+    });
+  }
+
+  async listSignerChanges(
+    contextId: string,
+    documentId: string,
+  ): ApiResponse<SignerChange[]> {
+    return this.run(contextId, (c) =>
+      c.listSignerChanges({ documentId }).then(toSignerChanges),
+    );
   }
 
   async markParticipantSigned(

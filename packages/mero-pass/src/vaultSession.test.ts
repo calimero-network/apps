@@ -1,7 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
-import { fingerprintOf, generateDeviceKey, keyIdOf } from './crypto.js';
+import {
+  approvalFor,
+  fingerprintOf,
+  generateDeviceKey,
+  generateVaultKey,
+  isApproval,
+  keyIdOf,
+  toB64,
+  wrapVaultKey,
+} from './crypto.js';
 import {
   confirmationCode,
   type DeviceRecord,
@@ -10,14 +19,15 @@ import {
   type VaultApi,
   type WrapRecord,
   VaultSession,
+  deviceId,
 } from './vaultSession.js';
 
 // ── A shared in-memory vault, and one API handle per person ─────────────────
 //
 // Mirrors the contract's rules closely enough to exercise the session: roles,
-// the device registry, wraps that only land on registered unrevoked devices,
-// wraps that approve only when a role holder wrote them (and, to an agent,
-// only when an admin did), and field-level updates.
+// one device row per account and fingerprint, wraps that only land on an
+// unrevoked device of a role holder, what a non-admin may wrap, `rotation_due`
+// after a revocation, and field-level updates.
 
 class FakeVault {
   name = 'Team vault';
@@ -26,11 +36,43 @@ class FakeVault {
   roles = new Map<string, Role>();
   devices = new Map<string, DeviceRecord>();
   wraps = new Map<string, WrapRecord & { by: string }>();
+  hadKey = new Set<string>();
+  rotationDue = false;
+  private clock = 0;
   secrets = new Map<string, SecretRecord>();
   history: { id: string; field: string; previous: string }[] = [];
 
   constructor(creator: string) {
     this.roles.set(creator, 'admin');
+  }
+
+  /** A device by who registered it. */
+  device(fingerprint: string, account: string): DeviceRecord | undefined {
+    return this.devices.get(deviceId({ fingerprint, account }));
+  }
+
+  /** The fingerprints given the current key. */
+  holding(): string[] {
+    return [...this.wraps.values()]
+      .filter((w) => w.key_id === this.currentKey)
+      .map((w) => w.recipient)
+      .sort();
+  }
+
+  wrapsTo(d: DeviceRecord) {
+    return [...this.wraps].filter(
+      ([, w]) => w.recipient === d.fingerprint && w.account === d.account,
+    );
+  }
+
+  forget(d: DeviceRecord) {
+    for (const [slot] of this.wrapsTo(d)) this.wraps.delete(slot);
+    this.devices.delete(deviceId(d));
+  }
+
+  revoke(d: DeviceRecord) {
+    d.revoked = true;
+    if (this.wrapsTo(d).length) this.rotationDue = true;
   }
 
   private state(): FakeVault {
@@ -53,69 +95,88 @@ class FakeVault {
           default_role: v.defaultRole,
           my_account: account,
           my_role: role(),
+          rotation_due: v.rotationDue,
         };
       },
       async registerDevice(fingerprint, publicKey, label, kind) {
-        if (!v.devices.has(fingerprint)) {
-          v.devices.set(fingerprint, {
-            fingerprint,
-            public_key: publicKey,
-            label,
-            kind,
-            account,
-            added_at: 0,
-            revoked: false,
-          });
-        }
+        const own = v.device(fingerprint, account);
+        if (own?.revoked) throw new Error('this device was revoked');
+        if (own) return;
+        v.devices.set(deviceId({ fingerprint, account }), {
+          fingerprint,
+          public_key: publicKey,
+          label,
+          kind,
+          account,
+          added_at: ++v.clock,
+          revoked: false,
+        });
       },
-      async revokeDevice(fingerprint) {
-        const d = v.devices.get(fingerprint);
-        if (!d) throw new Error('no such device');
-        if (d.account === account) v.devices.delete(fingerprint);
-        else if (role() === 'admin') d.revoked = true;
-        else throw new Error('owner or admin only');
+      async revokeDevice(fingerprint, owner) {
+        const d = v.device(fingerprint, owner);
+        if (!d || d.revoked) throw new Error('no such device');
+        if (owner !== account && role() !== 'admin')
+          throw new Error('owner or admin only');
+        if (owner === account && !v.wrapsTo(d).length) v.forget(d);
+        else v.revoke(d);
+      },
+      async retireDevice(fingerprint) {
+        const d = v.device(fingerprint, account);
+        if (!d || d.revoked) throw new Error('no such device');
+        if (v.wrapsTo(d).length) d.revoked = true;
+        else v.forget(d);
       },
       async listDevices() {
-        return [...v.devices.values()];
+        return [...v.devices.values()].map((d) => ({ ...d }));
       },
       async listMembers() {
         const out = new Map<string, Role>(v.roles);
         for (const d of v.devices.values()) {
           if (!out.has(d.account)) out.set(d.account, 'pending');
         }
-        return [...out].map(([a, r]) => ({ account: a, role: r, devices: 0 }));
+        return [...out].map(([a, r]) => ({
+          account: a,
+          role: r,
+          devices: 0,
+          had_key: v.hadKey.has(a),
+        }));
       },
       async keyWrapsFor(recipient) {
-        return [...v.wraps.values()].filter((w) => w.recipient === recipient);
+        const d = v.device(recipient, account);
+        return d && !d.revoked ? v.wrapsTo(d).map(([, w]) => w) : [];
       },
-      async wrappedPairs() {
-        const held = (r: Role | undefined) =>
-          r === 'admin' || r === 'editor' || r === 'viewer';
-        return [...v.wraps.values()]
-          .filter((w) => {
-            const by = v.roles.get(w.by);
-            if (v.devices.get(w.recipient)?.kind === 'agent')
-              return by === 'admin';
-            return held(by);
-          })
-          .map((w) => `${w.key_id}:${w.recipient}`);
+      async keyApprovals() {
+        return [...v.wraps.values()].filter((w) => w.key_id === v.currentKey);
       },
       async addKeyWraps(wraps) {
+        const holds = (r: Role | undefined) =>
+          r === 'admin' || r === 'editor' || r === 'viewer';
+        if (!holds(role())) throw new Error('only a member with a role');
+        const admin = role() === 'admin';
+        if (v.rotationDue && !admin) throw new Error('the key is to change');
         let n = 0;
         for (const w of wraps) {
-          const d = v.devices.get(w.recipient);
-          if (!d || d.revoked) continue;
-          if (d.kind === 'agent' && role() !== 'admin') continue;
-          const slot = `${w.key_id}:${w.recipient}:${w.wrapper}`;
+          const d = v.device(w.recipient, w.account);
+          if (!d || d.revoked || !holds(v.roles.get(d.account))) continue;
+          if (!admin && d.kind === 'agent') continue;
+          if (!admin && w.key_id !== v.currentKey && w.account !== account)
+            continue;
+          const slot = [w.recipient, w.account, w.key_id, account].join(':');
           if (v.wraps.has(slot)) continue;
           v.wraps.set(slot, { ...w, by: account });
+          if (d.kind === 'browser') v.hadKey.add(d.account);
           n += 1;
         }
         return n;
       },
-      async rotateKey(keyId) {
+      async rotateKey(keyId, from) {
         if (role() !== 'admin') throw new Error('admin only');
+        if (from !== v.currentKey) throw new Error('changed just now');
+        for (const w of v.wraps.values())
+          if (w.key_id === keyId && v.device(w.recipient, w.account)?.revoked)
+            throw new Error('a device was revoked meanwhile');
         v.currentKey = keyId;
+        v.rotationDue = false;
       },
       async setRole(target, r) {
         if (role() !== 'admin') throw new Error('admin only');
@@ -125,7 +186,7 @@ class FakeVault {
         if (role() !== 'admin') throw new Error('admin only');
         v.roles.set(target, 'removed');
         for (const d of v.devices.values())
-          if (d.account === target) d.revoked = true;
+          if (d.account === target && !d.revoked) v.revoke(d);
       },
       async listSecrets() {
         return [...v.secrets.values()].map((s) => ({
@@ -152,6 +213,7 @@ class FakeVault {
       },
       async updateSecret(id, name, tags, fields, rekey) {
         mustWrite();
+        if (rekey && role() !== 'admin') throw new Error('admin only');
         const s = v.secrets.get(id)!;
         const note = (field: string, previous: string) => {
           if (!rekey && previous) v.history.push({ id, field, previous });
@@ -200,6 +262,7 @@ async function browser(vault: FakeVault, account: string) {
 
 const ALICE = 'a'.repeat(64);
 const BOB = 'b'.repeat(64);
+const CAROL = 'd'.repeat(64);
 
 describe('VaultSession', () => {
   it('bootstraps a key for a new vault and seals everything it writes', async () => {
@@ -452,20 +515,171 @@ describe('device approval', () => {
     await bob2.session.open();
     const [req] = await bob.session.pendingApprovals();
     await bob.session.deny(req);
-    expect(vault.devices.has(bob2.fp)).toBe(false);
+    expect(vault.device(bob2.fp, BOB)).toBeUndefined();
     expect(await bob.session.pendingApprovals()).toEqual([]);
   });
 
-  it('a replacement for a revoked browser is let in without approval', async () => {
+  it('a browser after a revoked one waits for approval', async () => {
     const { alice, bob, vault } = await aliceWithBob();
-    await alice.session.deny(vault.devices.get(bob.fp)!);
-    expect(vault.devices.get(bob.fp)!.revoked).toBe(true);
+    await vault.as(ALICE).revokeDevice(bob.fp, BOB);
 
     const bob2 = await browser(vault, BOB);
     await bob2.session.open();
-    expect(await bob2.session.awaitingApproval()).toBe(false);
-    expect((await alice.session.housekeep()).wrapped).toBe(1);
+    expect(await bob2.session.awaitingApproval()).toBe(true);
+    // Alice's chores change the key Bob's old browser had, and let nobody in.
+    const before = vault.currentKey;
+    await alice.session.refreshKeys();
+    expect((await alice.session.housekeep()).wrapped).toBe(0);
+    expect(vault.currentKey).not.toBe(before);
+    expect(vault.holding()).toEqual([alice.fp]);
+    const [request] = await alice.session.pendingApprovals();
+    await alice.session.approve(request!);
     expect(await bob2.session.refreshKeys()).toBe('ready');
+    await expect(bob.session.open()).rejects.toThrow(/revoked/);
+  });
+
+  it('only an account’s earliest browser is let in by itself', async () => {
+    const { vault, alice } = await aliceWithBob();
+    const first = await browser(vault, CAROL);
+    const second = await browser(vault, CAROL);
+    await first.session.open();
+    await second.session.open();
+    expect((await alice.session.housekeep()).wrapped).toBe(1);
+    expect(await first.session.refreshKeys()).toBe('ready');
+    expect(await second.session.refreshKeys()).toBe('waiting');
+    expect(await second.session.awaitingApproval()).toBe(true);
+    // The first one lets the second in.
+    const [request] = await first.session.pendingApprovals();
+    await first.session.approve(request!);
+    expect(await second.session.refreshKeys()).toBe('ready');
+  });
+
+  // A wrap says a device was let in only when a holder of the key wrote it. A
+  // browser without the key can store one for itself, or repeat another's
+  // approval, and stays waiting.
+  it('a wrap that no key holder approved lets nobody in', async () => {
+    const { vault, alice, bob } = await aliceWithBob();
+    const bob2 = await browser(vault, BOB);
+    await bob2.session.open();
+    const device = await generateDeviceKey();
+    const other = await generateVaultKey();
+    const seen = (await vault.as(BOB).keyApprovals()).find(
+      (a) => a.recipient === bob.fp,
+    )!;
+    for (const [key, approval] of [
+      [vault.currentKey, seen.approval],
+      [other.keyId, '0'.repeat(64)],
+    ] as const)
+      await vault.as(BOB).addKeyWraps([
+        {
+          key_id: key,
+          recipient: bob2.fp,
+          account: BOB,
+          envelope: await wrapVaultKey(other, device.publicRaw),
+          approval,
+        },
+      ]);
+
+    expect(
+      (await alice.session.pendingApprovals()).map((d) => d.fingerprint),
+    ).toEqual([bob2.fp]);
+    await alice.session.rotate(null);
+    expect(vault.holding()).toEqual([alice.fp, bob.fp].sort());
+    expect(await bob2.session.refreshKeys()).toBe('waiting');
+    expect((await alice.session.holders()).browsers).toBe(2);
+  });
+
+  it('a device registered with a key that is not its fingerprint’s is skipped', async () => {
+    const { vault, alice, bob } = await aliceWithBob();
+    const carol = await browser(vault, CAROL);
+    await carol.session.open();
+    const stranger = await generateDeviceKey();
+    vault.device(carol.fp, CAROL)!.public_key = toB64(stranger.publicRaw);
+    expect(await alice.session.housekeep()).toMatchObject({ wrapped: 0 });
+    vault.device(carol.fp, CAROL)!.public_key = '%';
+    await alice.session.rotate(null);
+    expect(vault.holding()).toEqual([alice.fp, bob.fp].sort());
+    await expect(
+      alice.session.approve(vault.device(carol.fp, CAROL)!),
+    ).rejects.toThrow(/cannot be used/);
+  });
+
+  it('the same browser under two accounts is two devices', async () => {
+    const vault = new FakeVault(ALICE);
+    const alice = await person(vault, ALICE);
+    await alice.session.open();
+    const shared = await generateDeviceKey();
+    const fp = await fingerprintOf(shared.publicRaw);
+    const as = (who: string) =>
+      new VaultSession(vault.as(who), shared, fp, 'test');
+    await as(BOB).open();
+    await as(CAROL).open();
+    await alice.session.housekeep();
+    await vault.as(ALICE).removeMember(CAROL);
+    await alice.session.refreshKeys();
+    await alice.session.housekeep();
+    const bob = as(BOB);
+    expect(await bob.open()).toBe('ready');
+    expect(await bob.refreshKeys()).toBe('ready');
+    expect(vault.device(fp, CAROL)?.revoked).toBe(true);
+  });
+
+  it('a key change is finished by the next admin to open the vault', async () => {
+    const { vault, alice, bob } = await aliceWithBob();
+    const id = await alice.session.add({
+      kind: 'login',
+      name: 'Bank',
+      tags: [],
+      fields: { password: 'p' },
+    });
+    const bob2 = await browser(vault, BOB);
+    await bob2.session.open();
+    await bob.session.approve((await bob.session.pendingApprovals())[0]!);
+
+    // Bob revokes the one he lost. He is no admin, so the key waits for one,
+    // and until then he lets nobody in.
+    const before = vault.currentKey;
+    await vault.as(BOB).revokeDevice(bob2.fp, BOB);
+    await bob.session.refreshKeys();
+    expect(await bob.session.housekeep()).toMatchObject({ wrapped: 0 });
+    expect(vault.currentKey).toBe(before);
+
+    // Alice's browser changes it, and is closed before it has sealed anything.
+    const api = vault.as(ALICE);
+    const update = api.updateSecret;
+    let open = false;
+    const flaky = new VaultSession(
+      {
+        ...api,
+        updateSecret: (...args) =>
+          open ? update(...args) : Promise.reject(new Error('closed')),
+      },
+      (alice.session as unknown as { device: never }).device,
+      alice.fp,
+      'test',
+    );
+    await flaky.open();
+    await expect(flaky.housekeep()).rejects.toThrow('closed');
+    expect(vault.currentKey).not.toBe(before);
+    expect(keyIdOf(vault.secrets.get(id)!.fields.password!)).toBe(before);
+
+    open = true;
+    await flaky.housekeep();
+    expect(keyIdOf(vault.secrets.get(id)!.fields.password!)).toBe(
+      vault.currentKey,
+    );
+    expect(vault.holding()).toEqual([alice.fp, bob.fp].sort());
+    await bob.session.refreshKeys();
+    expect((await bob.session.list())[0]!.fields.password).toBe('p');
+  });
+
+  it('an approval that was not stored is an error, not a success', async () => {
+    const { vault, bob } = await aliceWithBob();
+    const bob2 = await browser(vault, BOB);
+    await bob2.session.open();
+    const [request] = await bob.session.pendingApprovals();
+    await vault.as(ALICE).revokeDevice(bob2.fp, BOB);
+    await expect(bob.session.approve(request!)).rejects.toThrow(/not let in/);
   });
 
   it('rotation reaches approved devices and recovery keys, not requests', async () => {
@@ -477,11 +691,7 @@ describe('device approval', () => {
     await bob2.session.open();
 
     await alice.session.rotate(null);
-    const holding = [...vault.wraps.values()]
-      .filter((w) => w.key_id === vault.currentKey)
-      .map((w) => w.recipient)
-      .sort();
-    expect(holding).toEqual([alice.fp, bob.fp, recFp].sort());
+    expect(vault.holding()).toEqual([alice.fp, bob.fp, recFp].sort());
     expect(await alice.session.holders()).toEqual({
       browsers: 2,
       recovery: 1,
@@ -531,18 +741,42 @@ describe('device approval', () => {
     // A different remembered key does not displace it in the background...
     const second = await mk();
     expect(await alice.session.adoptRecoveryKey(second)).toBe(0);
-    expect(vault.devices.has(second.fingerprint)).toBe(false);
+    expect(vault.device(second.fingerprint, ALICE)).toBeUndefined();
     // ...only an explicit replacement does.
     expect(await alice.session.adoptRecoveryKey(second, true)).toBe(1);
-    expect(vault.devices.has(first.fingerprint)).toBe(false);
-    expect(vault.devices.get(second.fingerprint)?.kind).toBe('recovery');
+    expect(vault.device(first.fingerprint, ALICE)?.revoked).toBe(true);
+    expect(vault.device(second.fingerprint, ALICE)?.kind).toBe('recovery');
+    // The old code opened the vault, so the key changes; the new one has it.
+    await alice.session.refreshKeys();
+    await alice.session.housekeep();
+    expect(vault.holding()).toEqual([alice.fp, second.fingerprint].sort());
   });
 
-  it('confirmation codes are six digits in two groups', () => {
-    expect(confirmationCode('0'.repeat(64))).toBe('000 000');
-    expect(confirmationCode('ffffffff' + '0'.repeat(56))).toMatch(
-      /^\d{3} \d{3}$/,
+  it('confirmation codes are twelve digits in four groups', () => {
+    expect(confirmationCode('0'.repeat(64))).toBe('000 000 000 000');
+    expect(confirmationCode('f'.repeat(64))).toBe('474 976 710 655');
+    expect(confirmationCode(`0000000f${'0'.repeat(56)}`)).not.toBe(
+      confirmationCode(`0000000f0001${'0'.repeat(52)}`),
     );
+  });
+});
+
+describe('approvals', () => {
+  it('check out for exactly the device and key they were written for', async () => {
+    const key = await generateVaultKey();
+    const d = { account: BOB, kind: 'browser', fingerprint: 'f'.repeat(64) };
+    const approval = await approvalFor(key, d);
+    expect(approval).toMatch(/^[0-9a-f]{64}$/);
+    expect(await isApproval(key, d, approval)).toBe(true);
+    for (const other of [
+      { ...d, account: ALICE },
+      { ...d, kind: 'agent' },
+      { ...d, fingerprint: 'e'.repeat(64) },
+    ])
+      expect(await isApproval(key, other, approval)).toBe(false);
+    expect(await isApproval(await generateVaultKey(), d, approval)).toBe(false);
+    for (const bad of ['', 'zz', approval.slice(2), approval.toUpperCase()])
+      expect(await isApproval(key, d, bad)).toBe(false);
   });
 });
 
@@ -575,7 +809,7 @@ describe('an agent', () => {
     const { vault, alice } = await vaultWithASecret();
     const bot = await agent(vault);
     expect(await bot.session.open()).toBe('waiting');
-    expect(vault.devices.get(bot.fp)?.kind).toBe('agent');
+    expect(vault.device(bot.fp, BOT)?.kind).toBe('agent');
 
     await alice.session.housekeep();
     expect(vault.roles.has(BOT)).toBe(false);

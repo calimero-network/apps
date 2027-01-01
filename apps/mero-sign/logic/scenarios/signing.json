@@ -51,9 +51,8 @@
   "method": "uploadDocument",
   "args": {
    "name": "Series A Agreement.pdf",
-   "hash": "h0",
    "pdfBlobIdStr": "90aed64dd20171247abacf7a1ad009ada902cd14d498697ba0aa686530eb2bb8",
-   "fileSize": "1024",
+   "signers": null,
    "embeddings": null,
    "extractedText": null,
    "chunks": null
@@ -95,10 +94,17 @@
   "method": "signDocument",
   "args": {
    "documentId": "$doc",
-   "baseHash": "h0",
-   "pdfBlobIdStr": "c06ab89d295a8f13d2546315b3ba0ac6e1e88ce584d2681e437ff7095635452a",
-   "fileSize": "2048",
-   "newHash": "h1"
+   "hash": "90aed64dd20171247abacf7a1ad009ada902cd14d498697ba0aa686530eb2bb8",
+   "marks": [
+    {
+     "image": "c06ab89d295a8f13d2546315b3ba0ac6e1e88ce584d2681e437ff7095635452a",
+     "page": 1,
+     "x": 72,
+     "y": 600.5,
+     "width": 180,
+     "height": 60
+    }
+   ]
   },
   "expect": {
    "ok": null
@@ -121,10 +127,17 @@
   "method": "signDocument",
   "args": {
    "documentId": "$doc",
-   "baseHash": "h0",
-   "pdfBlobIdStr": "c06ab89d295a8f13d2546315b3ba0ac6e1e88ce584d2681e437ff7095635452a",
-   "fileSize": "2048",
-   "newHash": "h2"
+   "hash": "c06ab89d295a8f13d2546315b3ba0ac6e1e88ce584d2681e437ff7095635452a",
+   "marks": [
+    {
+     "image": "c06ab89d295a8f13d2546315b3ba0ac6e1e88ce584d2681e437ff7095635452a",
+     "page": 1,
+     "x": 72,
+     "y": 600.5,
+     "width": 180,
+     "height": 60
+    }
+   ]
   },
   "expect": {
    "error": "Conflict"
@@ -136,10 +149,17 @@
   "method": "signDocument",
   "args": {
    "documentId": "$doc",
-   "baseHash": "h1",
-   "pdfBlobIdStr": "c06ab89d295a8f13d2546315b3ba0ac6e1e88ce584d2681e437ff7095635452a",
-   "fileSize": "2048",
-   "newHash": "h2"
+   "hash": "90aed64dd20171247abacf7a1ad009ada902cd14d498697ba0aa686530eb2bb8",
+   "marks": [
+    {
+     "image": "c06ab89d295a8f13d2546315b3ba0ac6e1e88ce584d2681e437ff7095635452a",
+     "page": 1,
+     "x": 72,
+     "y": 600.5,
+     "width": 180,
+     "height": 60
+    }
+   ]
   },
   "expect": {
    "ok": null
@@ -162,10 +182,17 @@
   "method": "signDocument",
   "args": {
    "documentId": "$doc",
-   "baseHash": "h2",
-   "pdfBlobIdStr": "c06ab89d295a8f13d2546315b3ba0ac6e1e88ce584d2681e437ff7095635452a",
-   "fileSize": "2048",
-   "newHash": "h3"
+   "hash": "90aed64dd20171247abacf7a1ad009ada902cd14d498697ba0aa686530eb2bb8",
+   "marks": [
+    {
+     "image": "c06ab89d295a8f13d2546315b3ba0ac6e1e88ce584d2681e437ff7095635452a",
+     "page": 1,
+     "x": 72,
+     "y": 600.5,
+     "width": 180,
+     "height": 60
+    }
+   ]
   },
   "expect": {
    "error": "Conflict",
@@ -225,9 +252,14 @@
   "as": "owner",
   "op": "view",
   "method": "listDocuments",
-  "args": {},
+  "args": {
+   "after": null
+  },
   "expect": {
-   "ok": []
+   "ok": {
+    "documents": [],
+    "next": null
+   }
   }
  },
  {

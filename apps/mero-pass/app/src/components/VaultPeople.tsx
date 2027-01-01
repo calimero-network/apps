@@ -5,10 +5,11 @@ import type { MeroPassClient } from '../generated/client';
 import { shortAccount, useMemberNames } from '../lib/names';
 import { toDevice, toMember } from '../lib/vaultApi';
 import { deviceKeeper } from '../lib/deviceKey';
-import type {
-  DeviceRecord,
-  MemberRecord,
-  VaultSession,
+import {
+  type DeviceRecord,
+  type MemberRecord,
+  type VaultSession,
+  deviceId,
 } from '@calimero-network/mero-pass';
 import { vaultAudience } from '../lib/vaults';
 import shell from '../styles/shell.module.css';
@@ -104,23 +105,33 @@ export default function VaultPeople({
       setStatus(`Rotated. ${n} secrets re-encrypted.`);
     });
 
+  /**
+   * Change the vault key when the contract says that is due: a device that had
+   * it was just revoked, or a member removed. Theirs are skipped even when the
+   * team listing is unavailable; the audience narrows it further when it is.
+   */
+  const rotateIfDue = async (without?: string) => {
+    await session.refreshKeys();
+    if (!session.info?.rotation_due) return;
+    const allowed = await audience();
+    if (without) allowed?.delete(without);
+    await session.rotate(allowed);
+  };
+
   const remove = (account: string) =>
-    act('Removing and rotating…', async () => {
+    act('Removing…', async () => {
       await client.removeMember({ account });
-      // `remove_member` already stripped their roles and revoked their devices,
-      // so the rotation below skips them even when the team listing is
-      // unavailable; the audience narrows it further when it is.
-      const allowed = await audience();
-      allowed?.delete(account);
-      await session.rotate(allowed);
+      await rotateIfDue(account);
     });
 
   return (
     <section data-testid="vault-people">
       <p className={shell.sectionHint}>
-        The vault key is wrapped to each device below. Removing someone or
-        revoking a device rotates the key, so nothing written afterwards is
-        readable to them.{' '}
+        The vault key is wrapped to each device that was let in. Removing
+        someone or revoking such a device changes the key, so nothing written
+        afterwards is readable to them.{' '}
+        {!isAdmin &&
+          'After you revoke one, an Admin’s browser changes the key the next time it opens this vault, and no device is let in before that. '}
         <strong>What they already saw cannot be taken back</strong> — change
         those passwords.
       </p>
@@ -154,7 +165,10 @@ export default function VaultPeople({
                 }
                 onChange={(e) =>
                   void act('Changing role…', () =>
-                    client.setRole({ account: m.account, role: e.target.value }),
+                    client.setRole({
+                      account: m.account,
+                      role: e.target.value,
+                    }),
                   )
                 }
                 aria-label="Role"
@@ -181,12 +195,13 @@ export default function VaultPeople({
         </div>
       ))}
 
-      <h3 className={shell.sectionLabel}>Devices holding the key</h3>
+      <h3 className={shell.sectionLabel}>Devices</h3>
       {devices.map((d) => {
-        const mine = d.fingerprint === deviceKeeper.fingerprint;
+        const mine =
+          d.fingerprint === deviceKeeper.fingerprint && d.account === me;
         return (
           <div
-            key={d.fingerprint}
+            key={deviceId(d)}
             className={shell.row}
             data-testid="vault-device"
           >
@@ -218,15 +233,35 @@ export default function VaultPeople({
                   className={shell.btnGhost}
                   onClick={() =>
                     void act('Revoking…', async () => {
-                      await client.revokeDevice({ fingerprint: d.fingerprint });
-                      if (isAdmin) {
-                        const allowed = await audience();
-                        await session.rotate(allowed);
-                      }
+                      await client.revokeDevice({
+                        fingerprint: d.fingerprint,
+                        account: d.account,
+                      });
+                      if (isAdmin && !mine) await rotateIfDue();
                     })
                   }
                 >
                   Revoke
+                </button>
+              </div>
+            )}
+            {d.revoked && isAdmin && (
+              <div className={shell.rowActions}>
+                <button
+                  type="button"
+                  className={shell.btnGhost}
+                  title="It may then register again, and waits for approval."
+                  onClick={() =>
+                    void act('Forgetting…', () =>
+                      client.forgetDevice({
+                        fingerprint: d.fingerprint,
+                        account: d.account,
+                      }),
+                    )
+                  }
+                  data-testid="forget-device"
+                >
+                  Forget
                 </button>
               </div>
             )}

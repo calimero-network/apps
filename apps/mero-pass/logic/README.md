@@ -19,22 +19,24 @@ are ECIES envelopes. The contract stores them and checks who may write what.
 | method | kind | who | what |
 |---|---|---|---|
 | `init()` | init | the creator | the empty vault; the creator is its first Admin |
-| `vaultInfo()` | view | anyone the org lets in | `{ name, currentKey, defaultRole, myAccount, myRole }` |
+| `vaultInfo()` | view | anyone the org lets in | `{ name, currentKey, defaultRole, myAccount, myRole, rotationDue }`; `rotationDue` while a revoked device or removed member had the key and it has not changed since |
 | `vaultName()` | view | | the name, `""` until `renameVault` |
 | `renameVault(name)` | call | Editor, Admin | emits `VaultRenamed` |
-| `listMembers()` | view | | `[{ account, role, devices }]` by account; role `admin` / `editor` / `viewer` / `pending` / `removed` |
+| `listMembers()` | view | | `[{ account, role, devices, hadKey }]` by account; `hadKey` once a browser of it was given a key; role `admin` / `editor` / `viewer` / `pending` / `removed` |
 | `setRole(account, role)` | call | Admin | `admin` / `editor` / `viewer`; `NotFound` outside the org; `Conflict` for the last Admin stepping down; re-admits a removed account; emits `MembersChanged` |
 | `removeMember(account)` | call | Admin | drops the role, revokes every device the account registered; emits `MembersChanged` |
 | `setDefaultRole(role)` | call | Admin | `editor` / `viewer` |
-| `registerDevice(fingerprint, publicKey, label, kind)` | call | anyone the org lets in | under the caller's account; `kind` `browser` / `recovery` / `agent`; emits `KeysChanged` |
+| `registerDevice(fingerprint, publicKey, label, kind)` | call | anyone the org lets in who was not removed; an API key only as `agent` | under the caller's account; `kind` `browser` / `recovery` / `agent`; `Invalid` unless the fingerprint is the SHA-256 of an uncompressed P-256 point; `Forbidden` for a revoked device, `Conflict` past 32 devices; emits `KeysChanged` |
 | `listDevices()` | view | | `[{ fingerprint, publicKey, label, kind, account, addedAt, revoked }]` |
-| `revokeDevice(fingerprint)` | call | its account, or Admin | the owner withdraws it; an Admin marks it revoked; emits `KeysChanged` |
-| `addKeyWraps(wraps)` | call | anyone the org lets in | `[{ keyId, recipient, wrapper, envelope }]`; answers how many were stored (unknown or revoked recipients, repeats and a non-admin's wraps to an agent are skipped) |
-| `keyWrapsFor(recipient)` | view | | `[{ keyId, recipient, wrapper, envelope, wrappedBy }]` |
-| `wrappedPairs()` | view | | sorted `keyId:recipient` pairs wrapped by a role holder (an agent's only by an Admin) |
-| `rotateKey(keyId)` | call | Admin | needs a stored wrap of the key; emits `KeysChanged` |
+| `revokeDevice(fingerprint, account)` | call | its account, or Admin | marks it revoked, and sets `rotationDue` if it was given a key; a request of one's own that was never given one is deleted; `Conflict` for the only device holding the current key; emits `KeysChanged` |
+| `retireDevice(fingerprint)` | call | its account | revokes a device key replaced by another in the same browser, without `rotationDue`; the same `Conflict`; emits `KeysChanged` |
+| `forgetDevice(fingerprint, account)` | call | Admin | deletes a revoked device, which may then register again; emits `KeysChanged` |
+| `addKeyWraps(wraps)` | call | Viewer, Editor, Admin, signed in | `[{ keyId, recipient, account, envelope, approval }]`; answers how many were stored: unknown or revoked devices, devices of an account without a role and repeats are skipped, and for a non-admin also wraps to an agent and wraps of any key but the current one to another account; `Conflict` for a non-admin while `rotationDue` |
+| `keyWrapsFor(recipient)` | view | the device's account | the wraps addressed to it |
+| `keyApprovals()` | view | | `[{ recipient, account, approval }]` stored with wraps of the current key; a client checks each one against the vault key |
+| `rotateKey(keyId, from)` | call | Admin | switches from the current key `from` (`""` for none), `Conflict` if that changed meanwhile or a device given the new key was revoked; needs a stored wrap of `keyId`; clears `rotationDue`; emits `KeysChanged` |
 | `addSecret(id, kind, name, tags, fields)` | call | Editor, Admin | client-chosen `secret_<32 hex>`; answers the id; emits `SecretChanged` |
-| `updateSecret(id, name?, tags?, fields, rekey)` | call | Editor, Admin | only what is passed; `""` clears a field; history unless `rekey` |
+| `updateSecret(id, name?, tags?, fields, rekey)` | call | Editor, Admin | only what is passed; `""` clears a field; history unless `rekey`, which is Admin only |
 | `secretHistory(id)` | view | | superseded values, newest first |
 | `trashSecret(id)` / `restoreSecret(id)` | call | Editor, Admin | |
 | `purgeSecret(id)` | call | Admin | a trashed secret, its fields and history |

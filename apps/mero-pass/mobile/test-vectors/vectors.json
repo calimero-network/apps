@@ -5,19 +5,19 @@
       "d": "1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988",
       "publicRaw": "BL18c7iLLptM7aYgIrLai+Exk6W1btwm5994QuJM0LXrBgWtp72oOsaiuA1+MUBA+kf/Frg7rIXO2wFEUbt85xo=",
       "fingerprint": "392b541713815b9a660cec7b8d798ddf1fe269f87d92f704589c839e9bbd3cfa",
-      "confirmationCode": "140 887"
+      "confirmationCode": "858 257 175 425"
     },
     "bob": {
       "d": "0a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20212223242526272829",
       "publicRaw": "BCSskjtyEd3R2ljRobrGBdyQYLTaVULIQy8b1CxFlTJxaoGx5x0HA4429BAPsde8Wg5d8iy7JcyYwHkcBNPFrIY=",
       "fingerprint": "fe4fdd34176012aac6f1108f259f41452d278e523a87983c99ce3f706267946f",
-      "confirmationCode": "646 836"
+      "confirmationCode": "618 967 050 080"
     },
     "recovery": {
       "d": "7c6b5a4938271605f4e3d2c1b0a99887766554433221100ffeeddccbbaa99887",
       "publicRaw": "BOHHNRjUhAH+je1G2QkWtdSbnUfC8MSEFqt+j/I2GA98TuxMDrAbc8zY0+RSqmMtRlOuGY8GY8BIaZhcG3k+MpE=",
       "fingerprint": "10c890317030d968fd68967392239a20f60ba882ec4ee762c61746a69775ee77",
-      "confirmationCode": "579 569"
+      "confirmationCode": "453 598 662 704"
     }
   },
   "vaultKeys": [
@@ -89,6 +89,36 @@
       "envelope": "nonsense",
       "keyId": "626c4ed5cb6893c7a708f5d84df0020fd7896a4e1c982e2e4c7ba2b09d084961",
       "recipient": "alice"
+    }
+  ],
+  "approvals": [
+    {
+      "keyRaw": "CxIZICcuNTxDSlFYX2ZtdHuCiZCXnqWss7rByM/W3eQ=",
+      "device": "alice",
+      "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "kind": "browser",
+      "approval": "0b81718963b3fb292d9e06bdcfe895946beaf3473498b08f29a02b56fc638e09"
+    },
+    {
+      "keyRaw": "CxIZICcuNTxDSlFYX2ZtdHuCiZCXnqWss7rByM/W3eQ=",
+      "device": "alice",
+      "account": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "kind": "browser",
+      "approval": "0cda796eea6bd06e89a5322079cb79e1f1738b458ebba4f9b545f6df46400506"
+    },
+    {
+      "keyRaw": "CxIZICcuNTxDSlFYX2ZtdHuCiZCXnqWss7rByM/W3eQ=",
+      "device": "bob",
+      "account": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "kind": "agent",
+      "approval": "1ca3d7178a9698135685f861532ca2cac72de56634566e539175bda8aa48f838"
+    },
+    {
+      "keyRaw": "yM/W3eTr8vkABw4VHCMqMTg/Rk1UW2JpcHd+hYyTmqE=",
+      "device": "recovery",
+      "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "kind": "recovery",
+      "approval": "4fd8f0f169399e76f6f61aaf19a958c8f2957d26de1b73d8b7685e1ec0b13118"
     }
   ],
   "fields": [

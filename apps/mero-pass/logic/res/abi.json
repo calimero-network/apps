@@ -26,7 +26,7 @@
     "addKeyWraps": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Store wraps of a vault key and answer how many were stored. Any account\nthat reaches the vault may wrap a key to any registered, unrevoked device;\nthat is how a newcomer or a new device gets in without the creator being\nonline. Skipped, not refused: a wrap to an unknown or revoked device, a\n`keyId` with `:` in it or longer than 256 bytes, a repeat (one wrap per\nauthor, key, recipient and wrapper), and a non-admin's wrap to an agent's\nkey. `Invalid` for an envelope over 128 KiB. Emits `KeysChanged` when\nanything was stored.",
+      "doc": "Store wraps of a vault key and answer how many were stored. Any account\nwith a role may (`Forbidden` for anyone else, and for an API key); that is\nhow a newcomer or a new device gets in without the creator being online.\n`Conflict` for a non-Admin while `rotationDue`: the key is about to\nchange, and an Admin has to do that first. `Invalid` for an envelope over\n1 KiB or an `approval` that is not 64 hex characters.\n\nSkipped, not refused: a wrap to a device that is unknown, revoked or of an\naccount without a role; a `keyId` with `:` in it or longer than 256 bytes;\na repeat (one wrap per author, key and device); and, from a non-Admin, one\nto an agent's key, one of a key other than the current one to somebody\nelse's device, and one past 200 to a device. Emits `KeysChanged` when\nanything was stored.",
       "kind": "call",
       "params": [
         [
@@ -114,6 +114,24 @@
       "public": false,
       "returns": null
     },
+    "forgetDevice": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Delete a revoked device's row and its wraps, so the same browser may\nregister again and ask to be let in. Admin only (`Forbidden`); `NotFound`\nfor a device that is not registered, `Invalid` for one that is not\nrevoked. Emits `KeysChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "fingerprint",
+          "string"
+        ],
+        [
+          "account",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "getAuditLogs": {
       "allowSystem": false,
       "confirm": false,
@@ -146,10 +164,19 @@
       "public": false,
       "returns": null
     },
+    "keyApprovals": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "The approvals stored with the wraps of the current key, by device. The\ncontract does not judge them: a client treats a device as approved only\nwhen one of its approvals checks out under the current key.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<ApprovalView>"
+    },
     "keyWrapsFor": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Every wrap addressed to `recipient`, with the account that stored it.",
+      "doc": "Every wrap addressed to the caller's own device `recipient`, with the\naccount that stored it; `[]` for a device that is not theirs, or revoked.",
       "kind": "view",
       "params": [
         [
@@ -213,7 +240,7 @@
     "registerDevice": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Register this browser's public key under the caller's account, so the\nvault key can be wrapped to it. Anyone the organization lets reach the\nvault may, including `pending` accounts. `fingerprint` must be 64 hex\ncharacters (the hex SHA-256 of the raw key; the contract checks the\nshape, not the hash: a wrong fingerprint only hurts the registrant) and\n`kind` `browser`, `recovery` or `agent`; else `Invalid`. A repeat of the\ncaller's own registration is a no-op. Emits `KeysChanged`.",
+      "doc": "Register this browser's public key under the caller's account, so the\nvault key can be wrapped to it. Anyone the organization lets reach the\nvault may, including `pending` accounts, but not one an admin removed\n(`Forbidden`). `publicKey` must be the base64 of an uncompressed P-256\npoint (65 bytes from `0x04`), `fingerprint` the hex SHA-256 of those\nbytes, `label` at most 128 bytes and `kind` `browser`, `recovery` or\n`agent`; else `Invalid`. An API key registers an `agent` only\n(`Forbidden`). `Conflict` past 32 devices for one account.\n\nA repeat of the caller's own registration is a no-op, and `Forbidden` for\na device that was revoked. Emits `KeysChanged`.",
       "kind": "call",
       "params": [
         [
@@ -239,7 +266,7 @@
     "removeMember": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Remove an account from the vault: drop its role and revoke every device\nit registered. Admin only (`Forbidden`); `Invalid` for the caller\nthemselves. The caller must then rotate the vault key (the client does,\nvia `rotateKey`) so nothing written afterwards is readable with the key\nthe removed account already holds. Emits `MembersChanged`.",
+      "doc": "Remove an account from the vault: drop its role and revoke every device\nit registered, and nobody else's. Admin only (`Forbidden`); `Invalid` for\nthe caller themselves. When one of those devices had the key,\n`rotationDue` is set until an Admin rotates it (the client does, via\n`rotateKey`), so nothing written afterwards is readable with the key the\nremoved account already holds. Emits `MembersChanged`.",
       "kind": "call",
       "params": [
         [
@@ -278,10 +305,10 @@
       "public": false,
       "returns": null
     },
-    "revokeDevice": {
+    "retireDevice": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Revoke a device. Your own device you may always revoke (its row is\nwithdrawn); anyone else's needs an admin (`Forbidden`), whose revocation\nmarks the fingerprint revoked for every account. `NotFound` for a\nfingerprint nobody registered. Follow with `rotateKey`. Emits\n`KeysChanged`.",
+      "doc": "Withdraw your own device after its keys moved to another one of yours\n(a browser whose key was sealed anew, say). As `revokeDevice`, but the\nvault key stays: nobody lost anything. One that was never given a key is\ndeleted, so the other may still be the account's first. `NotFound` for a device that is not\nyours, `Conflict` for the only one that has the key. Emits `KeysChanged`.",
       "kind": "call",
       "params": [
         [
@@ -292,14 +319,36 @@
       "public": false,
       "returns": null
     },
+    "revokeDevice": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Revoke the device `account` registered as `fingerprint`: no key is given\nto it any more, the ones it had are not answered, and it cannot register\nagain until an Admin forgets it. Your own you may always revoke; anyone\nelse's needs an Admin (`Forbidden`). `NotFound` for a device that is not\nregistered. `Conflict` for the only device that has the vault's key:\nnobody could open the vault afterwards.\n\nWhen it had a key, `rotationDue` is set until an Admin calls `rotateKey`.\nYour own request that was never given a key is withdrawn instead: its row\nis deleted. Emits `KeysChanged`.",
+      "kind": "call",
+      "params": [
+        [
+          "fingerprint",
+          "string"
+        ],
+        [
+          "account",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
     "rotateKey": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Make `keyId` the key new writes use. The first call bootstraps the\nvault (audited `key_created`); every later one is a rotation\n(`key_rotated`). Admin only (`Forbidden`). The caller must have stored a\nwrap of the new key first (`Invalid` otherwise), or members would be told\nto write with a key they cannot open. Emits `KeysChanged`.",
+      "doc": "Make `keyId` the key new writes use, and clear `rotationDue`. The first\ncall bootstraps the vault (audited `key_created`); every later one is a\nrotation (`key_rotated`). Admin only (`Forbidden`). The caller must have\nstored a wrap of the new key first (`Invalid` otherwise), or members would\nbe told to write with a key they cannot open. `from` is the key it\nreplaces, `\"\"` for the first one: `Conflict` when that is not the current\nkey any more, or when a device that was given the new key has been revoked\nsince. Start over then. Emits `KeysChanged`.",
       "kind": "call",
       "params": [
         [
           "keyId",
+          "string"
+        ],
+        [
+          "from",
           "string"
         ]
       ],
@@ -337,7 +386,7 @@
     "setRole": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Give `account` a role: `admin`, `editor` or `viewer`. Admin only\n(`Forbidden`). `NotFound` for an account the organization does not hold;\n`Invalid` for another role; `Conflict` for the last Admin stepping down.\nAn explicit role re-admits a removed account. Emits `MembersChanged`.",
+      "doc": "Give `account` a role: `admin`, `editor` or `viewer`. Admin only\n(`Forbidden`). `NotFound` for an account the organization does not hold;\n`Invalid` for another role; `Conflict` for the last Admin stepping down.\nAn explicit role re-admits a removed account: the devices it had are\nforgotten, so its browsers can register again and ask to be let in. Emits\n`MembersChanged`.",
       "kind": "call",
       "params": [
         [
@@ -369,7 +418,7 @@
     "updateSecret": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Change some of a secret's fields. Editors and admins (`Forbidden`);\n`NotFound` for an unknown id. Only what is passed is touched: `name` and\n`tags` when not null, and each field in `fields`; an empty string clears a\nfield. Every superseded non-empty value is kept in the history, still\nencrypted. `rekey` marks a re-encryption under a rotated key: the\nplaintext did not change, so nothing is added to the history. More than\n64 fields afterwards is `Invalid` and changes nothing. Emits\n`SecretChanged`.",
+      "doc": "Change some of a secret's fields. Editors and admins (`Forbidden`);\n`NotFound` for an unknown id. Only what is passed is touched: `name` and\n`tags` when not null, and each field in `fields`; an empty string clears a\nfield. Every superseded non-empty value is kept in the history, still\nencrypted. `rekey` marks a re-encryption under a rotated key: the\nplaintext did not change, so nothing is added to the history, and only an\nAdmin may pass it (`Forbidden`). More than\n64 fields afterwards is `Invalid` and changes nothing. Emits\n`SecretChanged`.",
       "kind": "call",
       "params": [
         [
@@ -413,15 +462,6 @@
       "params": [],
       "public": false,
       "returns": "string"
-    },
-    "wrappedPairs": {
-      "allowSystem": false,
-      "confirm": false,
-      "doc": "Which `keyId:recipient` pairs already have a wrap from a member who\nholds a role, sorted, so a key holder only wraps what is missing.\n\nClients also treat a device in this list as approved, so a wrap from\nanyone else (a pending or removed account, which never held the key,\nwriting a garbage wrap to its own device) does not count. Nor does a wrap\nto an agent's key from anyone but an admin.",
-      "kind": "view",
-      "params": [],
-      "public": false,
-      "returns": "list<string>"
     }
   },
   "state": {
@@ -432,12 +472,13 @@
       "defaultRole": "cell",
       "devices": "table",
       "feeds": "unorderedMap",
+      "hadKey": "set",
       "history": "table",
       "keyWraps": "table",
       "members": "table",
       "removed": "set",
       "revisionSeq": "counter",
-      "revoked": "set",
+      "rotationDue": "cell",
       "secretFields": "unorderedMap",
       "secrets": "table",
       "vaultName": "cell"
@@ -445,6 +486,23 @@
     "version": 1
   },
   "types": {
+    "ApprovalView": {
+      "fields": [
+        [
+          "recipient",
+          "string"
+        ],
+        [
+          "account",
+          "string"
+        ],
+        [
+          "approval",
+          "string"
+        ]
+      ],
+      "kind": "record"
+    },
     "AuditView": {
       "fields": [
         [
@@ -518,11 +576,15 @@
           "string"
         ],
         [
-          "wrapper",
+          "account",
           "string"
         ],
         [
           "envelope",
+          "string"
+        ],
+        [
+          "approval",
           "string"
         ]
       ],
@@ -536,10 +598,6 @@
         ],
         [
           "recipient",
-          "string"
-        ],
-        [
-          "wrapper",
           "string"
         ],
         [
@@ -566,6 +624,10 @@
         [
           "devices",
           "u32"
+        ],
+        [
+          "hadKey",
+          "bool"
         ]
       ],
       "kind": "record"
@@ -678,6 +740,10 @@
         [
           "myRole",
           "string"
+        ],
+        [
+          "rotationDue",
+          "bool"
         ]
       ],
       "kind": "record"

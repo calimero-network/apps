@@ -8,11 +8,12 @@ import XCTest
 /// The client speaks the component ABI the web app's `meroPass.ts` speaks.
 final class WireTests: XCTestCase {
     static let calls = [
-        "renameVault", "setRole", "removeMember", "setDefaultRole", "registerDevice", "revokeDevice", "addKeyWraps",
+        "renameVault", "setRole", "removeMember", "setDefaultRole", "registerDevice", "revokeDevice", "retireDevice",
+        "forgetDevice", "addKeyWraps",
         "rotateKey", "addSecret", "updateSecret", "trashSecret", "restoreSecret", "purgeSecret",
     ]
     static let views = [
-        "vaultInfo", "vaultName", "listMembers", "listDevices", "keyWrapsFor", "wrappedPairs", "secretHistory",
+        "vaultInfo", "vaultName", "listMembers", "listDevices", "keyWrapsFor", "keyApprovals", "secretHistory",
         "getSecret", "listSecrets", "getAuditLogs",
     ]
 
@@ -23,7 +24,7 @@ final class WireTests: XCTestCase {
             switch call.method {
             case "addKeyWraps": return Data("0".utf8)
             case "addSecret", "vaultName": return Data(#""x""#.utf8)
-            case "wrappedPairs", "listMembers", "listDevices", "keyWrapsFor", "secretHistory", "listSecrets",
+            case "keyApprovals", "listMembers", "listDevices", "keyWrapsFor", "secretHistory", "listSecrets",
                 "getAuditLogs":
                 return Data("[]".utf8)
             default: return Data("null".utf8)
@@ -35,7 +36,7 @@ final class WireTests: XCTestCase {
         _ = try await client.listMembers()
         _ = try await client.listDevices()
         _ = try await client.keyWrapsFor(recipient: "r")
-        _ = try await client.wrappedPairs()
+        _ = try await client.keyApprovals()
         _ = try await client.secretHistory(id: "s")
         let missing = try await client.getSecret(id: "s")
         XCTAssertNil(missing, "an unknown id answers null")
@@ -46,10 +47,12 @@ final class WireTests: XCTestCase {
         try await client.removeMember(account: "a")
         try await client.setDefaultRole(role: "viewer")
         try await client.registerDevice(fingerprint: "f", publicKey: "pk", label: "l", kind: "mobile")
-        try await client.revokeDevice(fingerprint: "f")
+        try await client.revokeDevice(fingerprint: "f", account: "a")
+        try await client.retireDevice(fingerprint: "f")
+        try await client.forgetDevice(fingerprint: "f", account: "a")
         _ = try await client.addKeyWraps(
-            wraps: [KeyWrapInput(keyId: "k", recipient: "r", wrapper: "w", envelope: "e")])
-        try await client.rotateKey(keyId: "k")
+            wraps: [KeyWrapInput(keyId: "k", recipient: "r", account: "a", envelope: "e", approval: "m")])
+        try await client.rotateKey(keyId: "k", from: "")
         _ = try await client.addSecret(id: "s", kind: "login", name: "n", tags: "", fields: [:])
         try await client.updateSecret(id: "s", fields: [:], rekey: false)
         try await client.trashSecret(id: "s")
@@ -87,9 +90,12 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(device.publicKey, "pk")
         let info = try JSONDecoder().decode(
             VaultInfo.self,
-            from: Data(#"{"name":"V","currentKey":"k","defaultRole":"viewer","myAccount":"a","myRole":"admin"}"#.utf8))
+            from: Data(
+                #"{"name":"V","currentKey":"k","defaultRole":"viewer","myAccount":"a","myRole":"admin","rotationDue":true}"#
+                    .utf8))
         XCTAssertEqual(info.myRole, "admin")
         XCTAssertEqual(info.currentKey, "k")
+        XCTAssertTrue(info.rotationDue)
     }
 
     func testTheContractsRefusalsReadAsPlainWords() {

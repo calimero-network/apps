@@ -40,20 +40,22 @@ public enum SigningStep: Equatable, Sendable {
 /// 2. If not, the consent disclosure; accepting calls `setConsent(document)`
 ///    (no user argument: the contract records it for the caller).
 /// 3. Draw a signature, or pick one from the library in the private context.
-/// 4. Place it; the PNG is drawn onto that page of the version you opened.
-/// 5. Upload the signed PDF as a blob (`application/pdf`) of the agreement's
-///    instance, hash it (SHA-256, hex), and `signDocument(document, baseHash,
-///    blob, size, newHash)` where `baseHash` is the version you opened — the
-///    contract refuses a stale one (`Conflict`) rather than erase somebody's signature.
+/// 4. Place it on a page.
+/// 5. Send the PNG to the agreement's instance (`addFile`), and
+///    `signDocument(document, hash, marks)` records where it is on the file
+///    whose SHA-256 is `hash`.
 /// 6. `markParticipantSigned(document)`.
+///
+/// The agreement keeps the file as it was uploaded; ``pdf`` is that file with
+/// everyone's signatures drawn on it.
 @MainActor
 public final class DocumentModel: ObservableObject {
     @Published public private(set) var entry: DocumentEntry?
     @Published public private(set) var signers: [SignerRow] = []
     @Published public private(set) var phase: LoadPhase = .loading
 
+    /// The document as shown and shared: the uploaded file with the signatures on it.
     @Published public private(set) var pdf: Data?
-    @Published public private(set) var pdfHash: String?
     @Published public private(set) var pdfError: String?
     @Published public private(set) var integrityWarning: String?
     @Published public private(set) var isLoadingPDF = false
@@ -71,6 +73,15 @@ public final class DocumentModel: ObservableObject {
     public let agreement: AgreementRef
     public let documentId: String
     private let stamper: any PDFStamping
+
+    /// What ``pdf`` shows: the file's hash, and who signed it.
+    private struct Shown: Equatable {
+        let hash: String
+        let signers: [String]
+    }
+    private var shown: Shown?
+    /// The uploaded file is the one the agreement recorded, so it can be signed.
+    private var intact = false
 
     public init(
         directory: AgreementDirectory, names: NameDirectory, agreement: AgreementRef, documentId: String,
@@ -92,14 +103,21 @@ public final class DocumentModel: ObservableObject {
     public func load() async {
         if entry == nil { phase = .loading }
         do {
-            let snapshot = try await directory.snapshot(agreement, signaturesForCompleted: true)
+            let snapshot = try await directory.snapshot(agreement)
             guard let found = snapshot.documents.first(where: { $0.document.id == documentId }) else {
                 phase = .failed("This document isn't in the agreement any more.")
                 return
             }
-            entry = found
+            var signatures = entry?.signatures ?? []
+            do { signatures = try await client.getDocumentSignatures(documentId: documentId) } catch {
+                self.error = SignErrorText.describe(error)
+            }
+            let read = DocumentEntry(
+                agreement: found.agreement, document: found.document, signatures: signatures, me: found.me,
+                myLevel: found.myLevel)
+            entry = read
             phase = .loaded
-            await loadSigners(found)
+            await loadSigners(read)
         } catch {
             phase = entry == nil ? .failed(SignErrorText.describe(error)) : .loaded
             if entry != nil { self.error = SignErrorText.describe(error) }
@@ -123,11 +141,12 @@ public final class DocumentModel: ObservableObject {
         signers = rows
     }
 
-    /// The current version's PDF, read through the agreement's context and
-    /// checked against the hash the agreement recorded for it.
+    /// The uploaded file, read through the agreement's instance and checked
+    /// against the hash recorded for it, with the signatures on it.
     public func loadPDF(force: Bool = false) async {
         guard let entry else { return }
-        if !force, pdf != nil, pdfHash == entry.document.hash { return }
+        let wanted = Shown(hash: entry.document.hash, signers: entry.signatures.map(\.signer))
+        if !force, pdf != nil, shown == wanted { return }
         isLoadingPDF = true
         pdfError = nil
         defer { isLoadingPDF = false }
@@ -137,13 +156,35 @@ public final class DocumentModel: ObservableObject {
             return
         }
         do {
-            let bytes = try await admin.getBlob(blobId, contextId: agreement.contextId)
-            integrityWarning = DocumentHash.integrityWarning(bytes: bytes, recordedHash: entry.document.hash)
-            pdf = bytes
-            pdfHash = entry.document.hash
+            let original = try await admin.getBlob(blobId, contextId: agreement.contextId)
+            let mismatch = DocumentHash.integrityWarning(bytes: original, recordedHash: entry.document.hash)
+            let (signed, missing) = await withSignatures(original, entry.signatures)
+            intact = mismatch == nil
+            integrityWarning = mismatch ?? missing
+            pdf = signed
+            shown = wanted
         } catch {
             pdfError = SignErrorText.describe(error)
         }
+    }
+
+    /// `original` with each signature's marks drawn on it, and whose could not be.
+    private func withSignatures(_ original: Data, _ signatures: [DocumentSignature]) async -> (Data, String?) {
+        var pdf = original
+        var missing: [String] = []
+        for signature in signatures {
+            do {
+                for mark in signature.marks {
+                    let png = try await admin.getBlob(mark.image, contextId: agreement.contextId)
+                    pdf = try stamper.stamp(pdf: pdf, signaturePNG: png, at: SignaturePlacement(mark: mark))
+                }
+            } catch {
+                let account = SignIds.hex(ContractBytes.text(signature.signer))
+                missing.append(await names.name(of: account, in: agreement.namespaceId) ?? SignIds.short(account))
+            }
+        }
+        guard !missing.isEmpty else { return (pdf, nil) }
+        return (pdf, "The signature of \(missing.joined(separator: " and ")) could not be drawn on this copy.")
     }
 
     // MARK: Signing
@@ -205,22 +246,24 @@ public final class DocumentModel: ObservableObject {
     /// private library, after the document is signed.
     public func submit(placement: SignaturePlacement, saveToLibrary: Bool) async {
         guard let entry, let png = chosenSignature else { return }
-        guard let original = pdf, pdfHash == entry.document.hash else {
+        guard pdf != nil, shown?.hash == entry.document.hash else {
             error = "The document is still loading. Try again in a moment."
+            return
+        }
+        guard intact else {
+            error = integrityWarning
             return
         }
         error = nil
         step = .submitting
         do {
-            let signed = try stamper.stamp(pdf: original, signaturePNG: png, at: placement)
-            let newHash = DocumentHash.sha256Hex(signed)
-            let blobId = SignIds.blobHex(try await admin.uploadBlob(signed, contentType: "application/pdf", contextId: agreement.contextId))
-            guard !blobId.isEmpty else {
-                throw SignModelError.message("Your cluster returned a blob id this app can't use.")
+            let image = SignIds.blobHex(
+                try await admin.uploadBlob(png, contentType: "image/png", contextId: agreement.contextId))
+            guard !image.isEmpty else {
+                throw SignModelError.message("Your cluster returned a file id this app can't use.")
             }
             try await client.signDocument(
-                documentId: documentId, baseHash: entry.document.hash, pdfBlobIdStr: blobId,
-                fileSize: UInt64(signed.count), newHash: newHash)
+                documentId: documentId, hash: entry.document.hash, marks: [placement.mark(image: image)])
             try await client.markParticipantSigned(documentId: documentId)
             if saveToLibrary, chosenIsNew {
                 let name = "Signature \(savedSignatures.count + 1)"
@@ -231,17 +274,15 @@ public final class DocumentModel: ObservableObject {
             await load()
             await loadPDF(force: true)
         } catch {
-            step = .placing
-            let text = SignErrorText.describe(error)
-            if SignErrorText.isConflict(error) || text.localizedCaseInsensitiveContains("changed while you were signing") {
-                self.error = "Someone signed this document while you were placing your signature. "
-                    + "It has been reloaded — sign again on the new version."
+            if SignErrorText.isConflict(error) {
+                // It takes no more signatures, or has yours: shown as it is now.
                 step = .idle
                 await load()
                 await loadPDF(force: true)
             } else {
-                self.error = text
+                step = .placing
             }
+            self.error = SignErrorText.describe(error)
         }
     }
 

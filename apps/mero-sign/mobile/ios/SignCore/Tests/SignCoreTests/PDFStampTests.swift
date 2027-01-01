@@ -133,6 +133,18 @@ final class PDFStampTests: XCTestCase {
         XCTAssertGreaterThan(inkPixels(signed, in: CGRect(x: 72, y: 50, width: 160, height: 25)), 20)
     }
 
+    func testASignaturePlacedOverTextDoesNotHideIt() throws {
+        let text = CGRect(x: 72, y: 50, width: 160, height: 25)
+        let original = formPDF()
+        var signed = original
+        // Twice: a second signature takes its own names in the page's resources.
+        for _ in 0..<2 {
+            signed = try PDFStamper().stamp(
+                pdf: signed, signaturePNG: samplePNG(), at: SignaturePlacement(pageIndex: 0, rect: text))
+        }
+        XCTAssertGreaterThanOrEqual(inkPixels(signed, in: text), inkPixels(original, in: text))
+    }
+
     func testAFileWithCrossReferenceAndObjectStreamsIsUpdatedTheSameWay() throws {
         let original = try objectStreamPDF()
         XCTAssertNotNil(CGPDFDocument(CGDataProvider(data: original as CFData)!))

@@ -9,7 +9,7 @@ import { dropInvite, pendingInvite } from './lib/invites';
 import { FEED_CONNECT_KEY, SessionStore, resolveTarget } from '@calimero-apps/connect';
 
 import { APP, type SessionDeps } from './session';
-import { AGREEMENT, DETAILS, DEV_ENV, LIBRARY, ME, SESSION, deps, fakeClient, hold, instance, remember } from './test/fixtures';
+import { AGREEMENT, DETAILS, DEV_ENV, DOC, LIBRARY, ME, SESSION, deps, fakeClient, hold, instance, remember } from './test/fixtures';
 
 // The shared dialog is mero-react's to test: here only what the app hands it and does after.
 vi.mock('@calimero-network/mero-react', async (importOriginal) => {
@@ -215,6 +215,43 @@ describe('App', () => {
     });
   });
 
+  it('reads every page of an agreement’s documents', async () => {
+    remember();
+    window.history.replaceState(null, '', '/agreements/agr-1');
+    const client = fakeClient();
+    const view = client.view.getMockImplementation()!;
+    client.view.mockImplementation(
+      async (app: string, method: string, args?: unknown) => {
+        if (method !== 'listDocuments') return view(app, method);
+        const second = (args as { after: string | null }).after === 'p2';
+        const doc = second ? { ...DOC, id: 'doc_2', name: 'Annex.pdf' } : DOC;
+        return {
+          index: 1,
+          result: { documents: [doc], next: second ? null : 'p2' },
+        } as never;
+      },
+    );
+    render(<App deps={deps(client)} />);
+    await screen.findByText('Annex.pdf');
+    expect(screen.getAllByTestId('document-card')).toHaveLength(2);
+  });
+
+  it('says that the documents could not be read, not that there are none', async () => {
+    remember();
+    window.history.replaceState(null, '', '/agreements/agr-1');
+    const client = fakeClient();
+    const view = client.view.getMockImplementation()!;
+    client.view.mockImplementation(async (app: string, method: string) => {
+      if (method === 'listDocuments') throw new Error('the node is busy');
+      return view(app, method);
+    });
+    render(<App deps={deps(client)} />);
+    expect(
+      (await screen.findByTestId('documents-error')).textContent,
+    ).toContain('the node is busy');
+    expect(screen.queryByTestId('documents-empty')).toBeNull();
+  });
+
   it('signed out with a pending invite, shows the invitation page instead of the front door', async () => {
     hold(JSON.stringify({ token: 'tok-1', agreement: null }));
     render(<App deps={deps(fakeClient())} />);
@@ -252,7 +289,7 @@ describe('App', () => {
               : method === 'whoami'
                 ? ME
                 : method === 'listDocuments'
-                  ? []
+                  ? { documents: [], next: null }
                   : null,
     }));
     render(<App deps={deps(client)} />);
@@ -358,7 +395,7 @@ describe('App', () => {
               : method === 'whoami'
                 ? ME
                 : method === 'listDocuments'
-                  ? []
+                  ? { documents: [], next: null }
                   : null,
     }));
     render(<App deps={deps(client)} />);

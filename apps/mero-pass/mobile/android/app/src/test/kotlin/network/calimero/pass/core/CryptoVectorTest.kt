@@ -56,6 +56,21 @@ class CryptoVectorTest {
     }
 
     @Test
+    fun `approvals are the web's, for exactly one device and key`() {
+        for (a in list("approvals")) {
+            val key = VaultKey(Bytes.fromB64(a.str("keyRaw")))
+            val fp = deviceVector(a.str("device")).str("fingerprint")
+            val approval = a.str("approval")
+            assertEquals(approval, PassCrypto.approvalFor(key, a.str("account"), a.str("kind"), fp))
+            val d = DeviceRecord(fp, "", "", a.str("kind"), a.str("account"))
+            assertTrue(PassCrypto.isApproval(key, d, approval))
+            assertFalse(PassCrypto.isApproval(VaultKey.generate(), d, approval))
+            assertFalse(PassCrypto.isApproval(key, d.copy(account = "c"), approval))
+            assertFalse(PassCrypto.isApproval(key, d.copy(kind = "x"), approval))
+        }
+    }
+
+    @Test
     fun `wrap is byte for byte the web's`() {
         for (w in list("wraps")) {
             val key = VaultKey(Bytes.fromB64(w.str("keyRaw")))
@@ -231,7 +246,7 @@ class CryptoVectorTest {
         assertEquals(32, pw.length)
         assertNotEquals(pw, PasswordTools.generate(32))
         assertTrue(Regex("^secret_[0-9a-f]{32}$").matches(PassCrypto.newSecretId()))
-        assertEquals("000 000", PassCrypto.confirmationCode("0".repeat(64)))
+        assertEquals("000 000 000 000", PassCrypto.confirmationCode("0".repeat(64)))
     }
 
     @Test

@@ -41,6 +41,7 @@ object SignContract {
             "listJoinedContexts",
             "listParticipants",
             "listSignatures",
+            "listSignerChanges",
             "myFeed",
             "resolvePrivateIdentity",
             "searchDocumentByEmbedding",
@@ -51,6 +52,7 @@ object SignContract {
     val CALLS: Set<String> =
         setOf(
             "addParticipant",
+            "addSigner",
             "connectFeed",
             "createSignature",
             "deleteDocument",
@@ -62,6 +64,7 @@ object SignContract {
             "markParticipantSigned",
             "registerSelfAsParticipant",
             "removeParticipant",
+            "removeSigner",
             "setConsent",
             "setParticipantPermission",
             "setup",
@@ -87,6 +90,8 @@ typealias DocumentSignature = SignClient.DocumentSignature
 typealias DocumentStatus = SignClient.DocumentStatus
 
 typealias IdentityMapping = SignClient.IdentityMapping
+
+typealias Mark = SignClient.Mark
 
 typealias ParticipantInfo = SignClient.ParticipantInfo
 

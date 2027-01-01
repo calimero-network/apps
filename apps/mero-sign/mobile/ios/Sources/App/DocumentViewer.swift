@@ -172,8 +172,8 @@ struct DocumentViewerScreen: View {
             Text("Signed").font(Typeface.display(26)).foregroundStyle(Palette.ink)
             Text(
                 model.entry?.isComplete == true
-                    ? "Everyone has signed. The final version is ready to share."
-                    : "Your signature is recorded. The others see the signed version as it syncs to them."
+                    ? "Everyone has signed. The signed copy is ready to share."
+                    : "Your signature is recorded. The others see it on the document as it syncs to them."
             )
             .font(.brand(15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
         }

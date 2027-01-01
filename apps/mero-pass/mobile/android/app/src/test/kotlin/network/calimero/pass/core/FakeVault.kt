@@ -2,9 +2,9 @@ package network.calimero.pass.core
 
 /**
  * A shared in-memory vault, and one [VaultAPI] handle per account: the web's `FakeVault` from
- * `vaultSession.test.ts`, with the contract's rules (roles, the device registry, wraps that land
- * only on registered unrevoked devices, wraps that approve only when a role holder wrote them,
- * field-level updates). iOS `FakeVault.swift` is the same.
+ * `vaultSession.test.ts`, with the contract's rules (roles, one device row per account and
+ * fingerprint, wraps that land only on a role holder's unrevoked device, what a non-admin may wrap,
+ * `rotationDue` after a revocation, field-level updates). iOS `FakeVault.swift` is the same.
  */
 class FakeVault(
     creator: String,
@@ -24,7 +24,11 @@ class FakeVault(
     var currentKey = ""
     var defaultRole = "editor"
     val roles = LinkedHashMap<String, Role>()
+
+    /** By [DeviceRecord.id]. */
     val devices = LinkedHashMap<String, DeviceRecord>()
+    val hadKey = mutableSetOf<String>()
+    var rotationDue = false
     val wraps = LinkedHashMap<String, StoredWrap>()
     val secrets = LinkedHashMap<String, SecretRecord>()
     val history = mutableListOf<HistoryEntry>()
@@ -35,6 +39,31 @@ class FakeVault(
     }
 
     fun api(account: String): VaultScreenAPI = Handle(this, account)
+
+    /** A device by who registered it. */
+    fun device(
+        fingerprint: String,
+        account: String,
+    ): DeviceRecord? = devices[deviceId(fingerprint, account)]
+
+    /** The fingerprints given the current key. */
+    fun holding(): List<String> =
+        wraps.values
+            .filter { it.wrap.keyId == currentKey }
+            .map { it.wrap.recipient }
+            .sorted()
+
+    private fun wrapsTo(id: String) = wraps.filterValues { deviceId(it.wrap.recipient, it.wrap.account) == id }
+
+    private fun forget(id: String) {
+        wrapsTo(id).keys.forEach { wraps.remove(it) }
+        devices.remove(id)
+    }
+
+    private fun revoke(id: String) {
+        devices[id] = devices.getValue(id).copy(revoked = true)
+        if (wrapsTo(id).isNotEmpty()) rotationDue = true
+    }
 
     class Denied(
         message: String,
@@ -51,7 +80,7 @@ class FakeVault(
         }
 
         override suspend fun vaultInfo(): VaultInfoRecord =
-            synchronized(vault) { VaultInfoRecord(vault.name, vault.currentKey, vault.defaultRole, account, role()) }
+            synchronized(vault) { VaultInfoRecord(vault.name, vault.currentKey, vault.defaultRole, account, role(), vault.rotationDue) }
 
         override suspend fun registerDevice(
             fingerprint: String,
@@ -60,18 +89,21 @@ class FakeVault(
             kind: DeviceKind,
         ) {
             synchronized(vault) {
-                vault.devices.putIfAbsent(fingerprint, DeviceRecord(fingerprint, publicKey, label, kind.wire, account))
+                val id = deviceId(fingerprint, account)
+                if (vault.devices[id]?.revoked == true) throw Denied("this device was revoked")
+                vault.devices.putIfAbsent(id, DeviceRecord(fingerprint, publicKey, label, kind.wire, account, vault.devices.size.toULong()))
             }
         }
 
-        override suspend fun revokeDevice(fingerprint: String) {
+        override suspend fun revokeDevice(
+            fingerprint: String,
+            account: String,
+        ) {
             synchronized(vault) {
-                val d = vault.devices[fingerprint] ?: throw Denied("no such device")
-                when {
-                    d.account == account -> vault.devices.remove(fingerprint)
-                    role() == Role.ADMIN -> vault.devices[fingerprint] = d.copy(revoked = true)
-                    else -> throw Denied("owner or admin only")
-                }
+                val d = vault.device(fingerprint, account)?.takeIf { !it.revoked } ?: throw Denied("no such device")
+                val own = account == this.account
+                if (!own && role() != Role.ADMIN) throw Denied("owner or admin only")
+                if (own && vault.wrapsTo(d.id).isEmpty()) vault.forget(d.id) else vault.revoke(d.id)
             }
         }
 
@@ -83,48 +115,58 @@ class FakeVault(
                 for (d in vault.devices.values) {
                     if (out.none { it.account == d.account }) out += MemberRecord(d.account, Role.PENDING, 0)
                 }
-                out
+                out.map { it.copy(hadKey = it.account in vault.hadKey) }
             }
 
-        override suspend fun keyWrapsFor(recipient: String): List<WrapRecord> =
+        override suspend fun keyWrapsFor(recipient: String): List<OwnWrapRecord> =
             synchronized(vault) {
-                vault.wraps.values
-                    .map { it.wrap }
-                    .filter { it.recipient == recipient }
+                val d = vault.device(recipient, account)
+                if (d == null || d.revoked) return emptyList()
+                vault.wrapsTo(d.id).values.map { OwnWrapRecord(it.wrap.keyId, it.wrap.envelope) }
             }
 
-        override suspend fun wrappedPairs(): List<String> =
+        override suspend fun keyApprovals(): List<ApprovalRecord> =
             synchronized(vault) {
                 vault.wraps.values
-                    .filter { w ->
-                        val by = vault.roles[w.by]
-                        if (vault.devices[w.wrap.recipient]?.kind == DeviceKind.AGENT.wire) {
-                            by == Role.ADMIN
-                        } else {
-                            by?.holdsKey ?: false
-                        }
-                    }.map { "${it.wrap.keyId}:${it.wrap.recipient}" }
+                    .filter { it.wrap.keyId == vault.currentKey }
+                    .map { ApprovalRecord(it.wrap.recipient, it.wrap.account, it.wrap.approval) }
             }
+
+        private fun lands(
+            w: WrapRecord,
+            admin: Boolean,
+        ): Boolean {
+            val d = vault.device(w.recipient, w.account) ?: return false
+            return when {
+                d.revoked || vault.roles[d.account]?.holdsKey != true -> false
+                admin -> true
+                else -> d.kind != DeviceKind.AGENT.wire && (w.keyId == vault.currentKey || w.account == account)
+            }
+        }
 
         override suspend fun addKeyWraps(wraps: List<WrapRecord>): Int =
             synchronized(vault) {
-                var n = 0
-                for (w in wraps) {
-                    val d = vault.devices[w.recipient] ?: continue
-                    if (d.revoked) continue
-                    if (d.kind == DeviceKind.AGENT.wire && role() != Role.ADMIN) continue
-                    val slot = "${w.keyId}:${w.recipient}:${w.wrapper}"
-                    if (vault.wraps.containsKey(slot)) continue
+                if (!role().holdsKey) throw Denied("only a member with a role")
+                val admin = role() == Role.ADMIN
+                if (vault.rotationDue && !admin) throw Denied("the key is to change")
+                wraps.count { w ->
+                    val slot = listOf(w.recipient, w.account, w.keyId, account).joinToString(":")
+                    if (!lands(w, admin) || slot in vault.wraps) return@count false
                     vault.wraps[slot] = StoredWrap(w, account)
-                    n += 1
+                    if (vault.device(w.recipient, w.account)?.kind == DeviceKind.BROWSER.wire) vault.hadKey += w.account
+                    true
                 }
-                n
             }
 
-        override suspend fun rotateKey(keyId: String) {
+        override suspend fun rotateKey(
+            keyId: String,
+            from: String,
+        ) {
             synchronized(vault) {
                 if (role() != Role.ADMIN) throw Denied("admin only")
+                if (from != vault.currentKey) throw Denied("changed just now")
                 vault.currentKey = keyId
+                vault.rotationDue = false
             }
         }
 
@@ -142,9 +184,7 @@ class FakeVault(
             synchronized(vault) {
                 if (role() != Role.ADMIN) throw Denied("admin only")
                 vault.roles[account] = Role.REMOVED
-                for ((fp, d) in vault.devices.entries.toList()) {
-                    if (d.account == account) vault.devices[fp] = d.copy(revoked = true)
-                }
+                for (d in vault.devices.values.toList()) if (d.account == account && !d.revoked) vault.revoke(d.id)
             }
         }
 
@@ -172,6 +212,7 @@ class FakeVault(
         ) {
             synchronized(vault) {
                 mustWrite()
+                if (rekey && role() != Role.ADMIN) throw Denied("admin only")
                 var s = vault.secrets[id] ?: throw Denied("secret not found")
 
                 fun note(
@@ -228,6 +269,16 @@ class FakeVault(
             }
         }
 
+        override suspend fun forgetDevice(
+            fingerprint: String,
+            account: String,
+        ) {
+            synchronized(vault) {
+                if (role() != Role.ADMIN) throw Denied("admin only")
+                vault.forget(deviceId(fingerprint, account))
+            }
+        }
+
         override suspend fun secretHistory(id: String): List<RevisionRecord> =
             synchronized(vault) { vault.history.filter { it.id == id }.map { RevisionRecord(it.field, it.previous, 1u, "") } }
     }
@@ -235,6 +286,7 @@ class FakeVault(
 
 val ALICE = "a".repeat(64)
 val BOB = "b".repeat(64)
+val CAROL = "d".repeat(64)
 
 data class Browser(
     val fp: String,

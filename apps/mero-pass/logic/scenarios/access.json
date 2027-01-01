@@ -13,8 +13,8 @@
   "op": "call",
   "method": "registerDevice",
   "args": {
-   "fingerprint": "0909090909090909090909090909090909090909090909090909090909090909",
-   "publicKey": "pk",
+   "fingerprint": "fe0cfe17c65e5708ad068af823a29583a446c925517eefa678b8a95feab6915d",
+   "publicKey": "BAkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=",
    "label": "l",
    "kind": "browser"
   },
@@ -36,8 +36,8 @@
   "op": "call",
   "method": "registerDevice",
   "args": {
-   "fingerprint": "0909090909090909090909090909090909090909090909090909090909090909",
-   "publicKey": "pk",
+   "fingerprint": "fe0cfe17c65e5708ad068af823a29583a446c925517eefa678b8a95feab6915d",
+   "publicKey": "BAkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=",
    "label": "l",
    "kind": "browser"
   },
@@ -50,8 +50,8 @@
   "op": "call",
   "method": "registerDevice",
   "args": {
-   "fingerprint": "0707070707070707070707070707070707070707070707070707070707070707",
-   "publicKey": "pk-7",
+   "fingerprint": "ee5c8300cd173089ebd4088c09e55c00142c6ef3a91d68831b199b2d9383e595",
+   "publicKey": "BAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
    "label": "Laptop",
    "kind": "browser"
   },
@@ -70,7 +70,8 @@
     "currentKey": "",
     "defaultRole": "editor",
     "myAccount": "@gus",
-    "myRole": "pending"
+    "myRole": "pending",
+    "rotationDue": false
    }
   }
  },
@@ -94,8 +95,8 @@
   "op": "call",
   "method": "registerDevice",
   "args": {
-   "fingerprint": "0101010101010101010101010101010101010101010101010101010101010101",
-   "publicKey": "pk-1",
+   "fingerprint": "b5a3eade23affe3f189d96e1a1318a13f8133a9c64dd5d8bb6482c9ae2944311",
+   "publicKey": "BAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
    "label": "Laptop",
    "kind": "browser"
   },
@@ -108,8 +109,8 @@
   "op": "call",
   "method": "registerDevice",
   "args": {
-   "fingerprint": "0202020202020202020202020202020202020202020202020202020202020202",
-   "publicKey": "pk-2",
+   "fingerprint": "f5db5629352b0eb2e739d87dda0f36a012c59315af38d6b667a9754c209ed455",
+   "publicKey": "BAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
    "label": "Laptop",
    "kind": "browser"
   },
@@ -122,8 +123,8 @@
   "op": "call",
   "method": "registerDevice",
   "args": {
-   "fingerprint": "0303030303030303030303030303030303030303030303030303030303030303",
-   "publicKey": "pk-3",
+   "fingerprint": "2d82bfd46a92a84e416be1ddc15f4273f44f498a60101962a1f7c5b6fb406096",
+   "publicKey": "BAMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=",
    "label": "Laptop",
    "kind": "browser"
   },
@@ -136,8 +137,8 @@
   "op": "call",
   "method": "registerDevice",
   "args": {
-   "fingerprint": "0505050505050505050505050505050505050505050505050505050505050505",
-   "publicKey": "pk-5",
+   "fingerprint": "22746a84cab076d141cd9c1036349b0fa28e09c680a70c9918ef46723b801ec1",
+   "publicKey": "BAUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU=",
    "label": "mero-bot",
    "kind": "agent"
   },
@@ -196,7 +197,8 @@
   "op": "call",
   "method": "revokeDevice",
   "args": {
-   "fingerprint": "0202020202020202020202020202020202020202020202020202020202020202"
+   "fingerprint": "f5db5629352b0eb2e739d87dda0f36a012c59315af38d6b667a9754c209ed455",
+   "account": "@bob"
   },
   "expect": {
    "error": "Forbidden"
@@ -221,9 +223,29 @@
    "wraps": [
     {
      "keyId": "k1",
-     "recipient": "0303030303030303030303030303030303030303030303030303030303030303",
-     "wrapper": "0303030303030303030303030303030303030303030303030303030303030303",
-     "envelope": "garbage"
+     "recipient": "2d82bfd46a92a84e416be1ddc15f4273f44f498a60101962a1f7c5b6fb406096",
+     "account": "@carol",
+     "envelope": "garbage",
+     "approval": "abababababababababababababababababababababababababababababababab"
+    }
+   ]
+  },
+  "expect": {
+   "error": "Forbidden"
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "addKeyWraps",
+  "args": {
+   "wraps": [
+    {
+     "keyId": "k1",
+     "recipient": "b5a3eade23affe3f189d96e1a1318a13f8133a9c64dd5d8bb6482c9ae2944311",
+     "account": "@owner",
+     "envelope": "to-owner",
+     "approval": "abababababababababababababababababababababababababababababababab"
     }
    ]
   },
@@ -232,34 +254,39 @@
   }
  },
  {
-  "as": "owner",
-  "op": "view",
-  "method": "wrappedPairs",
-  "args": {},
-  "expect": {
-   "ok": []
-  }
- },
- {
   "as": "bob",
   "op": "call",
   "method": "rotateKey",
   "args": {
-   "keyId": "k1"
+   "keyId": "k1",
+   "from": ""
   },
   "expect": {
    "error": "Forbidden"
   }
  },
  {
-  "as": "bob",
+  "as": "owner",
   "op": "call",
-  "method": "purgeSecret",
+  "method": "rotateKey",
   "args": {
-   "id": "secret_00000000000000000000000000000001"
+   "keyId": "k1",
+   "from": ""
   },
   "expect": {
-   "error": "Forbidden"
+   "ok": null
+  }
+ },
+ {
+  "as": "owner",
+  "op": "call",
+  "method": "setRole",
+  "args": {
+   "account": "@carol",
+   "role": "viewer"
+  },
+  "expect": {
+   "ok": null
   }
  },
  {
@@ -270,9 +297,10 @@
    "wraps": [
     {
      "keyId": "k1",
-     "recipient": "0505050505050505050505050505050505050505050505050505050505050505",
-     "wrapper": "0202020202020202020202020202020202020202020202020202020202020202",
-     "envelope": "to-agent"
+     "recipient": "22746a84cab076d141cd9c1036349b0fa28e09c680a70c9918ef46723b801ec1",
+     "account": "@carol",
+     "envelope": "to-agent",
+     "approval": "abababababababababababababababababababababababababababababababab"
     }
    ]
   },
@@ -288,9 +316,10 @@
    "wraps": [
     {
      "keyId": "k1",
-     "recipient": "0101010101010101010101010101010101010101010101010101010101010101",
-     "wrapper": "0202020202020202020202020202020202020202020202020202020202020202",
-     "envelope": "to-owner"
+     "recipient": "2d82bfd46a92a84e416be1ddc15f4273f44f498a60101962a1f7c5b6fb406096",
+     "account": "@carol",
+     "envelope": "to-carol",
+     "approval": "abababababababababababababababababababababababababababababababab"
     }
    ]
   },
@@ -301,11 +330,20 @@
  {
   "as": "owner",
   "op": "view",
-  "method": "wrappedPairs",
+  "method": "keyApprovals",
   "args": {},
   "expect": {
    "ok": [
-    "k1:0101010101010101010101010101010101010101010101010101010101010101"
+    {
+     "recipient": "2d82bfd46a92a84e416be1ddc15f4273f44f498a60101962a1f7c5b6fb406096",
+     "account": "@carol",
+     "approval": "abababababababababababababababababababababababababababababababab"
+    },
+    {
+     "recipient": "b5a3eade23affe3f189d96e1a1318a13f8133a9c64dd5d8bb6482c9ae2944311",
+     "account": "@owner",
+     "approval": "abababababababababababababababababababababababababababababababab"
+    }
    ]
   }
  },
@@ -317,9 +355,10 @@
    "wraps": [
     {
      "keyId": "k1",
-     "recipient": "0505050505050505050505050505050505050505050505050505050505050505",
-     "wrapper": "0101010101010101010101010101010101010101010101010101010101010101",
-     "envelope": "to-agent"
+     "recipient": "22746a84cab076d141cd9c1036349b0fa28e09c680a70c9918ef46723b801ec1",
+     "account": "@carol",
+     "envelope": "to-agent",
+     "approval": "abababababababababababababababababababababababababababababababab"
     }
    ]
   },
@@ -330,24 +369,63 @@
  {
   "as": "owner",
   "op": "view",
-  "method": "wrappedPairs",
+  "method": "keyApprovals",
   "args": {},
   "expect": {
    "ok": [
-    "k1:0101010101010101010101010101010101010101010101010101010101010101",
-    "k1:0505050505050505050505050505050505050505050505050505050505050505"
+    {
+     "recipient": "22746a84cab076d141cd9c1036349b0fa28e09c680a70c9918ef46723b801ec1",
+     "account": "@carol",
+     "approval": "abababababababababababababababababababababababababababababababab"
+    },
+    {
+     "recipient": "2d82bfd46a92a84e416be1ddc15f4273f44f498a60101962a1f7c5b6fb406096",
+     "account": "@carol",
+     "approval": "abababababababababababababababababababababababababababababababab"
+    },
+    {
+     "recipient": "b5a3eade23affe3f189d96e1a1318a13f8133a9c64dd5d8bb6482c9ae2944311",
+     "account": "@owner",
+     "approval": "abababababababababababababababababababababababababababababababab"
+    }
    ]
   }
  },
  {
-  "as": "owner",
-  "op": "call",
-  "method": "rotateKey",
+  "as": "carol",
+  "op": "view",
+  "method": "keyWrapsFor",
   "args": {
-   "keyId": "k1"
+   "recipient": "b5a3eade23affe3f189d96e1a1318a13f8133a9c64dd5d8bb6482c9ae2944311"
   },
   "expect": {
-   "ok": null
+   "ok": []
+  }
+ },
+ {
+  "as": "carol",
+  "op": "call",
+  "method": "updateSecret",
+  "args": {
+   "id": "secret_00000000000000000000000000000001",
+   "name": null,
+   "tags": null,
+   "fields": {},
+   "rekey": true
+  },
+  "expect": {
+   "error": "Forbidden"
+  }
+ },
+ {
+  "as": "bob",
+  "op": "call",
+  "method": "purgeSecret",
+  "args": {
+   "id": "secret_00000000000000000000000000000001"
+  },
+  "expect": {
+   "error": "Forbidden"
   }
  },
  {

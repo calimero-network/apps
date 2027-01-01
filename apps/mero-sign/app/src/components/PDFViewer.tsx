@@ -14,7 +14,6 @@ import {
   X,
   FileText,
   AlertCircle,
-  Save,
   PenTool,
   Upload,
   MessageSquare,
@@ -40,6 +39,8 @@ import { defaultContextIdFor } from '../api/defaultContextService';
 import ConsentModal from './ConsentModal';
 import LegalChatbot, { LEGAL_ASSISTANT_ENABLED } from './LegalChatbot';
 import { toBlobIdHex } from '../lib/blobIds';
+import { markBox } from '../lib/signedCopy';
+import { dataURLToBlob } from '../lib/utils';
 
 interface SavedSignature {
   id: string;
@@ -53,21 +54,18 @@ interface PDFViewerProps {
   onClose?: () => void;
   className?: string;
   title?: string;
-  showDownload?: boolean;
   showClose?: boolean;
   maxHeight?: string;
 
-  signatures?: SignaturePosition[];
-  onSignaturePlace?: (signature: SignaturePosition) => void;
-  onSignatureUpdate?: (signature: SignaturePosition) => void;
-  onSignatureDelete?: (signatureId: string) => void;
-  selectedSignature?: string | null;
-  showSignatureControls?: boolean;
-  onSaveSignedPDF?: (blob: Blob) => void;
+  /** Saves the document as it was uploaded. */
+  onDownloadOriginal?: () => void;
+  /** Saves the document with everyone's signatures, when it has any. */
+  onDownloadSigned?: () => Promise<void>;
+  /** The reader may sign this document now. */
+  canSign?: boolean;
   contextId?: string;
   documentId?: string;
   documentHash?: string;
-  showSaveToContext?: boolean;
   onDocumentSaved?: () => void;
 }
 
@@ -76,20 +74,14 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
   onClose,
   className = '',
   title,
-  showDownload = true,
   showClose = true,
   maxHeight = '70vh',
-  signatures = [],
-  onSignaturePlace,
-  onSignatureUpdate,
-  onSignatureDelete,
-  selectedSignature,
-  showSignatureControls = false,
-  onSaveSignedPDF,
+  onDownloadOriginal,
+  onDownloadSigned,
+  canSign = false,
   contextId,
   documentId,
   documentHash,
-  showSaveToContext = false,
   onDocumentSaved,
 }) => {
   const { app } = useCalimero();
@@ -103,8 +95,9 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
   const [selectedSignatureId, setSelectedSignatureId] = useState<string | null>(
     null,
   );
-  const [savingPDF, setSavingPDF] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const fitted = useRef(false);
 
   const [documentSignatures, setDocumentSignatures] = useState<
     SignaturePosition[]
@@ -117,7 +110,7 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
   >(null);
   const [signingMode, setSigningMode] = useState(false);
   const [showMobileActions, setShowMobileActions] = useState(false);
-  const [savingToContext, setSavingToContext] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [showConsentModal, setShowConsentModal] = useState(false);
   const [showChatbot, setShowChatbot] = useState(false);
 
@@ -146,16 +139,18 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
         const pageWidth = first.getViewport({ scale: 1 }).width;
         const room = window.innerWidth - 32;
         // Shown width is pageWidth * scale², see the canvas style below.
-        if (pageWidth * 1.2 * 1.2 > room) {
+        if (!fitted.current && pageWidth * 1.2 * 1.2 > room) {
           const fit = Math.floor(Math.sqrt(room / pageWidth) * 20) / 20;
           setScale(Math.max(0.5, Math.min(1.2, fit)));
         }
+        fitted.current = true;
       } catch {
         /* the default scale still works; the page just scrolls */
       }
 
       setPdf(pdfDoc);
-      setCurrentPage(1);
+      // The same document again, with one more signature on it: stay put.
+      setCurrentPage((page) => Math.min(page, pdfDoc.numPages));
     } catch (err) {
       console.error('Error loading PDF:', err);
       setError(
@@ -200,25 +195,16 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
           sig.id === updatedSignature.id ? updatedSignature : sig,
         ),
       );
-      if (onSignatureUpdate) {
-        onSignatureUpdate(updatedSignature);
-      }
     },
-    [onSignatureUpdate],
+    [],
   );
 
-  const handleSignatureDelete = useCallback(
-    (signatureId: string) => {
-      setDocumentSignatures((prev) =>
-        prev.filter((sig) => sig.id !== signatureId),
-      );
-      setSelectedSignatureId(null);
-      if (onSignatureDelete) {
-        onSignatureDelete(signatureId);
-      }
-    },
-    [onSignatureDelete],
-  );
+  const handleSignatureDelete = useCallback((signatureId: string) => {
+    setDocumentSignatures((prev) =>
+      prev.filter((sig) => sig.id !== signatureId),
+    );
+    setSelectedSignatureId(null);
+  }, []);
 
   const handleSignaturePlace = useCallback((signature: SignaturePosition) => {
     setDocumentSignatures((prev) => [...prev, signature]);
@@ -260,40 +246,10 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
         handleSignaturePlace(signaturePosition);
         return;
       }
-
-      if (!selectedSignature || !onSignaturePlace) return;
-
-      const target = event.target as HTMLElement;
-      if (target.closest('.signature-overlay')) {
-        return;
-      }
-
-      const canvas = event.currentTarget;
-      const rect = canvas.getBoundingClientRect();
-      const clickX = event.clientX - rect.left;
-      const clickY = event.clientY - rect.top;
-
-      const canvasX = (clickX / rect.width) * canvas.width;
-      const canvasY = (clickY / rect.height) * canvas.height;
-
-      const signaturePosition: SignaturePosition = {
-        id: Date.now().toString(),
-        x: canvasX - 50,
-        y: canvasY - 25,
-        width: 100,
-        height: 50,
-        pageNumber: currentPage,
-        signatureData: selectedSignature,
-        timestamp: Date.now(),
-      };
-
-      onSignaturePlace(signaturePosition);
     },
     [
-      selectedSignature,
       selectedSignatureId,
       currentPage,
-      onSignaturePlace,
       signingMode,
       selectedSavedSignature,
       handleSignaturePlace,
@@ -344,25 +300,6 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
       handleSignaturePlace,
     ],
   );
-
-  const handleSaveSignedPDF = useCallback(async () => {
-    if (!file || !onSaveSignedPDF || signatures.length === 0) return;
-
-    setSavingPDF(true);
-    try {
-      const signedPDFBlob = await pdfService.generateSignedPDF(
-        file,
-        signatures,
-        scale,
-      );
-      onSaveSignedPDF(signedPDFBlob);
-    } catch (err) {
-      console.error('Error saving signed PDF:', err);
-      setError('Failed to save signed PDF.');
-    } finally {
-      setSavingPDF(false);
-    }
-  }, [file, signatures, scale, onSaveSignedPDF]);
 
   useEffect(() => {
     async function fetchSignatures() {
@@ -459,38 +396,19 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
     setShowSignaturePad(false);
   };
 
-  const handleDownloadSignedPDF = async () => {
-    if (!file || documentSignatures.length === 0) return;
-
-    setSavingPDF(true);
+  const handleDownloadSigned = async () => {
+    setDownloading(true);
     try {
-      const signedPDFBlob = await pdfService.generateSignedPDF(
-        file,
-        documentSignatures,
-        scale,
-      );
-
-      const url = URL.createObjectURL(signedPDFBlob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `signed-${file.name}`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-
-      if (onSaveSignedPDF) {
-        onSaveSignedPDF(signedPDFBlob);
-      }
+      await onDownloadSigned?.();
     } catch (err) {
-      console.error('Error saving signed PDF:', err);
-      setError('Failed to save signed PDF.');
+      console.error('Error making the signed copy:', err);
+      setError('Could not make the signed copy.');
     } finally {
-      setSavingPDF(false);
+      setDownloading(false);
     }
   };
 
-  const handleSaveDocumentToContext = async () => {
+  const handleSaveSignature = async () => {
     if (
       !file ||
       !contextId ||
@@ -498,53 +416,51 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
       !documentHash ||
       documentSignatures.length === 0
     ) {
-      setError('Missing required information to save document to context');
+      setError('Place your signature on the document first.');
       return;
     }
 
-    setSavingToContext(true);
+    setSaving(true);
     try {
-      const signedPDFBlob = await pdfService.generateSignedPDF(
-        file,
-        documentSignatures,
-        scale,
+      // `documentHash` is the file this viewer opened, which is what is signed;
+      // the marks are recorded beside it.
+      const images = new Map<string, Blob>();
+      const marks = await Promise.all(
+        documentSignatures.map(async (sig) => {
+          const { pageNumber: page, signatureData } = sig;
+          const img = new Image();
+          img.src = signatureData;
+          await img.decode();
+          const size = { width: img.naturalWidth, height: img.naturalHeight };
+          if (!images.has(signatureData)) {
+            images.set(signatureData, dataURLToBlob(signatureData));
+          }
+          const image = images.get(signatureData)!;
+          return { image, page, ...markBox(sig, scale, size) };
+        }),
       );
-
-      // Convert signedPDFBlob to File
-      const signedFile = new File([signedPDFBlob], file?.name || 'signed.pdf', {
-        type: 'application/pdf',
-      });
-      const agreementContextID =
-        localStorage.getItem('agreementContextID') || undefined;
-
-      // Use DocumentService for signing
-      // `documentHash` is what this viewer opened. The contract refuses the
-      // write if the document has moved on since — somebody else signed while
-      // this signature was being placed, and saving would erase their mark.
       const response = await documentService.signDocument(
         contextId,
         documentId,
         documentHash,
-        signedFile,
-        agreementContextID,
+        marks,
       );
 
       if (response.error) {
-        console.error('Error saving document to context:', response.error);
-        setError(`Failed to save document: ${response.error.message}`);
+        console.error('Error signing the document:', response.error);
+        setError(`Could not sign this document: ${response.error.message}`);
         return;
       }
 
-      if (onDocumentSaved) {
-        onDocumentSaved();
-      }
+      setDocumentSignatures([]);
+      onDocumentSaved?.();
 
       setError(null);
     } catch (err) {
-      console.error('Error saving document to context:', err);
-      setError('Failed to save signed document to context.');
+      console.error('Error signing the document:', err);
+      setError('Could not sign this document.');
     } finally {
-      setSavingToContext(false);
+      setSaving(false);
     }
   };
 
@@ -572,37 +488,25 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
     }
   };
 
-  const zoomIn = () => {
-    setScale((prev) => {
-      const newScale = Math.min(prev + 0.2, 3);
-      return newScale;
-    });
+  /** Signatures not saved yet are in the page's units: they keep their place on it. */
+  const zoomBy = (step: number) => {
+    const next = Math.min(3, Math.max(0.5, scale + step));
+    const by = next / scale;
+    setScale(next);
+    setDocumentSignatures((prev) =>
+      prev.map((sig) => ({
+        ...sig,
+        x: sig.x * by,
+        y: sig.y * by,
+        width: sig.width * by,
+        height: sig.height * by,
+      })),
+    );
   };
-
-  const zoomOut = () => {
-    setScale((prev) => {
-      const newScale = Math.max(prev - 0.2, 0.5);
-      return newScale;
-    });
-  };
-
-  const handleDownload = () => {
-    if (!file) return;
-
-    const url = URL.createObjectURL(file);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = file.name;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
+  const zoomIn = () => zoomBy(0.2);
+  const zoomOut = () => zoomBy(-0.2);
 
   const currentPageData = pages.find((p) => p.pageNumber === currentPage);
-  const signaturesOnCurrentPage = signatures.filter(
-    (sig) => sig.pageNumber === currentPage,
-  );
 
   // ⚠️ EVERY EARLY RETURN NEEDS A WAY OUT. The close button lives in the main
   // render path, which is reached only once a PDF has loaded — so the
@@ -709,14 +613,11 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
     setShowConsentModal(false);
   };
 
-  const signaturesHere =
-    signaturesOnCurrentPage.length +
-    documentSignatures.filter((sig) => sig.pageNumber === currentPage).length;
-  const canSaveToContext =
-    showSaveToContext &&
-    documentSignatures.length > 0 &&
-    !!contextId &&
-    !!documentId;
+  const signaturesHere = documentSignatures.filter(
+    (sig) => sig.pageNumber === currentPage,
+  ).length;
+  const canSave =
+    canSign && documentSignatures.length > 0 && !!contextId && !!documentId;
   const sizeMb =
     file.size !== undefined ? (file.size / 1024 / 1024).toFixed(1) : null;
 
@@ -746,15 +647,17 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
             {/* Desktop: every action in the bar. A phone gets them from the
                 floating button instead, in a sheet. */}
             <div className={v.desktopOnly}>
-              <button
-                type="button"
-                className={canSaveToContext ? ui.ghost : ui.btn}
-                onClick={handleSignDocument}
-                data-testid="sign-document"
-              >
-                <PenTool size={16} />
-                Sign document
-              </button>
+              {canSign && (
+                <button
+                  type="button"
+                  className={canSave ? ui.ghost : ui.btn}
+                  onClick={handleSignDocument}
+                  data-testid="sign-document"
+                >
+                  <PenTool size={16} />
+                  Sign document
+                </button>
+              )}
 
               {/* Hidden while the assistant cannot answer — see
                   LEGAL_ASSISTANT_ENABLED. */}
@@ -769,15 +672,16 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
                 </button>
               )}
 
-              {documentSignatures.length > 0 && (
+              {onDownloadSigned && (
                 <button
                   type="button"
                   className={ui.ghost}
-                  onClick={handleDownloadSignedPDF}
-                  disabled={savingPDF}
-                  title="Download signed PDF"
+                  onClick={handleDownloadSigned}
+                  disabled={downloading}
+                  title="Download with everyone's signatures"
+                  data-testid="download-signed"
                 >
-                  {savingPDF ? (
+                  {downloading ? (
                     <span className={ui.spinner} />
                   ) : (
                     <Download size={16} />
@@ -786,49 +690,33 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
                 </button>
               )}
 
-              {canSaveToContext && (
+              {canSave && (
                 <button
                   type="button"
                   className={ui.success}
-                  onClick={handleSaveDocumentToContext}
-                  disabled={savingToContext}
-                  title="Save signed document to context"
+                  onClick={handleSaveSignature}
+                  disabled={saving}
+                  title="Sign the document with the signature you placed"
                   data-testid="save-signed-document"
                 >
-                  {savingToContext ? (
+                  {saving ? (
                     <span className={ui.spinner} />
                   ) : (
                     <Upload size={16} />
                   )}
-                  Save document
+                  Save signature
                 </button>
               )}
 
-              {showDownload && (
+              {onDownloadOriginal && (
                 <button
                   type="button"
                   className={ui.icon}
-                  onClick={handleDownload}
+                  onClick={onDownloadOriginal}
                   title="Download original"
                   aria-label="Download original"
                 >
                   <Download size={18} />
-                </button>
-              )}
-              {showSignatureControls && signatures.length > 0 && (
-                <button
-                  type="button"
-                  className={ui.icon}
-                  onClick={handleSaveSignedPDF}
-                  disabled={savingPDF}
-                  title="Save signed PDF"
-                  aria-label="Save signed PDF"
-                >
-                  {savingPDF ? (
-                    <span className={ui.spinner} />
-                  ) : (
-                    <Save size={18} />
-                  )}
                 </button>
               )}
             </div>
@@ -877,8 +765,8 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
 
           {signaturesHere > 0 && (
             <span className={v.pageNote}>
-              {signaturesHere} signature{signaturesHere !== 1 ? 's' : ''} on
-              this page
+              {signaturesHere} signature{signaturesHere !== 1 ? 's' : ''} to
+              save on this page
             </span>
           )}
 
@@ -908,7 +796,7 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
         </div>
 
         {/* Placing a signature: say what a click on the page will do */}
-        {(selectedSignature || signingMode) && (
+        {signingMode && (
           <div className={v.hint} role="status">
             <MousePointerClick size={16} />
             Click on the document to place your signature
@@ -930,9 +818,7 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
                 >
                   <canvas
                     data-testid="pdf-page"
-                    className={`${v.canvas} ${
-                      selectedSignature || signingMode ? v.placing : ''
-                    }`}
+                    className={`${v.canvas} ${signingMode ? v.placing : ''}`}
                     onClick={handleCanvasClick}
                     onTouchStart={handleCanvasTouch}
                     style={{
@@ -969,21 +855,6 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
                       }}
                     />
                   )}
-
-                  {/* External Signature Overlays */}
-                  {signatures
-                    .filter((sig) => sig.pageNumber === currentPage)
-                    .map((signature) => (
-                      <SignatureOverlay
-                        key={signature.id}
-                        signature={signature}
-                        scale={scale}
-                        onUpdate={handleSignatureUpdate}
-                        onDelete={handleSignatureDelete}
-                        isSelected={selectedSignatureId === signature.id}
-                        onSelect={handleSignatureSelect}
-                      />
-                    ))}
 
                   {/* Document Signature Overlays */}
                   {documentSignatures
@@ -1111,25 +982,27 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
         testId="document-actions"
       >
         <div className={v.options}>
-          <button
-            type="button"
-            className={`${v.option} ${v.optionPrimary}`}
-            onClick={() => {
-              setShowMobileActions(false);
-              handleSignDocument();
-            }}
-            data-testid="sign-document-mobile"
-          >
-            <span className={v.optionIcon}>
-              <PenTool size={20} />
-            </span>
-            <span className={v.optionText}>
-              <span className={v.optionTitle}>Sign document</span>
-              <span className={v.optionSub}>
-                Add your signature to this document
+          {canSign && (
+            <button
+              type="button"
+              className={`${v.option} ${v.optionPrimary}`}
+              onClick={() => {
+                setShowMobileActions(false);
+                handleSignDocument();
+              }}
+              data-testid="sign-document-mobile"
+            >
+              <span className={v.optionIcon}>
+                <PenTool size={20} />
               </span>
-            </span>
-          </button>
+              <span className={v.optionText}>
+                <span className={v.optionTitle}>Sign document</span>
+                <span className={v.optionSub}>
+                  Add your signature to this document
+                </span>
+              </span>
+            </button>
+          )}
 
           {/* Hidden while the assistant cannot answer; see
               LEGAL_ASSISTANT_ENABLED. */}
@@ -1154,44 +1027,44 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
             </button>
           )}
 
-          {canSaveToContext && (
+          {canSave && (
             <button
               type="button"
               className={v.option}
               onClick={() => {
                 setShowMobileActions(false);
-                handleSaveDocumentToContext();
+                handleSaveSignature();
               }}
-              disabled={savingToContext}
+              disabled={saving}
             >
               <span className={`${v.optionIcon} ${v.optionIconGood}`}>
-                {savingToContext ? (
+                {saving ? (
                   <span className={ui.spinner} />
                 ) : (
                   <Upload size={20} />
                 )}
               </span>
               <span className={v.optionText}>
-                <span className={v.optionTitle}>Save document</span>
+                <span className={v.optionTitle}>Save signature</span>
                 <span className={v.optionSub}>
-                  Save the signed document to the agreement
+                  Sign with the signature you placed
                 </span>
               </span>
             </button>
           )}
 
-          {documentSignatures.length > 0 && (
+          {onDownloadSigned && (
             <button
               type="button"
               className={v.option}
               onClick={() => {
                 setShowMobileActions(false);
-                handleDownloadSignedPDF();
+                void handleDownloadSigned();
               }}
-              disabled={savingPDF}
+              disabled={downloading}
             >
               <span className={v.optionIcon}>
-                {savingPDF ? (
+                {downloading ? (
                   <span className={ui.spinner} />
                 ) : (
                   <Download size={20} />
@@ -1199,18 +1072,20 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
               </span>
               <span className={v.optionText}>
                 <span className={v.optionTitle}>Download signed PDF</span>
-                <span className={v.optionSub}>Save the signed document</span>
+                <span className={v.optionSub}>
+                  With everyone's signatures and who signed when
+                </span>
               </span>
             </button>
           )}
 
-          {showDownload && (
+          {onDownloadOriginal && (
             <button
               type="button"
               className={v.option}
               onClick={() => {
                 setShowMobileActions(false);
-                handleDownload();
+                onDownloadOriginal();
               }}
             >
               <span className={v.optionIcon}>
@@ -1219,7 +1094,7 @@ const PDFViewer: React.FC<PDFViewerProps> = ({
               <span className={v.optionText}>
                 <span className={v.optionTitle}>Download original</span>
                 <span className={v.optionSub}>
-                  Download the original document
+                  The document as it was uploaded
                 </span>
               </span>
             </button>

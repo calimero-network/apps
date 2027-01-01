@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CalimeroClient } from '@calimero-network/mero-js';
+import {
+  VaultSession,
+  fingerprintOf,
+  generateDeviceKey,
+} from '@calimero-network/mero-pass';
 
 import {
   MEMBER_DEFAULTS,
@@ -13,6 +18,7 @@ import {
   listVaults,
   inviteTeams,
   joinedTeam,
+  migrateDevice,
   vaultAudience,
 } from './vaults';
 import type { Conn } from './vaults';
@@ -329,5 +335,45 @@ describe('teams and vaults on orgs and app instances', () => {
       ['gus', '', 'member', 'guest', false],
       ['me', '', 'admin', 'owner', true],
     ]);
+  });
+});
+
+describe('moving a browser to a new key', () => {
+  async function pair() {
+    const device = await generateDeviceKey();
+    return { device, fingerprint: await fingerprintOf(device.publicRaw) };
+  }
+
+  /** Every vault opens; `refuses` is the one that does not take the new key. */
+  function sessions(refuses = -1) {
+    const order: string[] = [];
+    let given = 0;
+    vi.spyOn(VaultSession.prototype, 'open').mockResolvedValue('ready');
+    vi.spyOn(VaultSession.prototype, 'handOver').mockImplementation(async () => {
+      if (given === refuses) throw new Error('an Admin has to open it first');
+      order.push('give');
+      given += 1;
+      return 2;
+    });
+    vi.spyOn(VaultSession.prototype, 'retire').mockImplementation(async () => {
+      order.push('retire');
+    });
+    return order;
+  }
+
+  it('gives every vault’s keys to the new one before the old one goes', async () => {
+    const order = sessions();
+    const conn = { client: fakeClient(), source: 'b' } as never;
+    expect(await migrateDevice(conn, await pair(), await pair(), 'pin')).toBe(6);
+    expect(order).toEqual([...Array(3).fill('give'), ...Array(3).fill('retire')]);
+  });
+
+  it('keeps the old key everywhere when one vault refuses the new one', async () => {
+    const order = sessions(1);
+    const conn = { client: fakeClient(), source: 'b' } as never;
+    await expect(
+      migrateDevice(conn, await pair(), await pair(), 'pin'),
+    ).rejects.toThrow('an Admin has to open it first');
+    expect(order).toEqual(['give']);
   });
 });

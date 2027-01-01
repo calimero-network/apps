@@ -146,6 +146,23 @@ class PassClient private constructor(
         )
     }
 
+    /** call `forgetDevice`. */
+    suspend fun forgetDevice(
+        fingerprint: String,
+        account: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "forgetDevice",
+            buildJsonObject {
+                put("fingerprint", encode(String.serializer(), fingerprint))
+                put("account", encode(String.serializer(), account))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** view `getAuditLogs`. */
     suspend fun getAuditLogs(
         stale: Boolean = false,
@@ -173,6 +190,19 @@ class PassClient private constructor(
             stale,
             minIndex,
             SecretView.serializer().nullable,
+        )
+
+    /** view `keyApprovals`. */
+    suspend fun keyApprovals(
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): List<ApprovalView> =
+        invokeView(
+            "keyApprovals",
+            JsonObject(emptyMap()),
+            stale,
+            minIndex,
+            ListSerializer(ApprovalView.serializer()),
         )
 
     /** view `keyWrapsFor`. */
@@ -324,15 +354,32 @@ class PassClient private constructor(
         )
     }
 
+    /** call `retireDevice`. */
+    suspend fun retireDevice(
+        fingerprint: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "retireDevice",
+            buildJsonObject {
+                put("fingerprint", encode(String.serializer(), fingerprint))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `revokeDevice`. */
     suspend fun revokeDevice(
         fingerprint: String,
+        account: String,
         idempotencyKey: String? = null,
     ) {
         invokeCall(
             "revokeDevice",
             buildJsonObject {
                 put("fingerprint", encode(String.serializer(), fingerprint))
+                put("account", encode(String.serializer(), account))
             },
             idempotencyKey,
             JsonElement.serializer(),
@@ -342,12 +389,14 @@ class PassClient private constructor(
     /** call `rotateKey`. */
     suspend fun rotateKey(
         keyId: String,
+        from: String,
         idempotencyKey: String? = null,
     ) {
         invokeCall(
             "rotateKey",
             buildJsonObject {
                 put("keyId", encode(String.serializer(), keyId))
+                put("from", encode(String.serializer(), from))
             },
             idempotencyKey,
             JsonElement.serializer(),
@@ -464,19 +513,6 @@ class PassClient private constructor(
             stale,
             minIndex,
             String.serializer(),
-        )
-
-    /** view `wrappedPairs`. */
-    suspend fun wrappedPairs(
-        stale: Boolean = false,
-        minIndex: Long = 0,
-    ): List<String> =
-        invokeView(
-            "wrappedPairs",
-            JsonObject(emptyMap()),
-            stale,
-            minIndex,
-            ListSerializer(String.serializer()),
         )
 
     /** The app's events from log index [from], then live, until the collector stops. */
@@ -619,6 +655,44 @@ class PassClient private constructor(
         }
     }
 
+    /** The app type `ApprovalView`. */
+    @Serializable(with = ApprovalView.Companion.Wire::class)
+    data class ApprovalView(
+        val recipient: String,
+        val account: String,
+        val approval: String,
+    ) {
+        companion object {
+            /** `ApprovalView`'s JSON form. */
+            internal object Wire : KSerializer<ApprovalView> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: ApprovalView,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("recipient", encode(String.serializer(), value.recipient))
+                            put("account", encode(String.serializer(), value.account))
+                            put("approval", encode(String.serializer(), value.approval))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): ApprovalView {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "ApprovalView")
+                    return ApprovalView(
+                        recipient = field(fields, "recipient", String.serializer()),
+                        account = field(fields, "account", String.serializer()),
+                        approval = field(fields, "approval", String.serializer()),
+                    )
+                }
+            }
+        }
+    }
+
     /** The app type `AuditView`. */
     @Serializable(with = AuditView.Companion.Wire::class)
     data class AuditView(
@@ -721,8 +795,9 @@ class PassClient private constructor(
     data class KeyWrapInput(
         val keyId: String,
         val recipient: String,
-        val wrapper: String,
+        val account: String,
         val envelope: String,
+        val approval: String,
     ) {
         companion object {
             /** `KeyWrapInput`'s JSON form. */
@@ -737,8 +812,9 @@ class PassClient private constructor(
                         buildJsonObject {
                             put("keyId", encode(String.serializer(), value.keyId))
                             put("recipient", encode(String.serializer(), value.recipient))
-                            put("wrapper", encode(String.serializer(), value.wrapper))
+                            put("account", encode(String.serializer(), value.account))
                             put("envelope", encode(String.serializer(), value.envelope))
+                            put("approval", encode(String.serializer(), value.approval))
                         },
                     )
                 }
@@ -749,8 +825,9 @@ class PassClient private constructor(
                     return KeyWrapInput(
                         keyId = field(fields, "keyId", String.serializer()),
                         recipient = field(fields, "recipient", String.serializer()),
-                        wrapper = field(fields, "wrapper", String.serializer()),
+                        account = field(fields, "account", String.serializer()),
                         envelope = field(fields, "envelope", String.serializer()),
+                        approval = field(fields, "approval", String.serializer()),
                     )
                 }
             }
@@ -762,7 +839,6 @@ class PassClient private constructor(
     data class KeyWrapView(
         val keyId: String,
         val recipient: String,
-        val wrapper: String,
         val envelope: String,
         val wrappedBy: String,
     ) {
@@ -779,7 +855,6 @@ class PassClient private constructor(
                         buildJsonObject {
                             put("keyId", encode(String.serializer(), value.keyId))
                             put("recipient", encode(String.serializer(), value.recipient))
-                            put("wrapper", encode(String.serializer(), value.wrapper))
                             put("envelope", encode(String.serializer(), value.envelope))
                             put("wrappedBy", encode(String.serializer(), value.wrappedBy))
                         },
@@ -792,7 +867,6 @@ class PassClient private constructor(
                     return KeyWrapView(
                         keyId = field(fields, "keyId", String.serializer()),
                         recipient = field(fields, "recipient", String.serializer()),
-                        wrapper = field(fields, "wrapper", String.serializer()),
                         envelope = field(fields, "envelope", String.serializer()),
                         wrappedBy = field(fields, "wrappedBy", String.serializer()),
                     )
@@ -807,6 +881,7 @@ class PassClient private constructor(
         val account: String,
         val role: String,
         val devices: UInt,
+        val hadKey: Boolean,
     ) {
         companion object {
             /** `MemberView`'s JSON form. */
@@ -822,6 +897,7 @@ class PassClient private constructor(
                             put("account", encode(String.serializer(), value.account))
                             put("role", encode(String.serializer(), value.role))
                             put("devices", encode(UInt.serializer(), value.devices))
+                            put("hadKey", encode(Boolean.serializer(), value.hadKey))
                         },
                     )
                 }
@@ -833,6 +909,7 @@ class PassClient private constructor(
                         account = field(fields, "account", String.serializer()),
                         role = field(fields, "role", String.serializer()),
                         devices = field(fields, "devices", UInt.serializer()),
+                        hadKey = field(fields, "hadKey", Boolean.serializer()),
                     )
                 }
             }
@@ -988,6 +1065,7 @@ class PassClient private constructor(
         val defaultRole: String,
         val myAccount: String,
         val myRole: String,
+        val rotationDue: Boolean,
     ) {
         companion object {
             /** `VaultInfo`'s JSON form. */
@@ -1005,6 +1083,7 @@ class PassClient private constructor(
                             put("defaultRole", encode(String.serializer(), value.defaultRole))
                             put("myAccount", encode(String.serializer(), value.myAccount))
                             put("myRole", encode(String.serializer(), value.myRole))
+                            put("rotationDue", encode(Boolean.serializer(), value.rotationDue))
                         },
                     )
                 }
@@ -1018,6 +1097,7 @@ class PassClient private constructor(
                         defaultRole = field(fields, "defaultRole", String.serializer()),
                         myAccount = field(fields, "myAccount", String.serializer()),
                         myRole = field(fields, "myRole", String.serializer()),
+                        rotationDue = field(fields, "rotationDue", Boolean.serializer()),
                     )
                 }
             }

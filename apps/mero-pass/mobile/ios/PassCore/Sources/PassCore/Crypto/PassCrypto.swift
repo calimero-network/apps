@@ -12,6 +12,10 @@ import Foundation
 //                device key, HKDF-SHA256 (salt = epk || recipient public,
 //                info "mero-pass/key-wrap/v1") derives an AES-256-GCM key,
 //                which seals the vault key with the key id as associated data.
+//   approval     HMAC-SHA256 over a device's account, kind and fingerprint, under a
+//                key derived from the vault key (HKDF-SHA256, info
+//                "mero-pass/device-approval/v1"), so only a holder of the vault
+//                key can write one.
 //   field seal   AES-256-GCM under the vault key, "<secretId>\0<field>" as
 //                associated data: `mp1.<keyId>.<iv>.<ciphertext+tag>`.
 //
@@ -90,10 +94,21 @@ public enum SealError: Error, Equatable {
 
 public enum PassCrypto {
     static let wrapInfo = Data("mero-pass/key-wrap/v1".utf8)
+    static let approvalInfo = Data("mero-pass/device-approval/v1".utf8)
     static let fieldPrefix = "mp1"
 
     /// `hex(SHA-256(raw public key))`: the id a device is registered under.
     public static func fingerprint(of publicRaw: Data) -> String { Bytes.hex(Bytes.sha256(publicRaw)) }
+
+    /// A registered device's raw public key, when it is an uncompressed point
+    /// and its fingerprint is its hash; `nil` otherwise. What a key is wrapped
+    /// to is always the key the fingerprint (and so the confirmation code) names.
+    public static func publicKey(of device: DeviceRecord) -> Data? {
+        guard let raw = try? Bytes.fromB64(device.publicKey), raw.count == 65, raw.first == 4,
+            fingerprint(of: raw) == device.fingerprint
+        else { return nil }
+        return raw
+    }
 
     // MARK: Key wrap
 
@@ -149,6 +164,35 @@ public enum PassCrypto {
         }
     }
 
+    // MARK: Approvals
+
+    private static func approvalKey(_ key: VaultKey) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: key.symmetric, salt: Data(), info: approvalInfo, outputByteCount: 32)
+    }
+
+    /// The account goes last: it is the only part of free length.
+    private static func approvalText(account: String, kind: String, fingerprint: String) -> Data {
+        Data("\(kind)\n\(fingerprint)\n\(account)".utf8)
+    }
+
+    /// The approval of one device under `key`, as 64 hex characters.
+    public static func approval(for key: VaultKey, account: String, kind: String, fingerprint: String) -> String {
+        let code = HMAC<SHA256>.authenticationCode(
+            for: approvalText(account: account, kind: kind, fingerprint: fingerprint), using: approvalKey(key))
+        return Bytes.hex(Data(code))
+    }
+
+    /// Whether a holder of `key` wrote `approval` for exactly this device.
+    public static func isApproval(_ approval: String, of device: DeviceRecord, under key: VaultKey) -> Bool {
+        guard let code = try? Bytes.fromHex(approval) else { return false }
+        return HMAC<SHA256>.isValidAuthenticationCode(
+            code,
+            authenticating: approvalText(
+                account: device.account, kind: device.kind, fingerprint: device.fingerprint),
+            using: approvalKey(key))
+    }
+
     // MARK: Fields
 
     private static func aad(_ secretId: String, _ field: String) -> Data { Data("\(secretId)\u{0}\(field)".utf8) }
@@ -195,11 +239,13 @@ public enum PassCrypto {
     /// A fresh secret id, in the shape the contract requires.
     public static func newSecretId() -> String { "secret_\(Bytes.hex(Bytes.random(16)))" }
 
-    /// The short code shown on the device asking to be let in and on the one
-    /// approving it: the first 8 hex of the fingerprint mod 10^6, as "123 456".
+    /// The code shown on the device asking to be let in and on the one
+    /// approving it: twelve digits in four groups, as "123 456 789 012".
     public static func confirmationCode(_ fingerprint: String) -> String {
-        let n = (UInt64(fingerprint.prefix(8), radix: 16) ?? 0) % 1_000_000
-        let digits = String(format: "%06llu", n)
-        return "\(digits.prefix(3)) \(digits.suffix(3))"
+        let n = (UInt64(fingerprint.prefix(12), radix: 16) ?? 0) % 1_000_000_000_000
+        let digits = Array(String(format: "%012llu", n))
+        return stride(from: 0, to: digits.count, by: 3)
+            .map { String(digits[$0..<($0 + 3)]) }
+            .joined(separator: " ")
     }
 }

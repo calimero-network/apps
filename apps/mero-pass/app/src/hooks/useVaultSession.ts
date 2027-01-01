@@ -95,7 +95,9 @@ export function useVaultSession(
           ? await vaultAudience({ client: calimero, source }, team)
           : null;
       if (s === 'ready') {
-        const recovery = rememberedRecoveryKey();
+        const recovery = rememberedRecoveryKey(
+          session.info?.my_account ?? null,
+        );
         if (recovery) await session.adoptRecoveryKey(recovery).catch(() => {});
         if (allowed) await session.housekeep(allowed).catch(() => {});
         setApprovals(await session.pendingApprovals(allowed));

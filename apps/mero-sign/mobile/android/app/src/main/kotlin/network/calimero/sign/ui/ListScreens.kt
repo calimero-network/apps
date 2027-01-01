@@ -262,7 +262,7 @@ fun InboxScreen(
                                     onAction = openInvitation,
                                 )
                             InboxBucket.WAITING -> EmptyState(Icons.Outlined.AccessTime, "Nothing waiting", "Documents you signed that still need other signatures show up here.")
-                            InboxBucket.COMPLETED -> EmptyState(Icons.Outlined.Verified, "No completed documents", "Once everyone has signed, the final signed version shows up here.")
+                            InboxBucket.COMPLETED -> EmptyState(Icons.Outlined.Verified, "No completed documents", "Once everyone has signed, the signed document shows up here.")
                         }
                     } else {
                         CardList(list) { entry -> DocumentRow(entry) { push(Route.Document(entry.agreement, entry.document.id)) } }

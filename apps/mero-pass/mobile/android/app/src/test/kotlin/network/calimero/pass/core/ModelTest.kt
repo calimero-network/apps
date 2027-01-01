@@ -247,10 +247,16 @@ class ModelTest {
     fun `a remembered recovery key is given to every vault opened`() =
         runTest {
             val vault = FakeVault(ALICE)
-            val prefs = MemoryPreferences(recoveryKey = RecoveryCode.create().second)
+            val prefs = MemoryPreferences()
+            prefs.rememberRecoveryKey(ALICE, RecoveryCode.create().second)
             val model = vaultModel(vault, ALICE, prefs)
             model.open()
             assertEquals(1, model.holders.value?.recovery)
+
+            // Somebody else signed in on the same phone does not get hers.
+            val other = vaultModel(FakeVault(BOB), BOB, prefs)
+            other.open()
+            assertEquals(0, other.holders.value?.recovery)
         }
 
     // ── People ────────────────────────────────────────────────────────────────────────────────
@@ -308,17 +314,17 @@ class ModelTest {
             VaultSession(vault.api(backend.account), phone, PassCrypto.fingerprint(phone.publicRaw), "Pixel").open()
 
             val prefs = MemoryPreferences()
-            val security = SecurityModel(prefs)
+            val security = SecurityModel(prefs, backend.account)
             security.createRecoveryKey(directory, phone, "Pixel")
             val code = security.shownCode.value ?: return@runTest fail("no code shown")
             assertEquals("Recovery key created for 1 vault.", security.status.value)
-            assertNotNull(prefs.recoveryKey)
+            assertNotNull(prefs.recoveryKey(backend.account))
             security.dismissCode()
             assertNull(security.shownCode.value)
 
             // A new phone, with nothing: the code hands it the vault.
             val fresh = DeviceKeyPair.generate()
-            val restoring = SecurityModel(MemoryPreferences())
+            val restoring = SecurityModel(MemoryPreferences(), backend.account)
             assertEquals(1, restoring.restore(code, directory, fresh, "New Pixel"))
             val after = VaultSession(vault.api(backend.account), fresh, PassCrypto.fingerprint(fresh.publicRaw), "New Pixel")
             assertEquals(SessionState.READY, after.open())

@@ -2,7 +2,6 @@ import { pdfjsLib } from './pdfjs';
 
 import { configurePdfWorker } from './pdfWorker';
 import { jsPDF } from 'jspdf';
-import { PDFDocument } from 'pdf-lib';
 import { extractTextFromPDF } from './embeddingService';
 
 // The worker version must match the API version exactly; see `./pdfWorker`.
@@ -154,104 +153,6 @@ class PDFService {
     }
 
     return pages;
-  }
-
-  async addSignatureToCanvas(
-    canvas: HTMLCanvasElement,
-    signature: SignaturePosition,
-  ): Promise<void> {
-    const context = canvas.getContext('2d');
-    if (!context) return;
-
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => {
-        try {
-          context.drawImage(
-            img,
-            signature.x,
-            signature.y,
-            signature.width,
-            signature.height,
-          );
-          resolve();
-        } catch (error) {
-          console.error('Error drawing signature on canvas:', error);
-          reject(error);
-        }
-      };
-      img.onerror = () => {
-        console.error('Failed to load signature image');
-        reject(new Error('Failed to load signature image'));
-      };
-      img.src = signature.signatureData;
-    });
-  }
-
-  private dataUrlToBytes(dataUrl: string): Uint8Array {
-    const base64 = dataUrl.split(',')[1];
-    const binaryStr = atob(base64);
-    const len = binaryStr.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i++) {
-      bytes[i] = binaryStr.charCodeAt(i);
-    }
-    return bytes;
-  }
-
-  async generateSignedPDF(
-    originalFile: File,
-    signatures: SignaturePosition[],
-    renderScale: number = 1.5,
-  ): Promise<Blob> {
-    if (signatures.length === 0) {
-      return originalFile;
-    }
-
-    const pdfBytes = await originalFile.arrayBuffer();
-
-    const pdfDoc = await PDFDocument.load(pdfBytes);
-    const pages = pdfDoc.getPages();
-
-    for (const signature of signatures) {
-      const pageIndex = signature.pageNumber - 1;
-      if (pageIndex < 0 || pageIndex >= pages.length) {
-        console.warn(
-          `Invalid page number ${signature.pageNumber} for signature.`,
-        );
-        continue;
-      }
-      const page = pages[pageIndex];
-
-      try {
-        const imageBytes = this.dataUrlToBytes(signature.signatureData);
-        const image = await pdfDoc.embedPng(imageBytes);
-
-        const { height: pageHeight } = page.getSize();
-
-        const signatureCoords = {
-          x: signature.x / renderScale,
-
-          y:
-            pageHeight -
-            signature.y / renderScale -
-            signature.height / renderScale,
-
-          width: signature.width / renderScale,
-          height: signature.height / renderScale,
-        };
-
-        page.drawImage(image, signatureCoords);
-      } catch (error) {
-        console.error('Error embedding signature:', error);
-      }
-    }
-
-    const signedPdfBytes = await pdfDoc.save();
-
-    return new Blob([new Uint8Array(signedPdfBytes)], {
-      type: 'application/pdf',
-    });
   }
 
   downloadPDF(blob: Blob, filename: string): void {

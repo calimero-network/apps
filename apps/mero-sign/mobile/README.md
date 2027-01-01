@@ -60,8 +60,8 @@ So a phone and a browser on the same account see the same agreements and share o
 3. **Agreements** (tab) — your workspaces and their agreements; opening one you have not entered
    joins it. **Agreement** — its documents and its people (name, level, you).
 4. **Signatures** (tab) — your signature library: draw a new one, delete.
-5. **Document** — status and progress, your part, who signs it and who has, the current
-   version's file (integrity-checked against the recorded SHA-256), share, ids behind "Details".
+5. **Document** — status and progress, your part, who signs it and who has, the
+   file with the signatures on it (the uploaded file is checked against the recorded SHA-256), share, ids behind "Details".
 6. **Viewer** — the PDF (PDFKit / `PdfRenderer`), share.
 7. **Signing** — consent (the web's disclosure, word for word) → choose a saved signature or
    draw one on the pad (smooth strokes whose width follows the pen speed, undo, clear) → place it on any page (drag,
@@ -73,12 +73,16 @@ So a phone and a browser on the same account see the same agreements and share o
 
 1. `whoami` for your **account**, then `hasConsented(account, document)`.
 2. If not yet: `setConsent(document)` (no user argument; the contract records the caller).
-3. The signature PNG is drawn onto the chosen page of the version you opened.
-4. The signed PDF is sent with `addFile` to the **agreement's instance**, hashed
-   (SHA-256, lowercase hex), and `signDocument(documentId, baseHash, pdfBlobIdStr, fileSize,
-   newHash)` is called with `baseHash` = the version you opened (a stale one is refused with
-   `Conflict`; the app reloads and asks you to sign the new version).
+3. The signature PNG is sent with `addFile` to the **agreement's instance**.
+4. `signDocument(documentId, hash, marks)` records the signature: `hash` is the SHA-256 (lowercase
+   hex) of the file you read, and `marks` says where the image goes (page, and a rectangle in
+   PDF points from the top left of the page as shown). The app does not send it when the file it
+   was given is not the recorded one.
 5. `markParticipantSigned(documentId)`.
+
+The document stays the file that was uploaded. Each app draws the recorded signatures on it
+(`getDocumentSignatures`) whenever it shows or shares it. The copy the web downloads also ends with
+a page listing who signed and when; the phones' shared copy has the signatures only.
 
 **Signature images** are stored as the web stores them: a PNG of the whole pad, opaque white with
 black ink, uploaded (`image/png`) into the **library** and recorded with `createSignature("Signature
@@ -105,8 +109,8 @@ account itself. An agreement counts as opened ("joined") once you are on its ros
 ## How the signature goes into the PDF
 
 All three draw it the same way as the web's `pdf-lib` `page.drawImage`: an image XObject added to
-the page's resources and painted by a new content stream (`q w 0 0 h x y cm /Name Do Q`), with the
-page's existing content wrapped in `q … Q`. Form fields, links, annotations and fonts are kept.
+the page's resources and painted by a new content stream (`q /Ink gs w 0 0 h x y cm /Name Do Q`, where
+`Ink` multiplies the image with the page so its white never covers text), with the page's existing content wrapped in `q … Q`. Form fields, links, annotations and fonts are kept.
 
 - **Web (pdf-lib)** and **Android (PdfBox-Android)** write the whole file back out.
 - **iOS** writes an **incremental update**: the original bytes stay as they were, and the changed

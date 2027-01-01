@@ -46,9 +46,9 @@ public final class SecurityModel: ObservableObject {
 
     private let preferences: PassPreferences
 
-    public init(preferences: PassPreferences) {
+    public init(preferences: PassPreferences, account: String) {
         self.preferences = preferences
-        recovery = preferences.recoveryKey
+        recovery = preferences.recoveryKey(of: account)
         autoLockMinutes = preferences.autoLockMinutes
     }
 
@@ -60,6 +60,7 @@ public final class SecurityModel: ObservableObject {
         defer { busy = false }
         let made = RecoveryCode.create()
         var covered = 0
+        var missed: [String] = []
         do {
             for vault in try await directory.joinedVaults() {
                 status = "Giving the recovery key to \(vault.label)…"
@@ -67,12 +68,20 @@ public final class SecurityModel: ObservableObject {
                     api: directory.apiFor(vault.contextId), device: device,
                     fingerprint: PassCrypto.fingerprint(of: device.publicRaw), label: label)
                 guard (try? await session.open()) == .ready else { continue }
-                if (try? await session.adoptRecoveryKey(made.key, replace: true)) ?? 0 > 0 { covered += 1 }
+                if (try? await session.adoptRecoveryKey(made.key, replace: true)) ?? 0 > 0 {
+                    covered += 1
+                } else {
+                    missed.append(vault.label)
+                }
             }
-            preferences.recoveryKey = made.key
+            preferences.rememberRecoveryKey(made.key, of: directory.backend.account)
             recovery = made.key
             shownCode = made.code
             status = "Recovery key created for \(covered) vault\(covered == 1 ? "" : "s")."
+            if !missed.isEmpty {
+                error =
+                    "It does not open \(missed.joined(separator: ", ")) yet. Once an Admin has opened it, create a new recovery key."
+            }
         } catch {
             status = nil
             self.error = PassErrorText.describe(error)
@@ -93,21 +102,30 @@ public final class SecurityModel: ObservableObject {
             _ = try RecoveryCode.decode(code)
             var found: RecoveryPublic?
             var restored = 0
+            var refused: Error?
             let phoneFp = PassCrypto.fingerprint(of: device.publicRaw)
             for vault in try await directory.joinedVaults() {
                 status = "Restoring \(vault.label)…"
                 let api = directory.apiFor(vault.contextId)
-                let candidates = try await api.listDevices().filter { !$0.revoked }
+                let candidates = try await api.listDevices().filter {
+                    !$0.revoked && $0.account == directory.backend.account
+                }
                 guard let pair = try RecoveryCode.pair(from: code, candidates: candidates) else { continue }
                 found = RecoveryPublic(publicRaw: pair.device.publicRaw, fingerprint: pair.fingerprint)
                 let recoverySession = VaultSession(api: api, device: pair.device, fingerprint: pair.fingerprint, label: "")
                 guard try await recoverySession.refreshKeys() == .ready else { continue }
-                try await recoverySession.handOver(publicRaw: device.publicRaw, fingerprint: phoneFp, label: label)
-                restored += 1
+                // One vault that says no does not stop the others.
+                do {
+                    let given = try await recoverySession.handOver(
+                        publicRaw: device.publicRaw, fingerprint: phoneFp, label: label)
+                    if given > 0 { restored += 1 }
+                } catch {
+                    refused = error
+                }
             }
             guard let found else { throw RecoveryCode.Failure.noMatch }
-            guard restored > 0 else { throw RecoveryCode.Failure.nothingOpened }
-            preferences.recoveryKey = found
+            guard restored > 0 else { throw refused ?? RecoveryCode.Failure.nothingOpened }
+            preferences.rememberRecoveryKey(found, of: directory.backend.account)
             recovery = found
             status =
                 "\(restored) vault\(restored == 1 ? "" : "s") restored to this phone. Revoke the device you lost in each vault's People screen."

@@ -27,9 +27,10 @@
 //! | `PermissionedStorage<UnorderedMap<String, Secret>>`, a `Secret` of `LwwRegister`s | `secrets: Table<Secret>` + `secretFields: UnorderedMap<(id, field), String>` (a record cannot hold a map) |
 //! | `PermissionedStorage<SortedMap<"id/rev", Revision>>` | `history: UnorderedMap<(id, seq), Revision>`, `seq` from `revisionSeq: Counter` |
 //! | `admin` flags `default_role`, `current_key` | `defaultRole`, `currentKey: Cell<String>` |
-//! | `admin` flags `revoked:<fp>`, `removed:<account>` | `revoked`, `removed: Set<String>` |
+//! | `admin` flag `revoked:<fp>` | `revoked`, a field of the `Device` row it is about |
+//! | `admin` flag `removed:<account>` | `removed: Set<String>` |
 //! | `AuthoredMap<String, DeviceKey>` (owner stamp per entry) | `devices: Table<Device>` keyed `(fingerprint, account)`, the account a field |
-//! | `AuthoredMap<String, KeyWrap>` | `keyWraps: Table<KeyWrap>`, `wrappedBy` a field; `byRecipient`, `byKey`, `byAuthor` indexes |
+//! | `AuthoredMap<String, KeyWrap>` | `keyWraps: Table<KeyWrap>` keyed `(recipient, account, keyId, wrappedBy)`; `byKey` index |
 //! | `AuthoredVector<AuditLogEntry>` | `audit: Vector<AuditEntry>`, `account` a field |
 //!
 //! # Who may do what
@@ -47,10 +48,23 @@
 //! | rule | methods | refused with |
 //! |---|---|---|
 //! | Editor or Admin | `addSecret`, `updateSecret`, `trashSecret`, `restoreSecret`, `renameVault` | `Forbidden` |
-//! | Admin | `setRole`, `removeMember`, `setDefaultRole`, `rotateKey`, `purgeSecret` | `Forbidden` |
+//! | Admin | `setRole`, `removeMember`, `setDefaultRole`, `rotateKey`, `purgeSecret`, `forgetDevice`, `updateSecret` with `rekey` | `Forbidden` |
 //! | the device's own account, or an Admin | `revokeDevice` | `Forbidden` |
-//! | an Admin's wrap only, to an agent's key | `addKeyWraps` (skipped), `wrappedPairs` (not counted) | — |
-//! | a role holder's wrap only | `wrappedPairs` (not counted) | — |
+//! | the device's own account | `retireDevice`, `keyWrapsFor` (nobody else's are answered) | `NotFound`, — |
+//! | a role holder | `addKeyWraps` | `Forbidden` |
+//! | an Admin's wrap only, to an agent's key, or of an earlier key to someone else's device | `addKeyWraps` (skipped) | — |
+//! | the person signed in, not an API key of theirs | `registerDevice` for a browser or recovery key, `addKeyWraps`, `revokeDevice`, `retireDevice`, `forgetDevice`, `rotateKey` | `Forbidden` |
+//!
+//! # Who decides that a device is let in
+//!
+//! Clients do, not this contract: it cannot tell a wrap of the vault key from
+//! noise. Each wrap carries an **approval**, a MAC over the device's account,
+//! kind and fingerprint under a key derived from the vault key it wraps
+//! (`approvalFor` in `packages/mero-pass/src/crypto.ts`), so only someone who
+//! holds the vault key can write one that checks out. `keyApprovals` hands them
+//! to every client, and each checks them before it wraps a key. What the
+//! contract adds is `hadKey`: once an account's browser has been given a key, no
+//! later browser of that account counts as its first.
 //!
 //! A device's account, a wrap's author and an audit line's account are the
 //! caller's account, written by the method: nobody can write one in someone
@@ -61,11 +75,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use base64::prelude::{Engine as _, BASE64_STANDARD};
 use calimero_feed_link as feed_link;
 use calimero_sdk::env::Caller;
 use calimero_sdk::prelude::*;
 use calimero_sdk::StorageError;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 /// The most rows one storage read returns.
 const PAGE: u32 = 1000;
@@ -76,6 +92,22 @@ const MAX_ENVELOPE_LEN: usize = 128 * 1024;
 
 /// Upper bound on the number of fields one secret may carry.
 const MAX_FIELDS: usize = 64;
+
+/// The longest wrap of a vault key. The real ones are about 250 bytes of JSON.
+const MAX_WRAP_LEN: usize = 1024;
+
+/// The longest device label.
+const MAX_LABEL_LEN: usize = 128;
+
+/// An uncompressed P-256 point: `0x04`, x and y.
+const PUBLIC_KEY_LEN: usize = 65;
+
+/// How many devices, revoked ones included, one account may have registered.
+const MAX_DEVICES: usize = 32;
+
+/// How many wraps one account that is not an Admin may store for one device. An
+/// Admin has no such limit: each rotation adds one to every device.
+const MAX_WRAPS: usize = 200;
 
 /// The longest field name, account, key id or label, in bytes: they are parts of
 /// storage keys, which the node caps at 1 KiB.
@@ -158,7 +190,8 @@ pub struct RevisionRow {
 
 /// A device public key the vault key may be wrapped to, registered by
 /// `account`: the caller of `registerDevice`, never a value the registrant
-/// chose. Two accounts registering one fingerprint hold two rows.
+/// chose. Two accounts registering one fingerprint hold two rows, and what
+/// happens to one never touches the other.
 #[derive(Record)]
 #[table(
     key = ["fingerprint", "account"],
@@ -175,25 +208,28 @@ pub struct Device {
     /// `browser`, `recovery` or `agent`.
     pub kind: String,
     pub added_at: u64,
+    /// Given no key any more, and not registered again by its account. The row
+    /// stays so the same key cannot come back as a new device.
+    pub revoked: bool,
 }
 
-/// The vault key, wrapped to one device key by one wrapper. `wrappedBy` is the
-/// caller of `addKeyWraps`.
+/// A vault key, wrapped to one registered device by one account. `wrappedBy`
+/// is the caller of `addKeyWraps`: one wrap per device, key and author.
 #[derive(Record)]
 #[table(
-    key = "slot",
-    index(by_recipient = ["recipient", "key_id"]),
+    key = ["recipient", "account", "key_id", "wrapped_by"],
+    index(by_recipient = ["recipient", "account", "key_id"]),
     index(by_key = ["key_id"]),
-    index(by_author = ["wrapped_by", "recipient", "key_id"]),
 )]
 pub struct KeyWrap {
-    /// `recipient:key_id:wrap_<32 hex>`.
-    pub slot: String,
     pub key_id: String,
     /// The recipient device's fingerprint.
     pub recipient: String,
-    /// The wrapping device's fingerprint, as the client reported it.
-    pub wrapper: String,
+    /// The recipient device's account.
+    pub account: String,
+    /// Hex HMAC-SHA256 over the recipient, under a key derived from the vault
+    /// key. Opaque here; clients check it.
+    pub approval: String,
     /// ECIES envelope: ephemeral public key, IV and ciphertext, base64 JSON.
     pub envelope: String,
     pub wrapped_by: String,
@@ -268,10 +304,18 @@ pub struct DeviceView {
 pub struct KeyWrapView {
     pub key_id: String,
     pub recipient: String,
-    pub wrapper: String,
     pub envelope: String,
     /// The account that stored the wrap.
     pub wrapped_by: String,
+}
+
+/// One approval under the current key: the device it is for, and the MAC that
+/// clients check with that key.
+#[derive(Serialize, AbiType)]
+pub struct ApprovalView {
+    pub recipient: String,
+    pub account: String,
+    pub approval: String,
 }
 
 /// One wrap handed to `addKeyWraps`.
@@ -279,12 +323,16 @@ pub struct KeyWrapView {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct KeyWrapInput {
     pub key_id: String,
+    /// The device's fingerprint.
     pub recipient: String,
-    pub wrapper: String,
+    /// The device's account.
+    pub account: String,
     pub envelope: String,
+    pub approval: String,
 }
 
 #[derive(Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
 pub struct MemberView {
     pub account: String,
     /// `admin`, `editor` or `viewer`; `pending` for an account that has
@@ -293,6 +341,9 @@ pub struct MemberView {
     pub role: String,
     /// Its unrevoked devices.
     pub devices: u32,
+    /// A browser of it has been given a vault key, now or earlier: its next
+    /// browser is not its first, and waits for approval.
+    pub had_key: bool,
 }
 
 #[derive(Serialize, AbiType)]
@@ -303,6 +354,10 @@ pub struct VaultInfo {
     pub default_role: String,
     pub my_account: String,
     pub my_role: String,
+    /// A device that had the key was revoked, or a member who had it removed,
+    /// and the key has not changed since. An Admin's client changes it the next
+    /// time it opens the vault.
+    pub rotation_due: bool,
 }
 
 #[derive(Serialize, AbiType)]
@@ -346,8 +401,10 @@ pub struct MeroPass {
     /// Accounts an admin removed. Clients never auto-admit them again; only an
     /// explicit `setRole` does.
     removed: Set<String>,
-    /// Revoked device fingerprints. Clients skip them when wrapping a new key.
-    revoked: Set<String>,
+    /// Accounts one of whose browsers has been given a vault key.
+    had_key: Set<String>,
+    /// See `VaultInfo::rotationDue`.
+    rotation_due: Cell<bool>,
     secrets: Table<Secret>,
     /// `(secret id, field name)` → encrypted value.
     secret_fields: UnorderedMap<(String, String), String>,
@@ -385,13 +442,27 @@ fn person() -> app::Result<String> {
     }
 }
 
-/// `prefix_` and 32 random hex characters.
-fn fresh_id(prefix: &str) -> String {
-    let hex: String = env::random_bytes(16)
+/// The calling account, when the person is signed in: what an API key may not
+/// do in their name. Letting devices in and out is theirs alone.
+fn signed_in() -> app::Result<String> {
+    match env::caller() {
+        Caller::ApiKey { .. } => Err(forbidden(
+            "an API key cannot do that: sign in as the account itself",
+        )),
+        _ => account(),
+    }
+}
+
+/// Lowercase hex SHA-256.
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
-        .collect();
-    format!("{prefix}_{hex}")
+        .collect()
+}
+
+fn is_hex64(v: &str) -> bool {
+    v.len() == 64 && v.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Every row `read` pages through, page by page.
@@ -431,6 +502,13 @@ fn forbidden(message: &str) -> AppError {
 fn invalid(message: impl Into<String>) -> AppError {
     Error::Invalid {
         message: message.into(),
+    }
+    .into()
+}
+
+fn conflict(message: &str) -> AppError {
+    Error::Conflict {
+        message: message.to_owned(),
     }
     .into()
 }
@@ -524,19 +602,62 @@ impl MeroPass {
         Ok(())
     }
 
-    /// Every device row at `fingerprint`, whichever account registered it.
-    fn devices_at(&self, fingerprint: &str) -> app::Result<Vec<Device>> {
-        all(|o| self.devices.find("byFingerprint", &[s(fingerprint)], o))
+    /// Every wrap stored for one registered device.
+    fn wraps_to(&self, fingerprint: &str, account: &str) -> app::Result<Vec<KeyWrap>> {
+        all(|o| {
+            self.key_wraps
+                .find("byRecipient", &[s(fingerprint), s(account)], o)
+        })
     }
 
-    /// Whether every registration at `fingerprint` is an agent's. Only an
-    /// admin's wrap admits an agent, so a member cannot hand the vault to
-    /// software by opening the vault. "Every", not "any": another account
-    /// filing an agent entry at a browser's fingerprint must not stop that
-    /// browser being given keys.
-    fn is_agent_device(&self, fingerprint: &str) -> app::Result<bool> {
-        let holders = self.devices_at(fingerprint)?;
-        Ok(!holders.is_empty() && holders.iter().all(|d| d.kind == DEVICE_AGENT))
+    /// Whether a device was given the key `key_id`.
+    fn holds(&self, fingerprint: &str, account: &str, key_id: &str) -> app::Result<bool> {
+        let found = self.key_wraps.find(
+            "byRecipient",
+            &[s(fingerprint), s(account), s(key_id)],
+            FindOpts::default().limit(1),
+        )?;
+        Ok(!found.items.is_empty())
+    }
+
+    /// Whether a browser or recovery key besides this one still has the key
+    /// `key_id`. An agent is not a way back into a vault, so it does not count.
+    fn held_elsewhere(&self, besides: &Device, key_id: &str) -> app::Result<bool> {
+        for w in all(|o| self.key_wraps.find("byKey", &[s(key_id)], o))? {
+            if w.recipient == besides.fingerprint && w.account == besides.account {
+                continue;
+            }
+            let live = self
+                .devices
+                .get(&(w.recipient, w.account))?
+                .is_some_and(|d| !d.revoked && d.kind != DEVICE_AGENT);
+            if live {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Mark a device revoked. Its wraps stay stored but are not answered any
+    /// more. True when it had been given a key.
+    fn mark_revoked(&mut self, mut d: Device) -> app::Result<bool> {
+        let had_key = !self.wraps_to(&d.fingerprint, &d.account)?.is_empty();
+        d.revoked = true;
+        self.devices.upsert(d)?;
+        Ok(had_key)
+    }
+
+    /// Delete a device's row and its wraps, so the same key may register anew.
+    fn forget(&mut self, fingerprint: &str, account: &str) -> app::Result<()> {
+        for w in self.wraps_to(fingerprint, account)? {
+            let _ = self
+                .key_wraps
+                .remove(&(w.recipient, w.account, w.key_id, w.wrapped_by))?;
+        }
+        let _ = self
+            .devices
+            .remove(&(fingerprint.to_owned(), account.to_owned()))?;
+        Ok(())
     }
 
     fn fields_of(&self, id: &str) -> app::Result<BTreeMap<String, String>> {
@@ -580,6 +701,7 @@ impl MeroPass {
             default_role,
             my_role: self.role_of(&me)?,
             my_account: me,
+            rotation_due: self.rotation_due.get()?.unwrap_or_default(),
         })
     }
 
@@ -611,9 +733,8 @@ impl MeroPass {
         for m in all(|o| self.members.scan(o))? {
             let _ = rows.insert(m.account, (m.role, 0));
         }
-        let revoked: BTreeSet<String> = all(|o| self.revoked.page(o))?.into_iter().collect();
         for d in all(|o| self.devices.scan(o))? {
-            if revoked.contains(&d.fingerprint) {
+            if d.revoked {
                 continue;
             }
             let row = match rows.get_mut(&d.account) {
@@ -630,20 +751,24 @@ impl MeroPass {
             };
             row.1 += 1;
         }
-        Ok(rows
-            .into_iter()
-            .map(|(account, (role, devices))| MemberView {
-                account,
-                role,
-                devices,
+        rows.into_iter()
+            .map(|(account, (role, devices))| {
+                Ok(MemberView {
+                    had_key: self.had_key.contains(&account)?,
+                    account,
+                    role,
+                    devices,
+                })
             })
-            .collect())
+            .collect()
     }
 
     /// Give `account` a role: `admin`, `editor` or `viewer`. Admin only
     /// (`Forbidden`). `NotFound` for an account the organization does not hold;
     /// `Invalid` for another role; `Conflict` for the last Admin stepping down.
-    /// An explicit role re-admits a removed account. Emits `MembersChanged`.
+    /// An explicit role re-admits a removed account: the devices it had are
+    /// forgotten, so its browsers can register again and ask to be let in. Emits
+    /// `MembersChanged`.
     pub fn set_role(&mut self, account: String, role: String) -> app::Result<()> {
         let me = self.require_admin()?;
         check_name("account", &account)?;
@@ -656,16 +781,19 @@ impl MeroPass {
             return Err(not_found("not a member of this team"));
         }
         if role != ROLE_ADMIN && self.is_admin(&account)? && self.admins()? <= 1 {
-            return Err(Error::Conflict {
-                message: "a vault needs at least one Admin — promote someone else first".to_owned(),
-            }
-            .into());
+            return Err(conflict(
+                "a vault needs at least one Admin — promote someone else first",
+            ));
         }
         self.members.upsert(Member {
             account: account.clone(),
             role: role.clone(),
         })?;
-        let _ = self.removed.remove(&account)?;
+        if self.removed.remove(&account)? {
+            for d in all(|o| self.devices.find("byAccount", &[s(&account)], o))? {
+                self.forget(&d.fingerprint, &d.account)?;
+            }
+        }
         self.audit(&format!("role_set:{role}"), &account, &me)?;
         self.alert_role(
             &account,
@@ -677,10 +805,11 @@ impl MeroPass {
     }
 
     /// Remove an account from the vault: drop its role and revoke every device
-    /// it registered. Admin only (`Forbidden`); `Invalid` for the caller
-    /// themselves. The caller must then rotate the vault key (the client does,
-    /// via `rotateKey`) so nothing written afterwards is readable with the key
-    /// the removed account already holds. Emits `MembersChanged`.
+    /// it registered, and nobody else's. Admin only (`Forbidden`); `Invalid` for
+    /// the caller themselves. When one of those devices had the key,
+    /// `rotationDue` is set until an Admin rotates it (the client does, via
+    /// `rotateKey`), so nothing written afterwards is readable with the key the
+    /// removed account already holds. Emits `MembersChanged`.
     pub fn remove_member(&mut self, account: String) -> app::Result<()> {
         let me = self.require_admin()?;
         check_name("account", &account)?;
@@ -693,7 +822,9 @@ impl MeroPass {
         let _ = self.removed.insert(&account)?;
         let theirs = all(|o| self.devices.find("byAccount", &[s(&account)], o))?;
         for d in theirs {
-            let _ = self.revoked.insert(&d.fingerprint)?;
+            if self.mark_revoked(d)? {
+                self.rotation_due.set(&true)?;
+            }
         }
         self.audit("member_removed", &account, &me)?;
         self.alert_role(&account, &me, "You were removed from this vault")?;
@@ -720,11 +851,15 @@ impl MeroPass {
 
     /// Register this browser's public key under the caller's account, so the
     /// vault key can be wrapped to it. Anyone the organization lets reach the
-    /// vault may, including `pending` accounts. `fingerprint` must be 64 hex
-    /// characters (the hex SHA-256 of the raw key; the contract checks the
-    /// shape, not the hash: a wrong fingerprint only hurts the registrant) and
-    /// `kind` `browser`, `recovery` or `agent`; else `Invalid`. A repeat of the
-    /// caller's own registration is a no-op. Emits `KeysChanged`.
+    /// vault may, including `pending` accounts, but not one an admin removed
+    /// (`Forbidden`). `publicKey` must be the base64 of an uncompressed P-256
+    /// point (65 bytes from `0x04`), `fingerprint` the hex SHA-256 of those
+    /// bytes, `label` at most 128 bytes and `kind` `browser`, `recovery` or
+    /// `agent`; else `Invalid`. An API key registers an `agent` only
+    /// (`Forbidden`). `Conflict` past 32 devices for one account.
+    ///
+    /// A repeat of the caller's own registration is a no-op, and `Forbidden` for
+    /// a device that was revoked. Emits `KeysChanged`.
     pub fn register_device(
         &mut self,
         fingerprint: String,
@@ -732,17 +867,48 @@ impl MeroPass {
         label: String,
         kind: String,
     ) -> app::Result<()> {
-        let me = account()?;
-        if fingerprint.len() != 64 || !fingerprint.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err(invalid("fingerprint must be 64 hex characters"));
-        }
         if !DEVICE_KINDS.contains(&kind.as_str()) {
             return Err(invalid("device kind must be browser, recovery or agent"));
         }
-        check_envelope(&public_key)?;
-        check_envelope(&label)?;
-        if self.devices.contains(&(fingerprint.clone(), me.clone()))? {
-            return Ok(());
+        let me = if kind == DEVICE_AGENT {
+            account()?
+        } else {
+            signed_in()?
+        };
+        if self.removed.contains(&me)? {
+            return Err(forbidden("you were removed from this vault"));
+        }
+        if !is_hex64(&fingerprint) {
+            return Err(invalid("fingerprint must be 64 hex characters"));
+        }
+        let raw = BASE64_STANDARD.decode(&public_key).unwrap_or_default();
+        if raw.len() != PUBLIC_KEY_LEN || raw[0] != 4 {
+            return Err(invalid(
+                "publicKey must be the base64 of an uncompressed P-256 point",
+            ));
+        }
+        if sha256_hex(&raw) != fingerprint {
+            return Err(invalid("fingerprint is not the SHA-256 of publicKey"));
+        }
+        if label.len() > MAX_LABEL_LEN {
+            return Err(invalid(format!(
+                "label must be at most {MAX_LABEL_LEN} bytes"
+            )));
+        }
+        let mine = all(|o| self.devices.find("byAccount", &[s(&me)], o))?;
+        if let Some(d) = mine.iter().find(|d| d.fingerprint == fingerprint) {
+            return if d.revoked {
+                Err(forbidden(
+                    "this device was revoked in this vault: an Admin can let it ask again",
+                ))
+            } else {
+                Ok(())
+            };
+        }
+        if mine.len() >= MAX_DEVICES {
+            return Err(conflict(
+                "this account has too many devices here: an Admin can clear the revoked ones",
+            ));
         }
         self.devices.insert(Device {
             fingerprint: fingerprint.clone(),
@@ -751,6 +917,7 @@ impl MeroPass {
             label,
             kind: kind.clone(),
             added_at: env::time_now(),
+            revoked: false,
         })?;
         self.audit("device_registered", &fingerprint, &me)?;
         self.alert_device(&fingerprint, &me, &kind)?;
@@ -763,11 +930,10 @@ impl MeroPass {
     /// account, so it is the registrant's own, never a value they wrote.
     #[app::view]
     pub fn list_devices(&self) -> app::Result<Vec<DeviceView>> {
-        let revoked: BTreeSet<String> = all(|o| self.revoked.page(o))?.into_iter().collect();
         Ok(all(|o| self.devices.scan(o))?
             .into_iter()
             .map(|d| DeviceView {
-                revoked: revoked.contains(&d.fingerprint),
+                revoked: d.revoked,
                 fingerprint: d.fingerprint,
                 public_key: d.public_key,
                 label: d.label,
@@ -778,72 +944,168 @@ impl MeroPass {
             .collect())
     }
 
-    /// Revoke a device. Your own device you may always revoke (its row is
-    /// withdrawn); anyone else's needs an admin (`Forbidden`), whose revocation
-    /// marks the fingerprint revoked for every account. `NotFound` for a
-    /// fingerprint nobody registered. Follow with `rotateKey`. Emits
-    /// `KeysChanged`.
-    pub fn revoke_device(&mut self, fingerprint: String) -> app::Result<()> {
-        let me = account()?;
-        if self.devices_at(&fingerprint)?.is_empty() {
-            return Err(not_found("no such device"));
-        }
-        let key = (fingerprint.clone(), me.clone());
-        let owned = self.devices.contains(&key)?;
-        let is_admin = self.is_admin(&me)?;
-        if !owned && !is_admin {
+    /// Revoke the device `account` registered as `fingerprint`: no key is given
+    /// to it any more, the ones it had are not answered, and it cannot register
+    /// again until an Admin forgets it. Your own you may always revoke; anyone
+    /// else's needs an Admin (`Forbidden`). `NotFound` for a device that is not
+    /// registered. `Conflict` for the only device that has the vault's key:
+    /// nobody could open the vault afterwards.
+    ///
+    /// When it had a key, `rotationDue` is set until an Admin calls `rotateKey`.
+    /// Your own request that was never given a key is withdrawn instead: its row
+    /// is deleted. Emits `KeysChanged`.
+    pub fn revoke_device(&mut self, fingerprint: String, account: String) -> app::Result<()> {
+        let me = signed_in()?;
+        if account != me && !self.is_admin(&me)? {
             return Err(forbidden(
                 "only the device's owner or a vault Admin can revoke it",
             ));
         }
-        if is_admin {
-            let _ = self.revoked.insert(&fingerprint)?;
-        } else {
-            // An owner revokes by withdrawing the key: nothing will be wrapped
-            // to a key that is no longer listed.
-            let _ = self.devices.remove(&key)?;
+        let d = self.live_device(&fingerprint, &account)?;
+        if account == me && self.wraps_to(&fingerprint, &account)?.is_empty() {
+            self.forget(&fingerprint, &account)?;
+        } else if self.mark_revoked(d)? {
+            self.rotation_due.set(&true)?;
         }
         self.audit("device_revoked", &fingerprint, &me)?;
         env::emit(Event::KeysChanged, Audience::All)?;
         Ok(())
     }
 
+    /// Withdraw your own device after its keys moved to another one of yours
+    /// (a browser whose key was sealed anew, say). As `revokeDevice`, but the
+    /// vault key stays: nobody lost anything. One that was never given a key is
+    /// deleted, so the other may still be the account's first. `NotFound` for a device that is not
+    /// yours, `Conflict` for the only one that has the key. Emits `KeysChanged`.
+    pub fn retire_device(&mut self, fingerprint: String) -> app::Result<()> {
+        let me = signed_in()?;
+        let d = self.live_device(&fingerprint, &me)?;
+        if self.wraps_to(&fingerprint, &me)?.is_empty() {
+            self.forget(&fingerprint, &me)?;
+        } else {
+            let _ = self.mark_revoked(d)?;
+        }
+        self.audit("device_retired", &fingerprint, &me)?;
+        env::emit(Event::KeysChanged, Audience::All)?;
+        Ok(())
+    }
+
+    /// Delete a revoked device's row and its wraps, so the same browser may
+    /// register again and ask to be let in. Admin only (`Forbidden`); `NotFound`
+    /// for a device that is not registered, `Invalid` for one that is not
+    /// revoked. Emits `KeysChanged`.
+    pub fn forget_device(&mut self, fingerprint: String, account: String) -> app::Result<()> {
+        let _ = signed_in()?;
+        let me = self.require_admin()?;
+        match self.devices.get(&(fingerprint.clone(), account.clone()))? {
+            None => return Err(not_found("no such device")),
+            Some(d) if !d.revoked => return Err(invalid("revoke the device first")),
+            Some(_) => self.forget(&fingerprint, &account)?,
+        }
+        self.audit("device_forgotten", &fingerprint, &me)?;
+        env::emit(Event::KeysChanged, Audience::All)?;
+        Ok(())
+    }
+
+    /// A registered, unrevoked device that may be taken out of the vault.
+    fn live_device(&self, fingerprint: &str, account: &str) -> app::Result<Device> {
+        let key = (fingerprint.to_owned(), account.to_owned());
+        let Some(d) = self.devices.get(&key)?.filter(|d| !d.revoked) else {
+            return Err(not_found("no such device"));
+        };
+        let current = self.current_key.get()?.unwrap_or_default();
+        if self.holds(fingerprint, account, &current)? && !self.held_elsewhere(&d, &current)? {
+            return Err(conflict(
+                "this is the only device that has the vault's key: give it to another one first",
+            ));
+        }
+        Ok(d)
+    }
+
     /// Store wraps of a vault key and answer how many were stored. Any account
-    /// that reaches the vault may wrap a key to any registered, unrevoked device;
-    /// that is how a newcomer or a new device gets in without the creator being
-    /// online. Skipped, not refused: a wrap to an unknown or revoked device, a
-    /// `keyId` with `:` in it or longer than 256 bytes, a repeat (one wrap per
-    /// author, key, recipient and wrapper), and a non-admin's wrap to an agent's
-    /// key. `Invalid` for an envelope over 128 KiB. Emits `KeysChanged` when
+    /// with a role may (`Forbidden` for anyone else, and for an API key); that is
+    /// how a newcomer or a new device gets in without the creator being online.
+    /// `Conflict` for a non-Admin while `rotationDue`: the key is about to
+    /// change, and an Admin has to do that first. `Invalid` for an envelope over
+    /// 1 KiB or an `approval` that is not 64 hex characters.
+    ///
+    /// Skipped, not refused: a wrap to a device that is unknown, revoked or of an
+    /// account without a role; a `keyId` with `:` in it or longer than 256 bytes;
+    /// a repeat (one wrap per author, key and device); and, from a non-Admin, one
+    /// to an agent's key, one of a key other than the current one to somebody
+    /// else's device, and one past 200 to a device. Emits `KeysChanged` when
     /// anything was stored.
     pub fn add_key_wraps(&mut self, wraps: Vec<KeyWrapInput>) -> app::Result<u32> {
-        let me = account()?;
-        let is_admin = self.is_admin(&me)?;
+        let me = signed_in()?;
+        let role = self.role_of(&me)?;
+        if role == ROLE_PENDING {
+            return Err(forbidden("only a member with a role can hand on a key"));
+        }
+        let is_admin = role == ROLE_ADMIN;
+        if !is_admin && self.rotation_due.get()?.unwrap_or_default() {
+            return Err(conflict(
+                "the vault's key is about to change: an Admin has to open the vault first",
+            ));
+        }
+        let current = self.current_key.get()?.unwrap_or_default();
+        // How many wraps the caller has stored for each device it names, read once.
+        let mut stored: BTreeMap<(String, String), usize> = BTreeMap::new();
         let mut added = 0;
         for w in wraps {
-            check_envelope(&w.envelope)?;
-            if w.key_id.contains(':')
-                || w.key_id.is_empty()
-                || w.key_id.len() > MAX_NAME_LEN
-                || w.wrapper.len() > MAX_NAME_LEN
-                || self.revoked.contains(&w.recipient)?
-                || self.devices_at(&w.recipient)?.is_empty()
-                || (!is_admin && self.is_agent_device(&w.recipient)?)
+            if w.envelope.len() > MAX_WRAP_LEN {
+                return Err(invalid(format!(
+                    "a wrap must be at most {MAX_WRAP_LEN} bytes"
+                )));
+            }
+            if !is_hex64(&w.approval) {
+                return Err(invalid("approval must be 64 hex characters"));
+            }
+            if w.key_id.contains(':') || w.key_id.is_empty() || w.key_id.len() > MAX_NAME_LEN {
+                continue;
+            }
+            let Some(device) = self
+                .devices
+                .get(&(w.recipient.clone(), w.account.clone()))?
+                .filter(|d| !d.revoked)
+            else {
+                continue;
+            };
+            if self.role_of(&w.account)? == ROLE_PENDING
+                || self.key_wraps.contains(&(
+                    w.recipient.clone(),
+                    w.account.clone(),
+                    w.key_id.clone(),
+                    me.clone(),
+                ))?
             {
                 continue;
             }
-            let mine = all(|o| {
-                self.key_wraps
-                    .find("byAuthor", &[s(&me), s(&w.recipient), s(&w.key_id)], o)
-            })?;
-            if mine.iter().any(|existing| existing.wrapper == w.wrapper) {
-                continue;
+            if !is_admin {
+                if device.kind == DEVICE_AGENT || (w.key_id != current && w.account != me) {
+                    continue;
+                }
+                let to = (w.recipient.clone(), w.account.clone());
+                let mine = match stored.get(&to) {
+                    Some(n) => *n,
+                    None => self
+                        .wraps_to(&w.recipient, &w.account)?
+                        .iter()
+                        .filter(|x| x.wrapped_by == me)
+                        .count(),
+                };
+                if mine >= MAX_WRAPS {
+                    continue;
+                }
+                let _ = stored.insert(to, mine + 1);
+            }
+            if device.kind == DEVICE_BROWSER {
+                let _ = self.had_key.insert(&w.account)?;
             }
             self.key_wraps.insert(KeyWrap {
-                slot: format!("{}:{}:{}", w.recipient, w.key_id, fresh_id("wrap")),
                 key_id: w.key_id,
                 recipient: w.recipient,
-                wrapper: w.wrapper,
+                account: w.account,
+                approval: w.approval,
                 envelope: w.envelope,
                 wrapped_by: me.clone(),
                 wrapped_at: env::time_now(),
@@ -856,74 +1118,89 @@ impl MeroPass {
         Ok(added)
     }
 
-    /// Every wrap addressed to `recipient`, with the account that stored it.
+    /// Every wrap addressed to the caller's own device `recipient`, with the
+    /// account that stored it; `[]` for a device that is not theirs, or revoked.
     #[app::view]
     pub fn key_wraps_for(&self, recipient: String) -> app::Result<Vec<KeyWrapView>> {
-        Ok(
-            all(|o| self.key_wraps.find("byRecipient", &[s(&recipient)], o))?
-                .into_iter()
-                .map(|w| KeyWrapView {
-                    key_id: w.key_id,
-                    recipient: w.recipient,
-                    wrapper: w.wrapper,
-                    envelope: w.envelope,
-                    wrapped_by: w.wrapped_by,
-                })
-                .collect(),
-        )
-    }
-
-    /// Which `keyId:recipient` pairs already have a wrap from a member who
-    /// holds a role, sorted, so a key holder only wraps what is missing.
-    ///
-    /// Clients also treat a device in this list as approved, so a wrap from
-    /// anyone else (a pending or removed account, which never held the key,
-    /// writing a garbage wrap to its own device) does not count. Nor does a wrap
-    /// to an agent's key from anyone but an admin.
-    #[app::view]
-    pub fn wrapped_pairs(&self) -> app::Result<Vec<String>> {
-        let mut pairs = BTreeSet::new();
-        let mut roles: BTreeMap<String, String> = BTreeMap::new();
-        for w in all(|o| self.key_wraps.scan(o))? {
-            let role = match roles.get(&w.wrapped_by) {
-                Some(role) => role.clone(),
-                None => {
-                    let role = self.role_of(&w.wrapped_by)?;
-                    let _ = roles.insert(w.wrapped_by.clone(), role.clone());
-                    role
-                }
-            };
-            let counts = match role.as_str() {
-                ROLE_ADMIN => true,
-                ROLE_EDITOR | ROLE_VIEWER => !self.is_agent_device(&w.recipient)?,
-                _ => false,
-            };
-            if counts {
-                let _ = pairs.insert(format!("{}:{}", w.key_id, w.recipient));
-            }
+        let me = account()?;
+        let live = self
+            .devices
+            .get(&(recipient.clone(), me.clone()))?
+            .is_some_and(|d| !d.revoked);
+        if !live {
+            return Ok(Vec::new());
         }
-        Ok(pairs.into_iter().collect())
+        Ok(self
+            .wraps_to(&recipient, &me)?
+            .into_iter()
+            .map(|w| KeyWrapView {
+                key_id: w.key_id,
+                recipient: w.recipient,
+                envelope: w.envelope,
+                wrapped_by: w.wrapped_by,
+            })
+            .collect())
     }
 
-    /// Make `keyId` the key new writes use. The first call bootstraps the
-    /// vault (audited `key_created`); every later one is a rotation
-    /// (`key_rotated`). Admin only (`Forbidden`). The caller must have stored a
-    /// wrap of the new key first (`Invalid` otherwise), or members would be told
-    /// to write with a key they cannot open. Emits `KeysChanged`.
-    pub fn rotate_key(&mut self, key_id: String) -> app::Result<()> {
+    /// The approvals stored with the wraps of the current key, by device. The
+    /// contract does not judge them: a client treats a device as approved only
+    /// when one of its approvals checks out under the current key.
+    #[app::view]
+    pub fn key_approvals(&self) -> app::Result<Vec<ApprovalView>> {
+        let current = self.current_key.get()?.unwrap_or_default();
+        if current.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(all(|o| self.key_wraps.find("byKey", &[s(&current)], o))?
+            .into_iter()
+            .map(|w| ApprovalView {
+                recipient: w.recipient,
+                account: w.account,
+                approval: w.approval,
+            })
+            .collect())
+    }
+
+    /// Make `keyId` the key new writes use, and clear `rotationDue`. The first
+    /// call bootstraps the vault (audited `key_created`); every later one is a
+    /// rotation (`key_rotated`). Admin only (`Forbidden`). The caller must have
+    /// stored a wrap of the new key first (`Invalid` otherwise), or members would
+    /// be told to write with a key they cannot open. `from` is the key it
+    /// replaces, `""` for the first one: `Conflict` when that is not the current
+    /// key any more, or when a device that was given the new key has been revoked
+    /// since. Start over then. Emits `KeysChanged`.
+    pub fn rotate_key(&mut self, key_id: String, from: String) -> app::Result<()> {
+        let _ = signed_in()?;
         let me = self.require_admin()?;
-        let wrapped = self
-            .key_wraps
-            .find("byKey", &[s(&key_id)], FindOpts::default().limit(1))?;
-        if wrapped.items.is_empty() {
+        let current = self.current_key.get()?.unwrap_or_default();
+        if from != current {
+            return Err(conflict("somebody else changed the vault's key just now"));
+        }
+        let wrapped = all(|o| self.key_wraps.find("byKey", &[s(&key_id)], o))?;
+        if wrapped.is_empty() {
             return Err(invalid(
                 "wrap the new key to at least one device before switching to it",
             ));
         }
-        let first = self.current_key.get()?.unwrap_or_default().is_empty();
+        for w in wrapped {
+            let live = self
+                .devices
+                .get(&(w.recipient, w.account))?
+                .is_some_and(|d| !d.revoked);
+            if !live {
+                return Err(conflict(
+                    "a device that was given the new key has been revoked since: rotate again",
+                ));
+            }
+        }
         self.current_key.set(&key_id)?;
+        self.rotation_due.set(&false)?;
         self.audit(
-            if first { "key_created" } else { "key_rotated" },
+            if current.is_empty() {
+                "key_created"
+            } else {
+                "key_rotated"
+            },
             &key_id,
             &me,
         )?;
@@ -1019,8 +1296,8 @@ impl MeroPass {
 
     /// Asks whoever can answer a device that will not be let in by itself: its
     /// own account (from a browser it already uses) and the admins. A person's
-    /// first browser, and one replacing a revoked one, need nobody; a pending
-    /// person's needs an admin to open the vault. Which is which is the client's
+    /// first browser needs nobody; a pending person's needs an admin to open the
+    /// vault. Which is which is the client's
     /// rule (`classifyDevices`, `packages/mero-pass/src/vaultSession.ts`).
     fn alert_device(&self, fingerprint: &str, owner: &String, kind: &str) -> app::Result<()> {
         if self.current_key.get()?.unwrap_or_default().is_empty() || self.removed.contains(owner)? {
@@ -1038,7 +1315,7 @@ impl MeroPass {
                 "Open the vault to let them in.",
                 false,
             ),
-            DEVICE_BROWSER if self.has_approved_browser(owner, fingerprint)? => (
+            DEVICE_BROWSER if self.had_key.contains(owner)? => (
                 "A new browser asks for this vault",
                 "Open the vault on a device you already use, compare the code, then approve it or not.",
                 true,
@@ -1074,24 +1351,6 @@ impl MeroPass {
             env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))?;
         }
         Ok(())
-    }
-
-    /// Whether another browser of `account` holds a key of this vault.
-    fn has_approved_browser(&self, account: &str, besides: &str) -> app::Result<bool> {
-        for d in all(|o| self.devices.find("byAccount", &[s(account)], o))? {
-            if d.kind != DEVICE_BROWSER
-                || d.fingerprint == besides
-                || self.revoked.contains(&d.fingerprint)?
-            {
-                continue;
-            }
-            for w in all(|o| self.key_wraps.find("byRecipient", &[s(&d.fingerprint)], o))? {
-                if self.role_of(&w.wrapped_by)? != ROLE_PENDING {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
     }
 
     /// Tells `who` that an admin (`by`) changed what they may do here.
@@ -1199,7 +1458,8 @@ impl MeroPass {
     /// `tags` when not null, and each field in `fields`; an empty string clears a
     /// field. Every superseded non-empty value is kept in the history, still
     /// encrypted. `rekey` marks a re-encryption under a rotated key: the
-    /// plaintext did not change, so nothing is added to the history. More than
+    /// plaintext did not change, so nothing is added to the history, and only an
+    /// Admin may pass it (`Forbidden`). More than
     /// 64 fields afterwards is `Invalid` and changes nothing. Emits
     /// `SecretChanged`.
     pub fn update_secret(
@@ -1210,7 +1470,11 @@ impl MeroPass {
         fields: BTreeMap<String, String>,
         rekey: bool,
     ) -> app::Result<()> {
-        let me = self.require_editor()?;
+        let me = if rekey {
+            self.require_admin()?
+        } else {
+            self.require_editor()?
+        };
         for v in fields.values().chain(name.iter()).chain(tags.iter()) {
             check_envelope(v)?;
         }

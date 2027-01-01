@@ -42,7 +42,7 @@ interface Passkey {
  *     step-up, approved with one you keep).
  */
 export default function SecurityPage() {
-  const { client, where, passkey, after } = useCalimero();
+  const { client, where, passkey, after, accountId } = useCalimero();
   const nodeUrl = where;
   const signOut = useSignOut();
   const { theme, setTheme } = useTheme();
@@ -57,7 +57,9 @@ export default function SecurityPage() {
   );
   const [pass, setPass] = useState('');
   const [pass2, setPass2] = useState('');
-  const [recovery, setRecovery] = useState(rememberedRecoveryKey);
+  const [recovery, setRecovery] = useState(() =>
+    rememberedRecoveryKey(accountId),
+  );
   const [shownCode, setShownCode] = useState<string | null>(null);
   const [restoreCode, setRestoreCode] = useState('');
   const [devices, setDevices] = useState<Passkey[]>([]);
@@ -111,12 +113,16 @@ export default function SecurityPage() {
   const createRecovery = async () => {
     setError(null);
     try {
-      const { code, vaults } = await makeRecovery((v) =>
+      const { code, vaults, missed } = await makeRecovery((v) =>
         setStatus(`Giving the recovery key ${v}`),
       );
       setShownCode(code);
-      setRecovery(rememberedRecoveryKey());
+      setRecovery(rememberedRecoveryKey(accountId));
       setStatus(`Recovery key created for ${vaults} vault(s).`);
+      if (missed.length)
+        setError(
+          `It does not open ${missed.join(', ')} yet. Once an Admin has opened it, create a new recovery key.`,
+        );
     } catch (e) {
       setError(describeError(e));
     }
@@ -129,7 +135,7 @@ export default function SecurityPage() {
         setStatus(`Restoring ${v}`),
       );
       setRestoreCode('');
-      setRecovery(rememberedRecoveryKey());
+      setRecovery(rememberedRecoveryKey(accountId));
       setStatus(
         `${n} vault(s) restored to this browser. Revoke the device you lost in each vault's People tab.`,
       );

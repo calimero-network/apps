@@ -1,3 +1,4 @@
+import { dataURLToBlob } from '../../lib/utils';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MoreHorizontal, PenLine, Trash2 } from 'lucide-react';
 import { blobClient } from '../../lib/node';
@@ -16,17 +17,6 @@ import styles from './AgreementsPage.module.css';
 // to make obvious, and previously said nowhere.
 //
 // The data flow is unchanged from the screen this replaces; only the markup is.
-
-function dataURLToBlob(dataURL: string): Blob {
-  const arr = dataURL.split(',');
-  const mimeMatch = arr[0].match(/:(.*?);/);
-  const mime = mimeMatch ? mimeMatch[1] : 'image/png';
-  const bstr = atob(arr[1]);
-  let n = bstr.length;
-  const u8arr = new Uint8Array(n);
-  while (n--) u8arr[n] = bstr.charCodeAt(n);
-  return new Blob([u8arr], { type: mime });
-}
 
 interface SavedSignature {
   id: string;
@@ -193,8 +183,9 @@ export default function SignaturesPage() {
           <span className={styles.eyebrow}>Signature library</span>
           <h1 className={styles.title}>Your signatures</h1>
           <p className={styles.subtitle}>
-            The drawings you sign documents with. They are stored in your own
-            private library, which nobody else can open.
+            The drawings you sign documents with. Nobody else can open your
+            library in Hyperfeed Sign. An admin of the organization it is in can
+            export that organization's data, your signatures included.
           </p>
         </header>
 

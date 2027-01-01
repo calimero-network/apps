@@ -29,6 +29,11 @@ vi.mock('../lib/deviceKey', async (importOriginal) => {
   return { ...actual, deviceKeeper: new actual.DeviceKeeper(memory) };
 });
 
+const signedIn = vi.hoisted(() => ({ as: 'alice' }));
+vi.mock('../calimero', () => ({
+  useCalimero: () => ({ accountId: signedIn.as }),
+}));
+
 const setup = vi.hoisted(() => ({
   moved: 0,
   restored: [] as string[],
@@ -47,7 +52,7 @@ vi.mock('../hooks/useDeviceSetup', async () => {
         return setup.moved;
       },
       async createRecovery() {
-        return { code: 'AAAA-BBBB-CCCD', vaults: 0 };
+        return { code: 'AAAA-BBBB-CCCD', vaults: 0, missed: [] };
       },
       async restoreRecovery(code: string) {
         setup.restored.push(code);
@@ -59,6 +64,7 @@ vi.mock('../hooks/useDeviceSetup', async () => {
 
 const { default: LockGate } = await import('./LockGate');
 const { deviceKeeper } = await import('../lib/deviceKey');
+const { rememberedRecoveryKey } = await import('../lib/recoveryKey');
 
 function gate() {
   return render(
@@ -83,6 +89,7 @@ describe('LockGate', () => {
     store.value = undefined;
     setup.moved = 0;
     setup.restored = [];
+    signedIn.as = 'alice';
     deviceKeeper.lock();
     localStorage.clear();
   });
@@ -122,7 +129,7 @@ describe('LockGate', () => {
       createdAt: 0,
     };
     localStorage.setItem(
-      'mero-pass:recovery-key',
+      'mero-pass:recovery-key:alice',
       JSON.stringify({ fingerprint: 'ef', publicKey: '' }),
     );
     gate();
@@ -154,7 +161,7 @@ describe('LockGate', () => {
     await deviceKeeper.setPassphrase('correct horse', async () => {});
     deviceKeeper.lock();
     localStorage.setItem(
-      'mero-pass:recovery-key',
+      'mero-pass:recovery-key:alice',
       JSON.stringify({ fingerprint: 'ef', publicKey: '' }),
     );
     gate();
@@ -166,5 +173,40 @@ describe('LockGate', () => {
       () => expect(screen.getByTestId('inside')).toBeInTheDocument(),
       { timeout: 10_000 },
     );
+  }, 20_000);
+
+  it('asks the next account for its own recovery key', async () => {
+    await deviceKeeper.setPassphrase('correct horse', async () => {});
+    localStorage.setItem(
+      'mero-pass:recovery-key:alice',
+      JSON.stringify({ fingerprint: 'ef', publicKey: '' }),
+    );
+    const view = gate();
+    expect(await screen.findByTestId('inside')).toBeInTheDocument();
+    signedIn.as = 'bob';
+    view.rerender(
+      <LockGate>
+        <p data-testid="inside">vault</p>
+      </LockGate>,
+    );
+    expect(await screen.findByTestId('recovery-setup')).toBeInTheDocument();
+    expect(screen.queryByTestId('inside')).toBeNull();
+  }, 20_000);
+
+  it('forgets the recovery key with the browser’s own when reset', async () => {
+    await deviceKeeper.setPassphrase('correct horse', async () => {});
+    deviceKeeper.lock();
+    localStorage.setItem(
+      'mero-pass:recovery-key:alice',
+      JSON.stringify({ fingerprint: 'ef', publicKey: '' }),
+    );
+    gate();
+    fireEvent.click(await screen.findByText('Forgot your passphrase?'));
+    fireEvent.click(screen.getByTestId('reset-device'));
+    await protectWith('another horse');
+    expect(
+      await screen.findByTestId('recovery-setup', {}, { timeout: 10_000 }),
+    ).toBeInTheDocument();
+    expect(rememberedRecoveryKey('alice')).toBeNull();
   }, 20_000);
 });

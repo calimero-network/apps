@@ -24,14 +24,20 @@ public struct PassVaultAPI: VaultScreenAPI {
         let i = try await client.vaultInfo()
         return VaultInfoRecord(
             name: i.name, currentKey: i.currentKey, defaultRole: i.defaultRole, myAccount: i.myAccount,
-            myRole: Role(rawValue: i.myRole) ?? .pending)
+            myRole: Role(rawValue: i.myRole) ?? .pending, rotationDue: i.rotationDue)
     }
 
     public func registerDevice(fingerprint: String, publicKey: String, label: String, kind: DeviceKind) async throws {
         try await client.registerDevice(fingerprint: fingerprint, publicKey: publicKey, label: label, kind: kind.rawValue)
     }
 
-    public func revokeDevice(fingerprint: String) async throws { try await client.revokeDevice(fingerprint: fingerprint) }
+    public func revokeDevice(fingerprint: String, account: String) async throws {
+        try await client.revokeDevice(fingerprint: fingerprint, account: account)
+    }
+
+    public func forgetDevice(fingerprint: String, account: String) async throws {
+        try await client.forgetDevice(fingerprint: fingerprint, account: account)
+    }
 
     public func listDevices() async throws -> [DeviceRecord] {
         try await client.listDevices().map {
@@ -43,28 +49,38 @@ public struct PassVaultAPI: VaultScreenAPI {
 
     public func listMembers() async throws -> [MemberRecord] {
         try await client.listMembers().map {
-            MemberRecord(account: $0.account, role: Role(rawValue: $0.role) ?? .pending, devices: Int($0.devices))
+            MemberRecord(
+                account: $0.account, role: Role(rawValue: $0.role) ?? .pending, devices: Int($0.devices),
+                hadKey: $0.hadKey)
         }
     }
 
-    public func keyWrapsFor(recipient: String) async throws -> [WrapRecord] {
+    public func keyWrapsFor(recipient: String) async throws -> [OwnWrapRecord] {
         try await client.keyWrapsFor(recipient: recipient).map {
-            WrapRecord(keyId: $0.keyId, recipient: $0.recipient, wrapper: $0.wrapper, envelope: $0.envelope)
+            OwnWrapRecord(keyId: $0.keyId, envelope: $0.envelope)
         }
     }
 
-    public func wrappedPairs() async throws -> [String] { try await client.wrappedPairs() }
+    public func keyApprovals() async throws -> [ApprovalRecord] {
+        try await client.keyApprovals().map {
+            ApprovalRecord(recipient: $0.recipient, account: $0.account, approval: $0.approval)
+        }
+    }
 
     @discardableResult
     public func addKeyWraps(_ wraps: [WrapRecord]) async throws -> Int {
         Int(
             try await client.addKeyWraps(
                 wraps: wraps.map {
-                    KeyWrapInput(keyId: $0.keyId, recipient: $0.recipient, wrapper: $0.wrapper, envelope: $0.envelope)
+                    KeyWrapInput(
+                        keyId: $0.keyId, recipient: $0.recipient, account: $0.account, envelope: $0.envelope,
+                        approval: $0.approval)
                 }))
     }
 
-    public func rotateKey(keyId: String) async throws { try await client.rotateKey(keyId: keyId) }
+    public func rotateKey(keyId: String, from: String) async throws {
+        try await client.rotateKey(keyId: keyId, from: from)
+    }
 
     public func setRole(account: String, role: Role) async throws {
         try await client.setRole(account: account, role: role.rawValue)

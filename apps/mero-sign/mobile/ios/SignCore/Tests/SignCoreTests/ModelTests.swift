@@ -43,6 +43,16 @@ final class PrivateStoreTests: XCTestCase {
         XCTAssertEqual(admin.created.map(\.org), [IDs.workspace])
     }
 
+    func testANewLibraryGoesIntoAnOrganizationTheAccountOwnsFirst() async throws {
+        let backend = seededBackend()
+        backend.organizations.append(
+            Organization(id: IDs.personal, name: "Zebra", applicationId: backend.applicationId))
+        let admin = seededAdmin()
+        admin.owned = [IDs.personal]
+        _ = try await PrivateStore(backend: backend, admin: admin).ensure()
+        XCTAssertEqual(admin.created.map(\.org), [IDs.personal])
+    }
+
     func testANewLibraryNamesAnOrganizationTooWithNoAgreementYet() async throws {
         let backend = seededBackend()
         backend.organizations.append(
@@ -202,15 +212,14 @@ final class InboxTests: XCTestCase {
         script.on("listParticipants", in: IDs.privateContext, json: "[\(quoted(IDs.alice))]")
         script.on("getContextDetails", json: detailsJSON())
         script.on("whoami", json: quoted(IDs.me))
-        script.on(
-            "listDocuments",
-            json: "[\(documentJSON(id: "doc_a", hash: "h1")),\(documentJSON(id: "doc_b", hash: "h2", status: "PartiallySigned")),\(documentJSON(id: "doc_c", hash: "h3", status: "FullySigned"))]"
-        )
-        script.on("getDocumentSignatures") { call in
-            if call.args["documentId"] == .string("doc_b") {
-                return "[{\"signer\":\(quoted(IDs.me)),\"signedAt\":\"7\"}]"
+        script.on("listDocuments") { call in
+            if call.args["after"] == .string("doc_b") {
+                return pageJSON(
+                    documentJSON(id: "doc_c", hash: "h3", status: "FullySigned", signedBy: [IDs.me, IDs.alice]))
             }
-            return "[]"
+            return pageJSON(
+                documentJSON(id: "doc_a", hash: "h1"),
+                documentJSON(id: "doc_b", hash: "h2", status: "PartiallySigned", signedBy: [IDs.me]), next: "doc_b")
         }
         script.install(on: backend.recording)
         let model = InboxModel(
@@ -228,8 +237,9 @@ final class InboxTests: XCTestCase {
         let waiting = try XCTUnwrap(model.entries(in: .waiting).first)
         XCTAssertEqual(SignFormat.progress(waiting), "1 of 2 signed")
         XCTAssertEqual(waiting.document.uploadedAt, 1_788_952_411_519)
-        // Completed documents are not asked for their signatures in a listing.
-        XCTAssertFalse(backend.recording.calls("getDocumentSignatures").contains { $0.args["documentId"] == .string("doc_c") })
+        // Every page is read, and no document is asked for its signatures in a listing.
+        XCTAssertEqual(backend.recording.calls("listDocuments").count, 2)
+        XCTAssertTrue(backend.recording.calls("getDocumentSignatures").isEmpty)
     }
 
     func testAViewerOnlyWaits() async throws {
@@ -238,7 +248,7 @@ final class InboxTests: XCTestCase {
         script.on("getContextDetails", json: detailsJSON(participants: [(IDs.me, "Read"), (IDs.alice, "Admin")]))
         script.on("whoami", json: "\"\(IDs.me)\"")
         script.on("listParticipants", json: "[\(quoted(IDs.me))]")
-        script.on("listDocuments", json: "[\(documentJSON(hash: "h", required: [IDs.alice]))]")
+        script.on("listDocuments", json: pageJSON(documentJSON(hash: "h", required: [IDs.alice])))
         script.on("getDocumentSignatures", json: "[]")
         script.install(on: backend.recording)
         let model = InboxModel(
@@ -265,7 +275,7 @@ final class SigningTests: XCTestCase {
         script.on("isDefaultPrivateContext", json: "true")
         script.on("getContextDetails", json: detailsJSON())
         script.on("whoami", json: quoted(IDs.me))
-        script.on("listDocuments", json: "[\(documentJSON(hash: hash))]")
+        script.on("listDocuments", json: pageJSON(documentJSON(hash: hash)))
         script.on("getDocumentSignatures", json: "[]")
         script.on("hasConsented", json: consented ? "true" : "false")
         script.on("listSignatures", json: "[]")
@@ -307,17 +317,19 @@ final class SigningTests: XCTestCase {
 
         XCTAssertNil(model.error)
         XCTAssertEqual(model.step, .done)
-        // The signed PDF went into the AGREEMENT's instance; the signature PNG into the library.
+        // The PNG went into the AGREEMENT's instance, and into the library.
         XCTAssertEqual(admin.uploads.map(\.contextId), [IDs.agreementContext, IDs.privateContext])
         let sign = try XCTUnwrap(backend.recording.calls("signDocument").first)
         XCTAssertEqual(sign.path, .execute)
         XCTAssertEqual(sign.args["documentId"], .string("doc_1"))
-        XCTAssertEqual(sign.args["baseHash"], .string(DocumentHash.sha256Hex(pdf)))
-        let blobId = try XCTUnwrap(sign.args["pdfBlobIdStr"]?.stringValue)
-        let signed = try await admin.getBlob(blobId, contextId: IDs.agreementContext)
-        XCTAssertEqual(sign.args["newHash"], .string(DocumentHash.sha256Hex(signed)))
-        XCTAssertEqual(sign.args["fileSize"], .string(String(signed.count)))
-        XCTAssertEqual(admin.uploads.map(\.contentType), ["application/pdf", "image/png"])
+        XCTAssertEqual(sign.args["hash"], .string(DocumentHash.sha256Hex(pdf)))
+        guard case .array(let marks)? = sign.args["marks"], let mark = marks.first else { return XCTFail("no marks") }
+        XCTAssertEqual(marks.count, 1)
+        XCTAssertEqual(mark["page"]?.intValue, 1)
+        let image = try await admin.getBlob(
+            try XCTUnwrap(mark["image"]?.stringValue), contextId: IDs.agreementContext)
+        XCTAssertEqual(image, png)
+        XCTAssertEqual(admin.uploads.map(\.contentType), ["image/png", "image/png"])
         XCTAssertNil(sign.args["signer"])  // the contract derives the signer
         XCTAssertEqual(backend.recording.calls("markParticipantSigned").count, 1)
         let saved = try XCTUnwrap(backend.recording.calls("createSignature").first)
@@ -332,10 +344,42 @@ final class SigningTests: XCTestCase {
         XCTAssertTrue(backend.recording.calls("setConsent").isEmpty)
     }
 
-    func testAStaleVersionIsReloadedNotLost() async throws {
+    func testTheDocumentIsShownWithEverySignatureAndWhoseIsMissingIsSaid() async throws {
+        let (_, admin, script, model, pdf) = setUp(consented: true)
+        admin.names[IDs.alice] = "Alice"
+        admin.put(samplePNG(), id: IDs.personal, contextId: IDs.agreementContext)
+        await model.load()
+        await model.loadPDF()
+        XCTAssertEqual(model.pdf, pdf)
+        let mine = signatureJSON(IDs.me, images: [IDs.personal])
+        script.on("getDocumentSignatures", json: "[\(mine),\(signatureJSON(IDs.alice, images: [IDs.workspace]))]")
+        await model.load()
+        await model.loadPDF()
+        XCTAssertGreaterThan(
+            inkPixels(try XCTUnwrap(model.pdf), in: CGRect(x: 380, y: 640, width: 150, height: 50)), 50)
+        XCTAssertEqual(model.integrityWarning?.contains("The signature of Alice could not be drawn"), true)
+    }
+
+    func testAFileThatIsNotTheRecordedOneIsNotSigned() async throws {
+        let (backend, admin, _, model, _) = setUp(consented: true)
+        admin.put(samplePDF(pages: 2), id: IDs.blob, contextId: IDs.agreementContext)
+        await model.load()
+        await model.loadPDF()
+        XCTAssertNotNil(model.integrityWarning)
+        await model.beginSigning()
+        model.choose(png: samplePNG(), isNew: false)
+        await model.submit(
+            placement: SignaturePlacement(pageIndex: 0, rect: CGRect(x: 0, y: 0, width: 90, height: 30)),
+            saveToLibrary: false)
+        XCTAssertEqual(model.error, model.integrityWarning)
+        XCTAssertTrue(admin.uploads.isEmpty)
+        XCTAssertTrue(backend.recording.calls("signDocument").isEmpty)
+    }
+
+    func testADocumentThatTakesNoMoreSignaturesIsReloaded() async throws {
         let (backend, _, script, model, _) = setUp(consented: true)
         script.on("signDocument") { _ in
-            throw appError("Conflict", "this document changed while you were signing it")
+            throw appError("Conflict", "This document is fully signed and takes no more signatures")
         }
         await model.load()
         await model.loadPDF()
@@ -343,7 +387,7 @@ final class SigningTests: XCTestCase {
         model.choose(png: samplePNG(), isNew: false)
         await model.submit(placement: SignaturePlacement(pageIndex: 0, rect: CGRect(x: 0, y: 0, width: 90, height: 30)), saveToLibrary: true)
         XCTAssertEqual(model.step, .idle)
-        XCTAssertTrue(model.error?.contains("sign again") == true)
+        XCTAssertTrue(model.error?.contains("no more signatures") == true)
         XCTAssertTrue(backend.recording.calls("markParticipantSigned").isEmpty)
         XCTAssertTrue(backend.recording.calls("createSignature").isEmpty)
     }

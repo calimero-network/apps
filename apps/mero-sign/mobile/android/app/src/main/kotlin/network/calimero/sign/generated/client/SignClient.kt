@@ -96,6 +96,23 @@ class SignClient private constructor(
         )
     }
 
+    /** call `addSigner`. */
+    suspend fun addSigner(
+        documentId: String,
+        userIdStr: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "addSigner",
+            buildJsonObject {
+                put("documentId", encode(String.serializer(), documentId))
+                put("userIdStr", encode(String.serializer(), userIdStr))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
     /** call `connectFeed`. */
     suspend fun connectFeed(
         feed: String,
@@ -362,15 +379,18 @@ class SignClient private constructor(
 
     /** view `listDocuments`. */
     suspend fun listDocuments(
+        after: String? = null,
         stale: Boolean = false,
         minIndex: Long = 0,
-    ): List<DocumentInfo> =
+    ): DocumentPage =
         invokeView(
             "listDocuments",
-            JsonObject(emptyMap()),
+            buildJsonObject {
+                if (after != null) put("after", encode(String.serializer().nullable, after))
+            },
             stale,
             minIndex,
-            ListSerializer(DocumentInfo.serializer()),
+            DocumentPage.serializer(),
         )
 
     /** view `listJoinedContexts`. */
@@ -410,6 +430,22 @@ class SignClient private constructor(
             stale,
             minIndex,
             ListSerializer(SignatureRecord.serializer()),
+        )
+
+    /** view `listSignerChanges`. */
+    suspend fun listSignerChanges(
+        documentId: String,
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): List<SignerChange> =
+        invokeView(
+            "listSignerChanges",
+            buildJsonObject {
+                put("documentId", encode(String.serializer(), documentId))
+            },
+            stale,
+            minIndex,
+            ListSerializer(SignerChange.serializer()),
         )
 
     /** call `markParticipantSigned`. */
@@ -460,6 +496,23 @@ class SignClient private constructor(
         invokeCall(
             "removeParticipant",
             buildJsonObject {
+                put("userIdStr", encode(String.serializer(), userIdStr))
+            },
+            idempotencyKey,
+            JsonElement.serializer(),
+        )
+    }
+
+    /** call `removeSigner`. */
+    suspend fun removeSigner(
+        documentId: String,
+        userIdStr: String,
+        idempotencyKey: String? = null,
+    ) {
+        invokeCall(
+            "removeSigner",
+            buildJsonObject {
+                put("documentId", encode(String.serializer(), documentId))
                 put("userIdStr", encode(String.serializer(), userIdStr))
             },
             idempotencyKey,
@@ -553,20 +606,16 @@ class SignClient private constructor(
     /** call `signDocument`. */
     suspend fun signDocument(
         documentId: String,
-        baseHash: String,
-        pdfBlobIdStr: String,
-        fileSize: ULong,
-        newHash: String,
+        hash: String,
+        marks: List<Mark>,
         idempotencyKey: String? = null,
     ) {
         invokeCall(
             "signDocument",
             buildJsonObject {
                 put("documentId", encode(String.serializer(), documentId))
-                put("baseHash", encode(String.serializer(), baseHash))
-                put("pdfBlobIdStr", encode(String.serializer(), pdfBlobIdStr))
-                put("fileSize", encode(U64AsString, fileSize))
-                put("newHash", encode(String.serializer(), newHash))
+                put("hash", encode(String.serializer(), hash))
+                put("marks", encode(ListSerializer(Mark.serializer()), marks))
             },
             idempotencyKey,
             JsonElement.serializer(),
@@ -576,9 +625,8 @@ class SignClient private constructor(
     /** call `uploadDocument`. */
     suspend fun uploadDocument(
         name: String,
-        hash: String,
         pdfBlobIdStr: String,
-        fileSize: ULong,
+        signers: List<String>? = null,
         embeddings: List<Float>? = null,
         extractedText: String? = null,
         chunks: List<DocumentChunk>? = null,
@@ -588,9 +636,8 @@ class SignClient private constructor(
             "uploadDocument",
             buildJsonObject {
                 put("name", encode(String.serializer(), name))
-                put("hash", encode(String.serializer(), hash))
                 put("pdfBlobIdStr", encode(String.serializer(), pdfBlobIdStr))
-                put("fileSize", encode(U64AsString, fileSize))
+                if (signers != null) put("signers", encode(ListSerializer(String.serializer()).nullable, signers))
                 if (embeddings != null) put("embeddings", encode(ListSerializer(Float.serializer()).nullable, embeddings))
                 if (extractedText != null) put("extractedText", encode(String.serializer().nullable, extractedText))
                 if (chunks != null) put("chunks", encode(ListSerializer(DocumentChunk.serializer()).nullable, chunks))
@@ -752,6 +799,13 @@ class SignClient private constructor(
             val id: ULong,
         ) : Event
 
+        /** The event `SignersChanged`. */
+        data class SignersChanged(
+            val added: Boolean,
+            val documentId: String,
+            val userId: String,
+        ) : Event
+
         /** An event this client does not know: one a newer release of the app added. */
         data class Unknown(
             val kind: String,
@@ -775,6 +829,7 @@ class SignClient private constructor(
                     "ParticipantPermissionChanged" -> ParticipantPermissionChanged(permission = field(data, "permission", PermissionLevel.serializer()), userId = field(data, "userId", String.serializer()))
                     "SignatureCreated" -> SignatureCreated(id = field(data, "id", U64AsString), name = field(data, "name", String.serializer()), size = field(data, "size", U64AsString))
                     "SignatureDeleted" -> SignatureDeleted(id = field(data, "id", U64AsString))
+                    "SignersChanged" -> SignersChanged(added = field(data, "added", Boolean.serializer()), documentId = field(data, "documentId", String.serializer()), userId = field(data, "userId", String.serializer()))
                     else -> Unknown(kind, data)
                 }
         }
@@ -985,6 +1040,7 @@ class SignClient private constructor(
         val pdfBlobId: String,
         val size: ULong,
         val requiredSigners: List<String>,
+        val signedBy: List<String>,
         val embeddings: List<Float>? = null,
         val extractedText: String? = null,
         val chunks: List<DocumentChunk>? = null,
@@ -1009,6 +1065,7 @@ class SignClient private constructor(
                             put("pdfBlobId", encode(String.serializer(), value.pdfBlobId))
                             put("size", encode(U64AsString, value.size))
                             put("requiredSigners", encode(ListSerializer(String.serializer()), value.requiredSigners))
+                            put("signedBy", encode(ListSerializer(String.serializer()), value.signedBy))
                             put("embeddings", encode(ListSerializer(Float.serializer()).nullable, value.embeddings))
                             put("extractedText", encode(String.serializer().nullable, value.extractedText))
                             put("chunks", encode(ListSerializer(DocumentChunk.serializer()).nullable, value.chunks))
@@ -1029,9 +1086,45 @@ class SignClient private constructor(
                         pdfBlobId = field(fields, "pdfBlobId", String.serializer()),
                         size = field(fields, "size", U64AsString),
                         requiredSigners = field(fields, "requiredSigners", ListSerializer(String.serializer())),
+                        signedBy = field(fields, "signedBy", ListSerializer(String.serializer())),
                         embeddings = field(fields, "embeddings", ListSerializer(Float.serializer()).nullable),
                         extractedText = field(fields, "extractedText", String.serializer().nullable),
                         chunks = field(fields, "chunks", ListSerializer(DocumentChunk.serializer()).nullable),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `DocumentPage`. */
+    @Serializable(with = DocumentPage.Companion.Wire::class)
+    data class DocumentPage(
+        val documents: List<DocumentInfo>,
+        val next: String? = null,
+    ) {
+        companion object {
+            /** `DocumentPage`'s JSON form. */
+            internal object Wire : KSerializer<DocumentPage> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: DocumentPage,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("documents", encode(ListSerializer(DocumentInfo.serializer()), value.documents))
+                            put("next", encode(String.serializer().nullable, value.next))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): DocumentPage {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "DocumentPage")
+                    return DocumentPage(
+                        documents = field(fields, "documents", ListSerializer(DocumentInfo.serializer())),
+                        next = field(fields, "next", String.serializer().nullable),
                     )
                 }
             }
@@ -1042,7 +1135,10 @@ class SignClient private constructor(
     @Serializable(with = DocumentSignature.Companion.Wire::class)
     data class DocumentSignature(
         val signer: String,
+        val hash: String,
+        val consentedAt: ULong,
         val signedAt: ULong,
+        val marks: List<Mark>,
     ) {
         companion object {
             /** `DocumentSignature`'s JSON form. */
@@ -1056,7 +1152,10 @@ class SignClient private constructor(
                     (encoder as JsonEncoder).encodeJsonElement(
                         buildJsonObject {
                             put("signer", encode(String.serializer(), value.signer))
+                            put("hash", encode(String.serializer(), value.hash))
+                            put("consentedAt", encode(U64AsString, value.consentedAt))
                             put("signedAt", encode(U64AsString, value.signedAt))
+                            put("marks", encode(ListSerializer(Mark.serializer()), value.marks))
                         },
                     )
                 }
@@ -1066,7 +1165,10 @@ class SignClient private constructor(
                     val fields = obj(data, "DocumentSignature")
                     return DocumentSignature(
                         signer = field(fields, "signer", String.serializer()),
+                        hash = field(fields, "hash", String.serializer()),
+                        consentedAt = field(fields, "consentedAt", U64AsString),
                         signedAt = field(fields, "signedAt", U64AsString),
+                        marks = field(fields, "marks", ListSerializer(Mark.serializer())),
                     )
                 }
             }
@@ -1152,6 +1254,53 @@ class SignClient private constructor(
                         sharedIdentity = field(fields, "sharedIdentity", String.serializer()),
                         contextId = field(fields, "contextId", String.serializer()),
                         createdAt = field(fields, "createdAt", U64AsString),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `Mark`. */
+    @Serializable(with = Mark.Companion.Wire::class)
+    data class Mark(
+        val image: String,
+        val page: UInt,
+        val x: Float,
+        val y: Float,
+        val width: Float,
+        val height: Float,
+    ) {
+        companion object {
+            /** `Mark`'s JSON form. */
+            internal object Wire : KSerializer<Mark> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: Mark,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("image", encode(String.serializer(), value.image))
+                            put("page", encode(UInt.serializer(), value.page))
+                            put("x", encode(Float.serializer(), value.x))
+                            put("y", encode(Float.serializer(), value.y))
+                            put("width", encode(Float.serializer(), value.width))
+                            put("height", encode(Float.serializer(), value.height))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): Mark {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "Mark")
+                    return Mark(
+                        image = field(fields, "image", String.serializer()),
+                        page = field(fields, "page", UInt.serializer()),
+                        x = field(fields, "x", Float.serializer()),
+                        y = field(fields, "y", Float.serializer()),
+                        width = field(fields, "width", Float.serializer()),
+                        height = field(fields, "height", Float.serializer()),
                     )
                 }
             }
@@ -1362,6 +1511,47 @@ class SignClient private constructor(
                         blobId = field(fields, "blobId", String.serializer()),
                         size = field(fields, "size", U64AsString),
                         createdAt = field(fields, "createdAt", U64AsString),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The app type `SignerChange`. */
+    @Serializable(with = SignerChange.Companion.Wire::class)
+    data class SignerChange(
+        val userId: String,
+        val added: Boolean,
+        val changedBy: String,
+        val changedAt: ULong,
+    ) {
+        companion object {
+            /** `SignerChange`'s JSON form. */
+            internal object Wire : KSerializer<SignerChange> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: SignerChange,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("userId", encode(String.serializer(), value.userId))
+                            put("added", encode(Boolean.serializer(), value.added))
+                            put("changedBy", encode(String.serializer(), value.changedBy))
+                            put("changedAt", encode(U64AsString, value.changedAt))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): SignerChange {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "SignerChange")
+                    return SignerChange(
+                        userId = field(fields, "userId", String.serializer()),
+                        added = field(fields, "added", Boolean.serializer()),
+                        changedBy = field(fields, "changedBy", String.serializer()),
+                        changedAt = field(fields, "changedAt", U64AsString),
                     )
                 }
             }

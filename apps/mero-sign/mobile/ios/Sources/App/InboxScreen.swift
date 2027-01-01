@@ -130,7 +130,7 @@ struct InboxScreen: View {
         case .completed:
             EmptyState(
                 symbol: "checkmark.seal", title: "No completed documents",
-                message: "Once everyone has signed, the final signed version shows up here.")
+                message: "Once everyone has signed, the signed document shows up here.")
         }
     }
 }

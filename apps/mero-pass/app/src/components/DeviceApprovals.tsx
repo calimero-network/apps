@@ -6,6 +6,7 @@ import {
   type DeviceRecord,
   type VaultSession,
   confirmationCode,
+  deviceId,
 } from '@calimero-network/mero-pass';
 import shell from '../styles/shell.module.css';
 import { describeError } from '../lib/errors';
@@ -54,15 +55,15 @@ export default function DeviceApprovals({
     <section className={shell.attention} data-testid="device-approvals">
       <h3 className={shell.sectionLabel}>Devices asking for this vault</h3>
       <p className={shell.sectionHint}>
-        Approve only a device you recognise, showing the same code. Approving
-        gives it every key of this vault, old ones included.
+        Approve only a device you recognise, showing the same 12 digits.
+        Approving gives it every key of this vault, old ones included.
         {requests.some((d) => d.kind === 'agent') &&
           ' An agent can then read every secret here: give one a vault that holds only what it should use.'}
       </p>
       {error && <p className={shell.error}>{error}</p>}
       {requests.map((d) => (
         <div
-          key={d.fingerprint}
+          key={deviceId(d)}
           className={shell.row}
           data-testid="device-request"
         >

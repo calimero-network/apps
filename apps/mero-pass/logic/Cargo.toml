@@ -25,6 +25,9 @@ calimero-sdk = { git = "https://github.com/calimero-network/core", tag = "1.0.0-
 # serde structs: a `Record` cannot hold one.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# A device's public key, and the fingerprint it is registered under.
+base64 = "0.23"
+sha2 = "0.10"
 # What a member is sent into their Hyperfeed feed, and how.
 calimero-feed-link = { path = "../../../packages/feed-link" }
 

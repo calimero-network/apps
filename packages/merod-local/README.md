@@ -21,7 +21,10 @@ invited and redeemed; `outsiders` sign up without joining), a fresh app from
 the uploaded bundle in that org, every account on a different node, an event
 stream per account. `ok`, `error` (+ `fields`), `trap`, `confirmRequired` and
 `refused` expectations, `$saved` and `@account` substitution, `confirmed: true`
-(the step's passkey answers the 412) and `removeMember` are supported; a file
+(the step's passkey answers the 412) and `removeMember` are supported. A step
+cannot send a byte body: the texts an `.org.json` lists in `files` are sent
+with the app's `addFile` just before the first step that names them by their
+SHA-256 (a file's id in the harness), and named by the id the node gave. A file
 that ticks a timer, advances the clock, calls as `@system` or needs teams is
 skipped with the reason (the harness covers it).
 

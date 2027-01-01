@@ -1,8 +1,8 @@
 # MeroSign
 
 **MeroSign** is a privacy-first e-signature app on **Calimero**: upload a PDF,
-collect signatures from the members of your organization, and keep every signed
-version.
+collect signatures from the members of your organization, and download the signed
+copy with a record of who signed and when.
 
 A component app on Calimero 1.0: the contract is on core's component SDK
 (`calimero-sdk`, `wasm32-wasip2`), the PDFs and signature images are the
@@ -38,8 +38,8 @@ Inside an agreement the contract's own roster decides:
 | Level | What it allows |
 | --- | --- |
 | `Read` | Read the agreement and its documents. |
-| `Sign` | Upload documents and sign them. What joining gives a member of the org. |
-| `Admin` | Everything a signer can do, plus deleting documents and managing participants. |
+| `Sign` | Upload documents, choose who signs the ones you uploaded, and sign. What joining gives a member of the org. |
+| `Admin` | Everything a signer can do, plus choosing who signs any document, deleting documents and managing participants. |
 
 The agreement's creator is its first `Admin`. An admin adds an account of the
 organization at any level, changes anyone's level, or removes them (a removed
@@ -51,16 +51,26 @@ them.
 
 A signature is recorded for the **caller's account**: `signDocument`,
 `setConsent` and `markParticipantSigned` take only the document. To sign you
-hold `Sign` or `Admin` and have consented to that document yourself. A document
-names who must sign it at upload (every participant at `Sign` or above then) and
-becomes `FullySigned` once all of them have; that is terminal.
+hold `Sign` or `Admin` and have consented to that document yourself, signed in
+with your passkey: an API key cannot consent or sign. The uploader picks who must
+sign a document when uploading it (everyone at `Sign` or above, unless they say
+otherwise). They and the agreement's admins can add a signer, or take one off who
+has not signed, until the document is complete; `listSignerChanges` keeps who
+changed what. It becomes `FullySigned` once everyone asked has signed, and that is
+terminal.
 
-**Nothing is overwritten.** A signature is a new PDF: the signer downloads the
-current version, flattens their mark into it in the browser, uploads it as a new
-blob, and records it from `baseHash` to `newHash`. The document's current version
-is the last signature's; every signed version stays on record. A `baseHash` that
-is no longer current (someone signed in between) is refused, and the signer
-reopens and signs again.
+**Everyone signs the same file.** A document stays the PDF that was uploaded, with
+the size and SHA-256 the node measured. `signDocument(documentId, hash, marks)`
+records that the caller signed the file with that hash, when they consented and
+signed, and their marks: up to 10 PNGs (1 MiB each) with the page and the
+rectangle each goes in, in PDF points from the top left of the page as shown. A
+`hash` that is not the document's is refused.
+
+**The signed copy is drawn, not stored.** Opening a document fetches the original,
+compares it with the recorded SHA-256 (one that does not match cannot be signed),
+and draws everyone's marks over it (`app/src/lib/signedCopy.ts`). "Download signed"
+adds a last page with who signed, when, and the original's SHA-256; "Download
+original" gives the uploaded file.
 
 ### Alerts in Hyperfeed
 
@@ -147,9 +157,9 @@ same version) have nothing left to decide.
 | `signatures: UnorderedMap<String, SignatureRecord>` | `signatures: UnorderedMap<u64, SignatureRecord>` |
 | `joined_contexts`, `identity_mappings`: `UnorderedMap<String, …>` | the same maps, keyed by the agreement's app id |
 | `roles: AccessControl` (admin tier, `signer`/`viewer`/`removed` roles) + `joined: UserStorage` | `participants: UnorderedMap<account, PermissionLevel>`, `admins: Set`, `removed: Set` |
-| `documents: ModeratedOnce<UnorderedMap<String, StoredDocument>>`, search content inside the document | `documents: UnorderedMap<id, StoredDocument>` (with its `original` and `current` version); embeddings and text in `documentContent`, chunks in `documentChunks: UnorderedMap<(id, position), DocumentChunk>` |
-| `document_signatures: WriteOnce<SortedMap<"{doc}/{signer}/{nonce}", SignedVersion>>`, the chain rebuilt on every read | `documentSignatures: UnorderedMap<(doc, position), SignedVersion>`, appended in order |
-| `consents: UserStorage<Consents>` | `consents: UnorderedMap<(doc, account), bool>` |
+| `documents: ModeratedOnce<UnorderedMap<String, StoredDocument>>`, search content inside the document | `documents: UnorderedMap<id, StoredDocument>` (one file, its required signers, who signed); embeddings and text in `documentContent`, chunks in `documentChunks: UnorderedMap<(id, position), DocumentChunk>` |
+| `document_signatures: WriteOnce<SortedMap<"{doc}/{signer}/{nonce}", SignedVersion>>`, the chain rebuilt on every read | `documentSignatures: UnorderedMap<(doc, position), DocumentSignature>`, appended in order |
+| `consents: UserStorage<Consents>` | `consents: UnorderedMap<(doc, account), time>` |
 
 The write rules v1 kept in storage types are checks in each method against
 `env::caller()`. v1's forged-write tests (a signature written under another's
@@ -158,14 +168,14 @@ another account, in `tests/harness.rs` and `scenarios/access.json`.
 
 ### Blobs
 
-The contract stores a file's id (64 lowercase hex digits, its SHA-256) and never
-reads the bytes, as in v1. What moved is where the bytes go:
+The contract stores a file's id (64 lowercase hex digits) and never
+reads the bytes, as in v1; the size and SHA-256 it records are the node's. What moved is where the bytes go:
 
 - **Upload** is the contract's `addFile`, whose byte body (at most 16 MiB) is the
   file: it answers the id, and keeps the file for the caller's next
   `createSignature`, `uploadDocument` or `signDocument`, which take that id as
-  before. A signature image is a file of your library, a PDF and each signed
-  version a file of the agreement. At most 16 files sent and not used are kept
+  before. A saved signature image is a file of your library, a PDF and the
+  images placed on it files of the agreement. At most 16 files sent and not used are kept
   per account; one more forgets them.
 - **Download** is the `fileContent` view, which streams the bytes: the library's
   owner only, in an agreement whoever reads its documents.
@@ -186,19 +196,22 @@ reads the bytes, as in v1. What moved is where the bytes go:
 | accounts (`uploaded_by`, `signer`, `user_id`, `owner`, `whoami`, `listParticipants`, …) | 32-byte arrays (JSON arrays of numbers) | account id strings |
 | blob ids (`pdf_blob_id`, `blob_id`) | 32-byte arrays | 64 lowercase hex digits; an argument that is not 64 hex digits is `Invalid` (upper case is accepted and stored lower case) |
 | context ids (`getContextId`, `contextIdStr`, `ContextMetadata.context_id`) | 32 bytes, hex in arguments | the agreement's app id, any non-empty string |
-| sizes, timestamps, counts, signature ids | JSON numbers | decimal strings (`"1024"`), in arguments too (`fileSize`, `dataSize`, `signatureId`) |
+| sizes, timestamps, counts, signature ids | JSON numbers | decimal strings (`"1024"`), in arguments too (`dataSize`, `signatureId`) |
 | timestamps | nanoseconds | milliseconds (the log entry's time) |
 | answers' field names | snake_case | camelCase (`uploadedBy`, `pdfBlobId`, `requiredSigners`, `permissionLevel`, …) |
 | `DocumentChunk.start_position` / `end_position` | `usize` | `startPosition` / `endPosition`, `u32`, still JSON numbers |
 | `getContextDetails().created_at` | the time of the read | when the agreement was set up |
-| `getContextDetails().participants`, `listParticipants`, `listDocuments`, `listSignatures`, `listJoinedContexts` | every entry | at most 1,000, in key order |
+| `getContextDetails().participants`, `listParticipants`, `listSignatures`, `listJoinedContexts` | every entry | at most 1,000, in key order |
+| `listDocuments` | every document | a page of 50, `{ documents, next }`; pass `next` as `after` for the following one |
+| uploading | `hash` and `fileSize` from the client | the node's; `signers` says who must sign (`null`: everyone at `Sign` or above) |
+| signing | a new PDF with the mark in it, `baseHash` to `newHash` | `hash` and `marks`; the PDF stays as uploaded |
 | who reaches an agreement | every member of the context | everyone in the workspace's org (guests included); anonymous `401`, outsiders `404` |
 | `registerSelfAsParticipant` | anyone in the context | a member of the org (not a guest: `Forbidden`) |
 | `addParticipant` | any public key | an account of the org, guests included (`Invalid` otherwise) |
 | private-library methods | any member of the private context | its owner only (`Forbidden`) |
 | a signature by someone who was not a required signer and was later demoted below `Sign` | dropped off the document (a CRDT defence) | it stays: it was valid when made |
-| two signatures on the same version | both stored, one kept on the document by a fork rule, the other could re-sign | the second is refused (`Conflict`): it re-signs from the new version |
-| `deleteDocument` | removed the document | removes the document with its search content, chunks, signatures and consents; its files go when no other record names them |
+| two people signing at once | both stored, one kept on the document by a fork rule, the other could re-sign | both count: neither changes the file |
+| `deleteDocument` | removed the document | removes the document with its search content, chunks, signatures, signer changes and consents; its files go when no other record names them |
 | `setConsent` | in the caller's `UserStorage` | the same rule (the caller's own consent), stored by document |
 | `markParticipantSigned` without having signed | `"You have not signed this document yet"` | the same, as `Invalid` |
 | search snippets | cut at a byte offset (could panic on a multi-byte character) | cut at a character |
@@ -225,7 +238,8 @@ reads the bytes, as in v1. What moved is where the bytes go:
 - `src/lib/agreements.ts`: workspaces are orgs (creating one also lets members
   create agreements and invite, a passkey step-up); agreements are instances in
   the org, then `setup(false, name)`; the library is your own instance
-  `mero-sign:library`, in one of your orgs with no grants, `setup(true, "default")`. Opening an agreement
+  `mero-sign:library`, in an org you own where you own one (an org's admins can
+  export its data), with no grants, `setup(true, "default")`. Opening an agreement
   registers you as a signer if you are not on its roster, and records it in
   your library (`joinSharedContext`).
 - Invitations are org invites approved with the inviter's passkey; the link is

@@ -139,9 +139,13 @@ extension String {
 /// What this phone remembers outside the Keychain: never a secret.
 public protocol PassPreferences: AnyObject, Sendable {
     var autoLockMinutes: Int { get set }
-    /// The public half of this account's recovery key, once one was made or
-    /// used here, so vaults opened later are given it too.
-    var recoveryKey: RecoveryPublic? { get set }
+    /// The public half of an account's recovery key, once one was made or used
+    /// here, so vaults opened later are given it too. Per account: a phone two
+    /// people sign in on never puts one's recovery key into the other's vaults.
+    func recoveryKey(of account: String) -> RecoveryPublic?
+    func rememberRecoveryKey(_ key: RecoveryPublic, of account: String)
+    /// Forget every recovery key remembered here, whoever's it is. The vaults keep theirs.
+    func forgetRecoveryKeys()
 }
 
 public final class DefaultsPreferences: PassPreferences, @unchecked Sendable {
@@ -157,14 +161,31 @@ public final class DefaultsPreferences: PassPreferences, @unchecked Sendable {
         set { defaults.set(newValue, forKey: "pass.autoLockMinutes") }
     }
 
-    public var recoveryKey: RecoveryPublic? {
-        get { defaults.data(forKey: "pass.recoveryKey").flatMap { try? JSONDecoder().decode(RecoveryPublic.self, from: $0) } }
-        set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "pass.recoveryKey") }
+    private static let recoveryPrefix = "pass.recoveryKey"
+
+    private func recoverySlot(_ account: String) -> String { "\(Self.recoveryPrefix).\(account)" }
+
+    public func recoveryKey(of account: String) -> RecoveryPublic? {
+        defaults.data(forKey: recoverySlot(account)).flatMap { try? JSONDecoder().decode(RecoveryPublic.self, from: $0) }
+    }
+
+    public func rememberRecoveryKey(_ key: RecoveryPublic, of account: String) {
+        if let data = try? JSONEncoder().encode(key) { defaults.set(data, forKey: recoverySlot(account)) }
+    }
+
+    public func forgetRecoveryKeys() {
+        for slot in defaults.dictionaryRepresentation().keys where slot.hasPrefix(Self.recoveryPrefix) {
+            defaults.removeObject(forKey: slot)
+        }
     }
 }
 
 public final class MemoryPreferences: PassPreferences, @unchecked Sendable {
     public var autoLockMinutes = PassConstants.defaultAutoLockMinutes
-    public var recoveryKey: RecoveryPublic?
+    private var recoveryKeys: [String: RecoveryPublic] = [:]
     public init() {}
+
+    public func recoveryKey(of account: String) -> RecoveryPublic? { recoveryKeys[account] }
+    public func rememberRecoveryKey(_ key: RecoveryPublic, of account: String) { recoveryKeys[account] = key }
+    public func forgetRecoveryKeys() { recoveryKeys = [:] }
 }

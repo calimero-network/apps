@@ -57,6 +57,7 @@ export const DOC = {
   pdfBlobId: 'ab'.repeat(32),
   size: '2048',
   requiredSigners: [ME],
+  signedBy: [],
   embeddings: null,
   extractedText: null,
   chunks: null,
@@ -102,7 +103,7 @@ export function fakeClient() {
           : method === 'getContextDetails'
             ? DETAILS
             : method === 'listDocuments'
-              ? [DOC]
+              ? { documents: [DOC], next: null }
               : method === 'whoami'
                 ? ME
                 : method === 'isDefaultPrivateContext'

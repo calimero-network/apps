@@ -12,7 +12,9 @@ import android.os.ParcelFileDescriptor
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.graphics.blend.BlendMode
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.util.Matrix
 import network.calimero.sign.core.PdfStamping
 import network.calimero.sign.core.SignatureInk
@@ -22,8 +24,9 @@ import java.io.File
 
 /**
  * [PdfStamping] with PdfBox-Android: the signature PNG is drawn into the page's content stream at
- * the placement, upright whatever the page's `/Rotate`, and every other object in the file is
- * kept — what the web does with `pdf-lib`'s `drawImage`. (iOS: `PDFStamper`, Core Graphics.)
+ * the placement, upright whatever the page's `/Rotate` and multiplied with what is under it (its
+ * white never covers text), and every other object in the file is kept — what the web does with
+ * `pdf-lib`'s `drawImage`. (iOS: `PDFStamper`, Core Graphics.)
  */
 class PdfBoxStamper(
     context: Context,
@@ -45,6 +48,7 @@ class PdfBoxStamper(
             val crop = page.cropBox
             val m = SignaturePlacement.imageMatrix(placement.rect, crop.lowerLeftX, crop.lowerLeftY, crop.width, crop.height, page.rotation)
             PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true, true).use { stream ->
+                stream.setGraphicsStateParameters(PDExtendedGraphicsState().apply { blendMode = BlendMode.MULTIPLY })
                 stream.drawImage(image, Matrix(m[0], m[1], m[2], m[3], m[4], m[5]))
             }
             ByteArrayOutputStream().also { document.save(it) }.toByteArray()

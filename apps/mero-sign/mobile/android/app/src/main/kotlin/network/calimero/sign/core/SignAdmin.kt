@@ -2,6 +2,7 @@ package network.calimero.sign.core
 
 import com.calimero.mero.CalimeroClient
 import com.calimero.mero.allPages
+import com.calimero.mero.api.models.OrgRole
 import com.calimero.mero.app.MeroInstanceBackend
 import com.calimero.mero.crypto.Hex
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,6 +45,9 @@ interface SignAdmin {
 
     /** Hyperfeed Sign's instances the account reaches. */
     suspend fun instances(): List<SignInstance>
+
+    /** The ids of the organizations the account owns. */
+    suspend fun ownedOrgs(): Set<String>
 
     /**
      * Create an instance named [name] in [org] that only the account reaches. Without [org] the node
@@ -110,6 +114,15 @@ class ClientSignAdmin(
             }
         return listed.map { SignInstance(it.appId, it.name, it.owner, it.org) }
     }
+
+    override suspend fun ownedOrgs(): Set<String> =
+        signedIn()
+            .auth
+            .me()
+            .orgs
+            .filter { it.role == OrgRole.OWNER }
+            .map { it.orgId }
+            .toSet()
 
     override suspend fun createPrivateInstance(
         name: String,

@@ -10,6 +10,7 @@ import MeroKit
 // The answer types are the generated client's (`PassClient.swift`, from the ABI); u64 fields are
 // decimal strings on the wire and `UInt64` here.
 
+public typealias ApprovalView = PassClient.ApprovalView
 public typealias AuditView = PassClient.AuditView
 public typealias DeviceView = PassClient.DeviceView
 public typealias KeyWrapInput = PassClient.KeyWrapInput
@@ -42,44 +43,6 @@ public struct AuditLogEntry: Codable, Sendable, Equatable {
     }
 }
 
-/// A device public key the vault key may be wrapped to.
-///
-/// Stored in an [`AuthoredMap`], so only the account that registered it can
-/// remove it. Its account is the entry's owner stamp, which every node
-/// verifies — never a field in the value, which a modified node could fill
-/// with anyone's account to be handed the vault key in their name.
-///
-/// Keys are per owner (core rc.57): two accounts registering one fingerprint
-/// hold two entries, each read with its own account (`entries_with_owners`).
-/// A key-only `owner_of` would only ever name the caller.
-public struct DeviceKey: Codable, Sendable, Equatable {
-    /// Base64 of the raw (uncompressed) P-256 ECDH public key.
-    public var publicKey: String
-    public var label: String
-    /// `browser` for a browser's device key; `recovery` for an account's
-    /// offline recovery key, whose private half exists only on paper; `agent`
-    /// for the key of software acting for its account, admitted by an admin.
-    public var kind: String
-    public var nodeDevice: String
-    public var addedAt: UInt64
-
-    public init(publicKey: String, label: String, kind: String, nodeDevice: String, addedAt: UInt64) {
-        self.publicKey = publicKey
-        self.label = label
-        self.kind = kind
-        self.nodeDevice = nodeDevice
-        self.addedAt = addedAt
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case publicKey
-        case label
-        case kind
-        case nodeDevice
-        case addedAt
-    }
-}
-
 public struct Event_SecretChanged: Codable, Sendable, Equatable {
     public var secretId: String
 
@@ -89,86 +52,6 @@ public struct Event_SecretChanged: Codable, Sendable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case secretId
-    }
-}
-
-/// The vault key, wrapped to one device key by one wrapper.
-///
-/// Keyed by `recipient:key_id:nonce` in an authored map: the random nonce
-/// means nobody can occupy the key a genuine wrap will be written under, and the owner stamp says who wrapped
-/// it. A forged wrap is detectable anyway — the recipient checks that the
-/// unwrapped key hashes to `key_id` — but it must not be able to displace a
-/// genuine one, nor make a device look approved (see `wrapped_pairs`).
-public struct KeyWrap: Codable, Sendable, Equatable {
-    public var keyId: String
-    public var recipient: String
-    public var wrapper: String
-    /// ECIES envelope: ephemeral public key, IV and ciphertext, base64 JSON.
-    public var envelope: String
-    public var wrappedAt: UInt64
-
-    public init(keyId: String, recipient: String, wrapper: String, envelope: String, wrappedAt: UInt64) {
-        self.keyId = keyId
-        self.recipient = recipient
-        self.wrapper = wrapper
-        self.envelope = envelope
-        self.wrappedAt = wrappedAt
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case keyId
-        case recipient
-        case wrapper
-        case envelope
-        case wrappedAt
-    }
-}
-
-public struct MeroPassApp: Codable, Sendable, Equatable {
-    /// The vault's human name as created, readable by every member on every
-    /// node. The frontend also writes it to the subgroup's metadata, for
-    /// members who have not entered the vault yet; this copy (or a rename in
-    /// `settings`) is the authoritative one.
-    public var vaultName: String
-    public var roles: [String: Bool]
-    public var secrets: [String: Secret]
-    /// `secret_id/rev_id` → superseded value, so a secret's history is one
-    /// prefix read.
-    public var history: [String: Revision]
-    /// Admin-only settings: `default_role`, `current_key`, `revoked:<fp>`.
-    public var admin: [String: String]
-    /// Editor-writable settings: the vault's name after a rename.
-    public var settings: [String: String]
-    /// Device fingerprint → public key. Any member may register their own.
-    public var devices: [String: DeviceKey]
-    /// `recipient:key_id:nonce` → wrapped vault key.
-    public var keyWraps: [String: KeyWrap]
-    /// Append-only. Entries can be blanked only by their own author, and a
-    /// blanked slot stays visible as a redaction.
-    public var audit: [AuditLogEntry]
-
-    public init(vaultName: String, roles: [String: Bool], secrets: [String: Secret], history: [String: Revision], admin: [String: String], settings: [String: String], devices: [String: DeviceKey], keyWraps: [String: KeyWrap], audit: [AuditLogEntry]) {
-        self.vaultName = vaultName
-        self.roles = roles
-        self.secrets = secrets
-        self.history = history
-        self.admin = admin
-        self.settings = settings
-        self.devices = devices
-        self.keyWraps = keyWraps
-        self.audit = audit
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case vaultName
-        case roles
-        case secrets
-        case history
-        case admin
-        case settings
-        case devices
-        case keyWraps
-        case audit
     }
 }
 

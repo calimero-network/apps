@@ -691,9 +691,10 @@ export async function forEachOpenVault(
 }
 
 /**
- * Hand every vault key `old` can open over to `next`, across every vault, and
+ * Hand every vault key `old` can open over to `next`, across every vault, then
  * retire `old` in each. Used when this browser's key is re-sealed, BEFORE the
- * old key is discarded.
+ * old key is discarded. `old` is retired nowhere until every vault has given its
+ * keys to `next`: if one refuses, this throws, and `old` still opens them all.
  */
 export async function migrateDevice(
   conn: Pick<Conn, 'client' | 'source' | 'after'>,
@@ -702,19 +703,29 @@ export async function migrateDevice(
   label: string,
   onStatus: StatusFn = noop,
 ): Promise<number> {
-  return forEachOpenVault(
+  const sessions: VaultSession[] = [];
+  const moved = await forEachJoinedVault(
     conn,
-    old,
-    label,
-    async (session) => {
-      const moved = await session.handOver(
+    async (api, v) => {
+      const session = new VaultSession(api, old.device, old.fingerprint, label);
+      const state = await session.open();
+      sessions.push(session);
+      if (state !== 'ready') return 0;
+      const given = await session.handOver(
         next.device,
         next.fingerprint,
         label,
       );
-      await session.retire();
-      return moved;
+      if (!given)
+        throw new Error(`${v.name} did not take this browser's new key.`);
+      return given;
     },
     (name) => onStatus(`Moving the key for ${name}`),
   );
+  for (const session of sessions) {
+    // `next` opens everything by now. A vault that keeps `old` listed can have
+    // it revoked from its People tab.
+    await session.retire().catch(() => {});
+  }
+  return moved;
 }

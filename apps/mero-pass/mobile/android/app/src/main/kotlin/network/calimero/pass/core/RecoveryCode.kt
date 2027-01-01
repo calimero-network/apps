@@ -99,8 +99,7 @@ object RecoveryCode {
         try {
             for (c in candidates) {
                 if (c.kind != DeviceKind.RECOVERY.wire || !c.fingerprint.startsWith(prefix)) continue
-                val raw = runCatching { Bytes.fromB64(c.publicKey) }.getOrNull() ?: continue
-                if (raw.size != 65 || raw[0] != 4.toByte()) continue
+                val raw = PassCrypto.publicKeyOf(c) ?: continue
                 val pair = runCatching { DeviceKeyPair.fromScalar(scalar, raw) }.getOrNull() ?: continue
                 return pair to c.fingerprint
             }

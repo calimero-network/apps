@@ -16,6 +16,40 @@ import MeroKit
 /// `MeroInstanceBackendUnsupported`. A refusal throws `AppError`; `Refusal(_:)` types it.
 public struct PassClient: Sendable {
 
+    /// The app type `ApprovalView`.
+    public struct ApprovalView: Codable, Sendable, Equatable {
+        public var recipient: String
+        public var account: String
+        public var approval: String
+
+        public init(
+            recipient: String,
+            account: String,
+            approval: String
+        ) {
+            self.recipient = recipient
+            self.account = account
+            self.approval = approval
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("recipient"))
+            let v1 = try fields.decode(String.self, forKey: Key("account"))
+            let v2 = try fields.decode(String.self, forKey: Key("approval"))
+            self.recipient = v0
+            self.account = v1
+            self.approval = v2
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.recipient, forKey: Key("recipient"))
+            try fields.encode(self.account, forKey: Key("account"))
+            try fields.encode(self.approval, forKey: Key("approval"))
+        }
+    }
+
     /// The app type `AuditView`.
     public struct AuditView: Codable, Sendable, Equatable {
         public var action: String
@@ -130,39 +164,45 @@ public struct PassClient: Sendable {
     public struct KeyWrapInput: Codable, Sendable, Equatable {
         public var keyId: String
         public var recipient: String
-        public var wrapper: String
+        public var account: String
         public var envelope: String
+        public var approval: String
 
         public init(
             keyId: String,
             recipient: String,
-            wrapper: String,
-            envelope: String
+            account: String,
+            envelope: String,
+            approval: String
         ) {
             self.keyId = keyId
             self.recipient = recipient
-            self.wrapper = wrapper
+            self.account = account
             self.envelope = envelope
+            self.approval = approval
         }
 
         public init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: Key.self)
             let v0 = try fields.decode(String.self, forKey: Key("keyId"))
             let v1 = try fields.decode(String.self, forKey: Key("recipient"))
-            let v2 = try fields.decode(String.self, forKey: Key("wrapper"))
+            let v2 = try fields.decode(String.self, forKey: Key("account"))
             let v3 = try fields.decode(String.self, forKey: Key("envelope"))
+            let v4 = try fields.decode(String.self, forKey: Key("approval"))
             self.keyId = v0
             self.recipient = v1
-            self.wrapper = v2
+            self.account = v2
             self.envelope = v3
+            self.approval = v4
         }
 
         public func encode(to encoder: Encoder) throws {
             var fields = encoder.container(keyedBy: Key.self)
             try fields.encode(self.keyId, forKey: Key("keyId"))
             try fields.encode(self.recipient, forKey: Key("recipient"))
-            try fields.encode(self.wrapper, forKey: Key("wrapper"))
+            try fields.encode(self.account, forKey: Key("account"))
             try fields.encode(self.envelope, forKey: Key("envelope"))
+            try fields.encode(self.approval, forKey: Key("approval"))
         }
     }
 
@@ -170,20 +210,17 @@ public struct PassClient: Sendable {
     public struct KeyWrapView: Codable, Sendable, Equatable {
         public var keyId: String
         public var recipient: String
-        public var wrapper: String
         public var envelope: String
         public var wrappedBy: String
 
         public init(
             keyId: String,
             recipient: String,
-            wrapper: String,
             envelope: String,
             wrappedBy: String
         ) {
             self.keyId = keyId
             self.recipient = recipient
-            self.wrapper = wrapper
             self.envelope = envelope
             self.wrappedBy = wrappedBy
         }
@@ -192,21 +229,18 @@ public struct PassClient: Sendable {
             let fields = try decoder.container(keyedBy: Key.self)
             let v0 = try fields.decode(String.self, forKey: Key("keyId"))
             let v1 = try fields.decode(String.self, forKey: Key("recipient"))
-            let v2 = try fields.decode(String.self, forKey: Key("wrapper"))
-            let v3 = try fields.decode(String.self, forKey: Key("envelope"))
-            let v4 = try fields.decode(String.self, forKey: Key("wrappedBy"))
+            let v2 = try fields.decode(String.self, forKey: Key("envelope"))
+            let v3 = try fields.decode(String.self, forKey: Key("wrappedBy"))
             self.keyId = v0
             self.recipient = v1
-            self.wrapper = v2
-            self.envelope = v3
-            self.wrappedBy = v4
+            self.envelope = v2
+            self.wrappedBy = v3
         }
 
         public func encode(to encoder: Encoder) throws {
             var fields = encoder.container(keyedBy: Key.self)
             try fields.encode(self.keyId, forKey: Key("keyId"))
             try fields.encode(self.recipient, forKey: Key("recipient"))
-            try fields.encode(self.wrapper, forKey: Key("wrapper"))
             try fields.encode(self.envelope, forKey: Key("envelope"))
             try fields.encode(self.wrappedBy, forKey: Key("wrappedBy"))
         }
@@ -217,15 +251,18 @@ public struct PassClient: Sendable {
         public var account: String
         public var role: String
         public var devices: UInt32
+        public var hadKey: Bool
 
         public init(
             account: String,
             role: String,
-            devices: UInt32
+            devices: UInt32,
+            hadKey: Bool
         ) {
             self.account = account
             self.role = role
             self.devices = devices
+            self.hadKey = hadKey
         }
 
         public init(from decoder: Decoder) throws {
@@ -233,9 +270,11 @@ public struct PassClient: Sendable {
             let v0 = try fields.decode(String.self, forKey: Key("account"))
             let v1 = try fields.decode(String.self, forKey: Key("role"))
             let v2 = try fields.decode(UInt32.self, forKey: Key("devices"))
+            let v3 = try fields.decode(Bool.self, forKey: Key("hadKey"))
             self.account = v0
             self.role = v1
             self.devices = v2
+            self.hadKey = v3
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -243,6 +282,7 @@ public struct PassClient: Sendable {
             try fields.encode(self.account, forKey: Key("account"))
             try fields.encode(self.role, forKey: Key("role"))
             try fields.encode(self.devices, forKey: Key("devices"))
+            try fields.encode(self.hadKey, forKey: Key("hadKey"))
         }
     }
 
@@ -409,19 +449,22 @@ public struct PassClient: Sendable {
         public var defaultRole: String
         public var myAccount: String
         public var myRole: String
+        public var rotationDue: Bool
 
         public init(
             name: String,
             currentKey: String,
             defaultRole: String,
             myAccount: String,
-            myRole: String
+            myRole: String,
+            rotationDue: Bool
         ) {
             self.name = name
             self.currentKey = currentKey
             self.defaultRole = defaultRole
             self.myAccount = myAccount
             self.myRole = myRole
+            self.rotationDue = rotationDue
         }
 
         public init(from decoder: Decoder) throws {
@@ -431,11 +474,13 @@ public struct PassClient: Sendable {
             let v2 = try fields.decode(String.self, forKey: Key("defaultRole"))
             let v3 = try fields.decode(String.self, forKey: Key("myAccount"))
             let v4 = try fields.decode(String.self, forKey: Key("myRole"))
+            let v5 = try fields.decode(Bool.self, forKey: Key("rotationDue"))
             self.name = v0
             self.currentKey = v1
             self.defaultRole = v2
             self.myAccount = v3
             self.myRole = v4
+            self.rotationDue = v5
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -445,6 +490,7 @@ public struct PassClient: Sendable {
             try fields.encode(self.defaultRole, forKey: Key("defaultRole"))
             try fields.encode(self.myAccount, forKey: Key("myAccount"))
             try fields.encode(self.myRole, forKey: Key("myRole"))
+            try fields.encode(self.rotationDue, forKey: Key("rotationDue"))
         }
     }
 
@@ -534,6 +580,18 @@ public struct PassClient: Sendable {
         _ = try await invokeCall("feedClosed", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
+    /// call `forgetDevice`.
+    public func forgetDevice(
+        fingerprint: String,
+        account: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("fingerprint", fingerprint)
+        args.add("account", account)
+        _ = try await invokeCall("forgetDevice", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
     /// view `getAuditLogs`.
     public func getAuditLogs(
         stale: Bool = false,
@@ -553,6 +611,16 @@ public struct PassClient: Sendable {
         var args = Args()
         args.add("id", id)
         let result = try await invokeView("getSecret", args, stale: stale, minIndex: minIndex, as: SecretView?.self)
+        return result
+    }
+
+    /// view `keyApprovals`.
+    public func keyApprovals(
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> [ApprovalView] {
+        let args = Args()
+        let result = try await invokeView("keyApprovals", args, stale: stale, minIndex: minIndex, as: [ApprovalView].self)
         return result
     }
 
@@ -664,23 +732,37 @@ public struct PassClient: Sendable {
         _ = try await invokeCall("restoreSecret", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
-    /// call `revokeDevice`.
-    public func revokeDevice(
+    /// call `retireDevice`.
+    public func retireDevice(
         fingerprint: String,
         idempotencyKey: String? = nil
     ) async throws {
         var args = Args()
         args.add("fingerprint", fingerprint)
+        _ = try await invokeCall("retireDevice", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `revokeDevice`.
+    public func revokeDevice(
+        fingerprint: String,
+        account: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("fingerprint", fingerprint)
+        args.add("account", account)
         _ = try await invokeCall("revokeDevice", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `rotateKey`.
     public func rotateKey(
         keyId: String,
+        from: String,
         idempotencyKey: String? = nil
     ) async throws {
         var args = Args()
         args.add("keyId", keyId)
+        args.add("from", from)
         _ = try await invokeCall("rotateKey", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
@@ -763,16 +845,6 @@ public struct PassClient: Sendable {
     ) async throws -> String {
         let args = Args()
         let result = try await invokeView("vaultName", args, stale: stale, minIndex: minIndex, as: String.self)
-        return result
-    }
-
-    /// view `wrappedPairs`.
-    public func wrappedPairs(
-        stale: Bool = false,
-        minIndex: Int = 0
-    ) async throws -> [String] {
-        let args = Args()
-        let result = try await invokeView("wrappedPairs", args, stale: stale, minIndex: minIndex, as: [String].self)
         return result
     }
 

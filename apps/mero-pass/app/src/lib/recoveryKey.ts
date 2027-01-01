@@ -23,6 +23,7 @@ import {
   VaultSession,
   fingerprintOf,
   fromB64,
+  publicKeyOf,
   toB64,
   toHex,
 } from '@calimero-network/mero-pass';
@@ -135,8 +136,8 @@ export async function recoveryPairFrom(
   const d = bytes.slice(0, 32);
   for (const c of candidates) {
     if (c.kind !== 'recovery' || !c.fingerprint.startsWith(prefix)) continue;
-    const raw = fromB64(c.public_key);
-    if (raw.length !== 65 || raw[0] !== 4) continue;
+    const raw = await publicKeyOf(c);
+    if (!raw) continue;
     try {
       const privateKey = await crypto.subtle.importKey(
         'jwk',
@@ -163,30 +164,42 @@ export async function recoveryPairFrom(
 }
 
 // ── The public half, remembered so vaults opened later get it too ───────────
+//
+// Per account: a browser two people sign in on never puts one's recovery key
+// into the other's vaults.
+
+const slotOf = (account: string) => `${STORAGE_KEY}:${account}`;
 
 /**
- * This tab's copy, for a browser whose storage refuses writes (a private
+ * This tab's copies, for a browser whose storage refuses writes (a private
  * window). The lock screen asks for a recovery key until one is remembered,
  * and must not ask again in the same tab after it was made.
  */
-let rememberedHere: RecoveryPublic | null = null;
+const rememberedHere = new Map<string, RecoveryPublic>();
 
-export function rememberedRecoveryKey(): RecoveryPublic | null {
+export function rememberedRecoveryKey(
+  account: string | null,
+): RecoveryPublic | null {
+  if (!account) return null;
+  const here = rememberedHere.get(account) ?? null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return rememberedHere;
+    const raw = localStorage.getItem(slotOf(account));
+    if (!raw) return here;
     const v = JSON.parse(raw) as { fingerprint: string; publicKey: string };
     return { fingerprint: v.fingerprint, publicRaw: fromB64(v.publicKey) };
   } catch {
-    return rememberedHere;
+    return here;
   }
 }
 
-export function rememberRecoveryKey(key: RecoveryPublic): void {
-  rememberedHere = key;
+export function rememberRecoveryKey(
+  account: string,
+  key: RecoveryPublic,
+): void {
+  rememberedHere.set(account, key);
   try {
     localStorage.setItem(
-      STORAGE_KEY,
+      slotOf(account),
       JSON.stringify({
         fingerprint: key.fingerprint,
         publicKey: toB64(key.publicRaw),
@@ -197,6 +210,21 @@ export function rememberRecoveryKey(key: RecoveryPublic): void {
   }
 }
 
+/**
+ * Forget every recovery key remembered in this browser, whoever's it is: the
+ * browser starts over, and asks for one again. The vaults keep theirs.
+ */
+export function forgetRecoveryKeys(): void {
+  rememberedHere.clear();
+  try {
+    for (const k of Object.keys(localStorage))
+      if (k === STORAGE_KEY || k.startsWith(`${STORAGE_KEY}:`))
+        localStorage.removeItem(k);
+  } catch {
+    // Private mode: there was nothing stored.
+  }
+}
+
 // ── Across every vault ──────────────────────────────────────────────────────
 
 type Mero = Parameters<typeof forEachJoinedVault>[0];
@@ -204,25 +232,36 @@ type Mero = Parameters<typeof forEachJoinedVault>[0];
 /**
  * Create a recovery key and give it every vault key this browser holds, in
  * every joined vault. Replaces this account's previous recovery key in each.
- * Returns the code, to show exactly once, and how many vaults it covers.
+ * Returns the code, to show exactly once, how many vaults it covers, and the
+ * names of those that did not take it (one whose key is about to change, say):
+ * there the previous one, if any, still counts.
  */
 export async function setUpRecoveryKey(
   mero: Mero,
+  account: string,
   browser: { device: DeviceKeyPair; fingerprint: string },
   label: string,
   onStatus?: StatusFn,
-): Promise<{ code: string; vaults: number }> {
+): Promise<{ code: string; vaults: number; missed: string[] }> {
   const key = await createRecoveryKey();
+  const missed: string[] = [];
   const vaults = await forEachOpenVault(
     mero,
     browser,
     label,
-    async (session) =>
-      (await session.adoptRecoveryKey(key, true)) > 0 ? 1 : 0,
+    async (session, vault) => {
+      try {
+        if ((await session.adoptRecoveryKey(key, true)) > 0) return 1;
+      } catch {
+        // Listed below. The code must still be shown: other vaults took it.
+      }
+      missed.push(vault.name);
+      return 0;
+    },
     onStatus,
   );
-  rememberRecoveryKey(key);
-  return { code: key.code, vaults };
+  rememberRecoveryKey(account, key);
+  return { code: key.code, vaults, missed };
 }
 
 /**
@@ -232,6 +271,7 @@ export async function setUpRecoveryKey(
  */
 export async function restoreFromRecoveryKey(
   mero: Mero,
+  account: string,
   code: string,
   browser: { device: DeviceKeyPair; fingerprint: string },
   label: string,
@@ -239,12 +279,15 @@ export async function restoreFromRecoveryKey(
 ): Promise<number> {
   decodeRecoveryCode(code);
   let found: RecoveryPublic | null = null;
+  let refused: unknown = null;
   const restored = await forEachJoinedVault(
     mero,
     async (api) => {
       const pair = await recoveryPairFrom(
         code,
-        (await api.listDevices()).filter((d) => !d.revoked),
+        (await api.listDevices()).filter(
+          (d) => !d.revoked && d.account === account,
+        ),
       );
       if (!pair) return 0;
       found = {
@@ -253,13 +296,19 @@ export async function restoreFromRecoveryKey(
       };
       const recovery = new VaultSession(api, pair.device, pair.fingerprint, '');
       if ((await recovery.refreshKeys()) !== 'ready') return 0;
-      await recovery.handOver(
-        browser.device,
-        browser.fingerprint,
-        label,
-        'browser',
-      );
-      return 1;
+      try {
+        const given = await recovery.handOver(
+          browser.device,
+          browser.fingerprint,
+          label,
+          'browser',
+        );
+        return given > 0 ? 1 : 0;
+      } catch (e) {
+        // One vault that says no does not stop the others.
+        refused = e;
+        return 0;
+      }
     },
     onStatus,
   );
@@ -267,10 +316,11 @@ export async function restoreFromRecoveryKey(
     throw new RecoveryCodeError(
       'That code does not match a recovery key in any vault you reach.',
     );
+  if (restored === 0 && refused) throw refused;
   if (restored === 0)
     throw new RecoveryCodeError(
       'That code did not open any vault. Check it for typos.',
     );
-  rememberRecoveryKey(found);
+  rememberRecoveryKey(account, found);
   return restored;
 }

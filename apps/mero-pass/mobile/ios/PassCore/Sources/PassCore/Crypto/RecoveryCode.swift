@@ -85,7 +85,7 @@ public enum RecoveryCode {
         let prefix = Bytes.hex(bytes.suffix(from: 32))
         let scalar = bytes.prefix(32)
         for c in candidates where c.kind == DeviceKind.recovery.rawValue && c.fingerprint.hasPrefix(prefix) {
-            guard let raw = try? Bytes.fromB64(c.publicKey), raw.count == 65, raw.first == 4,
+            guard let raw = PassCrypto.publicKey(of: c),
                 let pair = try? DeviceKeyPair(scalar: Data(scalar)), pair.publicRaw == raw
             else { continue }
             return (pair, c.fingerprint)

@@ -74,28 +74,46 @@ public final class PeopleModel: ObservableObject {
         }
     }
 
-    /// Remove someone and rotate, so nothing written afterwards reaches them.
+    /// Change the vault key when the contract says that is due: a device that had
+    /// it was just revoked, or a member removed. Whether it was.
+    private func rotateIfDue() async throws -> Bool {
+        try await session.refreshKeys()
+        guard await session.info?.rotationDue == true, await session.state == .ready else { return false }
+        _ = try await session.rotate(allowed: nil)
+        return true
+    }
+
+    /// Remove someone, and rotate when they had the key, so nothing written
+    /// afterwards reaches them.
     @discardableResult
     public func remove(_ account: String) async -> Bool {
-        await act("Removing and rotating…") {
+        await act("Removing…") {
             try await api.removeMember(account: account)
-            try await session.refreshKeys()
-            _ = try await session.rotate(allowed: nil)
-            return "Removed. The vault key was rotated."
+            return try await rotateIfDue() ? "Removed. The vault key was rotated." : "Removed."
         }
     }
 
-    /// Revoke a device. An Admin's revocation also rotates the key.
+    /// Revoke a device. An Admin's revocation also rotates the key, when the
+    /// device had it.
     @discardableResult
     public func revoke(_ device: DeviceRecord) async -> Bool {
         await act("Revoking…") {
-            try await api.revokeDevice(fingerprint: device.fingerprint)
+            try await api.revokeDevice(fingerprint: device.fingerprint, account: device.account)
             if await session.isAdmin {
-                try await session.refreshKeys()
-                _ = try await session.rotate(allowed: nil)
-                return "Revoked. The vault key was rotated."
+                return try await rotateIfDue() ? "Revoked. The vault key was rotated." : "Revoked."
             }
-            return "Revoked."
+            try await session.refreshKeys()
+            return await session.info?.rotationDue == true
+                ? "Revoked. The vault key changes the next time an Admin opens this vault." : "Revoked."
+        }
+    }
+
+    /// Let a revoked device register again; it then waits for approval. Admin only.
+    @discardableResult
+    public func forget(_ device: DeviceRecord) async -> Bool {
+        await act("Forgetting…") {
+            try await api.forgetDevice(fingerprint: device.fingerprint, account: device.account)
+            return nil
         }
     }
 

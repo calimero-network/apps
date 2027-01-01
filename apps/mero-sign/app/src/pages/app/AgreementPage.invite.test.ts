@@ -34,9 +34,9 @@ describe('inviting one person', () => {
     expect(page).toMatch(/INVITABLE_LEVELS\.map/);
   });
 
-  it('says what the choice means for completion, and that it is one-way', () => {
-    expect(page).toMatch(/viewers\s*\n?\s*are never waited on/);
-    expect(page).toMatch(/signer cannot be made a viewer/);
+  it('says what the choice means for signing, and that it can be changed', () => {
+    expect(page).toMatch(/viewers\s+are never asked/);
+    expect(page).toMatch(/An admin can change what someone can do\s+later/);
   });
 });
 

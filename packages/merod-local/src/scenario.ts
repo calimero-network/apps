@@ -26,6 +26,13 @@ export interface OrgSpec {
   /** Accounts that exist but are not in the org (refused `NOT_FOUND`). */
   outsiders?: string[];
   teams?: Record<string, string[]>;
+  /**
+   * The text of files the steps name by their SHA-256 in hex, which is a file's
+   * id in the harness. A step cannot send a byte body, so the runner sends one
+   * with the app's `addFile`, as the account of the first step that names it,
+   * just before that step, and names it by the id the node gave it.
+   */
+  files?: string[];
 }
 
 /** The result of one step: what the node answered, or what it threw. */
@@ -46,6 +53,24 @@ export function unsupported(steps: Step[], org: OrgSpec): string | null {
   }
   if (org.teams && Object.keys(org.teams).length > 0) return "teams are not set up by this runner yet";
   return null;
+}
+
+/**
+ * The files of `hashes` (SHA-256, hex) a step's arguments name. An argument
+ * called `hash` is a file's SHA-256 itself and names no file.
+ */
+export function filesNamed(args: unknown, hashes: Iterable<string>): string[] {
+  const named = new Set<string>();
+  nameFiles(args, (hash) => (named.add(hash), hash));
+  return [...hashes].filter((hash) => named.has(hash));
+}
+
+/** `args` with every string that may name a file replaced by `idOf` it. */
+export function nameFiles(args: unknown, idOf: (text: string) => string): unknown {
+  if (typeof args === "string") return idOf(args);
+  if (Array.isArray(args)) return args.map((v) => nameFiles(v, idOf));
+  if (args === null || typeof args !== "object") return args;
+  return Object.fromEntries(Object.entries(args).map(([k, v]) => [k, k === "hash" ? v : nameFiles(v, idOf)]));
 }
 
 /** Every account a scenario names, owner first, in the order they appear. */

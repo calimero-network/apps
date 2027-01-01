@@ -39,6 +39,7 @@ class VaultDirectory(
  */
 class SecurityModel(
     private val preferences: PassPreferences,
+    account: String,
 ) {
     /** What a long action is doing, or what it came to. */
     private val _status = MutableStateFlow<String?>(null)
@@ -51,7 +52,7 @@ class SecurityModel(
     /** The recovery code just made: shown once, then dropped. */
     private val _shownCode = MutableStateFlow<String?>(null)
     val shownCode: StateFlow<String?> = _shownCode.asStateFlow()
-    private val _recovery = MutableStateFlow(preferences.recoveryKey)
+    private val _recovery = MutableStateFlow(preferences.recoveryKey(account))
     val recovery: StateFlow<RecoveryPublic?> = _recovery.asStateFlow()
     private val _autoLockMinutes = MutableStateFlow(preferences.autoLockMinutes)
     val autoLockMinutes: StateFlow<Int> = _autoLockMinutes.asStateFlow()
@@ -76,18 +77,23 @@ class SecurityModel(
         try {
             val (code, key) = RecoveryCode.create()
             var covered = 0
+            val missed = mutableListOf<String>()
             attempt {
                 for (vault in directory.joinedVaults()) {
                     _status.value = "Giving the recovery key to ${vault.label}…"
                     val session = VaultSession(directory.apiFor(vault.contextId), device, PassCrypto.fingerprint(device.publicRaw), label)
                     if (attempt { session.open() }.getOrNull() != SessionState.READY) continue
-                    if (attempt { session.adoptRecoveryKey(key, replace = true) }.getOrDefault(0) > 0) covered += 1
+                    if (attempt { session.adoptRecoveryKey(key, replace = true) }.getOrDefault(0) > 0) covered += 1 else missed += vault.label
                 }
             }.onSuccess {
-                preferences.recoveryKey = key
+                preferences.rememberRecoveryKey(directory.backend.account, key)
                 _recovery.value = key
                 _shownCode.value = code
                 _status.value = "Recovery key created for $covered vault${if (covered == 1) "" else "s"}."
+                if (missed.isNotEmpty()) {
+                    _error.value =
+                        "It does not open ${missed.joinToString()} yet. Once an Admin has opened it, create a new recovery key."
+                }
             }.onFailure {
                 _status.value = null
                 _error.value = PassErrorText.describe(it)
@@ -116,21 +122,24 @@ class SecurityModel(
                 RecoveryCode.decode(code)
                 var found: RecoveryPublic? = null
                 var restored = 0
+                var refused: Throwable? = null
                 val phoneFp = PassCrypto.fingerprint(device.publicRaw)
                 for (vault in directory.joinedVaults()) {
                     _status.value = "Restoring ${vault.label}…"
                     val api = directory.apiFor(vault.contextId)
-                    val candidates = api.listDevices().filter { !it.revoked }
+                    val candidates = api.listDevices().filter { !it.revoked && it.account == directory.backend.account }
                     val (pair, fingerprint) = RecoveryCode.pair(code, candidates) ?: continue
                     found = RecoveryPublic(pair.publicRaw, fingerprint)
                     val recoverySession = VaultSession(api, pair, fingerprint, "")
                     if (recoverySession.refreshKeys() != SessionState.READY) continue
-                    recoverySession.handOver(device.publicRaw, phoneFp, label)
-                    restored += 1
+                    // One vault that says no does not stop the others.
+                    attempt { recoverySession.handOver(device.publicRaw, phoneFp, label) }
+                        .onSuccess { if (it > 0) restored += 1 }
+                        .onFailure { refused = it }
                 }
                 val key = found ?: throw RecoveryCode.Failure.NO_MATCH
-                if (restored == 0) throw RecoveryCode.Failure.NOTHING_OPENED
-                preferences.recoveryKey = key
+                if (restored == 0) throw refused ?: RecoveryCode.Failure.NOTHING_OPENED
+                preferences.rememberRecoveryKey(directory.backend.account, key)
                 _recovery.value = key
                 _status.value =
                     "$restored vault${if (restored == 1) "" else "s"} restored to this phone. Revoke the device you lost in each vault's People screen."

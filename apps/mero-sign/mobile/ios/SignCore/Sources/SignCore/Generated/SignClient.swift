@@ -183,6 +183,7 @@ public struct SignClient: Sendable {
         public var pdfBlobId: String
         public var size: UInt64
         public var requiredSigners: [String]
+        public var signedBy: [String]
         public var embeddings: [Float]?
         public var extractedText: String?
         public var chunks: [DocumentChunk]?
@@ -197,6 +198,7 @@ public struct SignClient: Sendable {
             pdfBlobId: String,
             size: UInt64,
             requiredSigners: [String],
+            signedBy: [String],
             embeddings: [Float]? = nil,
             extractedText: String? = nil,
             chunks: [DocumentChunk]? = nil
@@ -210,6 +212,7 @@ public struct SignClient: Sendable {
             self.pdfBlobId = pdfBlobId
             self.size = size
             self.requiredSigners = requiredSigners
+            self.signedBy = signedBy
             self.embeddings = embeddings
             self.extractedText = extractedText
             self.chunks = chunks
@@ -226,9 +229,10 @@ public struct SignClient: Sendable {
             let v6 = try fields.decode(String.self, forKey: Key("pdfBlobId"))
             let v7 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("size")).value
             let v8 = try fields.decode([String].self, forKey: Key("requiredSigners"))
-            let v9 = try fields.decodeIfPresent([Float].self, forKey: Key("embeddings"))
-            let v10 = try fields.decodeIfPresent(String.self, forKey: Key("extractedText"))
-            let v11 = try fields.decodeIfPresent([DocumentChunk].self, forKey: Key("chunks"))
+            let v9 = try fields.decode([String].self, forKey: Key("signedBy"))
+            let v10 = try fields.decodeIfPresent([Float].self, forKey: Key("embeddings"))
+            let v11 = try fields.decodeIfPresent(String.self, forKey: Key("extractedText"))
+            let v12 = try fields.decodeIfPresent([DocumentChunk].self, forKey: Key("chunks"))
             self.id = v0
             self.name = v1
             self.hash = v2
@@ -238,9 +242,10 @@ public struct SignClient: Sendable {
             self.pdfBlobId = v6
             self.size = v7
             self.requiredSigners = v8
-            self.embeddings = v9
-            self.extractedText = v10
-            self.chunks = v11
+            self.signedBy = v9
+            self.embeddings = v10
+            self.extractedText = v11
+            self.chunks = v12
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -254,37 +259,84 @@ public struct SignClient: Sendable {
             try fields.encode(self.pdfBlobId, forKey: Key("pdfBlobId"))
             try fields.encode(DecimalString(self.size), forKey: Key("size"))
             try fields.encode(self.requiredSigners, forKey: Key("requiredSigners"))
+            try fields.encode(self.signedBy, forKey: Key("signedBy"))
             try fields.encode(self.embeddings, forKey: Key("embeddings"))
             try fields.encode(self.extractedText, forKey: Key("extractedText"))
             try fields.encode(self.chunks, forKey: Key("chunks"))
         }
     }
 
+    /// The app type `DocumentPage`.
+    public struct DocumentPage: Codable, Sendable, Equatable {
+        public var documents: [DocumentInfo]
+        public var next: String?
+
+        public init(
+            documents: [DocumentInfo],
+            next: String? = nil
+        ) {
+            self.documents = documents
+            self.next = next
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode([DocumentInfo].self, forKey: Key("documents"))
+            let v1 = try fields.decodeIfPresent(String.self, forKey: Key("next"))
+            self.documents = v0
+            self.next = v1
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.documents, forKey: Key("documents"))
+            try fields.encode(self.next, forKey: Key("next"))
+        }
+    }
+
     /// The app type `DocumentSignature`.
     public struct DocumentSignature: Codable, Sendable, Equatable {
         public var signer: String
+        public var hash: String
+        public var consentedAt: UInt64
         public var signedAt: UInt64
+        public var marks: [Mark]
 
         public init(
             signer: String,
-            signedAt: UInt64
+            hash: String,
+            consentedAt: UInt64,
+            signedAt: UInt64,
+            marks: [Mark]
         ) {
             self.signer = signer
+            self.hash = hash
+            self.consentedAt = consentedAt
             self.signedAt = signedAt
+            self.marks = marks
         }
 
         public init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: Key.self)
             let v0 = try fields.decode(String.self, forKey: Key("signer"))
-            let v1 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("signedAt")).value
+            let v1 = try fields.decode(String.self, forKey: Key("hash"))
+            let v2 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("consentedAt")).value
+            let v3 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("signedAt")).value
+            let v4 = try fields.decode([Mark].self, forKey: Key("marks"))
             self.signer = v0
-            self.signedAt = v1
+            self.hash = v1
+            self.consentedAt = v2
+            self.signedAt = v3
+            self.marks = v4
         }
 
         public func encode(to encoder: Encoder) throws {
             var fields = encoder.container(keyedBy: Key.self)
             try fields.encode(self.signer, forKey: Key("signer"))
+            try fields.encode(self.hash, forKey: Key("hash"))
+            try fields.encode(DecimalString(self.consentedAt), forKey: Key("consentedAt"))
             try fields.encode(DecimalString(self.signedAt), forKey: Key("signedAt"))
+            try fields.encode(self.marks, forKey: Key("marks"))
         }
     }
 
@@ -379,6 +431,58 @@ public struct SignClient: Sendable {
             try fields.encode(self.sharedIdentity, forKey: Key("sharedIdentity"))
             try fields.encode(self.contextId, forKey: Key("contextId"))
             try fields.encode(DecimalString(self.createdAt), forKey: Key("createdAt"))
+        }
+    }
+
+    /// The app type `Mark`.
+    public struct Mark: Codable, Sendable, Equatable {
+        public var image: String
+        public var page: UInt32
+        public var x: Float
+        public var y: Float
+        public var width: Float
+        public var height: Float
+
+        public init(
+            image: String,
+            page: UInt32,
+            x: Float,
+            y: Float,
+            width: Float,
+            height: Float
+        ) {
+            self.image = image
+            self.page = page
+            self.x = x
+            self.y = y
+            self.width = width
+            self.height = height
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("image"))
+            let v1 = try fields.decode(UInt32.self, forKey: Key("page"))
+            let v2 = try fields.decode(Float.self, forKey: Key("x"))
+            let v3 = try fields.decode(Float.self, forKey: Key("y"))
+            let v4 = try fields.decode(Float.self, forKey: Key("width"))
+            let v5 = try fields.decode(Float.self, forKey: Key("height"))
+            self.image = v0
+            self.page = v1
+            self.x = v2
+            self.y = v3
+            self.width = v4
+            self.height = v5
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.image, forKey: Key("image"))
+            try fields.encode(self.page, forKey: Key("page"))
+            try fields.encode(self.x, forKey: Key("x"))
+            try fields.encode(self.y, forKey: Key("y"))
+            try fields.encode(self.width, forKey: Key("width"))
+            try fields.encode(self.height, forKey: Key("height"))
         }
     }
 
@@ -607,6 +711,46 @@ public struct SignClient: Sendable {
         }
     }
 
+    /// The app type `SignerChange`.
+    public struct SignerChange: Codable, Sendable, Equatable {
+        public var userId: String
+        public var added: Bool
+        public var changedBy: String
+        public var changedAt: UInt64
+
+        public init(
+            userId: String,
+            added: Bool,
+            changedBy: String,
+            changedAt: UInt64
+        ) {
+            self.userId = userId
+            self.added = added
+            self.changedBy = changedBy
+            self.changedAt = changedAt
+        }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: Key.self)
+            let v0 = try fields.decode(String.self, forKey: Key("userId"))
+            let v1 = try fields.decode(Bool.self, forKey: Key("added"))
+            let v2 = try fields.decode(String.self, forKey: Key("changedBy"))
+            let v3 = try fields.decode(DecimalString<UInt64>.self, forKey: Key("changedAt")).value
+            self.userId = v0
+            self.added = v1
+            self.changedBy = v2
+            self.changedAt = v3
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(self.userId, forKey: Key("userId"))
+            try fields.encode(self.added, forKey: Key("added"))
+            try fields.encode(self.changedBy, forKey: Key("changedBy"))
+            try fields.encode(DecimalString(self.changedAt), forKey: Key("changedAt"))
+        }
+    }
+
     private enum Transport: Sendable {
         case client(CalimeroClient, String)
         case contract(any InstanceContractCalling)
@@ -649,6 +793,18 @@ public struct SignClient: Sendable {
         args.add("userIdStr", userIdStr)
         args.add("permission", permission)
         _ = try await invokeCall("addParticipant", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `addSigner`.
+    public func addSigner(
+        documentId: String,
+        userIdStr: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("documentId", documentId)
+        args.add("userIdStr", userIdStr)
+        _ = try await invokeCall("addSigner", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// call `connectFeed`.
@@ -849,11 +1005,13 @@ public struct SignClient: Sendable {
 
     /// view `listDocuments`.
     public func listDocuments(
+        after: String? = nil,
         stale: Bool = false,
         minIndex: Int = 0
-    ) async throws -> [DocumentInfo] {
-        let args = Args()
-        let result = try await invokeView("listDocuments", args, stale: stale, minIndex: minIndex, as: [DocumentInfo].self)
+    ) async throws -> DocumentPage {
+        var args = Args()
+        if let value = after { args.add("after", value) }
+        let result = try await invokeView("listDocuments", args, stale: stale, minIndex: minIndex, as: DocumentPage.self)
         return result
     }
 
@@ -884,6 +1042,18 @@ public struct SignClient: Sendable {
     ) async throws -> [SignatureRecord] {
         let args = Args()
         let result = try await invokeView("listSignatures", args, stale: stale, minIndex: minIndex, as: [SignatureRecord].self)
+        return result
+    }
+
+    /// view `listSignerChanges`.
+    public func listSignerChanges(
+        documentId: String,
+        stale: Bool = false,
+        minIndex: Int = 0
+    ) async throws -> [SignerChange] {
+        var args = Args()
+        args.add("documentId", documentId)
+        let result = try await invokeView("listSignerChanges", args, stale: stale, minIndex: minIndex, as: [SignerChange].self)
         return result
     }
 
@@ -923,6 +1093,18 @@ public struct SignClient: Sendable {
         var args = Args()
         args.add("userIdStr", userIdStr)
         _ = try await invokeCall("removeParticipant", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
+    }
+
+    /// call `removeSigner`.
+    public func removeSigner(
+        documentId: String,
+        userIdStr: String,
+        idempotencyKey: String? = nil
+    ) async throws {
+        var args = Args()
+        args.add("documentId", documentId)
+        args.add("userIdStr", userIdStr)
+        _ = try await invokeCall("removeSigner", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
     /// view `resolvePrivateIdentity`.
@@ -988,18 +1170,14 @@ public struct SignClient: Sendable {
     /// call `signDocument`.
     public func signDocument(
         documentId: String,
-        baseHash: String,
-        pdfBlobIdStr: String,
-        fileSize: UInt64,
-        newHash: String,
+        hash: String,
+        marks: [Mark],
         idempotencyKey: String? = nil
     ) async throws {
         var args = Args()
         args.add("documentId", documentId)
-        args.add("baseHash", baseHash)
-        args.add("pdfBlobIdStr", pdfBlobIdStr)
-        args.add("fileSize", DecimalString(fileSize))
-        args.add("newHash", newHash)
+        args.add("hash", hash)
+        args.add("marks", marks)
         _ = try await invokeCall("signDocument", args, idempotencyKey: idempotencyKey, as: JSONValue.self)
     }
 
@@ -1007,9 +1185,8 @@ public struct SignClient: Sendable {
     @discardableResult
     public func uploadDocument(
         name: String,
-        hash: String,
         pdfBlobIdStr: String,
-        fileSize: UInt64,
+        signers: [String]? = nil,
         embeddings: [Float]? = nil,
         extractedText: String? = nil,
         chunks: [DocumentChunk]? = nil,
@@ -1017,9 +1194,8 @@ public struct SignClient: Sendable {
     ) async throws -> String {
         var args = Args()
         args.add("name", name)
-        args.add("hash", hash)
         args.add("pdfBlobIdStr", pdfBlobIdStr)
-        args.add("fileSize", DecimalString(fileSize))
+        if let value = signers { args.add("signers", value) }
         if let value = embeddings { args.add("embeddings", value) }
         if let value = extractedText { args.add("extractedText", value) }
         if let value = chunks { args.add("chunks", value) }
@@ -1145,6 +1321,8 @@ public struct SignClient: Sendable {
         case signatureCreated(id: UInt64, name: String, size: UInt64)
         /// The event `SignatureDeleted`.
         case signatureDeleted(id: UInt64)
+        /// The event `SignersChanged`.
+        case signersChanged(added: Bool, documentId: String, userId: String)
         /// An event this client does not know: one a newer release of the app added.
         case unknown(kind: String, data: JSONValue?)
 
@@ -1162,6 +1340,7 @@ public struct SignClient: Sendable {
             case "ParticipantPermissionChanged": self = try .participantPermissionChanged(permission: fields.decode("permission", PermissionLevel.self), userId: fields.decode("userId", String.self))
             case "SignatureCreated": self = try .signatureCreated(id: fields.decode("id", DecimalString<UInt64>.self).value, name: fields.decode("name", String.self), size: fields.decode("size", DecimalString<UInt64>.self).value)
             case "SignatureDeleted": self = try .signatureDeleted(id: fields.decode("id", DecimalString<UInt64>.self).value)
+            case "SignersChanged": self = try .signersChanged(added: fields.decode("added", Bool.self), documentId: fields.decode("documentId", String.self), userId: fields.decode("userId", String.self))
             default: self = .unknown(kind: kind, data: data)
             }
         }

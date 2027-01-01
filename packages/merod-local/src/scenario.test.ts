@@ -1,7 +1,7 @@
 import { AppError, ConfirmRequired, LoginRequired, NotFound, TrapError } from "@calimero-network/mero-js";
 import { describe, expect, it } from "vitest";
 
-import { accounts, canonical, check, substitute, unsupported, type Step } from "./scenario.ts";
+import { accounts, canonical, check, filesNamed, nameFiles, substitute, unsupported, type Step } from "./scenario.ts";
 import { SoftPasskey } from "./soft-passkey.ts";
 
 const appError = (code: string, fields: Record<string, unknown> = {}) => new AppError("app error", { code, fields });
@@ -84,6 +84,17 @@ describe("unsupported", () => {
     expect(unsupported([{ op: "advance", args: 1000 }], {})).toMatch(/clock/);
     expect(unsupported([{ as: "@system", op: "call", method: "x" }], {})).toMatch(/system/);
     expect(unsupported([], { teams: { t: ["bob"] } })).toMatch(/teams/);
+  });
+});
+
+describe("files", () => {
+  const args = { hash: "aa11", marks: [{ image: "bb22", page: 1 }], signers: null };
+  it("are found wherever a step's arguments name them, but for a `hash`", () => {
+    expect(filesNamed(args, ["aa11", "bb22"])).toEqual(["bb22"]);
+    expect(filesNamed(undefined, ["aa11"])).toEqual([]);
+  });
+  it("are named by the id the node gave them", () => {
+    expect(nameFiles(args, (text) => ({ aa11: "x", bb22: "y" })[text] ?? text)).toEqual({ ...args, marks: [{ image: "y", page: 1 }] });
   });
 });
 

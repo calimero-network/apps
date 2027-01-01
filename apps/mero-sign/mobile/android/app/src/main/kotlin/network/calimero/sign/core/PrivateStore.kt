@@ -101,12 +101,15 @@ class PrivateStore(
 
     /**
      * Where a new library goes: every instance is in an organization, and the node asks which one of
-     * an account in several. The first that holds an agreement, else the account's first; null in none.
+     * an account in several. One the account owns where it owns any (an organization's admins can
+     * export its data), and of those the first that holds an agreement; null in none.
      */
     private suspend fun libraryOrg(): String? {
         val inUse = admin.instances().mapNotNull { it.org }.toSet()
         val orgs = backend.listOrganizations().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name.orEmpty() })
-        return (orgs.firstOrNull { it.id in inUse } ?: orgs.firstOrNull())?.id
+        val owned = admin.ownedOrgs()
+        val mine = orgs.filter { it.id in owned }.ifEmpty { orgs }
+        return (mine.firstOrNull { it.id in inUse } ?: mine.firstOrNull())?.id
     }
 
     private suspend fun isPrivate(contextId: String): Boolean = attempt { client(contextId).isDefaultPrivateContext() }.getOrDefault(false)

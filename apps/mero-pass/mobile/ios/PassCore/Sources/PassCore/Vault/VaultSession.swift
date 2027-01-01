@@ -27,13 +27,20 @@ public struct VaultInfoRecord: Equatable, Sendable {
     public var defaultRole: String
     public var myAccount: String
     public var myRole: Role
+    /// A device that had the key was revoked, or a member who had it removed,
+    /// and the key has not changed since. An admin's session changes it.
+    public var rotationDue: Bool
 
-    public init(name: String, currentKey: String, defaultRole: String, myAccount: String, myRole: Role) {
+    public init(
+        name: String, currentKey: String, defaultRole: String, myAccount: String, myRole: Role,
+        rotationDue: Bool = false
+    ) {
         self.name = name
         self.currentKey = currentKey
         self.defaultRole = defaultRole
         self.myAccount = myAccount
         self.myRole = myRole
+        self.rotationDue = rotationDue
     }
 }
 
@@ -89,12 +96,13 @@ public struct DeviceRecord: Identifiable, Hashable, Sendable {
     public var publicKey: String
     public var label: String
     public var kind: String
-    /// The account that registered it: the entry's owner stamp.
+    /// The account that registered it, written by the contract from the caller.
     public var account: String
     public var addedAt: UInt64
     public var revoked: Bool
 
-    public var id: String { fingerprint }
+    /// One registered device: an account's row at a fingerprint.
+    public var id: String { deviceId(fingerprint, account) }
 
     public init(
         fingerprint: String, publicKey: String, label: String, kind: String, account: String, addedAt: UInt64 = 0,
@@ -110,31 +118,66 @@ public struct DeviceRecord: Identifiable, Hashable, Sendable {
     }
 }
 
+public func deviceId(_ fingerprint: String, _ account: String) -> String { "\(fingerprint):\(account)" }
+
 public struct MemberRecord: Identifiable, Hashable, Sendable {
     public var account: String
     public var role: Role
     public var devices: Int
+    /// A browser of it has had a key of this vault, now or earlier.
+    public var hadKey: Bool
 
     public var id: String { account }
 
-    public init(account: String, role: Role, devices: Int) {
+    public init(account: String, role: Role, devices: Int, hadKey: Bool = false) {
         self.account = account
         self.role = role
         self.devices = devices
+        self.hadKey = hadKey
     }
 }
 
+/// A vault key wrapped to one registered device, and the approval with it.
 public struct WrapRecord: Equatable, Sendable {
     public var keyId: String
+    /// The device's fingerprint.
     public var recipient: String
-    public var wrapper: String
+    /// The device's account.
+    public var account: String
     public var envelope: String
+    /// See ``PassCrypto/approval(for:account:kind:fingerprint:)``.
+    public var approval: String
 
-    public init(keyId: String, recipient: String, wrapper: String, envelope: String) {
+    public init(keyId: String, recipient: String, account: String, envelope: String, approval: String) {
         self.keyId = keyId
         self.recipient = recipient
-        self.wrapper = wrapper
+        self.account = account
         self.envelope = envelope
+        self.approval = approval
+    }
+}
+
+/// A wrap addressed to this device.
+public struct OwnWrapRecord: Equatable, Sendable {
+    public var keyId: String
+    public var envelope: String
+
+    public init(keyId: String, envelope: String) {
+        self.keyId = keyId
+        self.envelope = envelope
+    }
+}
+
+/// An approval stored with a wrap of the vault's current key.
+public struct ApprovalRecord: Equatable, Sendable {
+    public var recipient: String
+    public var account: String
+    public var approval: String
+
+    public init(recipient: String, account: String, approval: String) {
+        self.recipient = recipient
+        self.account = account
+        self.approval = approval
     }
 }
 
@@ -142,13 +185,15 @@ public struct WrapRecord: Equatable, Sendable {
 public protocol VaultAPI: Sendable {
     func vaultInfo() async throws -> VaultInfoRecord
     func registerDevice(fingerprint: String, publicKey: String, label: String, kind: DeviceKind) async throws
-    func revokeDevice(fingerprint: String) async throws
+    func revokeDevice(fingerprint: String, account: String) async throws
     func listDevices() async throws -> [DeviceRecord]
     func listMembers() async throws -> [MemberRecord]
-    func keyWrapsFor(recipient: String) async throws -> [WrapRecord]
-    func wrappedPairs() async throws -> [String]
+    /// The wraps addressed to this account's own device.
+    func keyWrapsFor(recipient: String) async throws -> [OwnWrapRecord]
+    func keyApprovals() async throws -> [ApprovalRecord]
     @discardableResult func addKeyWraps(_ wraps: [WrapRecord]) async throws -> Int
-    func rotateKey(keyId: String) async throws
+    /// Switch from the key `from` (empty for none yet) to `keyId`.
+    func rotateKey(keyId: String, from: String) async throws
     func setRole(account: String, role: Role) async throws
     func removeMember(account: String) async throws
     func listSecrets() async throws -> [SecretRecord]
@@ -186,6 +231,8 @@ public protocol VaultScreenAPI: VaultAPI {
     func purgeSecret(id: String) async throws
     func auditLogs() async throws -> [AuditRecord]
     func setDefaultRole(_ role: Role) async throws
+    /// Let a revoked device register again. Admin only.
+    func forgetDevice(fingerprint: String, account: String) async throws
 }
 
 // MARK: - Plaintext shapes
@@ -284,11 +331,13 @@ public enum VaultSessionError: Error, Equatable, LocalizedError {
     case noKey
     case adminOnly(String)
     case agent(String)
+    /// An approval that could not be given, in words.
+    case notLetIn(String)
 
     public var errorDescription: String? {
         switch self {
         case .noKey: return "This device has not been given the vault key yet."
-        case .adminOnly(let text), .agent(let text): return text
+        case .adminOnly(let text), .agent(let text), .notLetIn(let text): return text
         }
     }
 }
@@ -296,33 +345,28 @@ public enum VaultSessionError: Error, Equatable, LocalizedError {
 /// How a recovery key is listed among a vault's devices.
 public let recoveryLabel = "Recovery key"
 
-/// Which devices a key holder may wrap keys to without anyone being asked,
-/// and which wait for approval. See the web's `classifyDevices`.
+/// Which devices a key holder may wrap keys to without anyone being asked, and
+/// which wait for approval: an approved device (an id in `approved`: a holder of
+/// the current key let it in), and an account's first browser while it never had
+/// a key. See the web's `classifyDevices`.
 public func classifyDevices(
-    _ devices: [DeviceRecord], members: [MemberRecord], pairs: [String], allowed: Set<String>?
+    _ devices: [DeviceRecord], members: [MemberRecord], approved: Set<String>, allowed: Set<String>?
 ) -> (entitled: [DeviceRecord], awaiting: [DeviceRecord]) {
-    let role = Dictionary(members.map { ($0.account, $0.role) }, uniquingKeysWith: { first, _ in first })
-    let holders = Set(pairs.map { pair -> String in
-        guard let colon = pair.firstIndex(of: ":") else { return pair }
-        return String(pair[pair.index(after: colon)...])
-    })
+    let member = Dictionary(members.map { ($0.account, $0) }, uniquingKeysWith: { first, _ in first })
     let live = devices.filter { d in
-        !d.revoked && (role[d.account] ?? .pending).holdsKey && (allowed?.contains(d.account) ?? true)
+        !d.revoked && (member[d.account]?.role ?? .pending).holdsKey && (allowed?.contains(d.account) ?? true)
     }
-    let accountsWithApproved = Set(
-        live.filter { $0.kind == DeviceKind.browser.rawValue && holders.contains($0.fingerprint) }.map(\.account))
+    var first: [String: DeviceRecord] = [:]
+    for d in live where d.kind == DeviceKind.browser.rawValue && member[d.account]?.hadKey != true {
+        if let f = first[d.account], (f.addedAt, f.fingerprint) <= (d.addedAt, d.fingerprint) { continue }
+        first[d.account] = d
+    }
     var entitled: [DeviceRecord] = []
     var awaiting: [DeviceRecord] = []
     for d in live {
-        if holders.contains(d.fingerprint) {
+        if approved.contains(d.id) || first[d.account]?.id == d.id {
             entitled.append(d)
-        } else if d.kind == DeviceKind.recovery.rawValue {
-            continue
-        } else if d.kind == DeviceKind.agent.rawValue {
-            awaiting.append(d)
-        } else if !accountsWithApproved.contains(d.account) {
-            entitled.append(d)
-        } else {
+        } else if d.kind != DeviceKind.recovery.rawValue {
             awaiting.append(d)
         }
     }
@@ -393,48 +437,73 @@ public actor VaultSession {
 
     private func bootstrap() async throws {
         let key = VaultKey.generate()
-        try await api.addKeyWraps([
-            WrapRecord(
-                keyId: key.keyId, recipient: fingerprint, wrapper: fingerprint,
-                envelope: try PassCrypto.wrapVaultKey(key, to: device.publicRaw))
-        ])
-        try await api.rotateKey(keyId: key.keyId)
+        try await api.addKeyWraps([try ownWrap(key)])
+        try await api.rotateKey(keyId: key.keyId, from: "")
         keyring.add(key)
         try await refreshKeys()
     }
 
+    /// `key` wrapped to one device and approved for it, by a holder of the key.
+    private func wrap(_ key: VaultKey, account: String, kind: String, publicRaw: Data) throws -> WrapRecord {
+        let fp = PassCrypto.fingerprint(of: publicRaw)
+        return WrapRecord(
+            keyId: key.keyId, recipient: fp, account: account,
+            envelope: try PassCrypto.wrapVaultKey(key, to: publicRaw),
+            approval: PassCrypto.approval(for: key, account: account, kind: kind, fingerprint: fp))
+    }
+
+    private func ownWrap(_ key: VaultKey) throws -> WrapRecord {
+        try wrap(key, account: info?.myAccount ?? "", kind: kind.rawValue, publicRaw: device.publicRaw)
+    }
+
+    /// The device ids a holder of the current key let in. Empty while this
+    /// device does not hold that key itself: it has nothing to check an
+    /// approval with.
+    private func approvedDevices(_ devices: [DeviceRecord]) async throws -> Set<String> {
+        guard let key = current else { return [] }
+        let byId = Dictionary(devices.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var out: Set<String> = []
+        for a in try await api.keyApprovals() {
+            let id = deviceId(a.recipient, a.account)
+            if let d = byId[id], PassCrypto.isApproval(a.approval, of: d, under: key) { out.insert(id) }
+        }
+        return out
+    }
+
     private func classify(_ allowed: Set<String>?) async throws -> (
-        entitled: [DeviceRecord], awaiting: [DeviceRecord], pairs: [String]
+        entitled: [DeviceRecord], awaiting: [DeviceRecord], approved: Set<String>
     ) {
         async let devices = api.listDevices()
         async let members = api.listMembers()
-        async let pairs = api.wrappedPairs()
-        let (d, m, p) = try await (devices, members, pairs)
-        let split = classifyDevices(d, members: m, pairs: p, allowed: allowed)
-        return (split.entitled, split.awaiting, p)
+        let (d, m) = try await (devices, members)
+        let approved = try await approvedDevices(d)
+        let split = classifyDevices(d, members: m, approved: approved, allowed: allowed)
+        return (split.entitled, split.awaiting, approved)
     }
 
+    /// Wraps of `key` to each of `devices` whose registered key is a real one;
+    /// the rest go without.
+    private func makeWraps(_ key: VaultKey, to devices: [DeviceRecord]) -> [WrapRecord] {
+        devices.compactMap { d in
+            guard let publicRaw = PassCrypto.publicKey(of: d) else { return nil }
+            return try? wrap(key, account: d.account, kind: d.kind, publicRaw: publicRaw)
+        }
+    }
+
+    /// Give the current key to every entitled device that lacks it: each
+    /// account's first browser.
     private func wrapToEntitled(_ key: VaultKey, allowed: Set<String>?) async throws -> Int {
         let classified = try await classify(allowed)
-        let done = Set(classified.pairs)
-        var wraps: [WrapRecord] = []
-        for d in classified.entitled {
-            if done.contains("\(key.keyId):\(d.fingerprint)") { continue }
-            // The contract stores only an admin's wrap to an agent.
-            if d.kind == DeviceKind.agent.rawValue && !isAdmin { continue }
-            guard let publicRaw = try? Bytes.fromB64(d.publicKey) else { continue }
-            wraps.append(
-                WrapRecord(
-                    keyId: key.keyId, recipient: d.fingerprint, wrapper: fingerprint,
-                    envelope: try PassCrypto.wrapVaultKey(key, to: publicRaw)))
-        }
+        let wraps = makeWraps(key, to: classified.entitled.filter { !classified.approved.contains($0.id) })
         return wraps.isEmpty ? 0 : try await api.addKeyWraps(wraps)
     }
 
     /// The chores a key holder does whenever it opens the vault: admins finish
-    /// removals (only against a listing that includes themselves) and admit
-    /// pending accounts with the default role; everyone holding the current
-    /// key hands it to entitled devices that lack it.
+    /// removals (only against a listing that includes themselves), change the
+    /// key when that is due, seal anew what an interrupted change left under an
+    /// old one, and admit pending accounts with the default role; everyone
+    /// holding the current key hands it to entitled devices that lack it, unless
+    /// it is about to change.
     @discardableResult
     public func housekeep(allowed: Set<String>? = nil) async throws -> Chores {
         var admitted = 0
@@ -448,8 +517,9 @@ public actor VaultSession {
                     try await api.removeMember(account: m.account)
                     removed += 1
                 }
-                if removed > 0 { _ = try await rotate(allowed: allowed) }
             }
+            if removed > 0 { try await refreshKeys() }
+            try await settleKey(allowed)
             let role: Role = info.defaultRole == "viewer" ? .viewer : .editor
             let agents = agentOnlyAccounts(try await api.listDevices())
             for m in members where m.role == .pending {
@@ -460,27 +530,48 @@ public actor VaultSession {
             }
         }
         var wrapped = 0
-        if let key = current { wrapped = try await wrapToEntitled(key, allowed: allowed) }
+        let handsOn = isAdmin || info?.rotationDue != true
+        if handsOn, let key = current { wrapped = try await wrapToEntitled(key, allowed: allowed) }
         return Chores(admitted: admitted, wrapped: wrapped, removed: removed)
     }
 
-    /// Mint a new key, give it to everyone still entitled, switch to it and
-    /// re-seal every secret under it. Admin only.
+    /// Change the key when that is due; otherwise finish a change that stopped
+    /// before everything was sealed.
+    private func settleKey(_ allowed: Set<String>?) async throws {
+        guard let key = current else { return }
+        if info?.rotationDue == true {
+            try await rotate(allowed: allowed)
+        } else {
+            try await reseal(key)
+        }
+    }
+
+    /// Mint a new key, give it to every device still entitled, switch to it and
+    /// re-seal every secret under it. Admin only. Who is entitled is read from
+    /// the approvals under the key being replaced, so this device must hold it.
     @discardableResult
     public func rotate(allowed: Set<String>?, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws -> Int {
         guard isAdmin, !isAgent else { throw VaultSessionError.adminOnly("Only a vault Admin can rotate the key.") }
+        let from = try requireKey().keyId
         let key = VaultKey.generate()
+        let own = deviceId(fingerprint, info?.myAccount ?? "")
+        let others = try await classify(allowed).entitled.filter { $0.id != own }
+        try await api.addKeyWraps([try ownWrap(key)] + makeWraps(key, to: others))
+        try await api.rotateKey(keyId: key.keyId, from: from)
         keyring.add(key)
-        _ = try await wrapToEntitled(key, allowed: allowed)
-        try await api.addKeyWraps([
-            WrapRecord(
-                keyId: key.keyId, recipient: fingerprint, wrapper: fingerprint,
-                envelope: try PassCrypto.wrapVaultKey(key, to: device.publicRaw))
-        ])
-        try await api.rotateKey(keyId: key.keyId)
         try await refreshKeys()
+        return try await reseal(key, progress: progress)
+    }
 
-        let records = try await api.listSecrets()
+    /// Seal under `key` every secret that has a value under another one.
+    @discardableResult
+    private func reseal(_ key: VaultKey, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws -> Int {
+        let records = try await api.listSecrets().filter { r in
+            ([r.name, r.tags] + r.fields.values).contains { envelope in
+                guard let id = PassCrypto.keyId(of: envelope) else { return false }
+                return id != key.keyId
+            }
+        }
         var done = 0
         for r in records {
             let plain = decrypt(r)
@@ -500,18 +591,14 @@ public actor VaultSession {
         return done
     }
 
-    /// Wrap every key in the keyring, old ones too, to one public key.
-    private func grant(_ recipient: String, publicRaw: Data) async throws -> Int {
-        var wraps: [WrapRecord] = []
-        for keyId in keyring.ids {
-            guard let key = keyring.get(keyId) else { continue }
-            wraps.append(
-                WrapRecord(
-                    keyId: keyId, recipient: recipient, wrapper: fingerprint,
-                    envelope: try PassCrypto.wrapVaultKey(key, to: publicRaw)))
-        }
-        if !wraps.isEmpty { try await api.addKeyWraps(wraps) }
-        return wraps.count
+    /// Wrap every key in the keyring, the current one first and old ones too, to
+    /// one device. Returns how many were stored.
+    private func grant(account: String, kind: String, publicRaw: Data) async throws -> Int {
+        let current = info?.currentKey ?? ""
+        let wraps = try ([current] + keyring.ids.filter { $0 != current })
+            .compactMap { keyring.get($0) }
+            .map { try wrap($0, account: account, kind: kind, publicRaw: publicRaw) }
+        return wraps.isEmpty ? 0 : try await api.addKeyWraps(wraps)
     }
 
     /// Register `next` and give it every key this device holds.
@@ -521,12 +608,13 @@ public actor VaultSession {
     ) async throws -> Int {
         try await api.registerDevice(
             fingerprint: nextFingerprint, publicKey: Bytes.b64(publicRaw), label: label, kind: kind)
-        return try await grant(nextFingerprint, publicRaw: publicRaw)
+        return try await grant(account: info?.myAccount ?? "", kind: kind.rawValue, publicRaw: publicRaw)
     }
 
     /// Give this account's recovery key every key in this vault. With
-    /// `replace`, any other recovery key the account registered here is
-    /// withdrawn first; without it, a different one already here wins.
+    /// `replace`, any other recovery key the account registered here is then
+    /// revoked (an admin's session changes the vault key after that); without
+    /// it, a different one already here wins.
     @discardableResult
     public func adoptRecoveryKey(_ recovery: RecoveryPublic, replace: Bool = false) async throws -> Int {
         guard state == .ready, let info else { return 0 }
@@ -537,23 +625,25 @@ public actor VaultSession {
                 && $0.fingerprint != recovery.fingerprint
         }
         if !others.isEmpty && !replace { return 0 }
-        for d in others { try await api.revokeDevice(fingerprint: d.fingerprint) }
-        let listed = devices.first { $0.fingerprint == recovery.fingerprint }
-        if listed?.revoked == true { return 0 }
-        let pairs = Set(try await api.wrappedPairs())
-        if listed != nil && pairs.contains("\(info.currentKey):\(recovery.fingerprint)") { return 0 }
-        return try await handOver(
+        if info.rotationDue && !isAdmin && !replace { return 0 }
+        if let listed = devices.first(where: { $0.fingerprint == recovery.fingerprint && $0.account == me }) {
+            if listed.revoked { return 0 }
+            if try await approvedDevices(devices).contains(listed.id) { return 0 }
+        }
+        let given = try await handOver(
             publicRaw: recovery.publicRaw, fingerprint: recovery.fingerprint, label: recoveryLabel, kind: .recovery)
+        if given == 0 { return 0 }
+        for d in others { try await api.revokeDevice(fingerprint: d.fingerprint, account: me) }
+        return given
     }
-
-    /// Withdraw this device from the vault.
-    public func retire() async throws { try await api.revokeDevice(fingerprint: fingerprint) }
 
     // MARK: Device approval
 
     /// Whether this device waits for an approval rather than for any key holder.
     public func awaitingApproval(allowed: Set<String>? = nil) async throws -> Bool {
-        try await classify(allowed).awaiting.contains { $0.fingerprint == fingerprint }
+        try await classify(allowed).awaiting.contains {
+            $0.fingerprint == fingerprint && $0.account == info?.myAccount
+        }
     }
 
     /// Devices this one could approve: its own account's, or everyone's for an admin.
@@ -561,11 +651,13 @@ public actor VaultSession {
         guard state == .ready, let info, !isAgent else { return [] }
         let me = info.myAccount
         return try await classify(allowed).awaiting.filter {
-            $0.fingerprint != fingerprint && (isAdmin || ($0.account == me && $0.kind != DeviceKind.agent.rawValue))
+            $0.id != deviceId(fingerprint, me) && (isAdmin || ($0.account == me && $0.kind != DeviceKind.agent.rawValue))
         }
     }
 
-    /// Let a waiting device in: hand it every key this device holds.
+    /// Let a waiting device in: hand it every key this device holds. Refused
+    /// when two waiting devices show the same confirmation code, which then does
+    /// not say which one is meant.
     @discardableResult
     public func approve(_ request: DeviceRecord) async throws -> Int {
         guard state == .ready else { throw VaultSessionError.noKey }
@@ -573,23 +665,35 @@ public actor VaultSession {
         if request.kind == DeviceKind.agent.rawValue && !isAdmin {
             throw VaultSessionError.adminOnly("Only a vault Admin can let an agent in.")
         }
-        return try await grant(request.fingerprint, publicRaw: try Bytes.fromB64(request.publicKey))
+        guard let publicRaw = PassCrypto.publicKey(of: request) else {
+            throw VaultSessionError.notLetIn("That device registered a key that cannot be used.")
+        }
+        let code = PassCrypto.confirmationCode(request.fingerprint)
+        let twin = try await classify(nil).awaiting.contains {
+            $0.fingerprint != request.fingerprint && PassCrypto.confirmationCode($0.fingerprint) == code
+        }
+        if twin {
+            throw VaultSessionError.notLetIn("Two waiting devices show the same code. Turn both down and ask again.")
+        }
+        let given = try await grant(account: request.account, kind: request.kind, publicRaw: publicRaw)
+        if given == 0 {
+            throw VaultSessionError.notLetIn(
+                "That device was not let in. Turn the request down and ask again, or ask a vault Admin.")
+        }
+        return given
     }
 
     /// Turn a request down: an owner's revocation withdraws it, an admin's marks it revoked.
     public func deny(_ request: DeviceRecord) async throws {
-        try await api.revokeDevice(fingerprint: request.fingerprint)
+        try await api.revokeDevice(fingerprint: request.fingerprint, account: request.account)
     }
 
     /// How many devices hold the current key.
     public func holders() async throws -> Holders {
-        guard let current = info?.currentKey, !current.isEmpty else { return Holders(browsers: 0, recovery: 0, agents: 0) }
-        async let devices = api.listDevices()
-        async let pairs = api.wrappedPairs()
-        let (d, p) = try await (devices, pairs)
-        let holding = Set(p.filter { $0.hasPrefix("\(current):") }.map { String($0.dropFirst(current.count + 1)) })
+        let devices = try await api.listDevices()
+        let holding = try await approvedDevices(devices)
         var out = Holders(browsers: 0, recovery: 0, agents: 0)
-        for device in d where !device.revoked && holding.contains(device.fingerprint) {
+        for device in devices where !device.revoked && holding.contains(device.id) {
             switch device.kind {
             case DeviceKind.recovery.rawValue: out.recovery += 1
             case DeviceKind.agent.rawValue: out.agents += 1

@@ -217,7 +217,7 @@ struct VaultContent: View {
                         tone: .warn, symbol: "iphone.and.arrow.forward", title: "Approve this phone.",
                         text: "On another device of yours that opens this vault, or from a vault Admin, approve the request showing this code. Lost every other device? Use your recovery key under Security.")
                     Text(model.myCode)
-                        .font(.brandMono(30, .semibold))
+                        .font(.brandMono(24, .semibold))
                         .foregroundStyle(Palette.ink)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
