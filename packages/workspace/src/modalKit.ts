@@ -14,6 +14,8 @@ export const Overlay = styled.div`
      cannot trap anything. */
   -webkit-backdrop-filter: none; backdrop-filter: none;
   animation: ${fadeIn} 0.15s ease both;
+  /* A page that limits the width of its children must not limit this. */
+  && { max-width: none; margin: 0; }
 `;
 export const Dialog = styled.div`
   position: relative; width: 100%; max-width: 420px;
@@ -46,7 +48,7 @@ export const Field = styled.div`
 `;
 export const Actions = styled.div`display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px;`;
 const btn = `
-  padding: 10px 18px; font-size: 13px; font-weight: 600; border-radius: ${t.radiusControl}; cursor: pointer;
+  padding: 10px 18px; font-family: inherit; font-size: 13px; font-weight: 600; border-radius: ${t.radiusControl}; cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
   &:disabled { opacity: 0.6; cursor: default; }
 `;
