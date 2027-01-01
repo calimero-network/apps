@@ -187,7 +187,7 @@ describe("a channel is a chat instance in the org", () => {
     expect(h.client.createApp).toHaveBeenCalledWith("secret", "bundle-hash", {
       org: "org-1",
       grants: [{ kind: "team", team: "team-2" }],
-      initArgs: { name: "secret", contextType: "Channel", description: "", creatorUsername: "me" },
+      initArgs: { name: "secret", contextType: "Channel", description: "", creatorUsername: "me", team: "team-2" },
     });
   });
 

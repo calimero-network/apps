@@ -50,7 +50,7 @@
     "connectFeed": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Sends the caller's mentions and direct messages here to their Hyperfeed\nfeed too, from now on. `feed` and `code` come from the feed; `team` is the\nteam that gives the caller this channel, checked before every alert, and\n`null` where everyone in the organization has it.",
+      "doc": "Sends the caller's mentions and direct messages here to their Hyperfeed\nfeed too, from now on. `feed` and `code` come from the feed; `team` is the\nteam that gives the caller this channel, checked before every alert, and\n`null` where everyone in the organization has it. A channel that knows its\nown team (`init`) checks that one, whatever is passed here.",
       "kind": "call",
       "params": [
         [
@@ -326,7 +326,7 @@
     "init": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Founds the conversation. Every argument is optional (a harness or a\ncluster creates the app with none): `contextType` defaults to `Channel`.\nThe app's owner is the creator and the only admin; a non-blank\n`creatorUsername` becomes their profile. Emits `Initialized`.",
+      "doc": "Founds the conversation. Every argument is optional (a harness or a\ncluster creates the app with none): `contextType` defaults to `Channel`.\nThe app's owner is the creator and the only admin; a non-blank\n`creatorUsername` becomes their profile; `team` is the team the instance\nis granted to, which an alert checks its reader against. Emits `Initialized`.",
       "kind": "init",
       "params": [
         [
@@ -343,6 +343,10 @@
         ],
         [
           "creatorUsername",
+          "option<string>"
+        ],
+        [
+          "team",
           "option<string>"
         ]
       ],
@@ -674,6 +678,7 @@
       "releasing": "unorderedMap",
       "senderRefs": "unorderedMap",
       "shareEpoch": "cell",
+      "team": "cell",
       "threadStats": "unorderedMap",
       "threads": "unorderedMap",
       "uploaders": "set",

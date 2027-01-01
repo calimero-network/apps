@@ -26,19 +26,22 @@ object ChatArgs {
     const val MAX_CHANNEL_NAME_BYTES = 64
 
     /**
-     * `init(name?, contextType?, description?, creatorUsername?)` for a new channel, in the
+     * `init(name?, contextType?, description?, creatorUsername?, team?)` for a new channel, in the
      * component ABI's names (the web's `initArgsFrom`). The node hands them to the new instance as
-     * they are, when it creates it; `createdAt` comes from the log's clock.
+     * they are, when it creates it; `createdAt` comes from the log's clock. [team] is a
+     * private channel's own team: who its alerts may reach.
      */
     fun channelInit(
         name: String,
         creatorUsername: String,
+        team: String? = null,
     ): JsonObject =
         buildJsonObject {
             put("name", name)
             put("contextType", ChatContextInfo.CONTEXT_TYPE_CHANNEL)
             put("description", "")
             put("creatorUsername", creatorUsername)
+            put("team", team)
         }
 }
 

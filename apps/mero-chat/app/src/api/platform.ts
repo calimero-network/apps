@@ -718,8 +718,13 @@ export async function createChatApp(
   const title = (pending?.name || name || String(initializationParams.name ?? "") || "channel").trim();
   const initArgs = initArgsFrom(initializationParams);
   const visibility = pending?.visibility ?? (initArgs.contextType === "Dm" ? "restricted" : "open");
-  const create = (grants: Grant[]) =>
-    run((c) => c.apps.create({ name: title, ...appTarget(chatSource()), org, grants, initArgs }).then((r) => r.appId));
+  // The channel is told its team: that is who its alerts may reach.
+  const create = (grants: Grant[], team: string | null) =>
+    run((c) =>
+      c.apps
+        .create({ name: title, ...appTarget(chatSource()), org, grants, initArgs: { ...initArgs, team } })
+        .then((r) => r.appId),
+    );
 
   const parent = await channelParent(org);
   // Without Chat's team, a private channel or DM would be a team at the top
@@ -729,7 +734,7 @@ export async function createChatApp(
   }
   let appId: string;
   if (!parent && visibility === "open" && chatPackage()) {
-    appId = await create([{ kind: "org" }]);
+    appId = await create([{ kind: "org" }], null);
   } else {
     // Made closed: a member makes only a closed team below chat's (core), and
     // leads it, so may open it right after.
@@ -748,7 +753,7 @@ export async function createChatApp(
           );
         }
       }
-      appId = await create([{ kind: "team", team }]);
+      appId = await create([{ kind: "team", team }], team);
     } catch (e) {
       // Nothing on it yet: the team goes without a passkey.
       await run((c) => c.orgs.teamDelete({ org, team })).catch(() => {});

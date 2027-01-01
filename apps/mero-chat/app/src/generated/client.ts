@@ -120,6 +120,7 @@ export interface InitArgs {
   contextType?: ContextType | null;
   description?: string | null;
   creatorUsername?: string | null;
+  team?: string | null;
 }
 
 /** The arguments of `connectFeed`. */

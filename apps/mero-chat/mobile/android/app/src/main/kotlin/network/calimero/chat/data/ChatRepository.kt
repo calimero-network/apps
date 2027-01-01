@@ -150,7 +150,7 @@ class ChatRepository(
     ): Channel {
         val clean = name.trim().removePrefix("#")
         val groupId = if (public) workspaceId else backend.createTeam(workspaceId, clean, public = false)
-        val contextId = backend.createInstance(groupId, clean, ChatArgs.channelInit(clean, username.trim()))
+        val contextId = backend.createInstance(groupId, clean, ChatArgs.channelInit(clean, username.trim(), if (public) null else groupId))
         if (username.isNotBlank()) optional { setProfile(contextId, username) }
         return Channel(contextId, groupId, workspaceId, clean)
     }

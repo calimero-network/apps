@@ -1,5 +1,24 @@
 import DOMPurify from "dompurify";
 
+/** The classes a message's markup is shown with: mentions, and the editor's list levels and alignment. */
+const MESSAGE_CLASS =
+  /^(mention|mention-everyone|mention-here|mention-user-\S+|ql-indent-[1-9]|ql-direction-rtl|ql-align-(center|right|justify)|ql-syntax)$/;
+
+const purifier = DOMPurify();
+purifier.addHook("uponSanitizeAttribute", (_node, data) => {
+  if (data.attrName !== "class") return;
+  data.attrValue = data.attrValue
+    .split(/\s+/)
+    .filter((c) => MESSAGE_CLASS.test(c))
+    .join(" ");
+  if (!data.attrValue) data.keepAttr = false;
+});
+purifier.addHook("afterSanitizeAttributes", (node) => {
+  if (node.nodeName !== "A" || !node.hasAttribute("href")) return;
+  node.setAttribute("target", "_blank");
+  node.setAttribute("rel", "noopener noreferrer");
+});
+
 const customPolicy = {
   ALLOWED_TAGS: [
     "a",
@@ -19,16 +38,9 @@ const customPolicy = {
     "pre",
     "code",
   ],
-  ALLOWED_ATTR: [
-    "href",
-    "title",
-    "className",
-    "class",
-    "style",
-    "target",
-    "rel",
-    "data-list",
-  ],
+  ALLOWED_ATTR: ["href", "title", "class", "data-list"],
+  ALLOW_DATA_ATTR: false,
+  ALLOW_ARIA_ATTR: false,
   FORBID_TAGS: ["script"],
 };
 
@@ -53,8 +65,13 @@ const customPastePolicy = {
   FORBID_TAGS: ["script", "a", "img", "video", "span"],
 };
 
+/**
+ * A message's markup as Chat shows it: the editor's own formatting. How it
+ * looks is Chat's to decide, so a style of its own is dropped, and a link
+ * always opens in a new tab.
+ */
 export const sanitizeHtml = (html: string) =>
-  DOMPurify.sanitize(html, customPolicy);
+  purifier.sanitize(html, customPolicy);
 
 export const sanitizePasteHtml = (html: string) =>
   DOMPurify.sanitize(html, customPastePolicy);
@@ -62,7 +79,9 @@ export const sanitizePasteHtml = (html: string) =>
 export const elapsedTime = (timestampInSeconds: number) => {
   const now = new Date();
   const timestamp = new Date(timestampInSeconds * 1000);
-  const diffInSeconds = Math.floor((now.getTime() - timestamp.getTime()) / 1000);
+  const diffInSeconds = Math.floor(
+    (now.getTime() - timestamp.getTime()) / 1000,
+  );
 
   if (diffInSeconds < 60) {
     return "now";

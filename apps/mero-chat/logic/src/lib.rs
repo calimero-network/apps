@@ -445,6 +445,8 @@ pub struct MeroChat {
     release_from: Cell<String>,
     /// Account → the Hyperfeed feed its mentions and direct messages are also sent to.
     feeds: UnorderedMap<String, feed_link::Link>,
+    /// The team that gives people this conversation, when its maker named one in `init`.
+    team: Cell<String>,
 }
 
 #[app::logic]
@@ -452,13 +454,15 @@ impl MeroChat {
     /// Founds the conversation. Every argument is optional (a harness or a
     /// cluster creates the app with none): `contextType` defaults to `Channel`.
     /// The app's owner is the creator and the only admin; a non-blank
-    /// `creatorUsername` becomes their profile. Emits `Initialized`.
+    /// `creatorUsername` becomes their profile; `team` is the team the instance
+    /// is granted to, which an alert checks its reader against. Emits `Initialized`.
     #[app::init]
     pub fn init(
         name: Option<String>,
         context_type: Option<ContextType>,
         description: Option<String>,
         creator_username: Option<String>,
+        team: Option<String>,
     ) -> app::Result<Self> {
         let mut chat = Self::load();
         let creator = env::app_owner();
@@ -471,6 +475,9 @@ impl MeroChat {
             name: name.unwrap_or_default(),
             description: description.unwrap_or_default(),
         })?;
+        if let Some(team) = team.filter(|t| !t.is_empty()) {
+            chat.team.set(&team)?;
+        }
         let _new = chat.admins.insert(&creator)?;
         if let Some(username) = creator_username.filter(|u| !u.trim().is_empty()) {
             let _ = chat.profiles.insert(
@@ -769,7 +776,8 @@ impl MeroChat {
     /// Sends the caller's mentions and direct messages here to their Hyperfeed
     /// feed too, from now on. `feed` and `code` come from the feed; `team` is the
     /// team that gives the caller this channel, checked before every alert, and
-    /// `null` where everyone in the organization has it.
+    /// `null` where everyone in the organization has it. A channel that knows its
+    /// own team (`init`) checks that one, whatever is passed here.
     pub fn connect_feed(
         &mut self,
         feed: String,
@@ -777,6 +785,7 @@ impl MeroChat {
         team: Option<String>,
     ) -> app::Result<()> {
         let me = self.member()?;
+        let team = self.team.get()?.or(team);
         if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
             return Err(forbidden("You are not in that team"));
         }
