@@ -81,6 +81,8 @@ describe('notes', () => {
 describe('roles and protections', () => {
   it('re-reads the roster on a role change and the protections on a protection change', () => {
     expect(partial(planFor(mutation(['RolesChanged', { memberId: 'ada' }]))).members).toBe(true);
+    // A link stops with its maker's role.
+    expect(partial(planFor(mutation(['RolesChanged', { memberId: 'ada' }]))).publications).toBe(true);
     const p = partial(planFor(mutation(['ProtectionsChanged', { sheetId: 's1' }])));
     expect(p.protections).toBe(true);
     expect(p.sheets.size).toBe(0);

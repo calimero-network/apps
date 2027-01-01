@@ -16,5 +16,6 @@
 
 pub mod formula;
 pub mod layout;
+mod meter;
 pub mod recalc;
 pub mod rules;

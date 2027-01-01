@@ -81,8 +81,12 @@ export function planFor(event: AppEvent | readonly AppEvent[]): RefreshPlan | nu
       }
       case 'MemberJoined':
       case 'MemberRenamed':
+        plan.members = true;
+        break;
+      // A link's values go out while whoever made it may edit.
       case 'RolesChanged':
         plan.members = true;
+        plan.publications = true;
         break;
       // Rows or columns moved: the layout changes, and so do the node's values
       // for ranges on that sheet.

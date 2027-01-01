@@ -726,6 +726,19 @@ class SheetsClient private constructor(
             ListSerializer(Publication.serializer()),
         )
 
+    /** view `getRoles`. */
+    suspend fun getRoles(
+        stale: Boolean = false,
+        minIndex: Long = 0,
+    ): List<AccountRole> =
+        invokeView(
+            "getRoles",
+            JsonObject(emptyMap()),
+            stale,
+            minIndex,
+            ListSerializer(AccountRole.serializer()),
+        )
+
     /** view `getRules`. */
     suspend fun getRules(
         stale: Boolean = false,
@@ -856,6 +869,7 @@ class SheetsClient private constructor(
         docs: String,
         embed: String,
         name: String,
+        team: String? = null,
         idempotencyKey: String? = null,
     ): String =
         invokeCall(
@@ -869,6 +883,7 @@ class SheetsClient private constructor(
                 put("docs", encode(String.serializer(), docs))
                 put("embed", encode(String.serializer(), embed))
                 put("name", encode(String.serializer(), name))
+                if (team != null) put("team", encode(String.serializer().nullable, team))
             },
             idempotencyKey,
             String.serializer(),
@@ -883,6 +898,7 @@ class SheetsClient private constructor(
         rightColId: String,
         targetContext: String,
         name: String,
+        team: String? = null,
         idempotencyKey: String? = null,
     ): String =
         invokeCall(
@@ -895,6 +911,7 @@ class SheetsClient private constructor(
                 put("rightColId", encode(String.serializer(), rightColId))
                 put("targetContext", encode(String.serializer(), targetContext))
                 put("name", encode(String.serializer(), name))
+                if (team != null) put("team", encode(String.serializer().nullable, team))
             },
             idempotencyKey,
             String.serializer(),
@@ -1599,6 +1616,41 @@ class SheetsClient private constructor(
                 } catch (e: IllegalArgumentException) {
                     Unknown(error.appCode, error.fields)
                 }
+        }
+    }
+
+    /** The app type `AccountRole`. */
+    @Serializable(with = AccountRole.Companion.Wire::class)
+    data class AccountRole(
+        val account: String,
+        val role: String,
+    ) {
+        companion object {
+            /** `AccountRole`'s JSON form. */
+            internal object Wire : KSerializer<AccountRole> {
+                override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+                override fun serialize(
+                    encoder: Encoder,
+                    value: AccountRole,
+                ) {
+                    (encoder as JsonEncoder).encodeJsonElement(
+                        buildJsonObject {
+                            put("account", encode(String.serializer(), value.account))
+                            put("role", encode(String.serializer(), value.role))
+                        },
+                    )
+                }
+
+                override fun deserialize(decoder: Decoder): AccountRole {
+                    val data = (decoder as JsonDecoder).decodeJsonElement()
+                    val fields = obj(data, "AccountRole")
+                    return AccountRole(
+                        account = field(fields, "account", String.serializer()),
+                        role = field(fields, "role", String.serializer()),
+                    )
+                }
+            }
         }
     }
 
@@ -2800,6 +2852,7 @@ class SheetsClient private constructor(
         val name: String,
         val created_by: String,
         val embed: String? = null,
+        val active: Boolean,
     ) {
         companion object {
             /** `Publication`'s JSON form. */
@@ -2822,6 +2875,7 @@ class SheetsClient private constructor(
                             put("name", encode(String.serializer(), value.name))
                             put("created_by", encode(String.serializer(), value.created_by))
                             put("embed", encode(String.serializer().nullable, value.embed))
+                            put("active", encode(Boolean.serializer(), value.active))
                         },
                     )
                 }
@@ -2840,6 +2894,7 @@ class SheetsClient private constructor(
                         name = field(fields, "name", String.serializer()),
                         created_by = field(fields, "created_by", String.serializer()),
                         embed = field(fields, "embed", String.serializer().nullable),
+                        active = field(fields, "active", Boolean.serializer()),
                     )
                 }
             }

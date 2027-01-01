@@ -168,7 +168,7 @@ nothing left to decide; what they enforced is a check in each method against
 Everything else (every method's checks, limits and error messages: 100 ops per
 call, 2,000-character comments, 5,000-character notes, 50 logged changes, 2,000
 linked cells, 20 frozen rows and columns, row and column ids, style values) is
-as in v1.
+as in v1. What one formula may ask for is in [docs/recalc.md](docs/recalc.md#limits).
 
 ### Frontend
 
@@ -186,7 +186,8 @@ as in v1.
   the ABI. `src/api/spreadsheet/workbook.ts` builds it for a workbook over a
   transport that turns the answers' decimal strings back into numbers, and owns
   the linked-workbook relay (`publishRange`, `relay`, `unpublish`, and the relay
-  after an edit to a linked sheet); `workbook.test.ts` covers both.
+  after an edit to a linked sheet, which leaves out links that stopped);
+  `workbook.test.ts` covers both.
 - `src/lib/workspaces.ts`: workspaces are orgs, spreadsheets are instances
   (`listApps` by the dev bundle or the package, `createApp(name, source, { org })`),
   invitations are org invites (`invite` is a passkey step-up). The first

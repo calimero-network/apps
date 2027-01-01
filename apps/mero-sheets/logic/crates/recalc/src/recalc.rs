@@ -1,15 +1,13 @@
 //! Pure recalculation engine: workbook inputs -> computed values.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::borrow::Cow;
+use std::cell::OnceCell;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
-use crate::formula;
-
-/// A raw cell value is a formula when it starts with `=` (leading whitespace
-/// tolerated). Shared by the closure walk and the evaluator so the "what counts
-/// as a formula" rule lives in exactly one place.
-fn is_formula(raw: &str) -> bool {
-    raw.trim_start().starts_with('=')
-}
+use crate::formula::{self, is_formula, Cells, Formula, Rect, Value};
+use crate::layout::Layout;
+use crate::meter::Meter;
 
 /// A cell by sheet, row id and column id (see [`crate::layout`]).
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -19,56 +17,43 @@ pub struct CellRef {
     pub col: String,
 }
 
-pub(crate) fn order(
-    nodes: &BTreeSet<CellRef>,
-    precedents_of: &impl Fn(&CellRef) -> Vec<CellRef>,
-) -> (Vec<CellRef>, BTreeSet<CellRef>) {
-    // in_degree[n] = number of n's precedents that are themselves formula nodes.
-    // dependents[p] = formula nodes that reference p.
-    let mut in_degree: BTreeMap<CellRef, usize> = nodes.iter().map(|n| (n.clone(), 0)).collect();
-    let mut dependents: BTreeMap<CellRef, Vec<CellRef>> = BTreeMap::new();
-    for n in nodes {
-        for p in precedents_of(n) {
-            if nodes.contains(&p) {
-                *in_degree.get_mut(n).unwrap() += 1;
-                dependents.entry(p).or_default().push(n.clone());
-            }
-        }
+/// The order to compute formulas in, each after those it reads, and the ones
+/// that have none: in a cycle or downstream of one. `readers[n]` lists the
+/// formulas that read formula `n`. Among formulas that are ready the lowest
+/// number comes first, so the order does not depend on how the cells came.
+fn order(readers: &[Vec<u32>]) -> (Vec<u32>, Vec<u32>) {
+    // Kahn's algorithm: waiting[n] = how many formulas n still waits for.
+    let mut waiting = vec![0_u32; readers.len()];
+    for n in readers.iter().flatten() {
+        waiting[*n as usize] += 1;
     }
-
-    // Kahn's algorithm. `ready` is a BTreeSet so we always pop the smallest
-    // CellRef — deterministic order independent of input iteration order.
-    let mut ready: BTreeSet<CellRef> = in_degree
-        .iter()
-        .filter(|(_, d)| **d == 0)
-        .map(|(n, _)| n.clone())
+    let mut ready: BinaryHeap<Reverse<u32>> = (0..)
+        .zip(&waiting)
+        .filter(|(_, w)| **w == 0)
+        .map(|(n, _)| Reverse(n))
         .collect();
-    let mut ordered: Vec<CellRef> = Vec::with_capacity(nodes.len());
-    while let Some(n) = ready.iter().next().cloned() {
-        ready.remove(&n);
-        ordered.push(n.clone());
-        if let Some(deps) = dependents.get(&n) {
-            for d in deps {
-                let e = in_degree.get_mut(d).unwrap();
-                *e -= 1;
-                if *e == 0 {
-                    ready.insert(d.clone());
-                }
+    let mut ordered = Vec::with_capacity(readers.len());
+    while let Some(Reverse(n)) = ready.pop() {
+        ordered.push(n);
+        for &r in &readers[n as usize] {
+            waiting[r as usize] -= 1;
+            if waiting[r as usize] == 0 {
+                ready.push(Reverse(r));
             }
         }
     }
-
-    // Anything not ordered never reached in-degree 0 → in or downstream of a cycle.
-    let ordered_set: BTreeSet<CellRef> = ordered.iter().cloned().collect();
-    let cyclic: BTreeSet<CellRef> = nodes.difference(&ordered_set).cloned().collect();
+    let cyclic = (0..)
+        .zip(&waiting)
+        .filter(|(_, w)| **w > 0)
+        .map(|(n, _)| n)
+        .collect();
     (ordered, cyclic)
 }
 
 /// The set of sheet ids that must be evaluated to compute `requested_sheet`
-/// correctly: the requested sheet plus every sheet transitively referenced by a
+/// correctly: the requested sheet plus every sheet transitively named by a
 /// formula reachable from it. Sheet-level (not cell-level) reachability — a
-/// touched sheet is included in full, so the result is robust to `precedents()`
-/// under-reporting a range/whole-column ref and stays identical to a
+/// touched sheet is included in full, so the result stays identical to a
 /// whole-workbook evaluation.
 ///
 /// `raw_values_of` is asked for each sheet's raw inputs once, and only for the
@@ -80,6 +65,7 @@ pub fn sheet_closure<E>(
     requested_sheet: &str,
     mut raw_values_of: impl FnMut(&str) -> Result<Vec<String>, E>,
 ) -> Result<BTreeSet<String>, E> {
+    let names = formula::names_elsewhere(env);
     // BFS over the sheet reference graph from the requested sheet. The `closure`
     // set doubles as the visited set, so cross-sheet cycles terminate.
     let mut closure: BTreeSet<String> = BTreeSet::new();
@@ -90,7 +76,7 @@ pub fn sheet_closure<E>(
             if !is_formula(&raw) {
                 continue;
             }
-            for (target, _row, _col) in formula::precedents_with(&raw, &sheet, env) {
+            for target in formula::sheets_in(&raw, &names) {
                 if closure.insert(target.clone()) {
                     queue.push(target);
                 }
@@ -107,76 +93,245 @@ pub struct WorkbookInputs {
     pub env: formula::Env,
 }
 
+/// Every cell's value: a formula's computed one, any other cell's raw input.
 pub fn evaluate(inputs: &WorkbookInputs) -> BTreeMap<CellRef, String> {
-    // Seed: every cell's value defaults to its raw input (literals are final;
-    // formula cells are overwritten below). Empty/absent cells stay absent.
-    let mut results: BTreeMap<CellRef, String> = inputs.cells.clone();
-
-    // Formula cells are the graph nodes.
-    let nodes: BTreeSet<CellRef> = inputs
+    let cells: Vec<Input<'_>> = inputs
         .cells
         .iter()
-        .filter(|(_, raw)| is_formula(raw))
-        .map(|(k, _)| k.clone())
+        .map(|(at, raw)| Input {
+            sheet: &at.sheet_id,
+            row: &at.row,
+            col: &at.col,
+            raw,
+        })
         .collect();
+    let values = compute(&cells, &inputs.sheet_ids, &inputs.env);
+    inputs
+        .cells
+        .iter()
+        .zip(values)
+        .map(|((at, raw), value)| (at.clone(), value.unwrap_or_else(|| raw.clone())))
+        .collect()
+}
 
-    let precedents_of = |n: &CellRef| -> Vec<CellRef> {
-        let raw = inputs.cells.get(n).map(String::as_str).unwrap_or("");
-        formula::precedents_with(raw, &n.sheet_id, &inputs.env)
-            .into_iter()
-            .map(|(sheet_id, row, col)| CellRef { sheet_id, row, col })
-            .collect()
-    };
+/// A stored cell, by sheet, row id and column id.
+#[derive(Clone, Copy, Debug)]
+pub struct Input<'a> {
+    pub sheet: &'a str,
+    pub row: &'a str,
+    pub col: &'a str,
+    pub raw: &'a str,
+}
 
-    let (ordered, cyclic) = order(&nodes, &precedents_of);
+/// What each of `cells` shows, in their order: a formula's value, `None` for
+/// a cell that is not a formula and shows its raw input.
+///
+/// A formula past a limit ([`crate::meter`]) shows `#LIMIT!`.
+pub fn compute(
+    cells: &[Input<'_>],
+    sheet_ids: &BTreeSet<String>,
+    env: &formula::Env,
+) -> Vec<Option<String>> {
+    let mut book = Book::new(cells, sheet_ids, env);
 
-    // Cyclic / downstream cells resolve to #CYCLE! and are not evaluated.
-    for n in &cyclic {
-        results.insert(n.clone(), "#CYCLE!".to_string());
+    // Formulas are numbered by sheet, row id and column id.
+    let mut formulas: Vec<u32> = (0..)
+        .zip(cells)
+        .filter(|(_, c)| is_formula(c.raw))
+        .map(|(i, _)| i)
+        .collect();
+    formulas.sort_unstable_by_key(|&i| {
+        let c = &cells[i as usize];
+        (book.sheet_of[i as usize], c.row, c.col)
+    });
+    let filled = cells.iter().filter(|c| !c.raw.is_empty()).count();
+    let bytes = cells.iter().map(|c| c.raw.len()).sum();
+    let meter = Meter::new(filled, bytes, formulas.len());
+
+    // Which formulas read which: only formula cells matter for the order, so
+    // a range costs what it has of them, not its size.
+    let mut on_sheet: Vec<Places> = book.sheets.iter().map(|_| Places::default()).collect();
+    for (n, &i) in (0..).zip(&formulas) {
+        if let Some(at) = book.place(i) {
+            on_sheet[book.sheet_of[i as usize]].0.push((at, n));
+        }
+    }
+    on_sheet.iter_mut().for_each(Places::sort);
+    let mut parsed: Vec<Option<Formula>> = Vec::with_capacity(formulas.len());
+    let mut readers: Vec<Vec<u32>> = vec![Vec::new(); formulas.len()];
+    for (n, &i) in (0..).zip(&formulas) {
+        let c = &cells[i as usize];
+        meter.begin();
+        let formula = Formula::parse(c.raw, &meter);
+        let mut reads: Vec<u32> = Vec::new();
+        for (sheet, rect) in formula.reads(c.sheet, env, &meter) {
+            if let Some(s) = book.numbers.get(sheet.as_str()) {
+                on_sheet[*s].visit(&rect, &meter, 2, &mut |_, _, p| reads.push(p));
+            }
+        }
+        parsed.push((!meter.over()).then_some(formula));
+        if !meter.over() {
+            for p in reads {
+                readers[p as usize].push(n);
+            }
+        }
     }
 
-    // Evaluate acyclic formula cells once, precedents-first.
-    for n in &ordered {
-        let raw = match inputs.cells.get(n) {
-            Some(r) => r.clone(),
-            None => continue,
+    let (ordered, cyclic) = order(&readers);
+    for n in cyclic {
+        book.set(formulas[n as usize], "#CYCLE!".to_string());
+    }
+    // Each formula once, after every formula it reads.
+    for n in ordered {
+        let i = formulas[n as usize];
+        meter.begin();
+        let value = match &parsed[n as usize] {
+            Some(f) => f.value(cells[i as usize].sheet, env, &book, &meter),
+            None => "#LIMIT!".to_string(),
         };
-        let home = n.sheet_id.clone();
-        let bad_sheet = core::cell::Cell::new(false);
-        let value = formula::evaluate_with(
-            &raw,
-            &home,
-            &inputs.env,
-            |sheet: Option<&str>, r: &str, c: &str| {
-                let sid = match sheet {
-                    Some(id) => {
-                        if inputs.sheet_ids.contains(id) {
-                            id.to_string()
-                        } else {
-                            bad_sheet.set(true);
-                            return None;
-                        }
-                    }
-                    None => home.clone(),
-                };
-                results
-                    .get(&CellRef {
-                        sheet_id: sid,
-                        row: r.to_string(),
-                        col: c.to_string(),
-                    })
-                    .cloned()
-            },
-        );
-        let value = if bad_sheet.get() {
-            "#REF!".to_string()
-        } else {
-            value
-        };
-        results.insert(n.clone(), value);
+        book.set(i, value);
+    }
+    book.computed
+}
+
+/// Where things are on one sheet: a position packed by [`at`], and a number.
+/// Sorted by position, so a range finds what it covers without going through
+/// its blanks.
+#[derive(Default)]
+struct Places(Vec<(u64, u32)>);
+
+/// A row and column position as one sortable number, column first.
+fn at(row: usize, col: usize) -> u64 {
+    ((col as u64) << 32) | row as u64
+}
+
+impl Places {
+    fn sort(&mut self) {
+        self.0.sort_unstable();
     }
 
-    results
+    /// Call `each` with everything in `rect`, taking `units` for each; stops
+    /// at a limit.
+    fn visit(
+        &self,
+        rect: &Rect,
+        meter: &Meter,
+        units: usize,
+        each: &mut dyn FnMut(usize, usize, u32),
+    ) {
+        let from = |row: usize, col: usize| {
+            let key = at(row, col);
+            self.0.partition_point(|(k, _)| *k < key)
+        };
+        let mut i = from(rect.rows.start, rect.cols.start);
+        while let Some(&(key, n)) = self.0.get(i) {
+            let (row, col) = (key as u32 as usize, (key >> 32) as usize);
+            if col >= rect.cols.end {
+                return;
+            }
+            if row < rect.rows.start {
+                i = from(rect.rows.start, col);
+            } else if row >= rect.rows.end {
+                i = from(rect.rows.start, col + 1);
+            } else {
+                if !meter.spend(units) {
+                    return;
+                }
+                each(row, col, n);
+                i += 1;
+                continue;
+            }
+            if !meter.spend(2) {
+                return;
+            }
+        }
+    }
+}
+
+/// The cells being evaluated and what is computed of them so far.
+struct Book<'a> {
+    cells: &'a [Input<'a>],
+    sheet_ids: &'a BTreeSet<String>,
+    /// Sheets with cells, numbered in the order of their ids.
+    numbers: BTreeMap<&'a str, usize>,
+    sheets: Vec<(Cow<'a, Layout>, Places)>,
+    /// The number of each cell's sheet.
+    sheet_of: Vec<usize>,
+    computed: Vec<Option<String>>,
+    /// Each cell's value with its type, from the first time it is read.
+    typed: Vec<OnceCell<Value>>,
+}
+
+impl<'a> Book<'a> {
+    fn new(cells: &'a [Input<'a>], sheet_ids: &'a BTreeSet<String>, env: &'a formula::Env) -> Self {
+        // Cells come sheet by sheet, so most name the sheet of the one before.
+        let runs = || cells.chunk_by(|a, b| a.sheet == b.sheet);
+        let mut numbers: BTreeMap<&str, usize> = runs().map(|run| (run[0].sheet, 0)).collect();
+        numbers.values_mut().zip(0..).for_each(|(n, i)| *n = i);
+        let sheet_of = runs()
+            .flat_map(|run| std::iter::repeat_n(numbers[run[0].sheet], run.len()))
+            .collect();
+        let sheets = numbers
+            .keys()
+            .map(|sheet| (env.layout(sheet), Places::default()))
+            .collect();
+        let mut book = Book {
+            cells,
+            sheet_ids,
+            numbers,
+            sheets,
+            sheet_of,
+            computed: vec![None; cells.len()],
+            typed: vec![OnceCell::new(); cells.len()],
+        };
+        for i in 0..cells.len() as u32 {
+            if let Some(at) = book.place(i) {
+                book.sheets[book.sheet_of[i as usize]].1 .0.push((at, i));
+            }
+        }
+        book.sheets.iter_mut().for_each(|(_, p)| p.sort());
+        book
+    }
+
+    /// Where cell `i` is, unless its row or column is deleted.
+    fn place(&self, i: u32) -> Option<u64> {
+        let c = &self.cells[i as usize];
+        let layout = &self.sheets[self.sheet_of[i as usize]].0;
+        Some(at(
+            layout.rows.index_of(c.row)?,
+            layout.cols.index_of(c.col)?,
+        ))
+    }
+
+    fn set(&mut self, i: u32, value: String) {
+        self.computed[i as usize] = Some(value);
+    }
+}
+
+impl Cells for Book<'_> {
+    fn has(&self, sheet: &str) -> bool {
+        self.sheet_ids.contains(sheet)
+    }
+
+    fn visit(
+        &self,
+        sheet: &str,
+        rect: &Rect,
+        meter: &Meter,
+        each: &mut dyn FnMut(usize, usize, &Value),
+    ) {
+        if let Some(s) = self.numbers.get(sheet) {
+            self.sheets[*s].1.visit(rect, meter, 0, &mut |row, col, i| {
+                let i = i as usize;
+                let value = self.typed[i].get_or_init(|| {
+                    Value::from_cell(self.computed[i].as_deref().unwrap_or(self.cells[i].raw))
+                });
+                if meter.spend(value.read_units()) {
+                    each(row, col, value);
+                }
+            });
+        }
+    }
 }
 
 #[cfg(test)]
@@ -269,67 +424,51 @@ mod tests {
     }
 
     #[test]
-    fn chain_orders_precedents_first() {
-        // C depends on B depends on A. Order must be A, B, C.
-        let a = cr("s", 0, 0);
-        let b = cr("s", 1, 0);
-        let c = cr("s", 2, 0);
-        let nodes: BTreeSet<CellRef> = [a.clone(), b.clone(), c.clone()].into();
-        let prec = |n: &CellRef| -> Vec<CellRef> {
-            if *n == c {
-                vec![b.clone()]
-            } else if *n == b {
-                vec![a.clone()]
-            } else {
-                vec![]
-            }
+    fn a_formula_comes_after_those_it_reads() {
+        // 0 reads 1, 1 reads 2.
+        assert_eq!(order(&[vec![], vec![0], vec![1]]), (vec![2, 1, 0], vec![]));
+    }
+
+    #[test]
+    fn a_cycle_and_what_reads_it_have_no_order() {
+        // 0 reads itself, 1 reads 0, 2 stands alone.
+        assert_eq!(order(&[vec![0, 1], vec![], vec![]]), (vec![2], vec![0, 1]));
+    }
+
+    #[test]
+    fn formulas_that_are_ready_go_by_number() {
+        // 3 reads 0 twice; 1 and 2 stand alone.
+        assert_eq!(
+            order(&[vec![3, 3], vec![], vec![], vec![]]),
+            (vec![0, 1, 2, 3], vec![])
+        );
+    }
+
+    #[test]
+    fn closure_finds_every_way_to_name_a_sheet() {
+        let names = [
+            ("FAR".to_string(), "[S4]!A1:A9".to_string()),
+            ("NEAR".to_string(), "A1:A9".to_string()),
+        ];
+        let env = formula::Env {
+            names: names.into_iter().collect(),
+            ..formula::Env::default()
         };
-        let (ordered, cyclic) = order(&nodes, &prec);
-        assert!(cyclic.is_empty());
-        assert_eq!(ordered, vec![a.clone(), b.clone(), c.clone()]);
-    }
-
-    #[test]
-    fn self_cycle_and_downstream_are_cyclic() {
-        // A references itself; B references A. Both are cyclic/downstream.
-        let a = cr("s", 0, 0);
-        let b = cr("s", 1, 0);
-        let nodes: BTreeSet<CellRef> = [a.clone(), b.clone()].into();
-        let prec = |n: &CellRef| -> Vec<CellRef> {
-            if *n == a {
-                vec![a.clone()]
-            } else if *n == b {
-                vec![a.clone()]
-            } else {
-                vec![]
-            }
+        let closure = |raw: &str| {
+            let raws = |s: &str| {
+                Ok::<_, ()>(if s == "S1" {
+                    vec![raw.to_string()]
+                } else {
+                    vec![]
+                })
+            };
+            let found = sheet_closure(&env, "S1", raws).unwrap();
+            found.into_iter().collect::<Vec<_>>().join(" ")
         };
-        let (ordered, cyclic) = order(&nodes, &prec);
-        assert!(ordered.is_empty());
-        assert_eq!(cyclic, [a, b].into());
-    }
-
-    #[test]
-    fn ignores_precedents_outside_nodes() {
-        // A's precedent is a literal cell (not a formula node) — A is a source.
-        let a = cr("s", 0, 0);
-        let lit = cr("s", 9, 9);
-        let nodes: BTreeSet<CellRef> = [a.clone()].into();
-        let prec = |_n: &CellRef| vec![lit.clone()];
-        let (ordered, cyclic) = order(&nodes, &prec);
-        assert!(cyclic.is_empty());
-        assert_eq!(ordered, vec![a]);
-    }
-
-    #[test]
-    fn ready_nodes_processed_in_sorted_order() {
-        // Two independent nodes: deterministic ascending order.
-        let a = cr("s", 0, 0);
-        let b = cr("s", 0, 1);
-        let nodes: BTreeSet<CellRef> = [b.clone(), a.clone()].into();
-        let prec = |_n: &CellRef| vec![];
-        let (ordered, _) = order(&nodes, &prec);
-        assert_eq!(ordered, vec![a, b]);
+        assert_eq!(closure("=\"[\"&[S2]!A1+SUM([S3]!A:A)"), "S1 S2 S3");
+        assert_eq!(closure("=SUM(far)+Near+Farther"), "S1 S4");
+        assert_eq!(closure("=SUM(Near)"), "S1");
+        assert_eq!(closure("[S2]!A1"), "S1");
     }
 }
 
@@ -418,5 +557,84 @@ mod eval_tests {
             &[("s", 2, 0, "=A2+1"), ("s", 1, 0, "=A1+1"), ("s", 0, 0, "1")],
         );
         assert_eq!(evaluate(&a), evaluate(&b));
+    }
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+
+    fn run(cells: &[(u32, u32, String)]) -> Vec<String> {
+        let ids: Vec<(String, String)> = cells
+            .iter()
+            .map(|(r, c, _)| (r.to_string(), c.to_string()))
+            .collect();
+        let inputs: Vec<Input<'_>> = cells
+            .iter()
+            .zip(&ids)
+            .map(|((_, _, raw), (row, col))| Input {
+                sheet: "s",
+                row,
+                col,
+                raw,
+            })
+            .collect();
+        let sheets = ["s".to_string()].into();
+        compute(&inputs, &sheets, &formula::Env::default())
+            .into_iter()
+            .zip(cells)
+            .map(|(v, (_, _, raw))| v.unwrap_or_else(|| raw.clone()))
+            .collect()
+    }
+
+    /// 200 running totals and column sums beside 600 numbers.
+    fn everyday() -> Vec<(u32, u32, String)> {
+        let mut cells: Vec<_> = (0..600).map(|r| (r, 1, (r + 1).to_string())).collect();
+        cells.extend((0..200).map(|r| (r, 0, format!("=SUM(B:B)-SUM(B$1:B{})", r + 1))));
+        cells
+    }
+
+    #[test]
+    fn a_costly_formula_leaves_its_neighbours_alone() {
+        let mut cells = everyday();
+        cells.push((999, 701, "=COUNTBLANK(C:ZY)".into()));
+        cells.push((998, 701, "=ZZ1000+1".into()));
+        let out = run(&cells);
+        for r in 0..200 {
+            assert_eq!(out[600 + r], (180_300 - (r + 1) * (r + 2) / 2).to_string());
+        }
+        assert_eq!(out[800], "#LIMIT!");
+        assert_eq!(out[801], "#LIMIT!");
+    }
+
+    #[test]
+    fn many_costly_formulas_leave_everyday_arithmetic() {
+        // 300 that each lay out 24,000 cells, and a small one after them.
+        let mut cells: Vec<_> = (0..300)
+            .map(|r| (r, 0, "=COUNTBLANK(C:Z)".to_string()))
+            .collect();
+        cells.push((900, 0, "=2*3+A900".into()));
+        let out = run(&cells);
+        assert_eq!(out[0], "24000");
+        assert_eq!(out[299], "#LIMIT!");
+        assert_eq!(out[300], "6");
+    }
+
+    #[test]
+    fn formulas_that_all_read_each_other_are_settled() {
+        // Every one of 1,000 formulas reads all 1,000 of column A.
+        let cells: Vec<_> = (0..1000).map(|r| (r, 0, "=SUM(A:A)".to_string())).collect();
+        let out = run(&cells);
+        assert!(out.iter().all(|v| v == "#CYCLE!" || v == "#LIMIT!"));
+    }
+
+    #[test]
+    fn text_kept_by_formulas_is_bounded() {
+        let mut cells = vec![(0, 0, "x".repeat(30_000))];
+        cells.extend((1..1000).map(|r| (r, 0, "=A$1".to_string())));
+        let out = run(&cells);
+        let kept: usize = out[1..].iter().filter(|v| v.len() == 30_000).count();
+        assert!((20..300).contains(&kept), "{kept}");
+        assert_eq!(out[999], "#LIMIT!");
     }
 }

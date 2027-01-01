@@ -9,8 +9,11 @@ import styled from 'styled-components';
 import { C } from '../theme';
 import { closeButton, overlay, sheetHeader, sideSheet } from './glass';
 
-/** `canStop`: whoever linked it, or an owner, may stop it. */
-export interface LinkOut { id: string; name: string; where: string | null; target: string; canStop: boolean }
+/**
+ * `canStop`: whoever linked it, or an owner, may stop it. `active`: its values
+ * go out; they stop when whoever linked it can no longer edit here.
+ */
+export interface LinkOut { id: string; name: string; where: string | null; target: string; canStop: boolean; active: boolean }
 export interface LinkIn { sheetId: string; name: string; from: string }
 
 export default function LinksPanel({
@@ -84,9 +87,14 @@ export default function LinksPanel({
             <Item key={l.id} data-testid="item-Publication">
               <div><strong>{l.name}</strong> → {l.target}</div>
               <div className="meta">{l.where ?? '(range removed)'}</div>
+              {!l.active && (
+                <div className="note" data-testid="link-stopped">No longer updated: whoever linked it can no longer edit this workbook.</div>
+              )}
               {canEdit && (
                 <div className="actions">
-                  <button type="button" disabled={busy} onClick={() => void run(() => onPush(l.id), 'Pushed.')}>Push now</button>
+                  {l.active && (
+                    <button type="button" disabled={busy} onClick={() => void run(() => onPush(l.id), 'Pushed.')}>Push now</button>
+                  )}
                   {l.canStop && (
                     <button type="button" disabled={busy} onClick={() => void run(() => onUnpublish(l.id))}>Stop</button>
                   )}
@@ -146,6 +154,7 @@ const Empty = styled.p`margin: 6px 0; font-size: 13px; color: ${C.muted};`;
 const Item = styled.div`
   padding: 8px 0; border-bottom: 1px solid ${C.line}; font-size: 13px; color: ${C.ink};
   .meta { font-size: 11.5px; color: ${C.mutedSoft}; font-family: ui-monospace, 'SF Mono', Menlo, monospace; }
+  .note { font-size: 12px; color: ${C.muted}; margin-top: 2px; }
   .actions { display: flex; gap: 12px; margin-top: 4px; }
   .actions button { font-size: 12px; color: ${C.greenDeep}; background: none; border: none; cursor: pointer; padding: 0; }
 `;

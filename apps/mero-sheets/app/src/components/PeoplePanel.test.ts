@@ -39,10 +39,11 @@ describe('rowName', () => {
 
 describe('PeoplePanel', () => {
   afterEach(() => cleanup());
-  const panel = (selfId: string | null) =>
+  const panel = (selfId: string | null, props: Record<string, unknown> = {}) =>
     render(
       createElement(PeoplePanel, {
         members: [member('acc-ann', 'acc-ann')],
+        roles: new Map(),
         group: [{ identity: 'acc-ann', role: 'owner' }, { identity: 'acc-bob', role: 'member' }],
         selfId,
         workspaceName: 'Team',
@@ -53,6 +54,7 @@ describe('PeoplePanel', () => {
         onSetGroupRole: vi.fn(),
         onRemove: vi.fn(),
         onClose: vi.fn(),
+        ...props,
       }),
     );
 
@@ -61,10 +63,25 @@ describe('PeoplePanel', () => {
     expect(screen.getAllByTestId('action-remove-member')).toHaveLength(1);
   });
 
+  it('sets the workbook role of someone who has not opened it', async () => {
+    const onSetRole = vi.fn(async () => {});
+    panel('acc-ann', {
+      canManageRoles: true,
+      onSetRole,
+      group: [{ identity: 'acc-ann', role: 'owner' }, { identity: 'acc-bob', role: 'member' }, { identity: 'acc-cy', role: 'member' }],
+      roles: new Map([['acc-cy', 'viewer']]),
+    });
+    const roles = screen.getAllByTestId<HTMLSelectElement>('field-workbook-role');
+    expect(roles.map((r) => r.value)).toEqual(['editor', 'editor', 'viewer']);
+    fireEvent.change(roles[1], { target: { value: 'commenter' } });
+    await waitFor(() => expect(onSetRole).toHaveBeenCalledWith('acc-bob', 'commenter'));
+  });
+
   const leaving = (props: { onLeave?: () => Promise<void>; appOnly?: boolean }) =>
     render(
       createElement(PeoplePanel, {
         members: [member('acc-ann', 'acc-ann')],
+        roles: new Map(),
         group: [{ identity: 'acc-ann', role: 'member' }, { identity: 'acc-own', role: 'owner' }],
         selfId: 'acc-ann',
         workspaceName: 'Team',

@@ -122,11 +122,14 @@ Two layers, each enforced where it can be:
   drives this from the People panel through the admin API.
 - **Workbook roles and protected ranges are the contract's.** Each member,
   by account, has a role in the workbook: *owner*, *editor* (the default),
-  *commenter* or *viewer*; the creator is the first owner. A protected range
+  *commenter* or *viewer*; the creator is the first owner. An owner can set the
+  role of anyone who can open the workbook before they open it (`getRoles`
+  lists the roles given). A protected range
   (`protections`) names its corner row and column ids (or none, for a whole
   sheet), so it follows its cells as rows and columns move; only owners and
   the members it lists may change cells inside it, delete rows or columns
-  through it, or rename and delete a protected sheet. Every write method
+  through it, rename a protected sheet, or delete a sheet with a protected
+  range on it. Every write method
   checks these before touching state, on the node making the change.
 
 Some of this holds against a node that runs modified code, because storage
@@ -136,8 +139,8 @@ itself enforces it on every node:
 - the workbook's name and the protected ranges live in cells only owners
   write, and its id and creation time are frozen when it is made;
 - comments, attachments and links are owned by whoever made them, so only
-  they edit them, and owners (their moderators) may remove them; a link whose
-  author is not an editor is never pushed;
+  they edit them, and owners (their moderators) may remove them; a link is
+  pushed only while its author can open the workbook and edit it;
 - each member's nickname sits in their account's own slot, and the activity
   log is written once, its author read from the entry's owner stamp.
 
@@ -265,6 +268,13 @@ a range of one workbook to another, where it appears as a read-only sheet
   its formulas compute on the node and in the browser alike. Its own editors
   can remove a linked sheet, after which later pushes are ignored; the
   source can stop a link, which removes the sheet there.
+- **Whose link:** a link goes out while whoever made it can open the workbook
+  and edit it. It is stored with the team that gives them the workbook (`team`
+  on `publishRange` and `publishEmbed`, which the app fills in; none where the
+  whole organization has it), so leaving the organization or that team stops
+  it. Giving someone a role that may not edit removes their links. Owners are
+  listed every link, with the ones that stopped marked (`active`), and can stop
+  any of them.
 - **Automation:** a link is pushed again whenever a cell on its sheet changes
   (and on demand). An **alert** rule tells chosen members when a value in
   its range starts meeting a condition, formulas included: the contract

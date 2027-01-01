@@ -5,14 +5,14 @@ import { withRoutes } from '@calimero-apps/connect/testing';
 
 const ok = (result: unknown = null) => Promise.resolve({ index: 7, result, events: [] });
 
-function transport(answers: Record<string, unknown> = {}) {
+function transport(answers: Record<string, unknown> = {}, grants: unknown[] = [{ kind: 'org' }]) {
   const sent: Array<{ app: string; method: string; args: Record<string, unknown>; kind: 'call' | 'view' }> = [];
   const make = (kind: 'call' | 'view') =>
     vi.fn((app: string, method: string, args: unknown = {}) => {
       sent.push({ app, method, args: args as Record<string, unknown>, kind });
       return ok(answers[method] ?? null);
     });
-  return { sent, client: withRoutes({ call: make('call'), view: make('view') }) };
+  return { sent, client: withRoutes({ call: make('call'), view: make('view'), getApp: vi.fn(async () => ({ grants })) }) };
 }
 
 describe('on the wire', () => {
@@ -50,7 +50,7 @@ describe('on the wire', () => {
 
 describe('linked ranges, relayed by the browser', () => {
   const PUSH = { publication_id: 'pub-1', target_context: 'app-2', name: 'Totals', source_name: 'Budget', rows: 1, cols: 2, values: ['1', '2'] };
-  const PUB = { id: 'pub-1', sheet_id: 's1', top_row_id: '0', left_col_id: '0', bottom_row_id: '0', right_col_id: '1', target_context: 'app-2', name: 'Totals', created_by: 'me' };
+  const PUB = { id: 'pub-1', sheet_id: 's1', top_row_id: '0', left_col_id: '0', bottom_row_id: '0', right_col_id: '1', target_context: 'app-2', name: 'Totals', created_by: 'me', active: true };
 
   it('hands a new link its first values', async () => {
     const { sent, client } = transport({ publishRange: 'pub-1', pushPublication: PUSH });
@@ -60,6 +60,40 @@ describe('linked ranges, relayed by the browser', () => {
     expect(id).toBe('pub-1');
     expect(sent.map((s) => [s.app, s.method])).toEqual([['app-1', 'publishRange'], ['app-1', 'pushPublication'], ['app-2', 'receiveLink']]);
     expect(sent[2].args).toEqual({ fromContext: 'app-1', publicationId: 'pub-1', name: 'Totals', sourceName: 'Budget', rows: 1, cols: 2, values: ['1', '2'] });
+  });
+
+  const RANGE = { sheetId: 's1', topRowId: '0', leftColId: '0', bottomRowId: '0', rightColId: '1', targetContext: 'app-2', name: 'Totals' };
+
+  it('names the team that has the workbook, and none when the organization has it', async () => {
+    for (const [grants, team] of [[[{ kind: 'team', team: 't1' }], 't1'], [[{ kind: 'org' }], null]] as const) {
+      const { sent, client } = transport({ publishRange: 'pub-1', pushPublication: PUSH }, [...grants]);
+      await workbook(client, 'app-1').publishRange(RANGE);
+      expect(sent[0].args).toMatchObject({ team });
+    }
+  });
+
+  it('links for someone who has the workbook without being in its team', async () => {
+    const teams: unknown[] = [];
+    const client = withRoutes({
+      call: vi.fn((_app: string, method: string, args: { team?: unknown }) => {
+        if (method !== 'publishRange') return ok();
+        teams.push(args.team);
+        return args.team ? Promise.reject(new Error('you are not in that team')) : ok('pub-1');
+      }),
+      view: vi.fn(() => ok(PUSH)),
+      getApp: vi.fn(async () => ({ grants: [{ kind: 'team', team: 't1' }] })),
+    });
+    await expect(workbook(client, 'app-1').publishRange(RANGE)).resolves.toBe('pub-1');
+    expect(teams).toEqual(['t1', null]);
+  });
+
+  it('leaves out a link that stopped', async () => {
+    const { sent, client } = transport({ getPublications: [{ ...PUB, active: false }], pushPublication: PUSH });
+    const wb = workbook(client, 'app-1');
+    await wb.getPublications();
+    await wb.sheets.setCell({ sheetId: 's1', rowId: '0', colId: '0', rawValue: '1' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent.some((s) => s.method === 'pushPublication')).toBe(false);
   });
 
   it('relays after an edit to a linked sheet, and not after one to another sheet', async () => {
@@ -96,7 +130,7 @@ describe('linked ranges, relayed by the browser', () => {
 
 describe('ranges shown in a document', () => {
   const SHOWN = { publication_id: 'pub-1', target_context: 'docs-1', name: 'Totals', source_name: 'Budget', rows: 1, cols: 2, values: ['1234.5', 'x'], formats: ['currency', ''] };
-  const PUB = { id: 'pub-1', sheet_id: 's1', top_row_id: '0', left_col_id: '0', bottom_row_id: '0', right_col_id: '1', target_context: 'docs-1', name: 'Totals', created_by: 'me', embed: 'embed-1' };
+  const PUB = { id: 'pub-1', sheet_id: 's1', top_row_id: '0', left_col_id: '0', bottom_row_id: '0', right_col_id: '1', target_context: 'docs-1', name: 'Totals', created_by: 'me', embed: 'embed-1', active: true };
   const answers = { getPublications: [PUB], pushPublication: SHOWN, publishEmbed: 'pub-1' };
   afterEach(() => vi.useRealTimers());
 

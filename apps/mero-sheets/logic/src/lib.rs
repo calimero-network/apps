@@ -66,6 +66,9 @@ pub const MAX_EMBED_COLUMNS: u32 = 100;
 const MAX_EMBED_NAME_CHARS: usize = 200;
 const MAX_EMBED_ID_LEN: usize = 128;
 const MAX_LINK_VALUE_CHARS: usize = 256;
+/// The longest reference a named range stands for: two corners by id and a
+/// sheet.
+const MAX_TARGET_LEN: usize = 512;
 /// The most rows and columns a sheet can freeze.
 pub const MAX_FROZEN: u32 = 20;
 /// Row and column sizes, in pixels.
@@ -228,6 +231,10 @@ pub struct PublicationData {
     /// The embed id of the document that shows it; none for another workbook.
     #[serde(default)]
     pub embed: Option<String>,
+    /// The team that gives whoever linked it this workbook; none where the
+    /// whole organization has it.
+    #[serde(default)]
+    pub team: Option<String>,
 }
 
 /// A range pushed here from another workbook (the receiving side), shown as a
@@ -431,6 +438,14 @@ pub struct Attachment {
     pub created_at: u64,
 }
 
+/// A role an owner gave an account.
+#[derive(Clone, Debug, Serialize, AbiType)]
+pub struct AccountRole {
+    pub account: String,
+    /// `owner`, `commenter` or `viewer`.
+    pub role: String,
+}
+
 #[derive(Clone, Debug, Serialize, AbiType)]
 pub struct Publication {
     pub id: String,
@@ -444,6 +459,9 @@ pub struct Publication {
     pub created_by: String,
     /// Set for a range a Hyperfeed Docs document shows: its embed id there.
     pub embed: Option<String>,
+    /// Whether its values still go out: whoever linked it can open and edit
+    /// this workbook.
+    pub active: bool,
 }
 
 /// What a link pushes to its workbook: the client delivers it there with
@@ -1004,8 +1022,17 @@ impl Spreadsheet {
     /// run's write limits. `true`: the sheet is gone.
     /// `false`: part of it was removed and the sheet is still there (nothing
     /// is orphaned); call again until it answers `true`.
+    ///
+    /// `Forbidden` for anyone who may not change every cell on it: a protected
+    /// range that stops the caller stops this too.
     pub fn delete_sheet(&mut self, sheet_id: String) -> app::Result<bool> {
         self.require_sheet_writable(&sheet_id)?;
+        if let Some(p) = self.binding_protections(&sheet_id)?.first() {
+            return Err(forbidden(format!(
+                "this sheet has a protected range{}",
+                describe(p)
+            )));
+        }
         let mut budget = MAX_DELETE_PER_CALL;
         if !self.clear_sheet(&sheet_id, &mut budget)? {
             emit(Event::CellsChanged {
@@ -1478,8 +1505,11 @@ impl Spreadsheet {
 
     // ---- Roles and protected ranges ----
 
-    /// Set a member's workbook role: `owner`, `editor`, `commenter` or
-    /// `viewer`. Owners only; the last owner stays one.
+    /// Set someone's workbook role: `owner`, `editor`, `commenter` or
+    /// `viewer`. Anyone who can open the workbook has one, joined or not.
+    /// Owners only; the last owner stays one. A role that may not edit stops
+    /// the ranges the person published. `NotFound` for an account that can
+    /// neither open the workbook nor ever joined it.
     pub fn set_role(&mut self, member_id: String, role: String) -> app::Result<()> {
         let Some(new_role) = Role::parse(&role) else {
             return Err(invalid(format!(
@@ -1487,10 +1517,12 @@ impl Spreadsheet {
             )));
         };
         self.require_owner("change roles")?;
-        let Some(member) = self.members.get(&member_id)? else {
-            return Err(not_found(member_id));
-        };
+        let member = self.members.get(&member_id)?;
         let was_owner = self.owners.contains(&member_id)?;
+        let known = member.is_some() || was_owner || self.roles.contains(&member_id)?;
+        if !known && !has_access(&member_id) {
+            return Err(not_found(member_id));
+        }
         if was_owner && new_role != Role::Owner && self.owners.len()? == 1 {
             return Err(invalid(
                 "a workbook keeps at least one owner: make someone else an owner first",
@@ -1511,12 +1543,15 @@ impl Spreadsheet {
         } else {
             self.owners.remove(&member_id)?
         };
+        if new_role < Role::Editor {
+            self.stop_publications_of(&member_id)?;
+        }
         self.log(
             "",
             "role",
             format!(
                 "made {} {} {}",
-                member.nickname,
+                member.map_or_else(|| "someone who has not joined yet".into(), |m| m.nickname),
                 article(new_role),
                 new_role.as_str()
             ),
@@ -1524,6 +1559,21 @@ impl Spreadsheet {
             Vec::new(),
         )?;
         emit(Event::RolesChanged { member_id })
+    }
+
+    /// The accounts whose role is not the editor everyone starts as, by
+    /// account, whether or not they joined.
+    #[app::view]
+    pub fn get_roles(&self) -> app::Result<Vec<AccountRole>> {
+        let mut roles: BTreeMap<String, String> =
+            all(|o| self.roles.page(o))?.into_iter().collect();
+        for account in all(|o| self.owners.page(o))? {
+            let _ = roles.insert(account, Role::Owner.as_str().into());
+        }
+        Ok(roles
+            .into_iter()
+            .map(|(account, role)| AccountRole { account, role })
+            .collect())
     }
 
     /// Protect a range (corner row and column ids; all four empty for the
@@ -1794,6 +1844,9 @@ impl Spreadsheet {
 
     /// Link a range to another workbook (its app instance id), where it shows
     /// as a read-only sheet called `name`. Editors. Returns the link's id.
+    /// `team` is the team that gives the caller this workbook, and `null` where
+    /// everyone in the organization has it: the link's values go out while the
+    /// caller is in it and may edit.
     pub fn publish_range(
         &mut self,
         sheet_id: String,
@@ -1803,6 +1856,7 @@ impl Spreadsheet {
         right_col_id: String,
         target_context: String,
         name: String,
+        team: Option<String>,
     ) -> app::Result<String> {
         self.publish(PublicationData {
             sheet_id,
@@ -1814,6 +1868,7 @@ impl Spreadsheet {
             name,
             created_by: me()?,
             embed: None,
+            team,
         })
     }
 
@@ -1821,7 +1876,7 @@ impl Spreadsheet {
     /// `newEmbed` of the Docs instance `docs` made. Whoever can open the document
     /// sees it, with or without access to this workbook. Editors. Returns the
     /// link's id: `sendEmbed` sends the values, now and after each change, and
-    /// `unpublish` stops it.
+    /// `unpublish` stops it. `team` as in `publishRange`.
     pub fn publish_embed(
         &mut self,
         sheet_id: String,
@@ -1832,6 +1887,7 @@ impl Spreadsheet {
         docs: String,
         embed: String,
         name: String,
+        team: Option<String>,
     ) -> app::Result<String> {
         if embed.is_empty() || embed.len() > MAX_EMBED_ID_LEN {
             return Err(invalid("that is not an embed id"));
@@ -1846,6 +1902,7 @@ impl Spreadsheet {
             name,
             created_by: me()?,
             embed: Some(embed),
+            team,
         })
     }
 
@@ -1904,11 +1961,14 @@ impl Spreadsheet {
         self.link_push(&id, &p)
     }
 
-    /// Stop a link. Whoever linked it, or an owner, may. The client removes
-    /// its sheet from the other workbook with `dropLink`.
+    /// Stop a link, whether or not its values still go out. Whoever linked it,
+    /// or an owner, may. The client removes its sheet from the other workbook
+    /// with `dropLink`.
     pub fn unpublish(&mut self, id: String) -> app::Result<()> {
         self.require_role(Role::Editor)?;
-        let p = self.live_publication(&id)?;
+        let Some(p) = self.publications.get(&id)? else {
+            return Err(not_found(id));
+        };
         let me = me()?;
         if p.created_by != me && !self.owners.contains(&me)? {
             return Err(forbidden(
@@ -1922,12 +1982,16 @@ impl Spreadsheet {
         })
     }
 
-    /// Every live link from this workbook: those whose maker may still edit.
+    /// The links from this workbook whose values go out (`active`). An owner
+    /// also gets those that stopped because whoever linked them can no longer
+    /// edit here, to take them away with `unpublish`.
     #[app::view]
     pub fn get_publications(&self) -> app::Result<Vec<Publication>> {
+        let owner = self.role_of(&me()?)? == Role::Owner;
         let mut out = Vec::new();
         for (id, p) in all(|o| self.publications.page(o))? {
-            if self.role_of(&p.created_by)? < Role::Editor {
+            let active = self.is_live(&p)?;
+            if !active && !owner {
                 continue;
             }
             out.push(Publication {
@@ -1941,6 +2005,7 @@ impl Spreadsheet {
                 name: p.name,
                 created_by: p.created_by,
                 embed: p.embed,
+                active,
             });
         }
         Ok(out)
@@ -2453,7 +2518,10 @@ impl Spreadsheet {
                 updated_at: now,
             });
             match op {
-                CellOp::Set { raw_value, .. } => cell.raw_value = raw_value,
+                CellOp::Set { raw_value, .. } => {
+                    check_formula(&raw_value)?;
+                    cell.raw_value = raw_value;
+                }
                 CellOp::Format { format, .. } => cell.format = format,
                 CellOp::Clear { .. } => {
                     let _ = self.private_cells.remove(&key)?;
@@ -2643,9 +2711,10 @@ impl Spreadsheet {
                  and not something that reads as a cell, a column or TRUE/FALSE"
             )));
         }
-        if !formula::is_reference(&target) {
+        if target.len() > MAX_TARGET_LEN || !formula::is_reference(&target) {
             return Err(invalid(format!(
-                "{target:?} is not a cell or range reference"
+                "{:?} is not a cell or range reference",
+                target.chars().take(MAX_TARGET_LEN).collect::<String>()
             )));
         }
         self.store_name(name, target)
@@ -2695,13 +2764,13 @@ impl Spreadsheet {
     pub fn get_cells(&self, sheet_id: String) -> app::Result<Vec<Cell>> {
         let env = self.formula_env()?;
         let (stored, sheet_ids) = self.closure_cells(&sheet_id, &env)?;
-        let computed = evaluate(&stored, sheet_ids, env);
-        let mut out = self.cells_from_stored(
-            stored.into_iter().filter(|d| d.sheet_id == sheet_id),
-            &computed,
-        )?;
-        out.sort_by(|a, b| (&a.row_id, &a.col_id).cmp(&(&b.row_id, &b.col_id)));
-        Ok(out)
+        let computed = evaluate(&stored, &sheet_ids, &env);
+        self.cells_from_stored(
+            stored
+                .into_iter()
+                .zip(computed)
+                .filter(|(d, _)| d.sheet_id == sheet_id),
+        )
     }
 
     /// Every non-blank cell across all sheets, raw and computed.
@@ -2712,12 +2781,8 @@ impl Spreadsheet {
         for id in &sheet_ids {
             stored.extend(self.stored_cells(id)?);
         }
-        let computed = evaluate(&stored, sheet_ids, self.formula_env()?);
-        let mut out = self.cells_from_stored(stored, &computed)?;
-        out.sort_by(|a, b| {
-            (&a.sheet_id, &a.row_id, &a.col_id).cmp(&(&b.sheet_id, &b.row_id, &b.col_id))
-        });
-        Ok(out)
+        let computed = evaluate(&stored, &sheet_ids, &self.formula_env()?);
+        self.cells_from_stored(stored.into_iter().zip(computed))
     }
 
     // ---- Function help ----
@@ -2875,6 +2940,7 @@ impl Spreadsheet {
     ) -> app::Result<String> {
         check_id(row_id)?;
         check_id(col_id)?;
+        check_formula(&raw_value)?;
         let key = cell_key(sheet_id, row_id, col_id);
         let _ = self.cells.insert(
             &key,
@@ -3335,19 +3401,28 @@ impl Spreadsheet {
         Ok((stored, sheet_ids))
     }
 
-    /// The cells to show: format applied, computed value looked up, fully
-    /// blank cells hidden.
+    /// The cells to show, each with its formula's value: format applied, fully
+    /// blank cells hidden. `stored` is sheet by sheet, each in key order, and so
+    /// is the answer, a sheet's cells sorted by row id and column id.
     fn cells_from_stored(
         &self,
-        stored: impl IntoIterator<Item = CellData>,
-        computed: &BTreeMap<recalc::CellRef, String>,
+        stored: impl IntoIterator<Item = (CellData, Option<String>)>,
     ) -> app::Result<Vec<Cell>> {
         let mut out = Vec::new();
-        for d in stored {
-            let format = self
-                .formats
-                .get(&d.id)?
-                .map(|f| f.format)
+        let mut sheet = String::new();
+        let mut formats = InKeyOrder::default();
+        let mut metas = InKeyOrder::default();
+        for (d, computed) in stored {
+            // Each sheet's formats and last editors at once, not cell by cell.
+            if d.sheet_id != sheet {
+                sheet.clone_from(&d.sheet_id);
+                let prefix = [KeyPart::Str(format!("{sheet}|"))];
+                formats = InKeyOrder::new(all(|o| self.formats.starts_with(&prefix, o))?);
+                metas = InKeyOrder::new(all(|o| self.cell_meta.starts_with(&prefix, o))?);
+            }
+            let format = formats
+                .take(&d.id)
+                .map(|f: FormatData| f.format)
                 .unwrap_or_default();
             if d.raw_value.is_empty() && format.is_empty() {
                 continue;
@@ -3356,15 +3431,8 @@ impl Spreadsheet {
                 continue;
             };
             let (row_id, col_id) = (row_id.to_string(), col_id.to_string());
-            let computed_value = computed
-                .get(&recalc::CellRef {
-                    sheet_id: d.sheet_id.clone(),
-                    row: row_id.clone(),
-                    col: col_id.clone(),
-                })
-                .cloned()
-                .unwrap_or_else(|| d.raw_value.clone());
-            let edited = self.cell_meta.get(&d.id)?;
+            let computed_value = computed.unwrap_or_else(|| d.raw_value.clone());
+            let edited: Option<CellMeta> = metas.take(&d.id);
             let last_editor = edited
                 .as_ref()
                 .map(|m| m.author.clone())
@@ -3382,6 +3450,9 @@ impl Spreadsheet {
                 last_editor,
                 last_edited_at,
             });
+        }
+        for sheet in out.chunk_by_mut(|a: &Cell, b: &Cell| a.sheet_id == b.sheet_id) {
+            sheet.sort_by(|a, b| (&a.row_id, &a.col_id).cmp(&(&b.row_id, &b.col_id)));
         }
         Ok(out)
     }
@@ -3424,11 +3495,15 @@ impl Spreadsheet {
     fn sheet_values(&self, sheet_id: &str) -> app::Result<SheetValues> {
         let env = self.formula_env()?;
         let (stored, sheet_ids) = self.closure_cells(sheet_id, &env)?;
-        let computed = evaluate(&stored, sheet_ids, env);
-        let values = computed
+        let computed = evaluate(&stored, &sheet_ids, &env);
+        let values = stored
             .into_iter()
-            .filter(|(k, _)| k.sheet_id == sheet_id)
-            .map(|(k, v)| ((k.row, k.col), v))
+            .zip(computed)
+            .filter(|(d, _)| d.sheet_id == sheet_id)
+            .filter_map(|(d, v)| {
+                let (_, row, col) = split_key(&d.id)?;
+                Some(((row.into(), col.into()), v.unwrap_or(d.raw_value)))
+            })
             .collect();
         Ok(SheetValues {
             values,
@@ -3451,6 +3526,11 @@ impl Spreadsheet {
         check_workbook_id(&publication.target_context)?;
         if publication.target_context == env::app_id() {
             return Err(invalid("a workbook cannot link to itself"));
+        }
+        if let Some(team) = &publication.team {
+            if !env::in_team(&publication.created_by, team) {
+                return Err(invalid("you are not in that team"));
+            }
         }
         // A document shows the name as text; in a workbook it names a sheet.
         if publication.embed.is_none() {
@@ -3554,12 +3634,34 @@ impl Spreadsheet {
             .collect())
     }
 
-    /// A link whose maker may still edit; `NotFound` otherwise.
+    /// Whether a link's maker can still open this workbook and edit it.
+    fn is_live(&self, p: &PublicationData) -> app::Result<bool> {
+        let who = &p.created_by;
+        Ok(has_access(who)
+            && p.team.as_ref().is_none_or(|t| env::in_team(who, t))
+            && self.role_of(who)? >= Role::Editor)
+    }
+
+    /// A link whose values go out; `NotFound` otherwise.
     fn live_publication(&self, id: &str) -> app::Result<PublicationData> {
         match self.publications.get(&id.to_string())? {
-            Some(p) if self.role_of(&p.created_by)? >= Role::Editor => Ok(p),
+            Some(p) if self.is_live(&p)? => Ok(p),
             _ => Err(not_found(id)),
         }
+    }
+
+    /// Take away every link `who` made, and tell the documents that show one.
+    fn stop_publications_of(&mut self, who: &str) -> app::Result<()> {
+        for (id, p) in all(|o| self.publications.page(o))? {
+            if p.created_by == who {
+                let _ = self.publications.remove(&id)?;
+                stop_embed(&p)?;
+                emit(Event::PublicationsChanged {
+                    sheet_id: p.sheet_id,
+                })?;
+            }
+        }
+        Ok(())
     }
 
     /// Tell an alert's recipients about cells that now meet its condition, on
@@ -3977,6 +4079,23 @@ fn now() -> u64 {
     env::time_now().saturating_mul(1_000_000)
 }
 
+/// Whether `account` can open this workbook: it is in the organization, or
+/// owns the app where there is none.
+fn has_access(account: &str) -> bool {
+    account == env::app_owner() || env::org_role(account).is_some()
+}
+
+/// Refuse a formula longer than the evaluator reads.
+fn check_formula(raw: &str) -> app::Result<()> {
+    match formula::too_long(raw) {
+        Some(chars) => Err(invalid(format!(
+            "a formula is at most {} characters; this one has {chars}",
+            formula::MAX_FORMULA_CHARS
+        ))),
+        None => Ok(()),
+    }
+}
+
 fn nonce() -> [u8; 4] {
     let bytes = env::random_bytes(4);
     let mut out = [0u8; 4];
@@ -4177,32 +4296,26 @@ fn link_value(v: &str) -> String {
         .collect()
 }
 
-/// Evaluate stored cells: the recalc input of each non-blank one.
+/// What each stored cell's formula shows, in order; `None` for one that is not
+/// a formula and shows its raw value.
 fn evaluate(
     stored: &[CellData],
-    sheet_ids: BTreeSet<String>,
-    env: formula::Env,
-) -> BTreeMap<recalc::CellRef, String> {
-    let cells = stored
+    sheet_ids: &BTreeSet<String>,
+    env: &formula::Env,
+) -> Vec<Option<String>> {
+    let cells: Vec<recalc::Input<'_>> = stored
         .iter()
-        .filter(|d| !d.raw_value.is_empty())
-        .filter_map(|d| {
-            let (_, row, col) = split_key(&d.id)?;
-            Some((
-                recalc::CellRef {
-                    sheet_id: d.sheet_id.clone(),
-                    row: row.to_string(),
-                    col: col.to_string(),
-                },
-                d.raw_value.clone(),
-            ))
+        .map(|d| {
+            let (_, row, col) = split_key(&d.id).unwrap_or_default();
+            recalc::Input {
+                sheet: &d.sheet_id,
+                row,
+                col,
+                raw: &d.raw_value,
+            }
         })
         .collect();
-    recalc::evaluate(&recalc::WorkbookInputs {
-        cells,
-        sheet_ids,
-        env,
-    })
+    recalc::compute(&cells, sheet_ids, env)
 }
 
 /// Axis entries grouped into each sheet's layout.
@@ -4244,6 +4357,32 @@ struct Rect {
 impl Rect {
     fn contains(&self, r: usize, c: usize) -> bool {
         (self.top..=self.bottom).contains(&r) && (self.left..=self.right).contains(&c)
+    }
+}
+
+/// A map's entries in key order, looked up by keys that only go up.
+struct InKeyOrder<V>(std::iter::Peekable<std::vec::IntoIter<(String, V)>>);
+
+impl<V> Default for InKeyOrder<V> {
+    fn default() -> Self {
+        Self::new(Vec::new())
+    }
+}
+
+impl<V> InKeyOrder<V> {
+    fn new(entries: Vec<(String, V)>) -> Self {
+        Self(entries.into_iter().peekable())
+    }
+
+    fn take(&mut self, key: &str) -> Option<V> {
+        while let Some((k, _)) = self.0.peek() {
+            match k.as_str().cmp(key) {
+                std::cmp::Ordering::Less => drop(self.0.next()),
+                std::cmp::Ordering::Equal => return self.0.next().map(|(_, v)| v),
+                std::cmp::Ordering::Greater => return None,
+            }
+        }
+        None
     }
 }
 
