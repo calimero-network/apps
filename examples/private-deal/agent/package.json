@@ -1,0 +1,27 @@
+{
+  "name": "@calimero-apps/private-deal-agent",
+  "version": "0.0.1",
+  "private": true,
+  "description": "The MCP server an agent negotiates through, and a demo of two agents doing so",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "demo": "node src/demo.ts",
+    "web": "node src/web.ts",
+    "mcp": "node src/mcp.ts",
+    "codegen": "meroctl app codegen --abi ../logic/res/abi.json --lang ts --name private-deal --no-openapi -o src/generated",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@calimero-apps/merod-local": "workspace:*",
+    "@calimero-network/mero-js": "catalog:component",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

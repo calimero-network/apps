@@ -1,0 +1,178 @@
+[
+ {
+  "as": "ann",
+  "op": "call",
+  "method": "setMandate",
+  "args": {
+   "side": "buyer",
+   "item": "gpu-server",
+   "currency": "EUR",
+   "limit": "10000",
+   "deals": 1,
+   "validHours": 48
+  },
+  "expect": {
+   "confirmRequired": true
+  }
+ },
+ {
+  "as": "ann",
+  "op": "call",
+  "method": "setMandate",
+  "confirmed": true,
+  "args": {
+   "side": "buyer",
+   "item": "gpu-server",
+   "currency": "EUR",
+   "limit": "10000",
+   "deals": 1,
+   "validHours": 48
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "sam",
+  "op": "call",
+  "method": "setMandate",
+  "confirmed": true,
+  "args": {
+   "side": "seller",
+   "item": "gpu-server",
+   "currency": "EUR",
+   "limit": "8000",
+   "deals": 1,
+   "validHours": 48
+  },
+  "expect": {
+   "ok": null
+  }
+ },
+ {
+  "as": "ann",
+  "op": "call",
+  "method": "open",
+  "args": {
+   "side": "buyer",
+   "item": "gpu-server",
+   "currency": "EUR",
+   "counterparty": "@sam",
+   "rounds": 3,
+   "openMinutes": 60
+  },
+  "save": "id",
+  "events": {
+   "ann": [
+    "Opened"
+   ],
+   "sam": [
+    "Opened"
+   ],
+   "eve": []
+  }
+ },
+ {
+  "as": "ann",
+  "op": "call",
+  "method": "offer",
+  "args": {
+   "id": "$id",
+   "round": 1,
+   "price": "10001"
+  },
+  "expect": {
+   "error": "OutsideMandate"
+  }
+ },
+ {
+  "as": "ann",
+  "op": "call",
+  "method": "offer",
+  "args": {
+   "id": "$id",
+   "round": 1,
+   "price": "8500"
+  },
+  "events": {
+   "sam": [
+    "Opened",
+    "Offered"
+   ]
+  }
+ },
+ {
+  "as": "sam",
+  "op": "call",
+  "method": "offer",
+  "args": {
+   "id": "$id",
+   "round": 1,
+   "price": "9500"
+  },
+  "events": {
+   "ann": [
+    "Opened",
+    "Offered",
+    "Offered",
+    "NextRound"
+   ],
+   "eve": []
+  }
+ },
+ {
+  "as": "sam",
+  "op": "call",
+  "method": "offer",
+  "args": {
+   "id": "$id",
+   "round": 2,
+   "price": "9000"
+  }
+ },
+ {
+  "as": "ann",
+  "op": "call",
+  "method": "offer",
+  "args": {
+   "id": "$id",
+   "round": 2,
+   "price": "9000"
+  },
+  "events": {
+   "ann": [
+    "Opened",
+    "Offered",
+    "Offered",
+    "NextRound",
+    "Offered",
+    "Offered",
+    "Closed"
+   ]
+  }
+ },
+ {
+  "as": "ann",
+  "op": "call",
+  "method": "offer",
+  "args": {
+   "id": "$id",
+   "round": 3,
+   "price": "9000"
+  },
+  "expect": {
+   "error": "Closed"
+  }
+ },
+ {
+  "as": "eve",
+  "op": "view",
+  "method": "negotiation",
+  "args": {
+   "id": "$id"
+  },
+  "expect": {
+   "error": "NotFound"
+  }
+ }
+]

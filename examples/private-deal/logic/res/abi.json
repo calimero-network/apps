@@ -1,0 +1,350 @@
+{
+  "abiVersion": 1,
+  "errors": {
+    "AlreadyOffered": {},
+    "AlreadyOpen": {
+      "id": "string"
+    },
+    "BadCounterparty": {},
+    "Closed": {},
+    "CoolingDown": {
+      "until": "u64"
+    },
+    "Invalid": {
+      "reason": "string"
+    },
+    "NoMandate": {},
+    "NotFound": {},
+    "OutsideMandate": {},
+    "WrongRound": {
+      "round": "u32"
+    }
+  },
+  "events": {
+    "Closed": {
+      "id": "string",
+      "price": "option<u64>",
+      "status": "Status"
+    },
+    "NextRound": {
+      "id": "string",
+      "round": "u32"
+    },
+    "Offered": {
+      "id": "string",
+      "round": "u32"
+    },
+    "Opened": {
+      "id": "string"
+    }
+  },
+  "methods": {
+    "endMandate": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Ends one of your mandates at once. It needs no passkey, so stopping is never harder than\nstarting; an offer already in no longer leads to a deal.",
+      "kind": "call",
+      "params": [
+        [
+          "side",
+          "Side"
+        ],
+        [
+          "item",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "bool"
+    },
+    "expire": {
+      "allowSystem": true,
+      "confirm": false,
+      "doc": "Closes negotiations whose time is up and removes the offers waiting in them.",
+      "every": "1m",
+      "kind": "timer",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "init": {
+      "allowSystem": false,
+      "confirm": false,
+      "kind": "init",
+      "params": [],
+      "public": false,
+      "returns": null
+    },
+    "myMandates": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Your mandates.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<Mandate>"
+    },
+    "myNegotiations": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Your negotiations, newest first: the last 100 on each side.",
+      "kind": "view",
+      "params": [],
+      "public": false,
+      "returns": "list<NegotiationView>"
+    },
+    "negotiation": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "One of your negotiations.",
+      "kind": "view",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "NegotiationView"
+    },
+    "offer": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Seals your offer for `round`; the second offer decides the round. An offer is final and\nbinding: if it meets the other's, that is a deal.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "round",
+          "u32"
+        ],
+        [
+          "price",
+          "u64"
+        ]
+      ],
+      "public": false,
+      "returns": "NegotiationView"
+    },
+    "open": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Starts a negotiation with `counterparty` and answers its id. You need a live mandate for\nyour side; the other side needs its own to make an offer.",
+      "kind": "call",
+      "params": [
+        [
+          "side",
+          "Side"
+        ],
+        [
+          "item",
+          "string"
+        ],
+        [
+          "currency",
+          "string"
+        ],
+        [
+          "counterparty",
+          "string"
+        ],
+        [
+          "rounds",
+          "u32"
+        ],
+        [
+          "openMinutes",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
+    },
+    "setMandate": {
+      "allowSystem": false,
+      "confirm": true,
+      "doc": "Lets your agent agree deals for you on one side of one item: a buyer pays at most\n`limit`, a seller takes at least `limit`. It replaces the mandate you had there. Needs\nyour passkey, so an API key cannot make or widen one.",
+      "kind": "call",
+      "params": [
+        [
+          "side",
+          "Side"
+        ],
+        [
+          "item",
+          "string"
+        ],
+        [
+          "currency",
+          "string"
+        ],
+        [
+          "limit",
+          "u64"
+        ],
+        [
+          "deals",
+          "u32"
+        ],
+        [
+          "validHours",
+          "u32"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    },
+    "withdraw": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Walks away from an open negotiation.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": null
+    }
+  },
+  "state": {
+    "fields": {
+      "mandates": "table",
+      "negotiations": "table",
+      "offers": "table"
+    },
+    "version": 1
+  },
+  "types": {
+    "Mandate": {
+      "fields": [
+        [
+          "account",
+          "string"
+        ],
+        [
+          "side",
+          "Side"
+        ],
+        [
+          "item",
+          "string"
+        ],
+        [
+          "currency",
+          "string"
+        ],
+        [
+          "limit",
+          "u64"
+        ],
+        [
+          "dealsLeft",
+          "u32"
+        ],
+        [
+          "expiresAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "NegotiationView": {
+      "fields": [
+        [
+          "id",
+          "string"
+        ],
+        [
+          "item",
+          "string"
+        ],
+        [
+          "currency",
+          "string"
+        ],
+        [
+          "side",
+          "Side"
+        ],
+        [
+          "counterparty",
+          "string"
+        ],
+        [
+          "status",
+          "Status"
+        ],
+        [
+          "round",
+          "u32"
+        ],
+        [
+          "rounds",
+          "u32"
+        ],
+        [
+          "iOffered",
+          "bool"
+        ],
+        [
+          "theyOffered",
+          "bool"
+        ],
+        [
+          "price",
+          "option<u64>"
+        ],
+        [
+          "createdAt",
+          "u64"
+        ],
+        [
+          "expiresAt",
+          "u64"
+        ]
+      ],
+      "kind": "record"
+    },
+    "Side": {
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "buyer"
+        },
+        {
+          "name": "seller"
+        }
+      ]
+    },
+    "Status": {
+      "kind": "enum",
+      "variants": [
+        {
+          "name": "open"
+        },
+        {
+          "name": "agreed"
+        },
+        {
+          "name": "noDeal"
+        },
+        {
+          "name": "withdrawn"
+        },
+        {
+          "name": "expired"
+        },
+        {
+          "name": "mandateEnded"
+        }
+      ]
+    }
+  },
+  "world": "calimero:app@1.1.0"
+}

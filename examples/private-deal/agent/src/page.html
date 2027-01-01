@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private Deal</title>
+<style>
+  :root { --bg:#0e110f; --card:#171b18; --line:#2b312c; --text:#eef2ee; --soft:#9aa59c; --go:#a5ff11; --stop:#ffb454; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,sans-serif; }
+  main { max-width:960px; margin:0 auto; padding:40px 20px 56px; }
+  h1 { font-size:clamp(26px,4.4vw,38px); line-height:1.15; margin:0 0 8px; letter-spacing:-.02em; text-wrap:balance; }
+  p { margin:0; } .soft { color:var(--soft); }
+  form { margin-top:28px; }
+  .sides { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .side { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; min-width:0; }
+  h2 { font-size:17px; margin:0 0 12px; }
+  label { display:block; font-size:14px; color:var(--soft); margin-bottom:6px; }
+  .money { display:flex; align-items:center; gap:8px; border:1px solid var(--line); border-radius:8px; padding:0 12px; background:var(--bg); }
+  .money:focus-within { border-color:var(--go); }
+  input { width:100%; min-width:0; background:none; border:0; outline:0; color:inherit; font:600 22px/2 system-ui; font-variant-numeric:tabular-nums; }
+  button { display:block; width:100%; margin:16px 0; padding:14px; border:0; border-radius:10px; background:var(--go); color:#101500; font:600 17px system-ui; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:default; }
+  button:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
+  ol { list-style:none; margin:0; padding:0; }
+  li { display:grid; grid-template-columns:80px 1fr 1fr; gap:8px; padding:11px 0; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  li:first-child { color:var(--soft); font-size:14px; border:0; padding-top:0; }
+  .sealed { color:var(--soft); }
+  #result { margin-top:16px; border:1px solid var(--line); border-radius:12px; padding:20px; min-height:96px; }
+  #result strong { display:block; font-size:24px; letter-spacing:-.01em; }
+  #result.deal { border-color:var(--go); } #result.deal strong { color:var(--go); }
+  #result.none { border-color:var(--stop); } #result.none strong { color:var(--stop); }
+  @media (max-width:640px) { .sides { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Two agents agree a price. Neither learns the other’s limit.</h1>
+  <p class="soft">Each column shows only what that side’s agent is told. You see both because you are running both.</p>
+  <form>
+    <div class="sides">
+      <section class="side">
+        <h2>Buyer</h2>
+        <label for="buyer">Pay at most</label>
+        <div class="money">€<input id="buyer" inputmode="numeric" pattern="[0-9]*" value="10000" required></div>
+      </section>
+      <section class="side">
+        <h2>Seller</h2>
+        <label for="seller">Take at least</label>
+        <div class="money">€<input id="seller" inputmode="numeric" pattern="[0-9]*" value="8000" required></div>
+      </section>
+    </div>
+    <button>Let the agents negotiate</button>
+  </form>
+  <div class="sides">
+    <section class="side"><h2>What the buyer’s agent sees</h2><ol id="log-buyer"></ol></section>
+    <section class="side"><h2>What the seller’s agent sees</h2><ol id="log-seller"></ol></section>
+  </div>
+  <div id="result" role="status"></div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const button = document.querySelector("button");
+  const result = $("result");
+  const euro = (n) => "€" + Number(n).toLocaleString("en-US");
+  const other = { buyer: "seller", seller: "buyer" };
+  const ENDS = {
+    noDeal: ["No deal", "Three rounds, and the offers never met. Neither side knows how far apart they were."],
+    withdrawn: ["Withdrawn", "One side walked away."],
+    expired: ["Out of time", "Nobody finished in time."],
+    mandateEnded: ["No deal", "An owner's permission ended first."],
+  };
+
+  function row(...cells) {
+    const li = document.createElement("li");
+    li.append(...cells.map((text) => Object.assign(document.createElement("span"), { textContent: text })));
+    return li;
+  }
+  function roundRow(side, round) {
+    const log = $("log-" + side);
+    let li = log.querySelector(`[data-round="${round}"]`);
+    if (!li) {
+      li = row("Round " + round, "…", "waiting");
+      li.dataset.round = round;
+      li.children[2].className = "sealed";
+      log.append(li);
+    }
+    return li;
+  }
+  function say(kind, head, text) {
+    result.className = kind;
+    result.replaceChildren(
+      Object.assign(document.createElement("strong"), { textContent: head }),
+      Object.assign(document.createElement("span"), { textContent: text, className: "soft" }),
+    );
+  }
+  function reset() {
+    for (const side of ["buyer", "seller"]) $("log-" + side).replaceChildren(row("", "Its offer", "The other’s"));
+  }
+  reset();
+  say("", "Ready", "Set the two limits. Only each side’s own agent is told its number.");
+
+  document.querySelector("form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    reset();
+    button.disabled = true;
+    say("", "Negotiating", "Each offer is sealed in the app. The second one decides the round.");
+    const source = new EventSource(`/run?buyer=${$("buyer").value}&seller=${$("seller").value}`);
+    const done = () => { source.close(); button.disabled = false; };
+    source.addEventListener("offer", (e) => {
+      const { side, round, price } = JSON.parse(e.data);
+      roundRow(side, round).children[1].textContent = euro(price);
+      roundRow(other[side], round).children[2].textContent = "sealed";
+    });
+    source.addEventListener("end", (e) => {
+      const { status, price } = JSON.parse(e.data);
+      if (status === "agreed") say("deal", "Deal at " + euro(price), "The app drew this price at random between the two last offers, so it does not give either one away.");
+      else say("none", ...ENDS[status]);
+      done();
+    });
+    source.addEventListener("failed", (e) => { say("none", "Something broke", JSON.parse(e.data).message); done(); });
+    source.onerror = () => { say("none", "Could not run", "Use whole numbers from 1 to 1,000,000,000, one run at a time."); done(); };
+  });
+</script>
+</body>
+</html>
