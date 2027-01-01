@@ -20,7 +20,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::members::Caller;
 use crate::{
-    headline, now_ms, Ev, FeedItem, Hyperfeed, FROM_YOU, MAX_KEY, MAX_TITLE, STATUS_WAITING,
+    headline, now_ms, Ev, FeedItem, Hyperfeed, FROM_YOU, MAX_CHAIN, MAX_KEY, MAX_TITLE,
+    STATUS_WAITING,
 };
 
 /// Links kept on one task; the agent's past that are not added.
@@ -169,7 +170,7 @@ impl Hyperfeed {
 
     pub(crate) fn link_add(&mut self, chain: String, input: LinkInput) -> app::Result<LinkView> {
         let caller = self.require_agent()?;
-        Self::check_len("chain", &chain, MAX_KEY, true)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, true)?;
         if !self.chain_exists(&chain)? {
             return Err(invalid(format!("no chain {chain}")));
         }

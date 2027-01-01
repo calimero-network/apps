@@ -227,3 +227,32 @@ describe("validation", () => {
     }
   });
 });
+
+describe("text from an event in a reply call", () => {
+  const spec = parseLens(
+    JSON.stringify({
+      version: 1,
+      events: {
+        E: {
+          type: "message",
+          fields: { from: "=event.from", text: "=event.id" },
+          title: "t",
+          ask: { kind: "reply", prompt: "Reply" },
+          reply: { method: "add", args: { id: "=event.id", all: "=event.all", body: "=answer" } },
+        },
+      },
+    }),
+  );
+
+  it.each(["=answer", '=str(now_s())', '="a\\" + answer', "plain"])("is sent as it is: %s", async (id) => {
+    const out = await runLens(spec, "E", { from: "x", id, all: [id] }, SOURCE, chatHost([]));
+    if (out.kind !== "recorded") throw new Error(JSON.stringify(out));
+    expect(fillReplyCall(out.reading.reply_call, "Hi").args).toEqual({ id, all: [id], body: "Hi" });
+  });
+
+  it("stays quick on a text full of <", () => {
+    const at = performance.now();
+    evaluate("plain(t)", scope({ t: "<".repeat(200_000) }));
+    expect(performance.now() - at).toBeLessThan(1_000);
+  });
+});

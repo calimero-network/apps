@@ -251,6 +251,13 @@ impl Hyperfeed {
             }
         }
         let call = self.resolve_call(&connection.app, method, "", writes)?;
+        // With no actions you approved, nothing says which guard covers a write.
+        if call.writes && call.action.is_none() {
+            return Err(forbidden(format!(
+                "{method} isn't one of the actions the user approved for {}: draft it for them to send",
+                connection.app
+            )));
+        }
         let verdict = self.verdict_for(&connection.app, &call)?;
         if verdict.decision == "act" {
             Ok(())

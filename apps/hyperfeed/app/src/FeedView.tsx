@@ -943,9 +943,10 @@ export function Resolver({ item, feed, suggested = "" }: { item: FeedItem; feed:
   if (kind === "confirm") {
     return (
       <div className="resolver">
+        {prompt && <p className="resolver-prompt">{prompt}</p>}
         <SendsCall item={item} answer="" />
         <button type="button" className="primary small" disabled={feed.busy} onClick={() => void submit("")}>
-          {prompt || "Confirm"}
+          Confirm
         </button>
       </div>
     );

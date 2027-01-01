@@ -21,7 +21,7 @@ use crate::store::{emit, invalid};
 use serde::{Deserialize, Serialize};
 
 use crate::watches::check_repo;
-use crate::{now_ms, Ev, Hyperfeed, MAX_KEY, MAX_SHORT, MAX_TITLE};
+use crate::{now_ms, Ev, Hyperfeed, MAX_CHAIN, MAX_KEY, MAX_SHORT, MAX_TITLE};
 
 /// PRs kept at once; recording one more drops the one seen longest ago.
 pub const MAX_PRS: usize = 200;
@@ -160,7 +160,7 @@ impl Hyperfeed {
         }
         let key = format!("{repo}#{}", input.pr);
         let chain = input.chain.trim().to_owned();
-        Self::check_len("chain", &chain, MAX_KEY, false)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, false)?;
         if !chain.is_empty() && !self.chain_exists(&chain)? {
             return Err(invalid(format!("no chain {chain}")));
         }
@@ -243,7 +243,7 @@ impl Hyperfeed {
     }
 
     pub(crate) fn pr_list(&self, chain: &str) -> app::Result<Vec<PrView>> {
-        Self::check_len("chain", chain, MAX_KEY, false)?;
+        Self::check_len("chain", chain, MAX_CHAIN, false)?;
         let mut out: Vec<PrView> = self
             .prs
             .entries()?

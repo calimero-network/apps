@@ -16,7 +16,8 @@ interface Visit {
   prev: number;
 }
 
-const keyOf = (feed: string) => `hyperfeed:visit:${feed || "demo"}`;
+const PREFIX = "hyperfeed:visit:";
+const keyOf = (feed: string) => `${PREFIX}${feed || "demo"}`;
 
 function load(feed: string): Visit | null {
   try {
@@ -44,4 +45,13 @@ export function touchVisit(feed: string, now = Date.now()): number {
   const next: Visit = !v ? { at: now, prev: 0 } : now - v.at > VISIT_GAP_MS ? { at: now, prev: v.at } : { at: now, prev: v.prev };
   save(feed, next);
   return next.prev;
+}
+
+/** Signed out: this browser no longer says when you were here. */
+export function forgetVisits(): void {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(PREFIX)) localStorage.removeItem(k);
+  } catch {
+    // No storage: nothing was kept.
+  }
 }

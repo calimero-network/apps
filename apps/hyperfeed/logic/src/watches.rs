@@ -25,7 +25,7 @@ use calimero_sdk::prelude::*;
 use crate::store::{emit, invalid};
 use serde::{Deserialize, Serialize};
 
-use crate::{now_ms, Ev, Hyperfeed, MAX_KEY, MAX_SHORT, MAX_TITLE, MAX_WHY};
+use crate::{now_ms, Ev, Hyperfeed, MAX_CHAIN, MAX_KEY, MAX_SHORT, MAX_TITLE, MAX_WHY};
 
 /// What a watch waits for.
 pub const WATCH_CONDITIONS: &[&str] = &[
@@ -217,7 +217,7 @@ impl Hyperfeed {
             self.require_agent_as(&input.agent)?;
         }
         let chain = input.chain.trim().to_owned();
-        Self::check_len("chain", &chain, MAX_KEY, true)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, true)?;
         if !self.chain_exists(&chain)? {
             return Err(invalid(format!("no chain {chain}")));
         }
@@ -382,7 +382,7 @@ impl Hyperfeed {
     }
 
     pub(crate) fn watch_list(&self, chain: &str) -> app::Result<Vec<WatchView>> {
-        Self::check_len("chain", chain, MAX_KEY, false)?;
+        Self::check_len("chain", chain, MAX_CHAIN, false)?;
         let mut out: Vec<WatchView> = self
             .watches
             .entries()?

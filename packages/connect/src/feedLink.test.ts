@@ -5,7 +5,7 @@ import { appLabel } from "./appHost";
 import { askForEmbed, offerEmbed } from "./embedLink";
 import { askForForms, offerForms } from "./formsLink";
 import { appOrigins } from "./pageLink";
-import { FEED_PACKAGE, askForFeed, keepFeed, offerFeed, syncFeed, type FeedMethods, type MyFeedLink } from "./feedLink";
+import { FEED_PACKAGE, askForFeed, forgetFeeds, keepFeed, offerFeed, syncFeed, type FeedMethods, type MyFeedLink } from "./feedLink";
 
 const FEED_ORIGIN = "https://feed.test";
 const APP_ORIGIN = "https://chat.test";
@@ -174,5 +174,16 @@ describe("syncFeed", () => {
     expect(await run({ ...links, b: null })).toEqual([["b", "f2", "c2", null]]);
     expect(await run({ a: null })).toEqual([]);
     expect(localStorage.length).toBe(0);
+  });
+});
+
+describe("signing out", () => {
+  it("leaves no feed's connect code in the browser, and nothing else touched", () => {
+    localStorage.clear();
+    localStorage.setItem("theme", "dark");
+    keepFeed(offer);
+    keepFeed({ ...offer, org: "o2" });
+    forgetFeeds();
+    expect(Object.keys(localStorage)).toEqual(["theme"]);
   });
 });

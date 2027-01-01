@@ -183,6 +183,14 @@ export function resolve(value: Value, scope: Scope): Value {
   return value;
 }
 
+/** `value` as {@link fillReplyCall} gives it back: a text from an event that starts with `=` is quoted, never run. */
+function literal(value: Value): Value {
+  if (typeof value === "string") return value.startsWith("=") ? `="${value.replace(/[\\"]/g, "\\$&")}"` : value;
+  if (Array.isArray(value)) return value.map(literal);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, literal(v)]));
+  return value;
+}
+
 /**
  * Resolves what can be resolved now and keeps the `=expr` of anything that
  * reads a value known only later (`answer`, the time you answer).
@@ -190,7 +198,7 @@ export function resolve(value: Value, scope: Scope): Value {
 function resolveLater(value: Value, scope: Scope): Value {
   if (typeof value === "string" && value.startsWith("=")) {
     try {
-      return evaluate(value.slice(1), scope);
+      return literal(evaluate(value.slice(1), scope));
     } catch (e) {
       if (e instanceof Deferred) return value;
       throw e;

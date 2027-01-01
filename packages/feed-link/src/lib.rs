@@ -153,6 +153,22 @@ pub struct Note {
     pub reply: Option<Reply>,
 }
 
+/// The two expressions a [`Reply`]'s arguments may hold.
+const EXPRESSIONS: [&str; 2] = ["=answer", "=str(now_s())"];
+
+/// `args` with every other text as itself: the feed runs one that starts with
+/// `=`, and an id may be somebody else's words.
+fn quoted(args: &Value) -> Value {
+    match args {
+        Value::String(s) if s.starts_with('=') && !EXPRESSIONS.contains(&s.as_str()) => json!(
+            format!("=\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+        ),
+        Value::Array(all) => all.iter().map(quoted).collect(),
+        Value::Object(all) => all.iter().map(|(k, v)| (k.clone(), quoted(v))).collect(),
+        other => other.clone(),
+    }
+}
+
 /// [`LEAVE`]'s arguments when the person turned the feed off in the app: the feed
 /// then takes nothing from any instance of it until they connect it again.
 #[must_use]
@@ -200,7 +216,7 @@ pub fn post_args(note: &Note) -> Value {
         "ask": ask,
         "fields": fields,
         "reply_call": note.reply.as_ref().map_or_else(String::new, |r| {
-            json!({ "method": r.method, "args": r.args }).to_string()
+            json!({ "method": r.method, "args": quoted(&r.args) }).to_string()
         }),
     } })
 }
@@ -306,6 +322,21 @@ mod tests {
         ] {
             assert_eq!(plain(html), words);
         }
+    }
+
+    #[test]
+    fn an_id_in_a_reply_is_never_run() {
+        let mut n = note("hi");
+        n.reply = Some(Reply {
+            prompt: "Reply".into(),
+            method: "add_reply",
+            args: json!({ "id": "=answer + \"x\\\"", "body": "=answer", "at": ["=str(now_s())"], "n": 1 }),
+        });
+        let call = post_args(&n)["input"]["reply_call"].clone();
+        assert_eq!(
+            serde_json::from_str::<Value>(call.as_str().unwrap()).unwrap()["args"],
+            json!({ "id": "=\"=answer + \\\"x\\\\\\\"\"", "body": "=answer", "at": ["=str(now_s())"], "n": 1 })
+        );
     }
 
     #[test]

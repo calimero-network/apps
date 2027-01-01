@@ -133,6 +133,15 @@ impl Hyperfeed {
         Ok(caller)
     }
 
+    /// The agent a call says it is from. An added agent that leaves it out is
+    /// named, and one that gives another's name is refused.
+    pub(crate) fn named_agent(&self, name: String) -> app::Result<String> {
+        match self.require_agent()? {
+            Caller::Agent(own) if name.trim().is_empty() => Ok(own),
+            _ => self.require_agent_as(name.trim()).map(|_| name),
+        }
+    }
+
     pub(crate) fn agent_account_add(&mut self, account: String, name: String) -> app::Result<()> {
         self.require_owner()?;
         let account = account.trim().to_owned();
@@ -184,6 +193,7 @@ impl Hyperfeed {
         if old.removed {
             return Ok(());
         }
+        let name = old.name.clone();
         let at = self.next_account_at(&account)?;
         self.agent_accounts.insert(
             account,
@@ -193,6 +203,8 @@ impl Hyperfeed {
                 ..old
             },
         )?;
+        // Phones it wakes subscribe again, to the next agent that sends.
+        self.push_key_forget(&name)?;
         emit(Ev::SettingsChanged)?;
         Ok(())
     }
@@ -260,9 +272,27 @@ impl Hyperfeed {
     /// Where you are asked for a reply, the call has your words in it: an
     /// argument written from `answer`. Otherwise it would send something else.
     pub(crate) fn check_carries_answer(call: &str, ask: &Ask) -> app::Result<()> {
+        // `answer` inside a quoted text is that text, not what you wrote.
+        fn reads_answer(expr: &str) -> bool {
+            let mut code = String::new();
+            let mut quote = None;
+            let mut chars = expr.chars();
+            while let Some(c) = chars.next() {
+                match quote {
+                    Some(_) if c == '\\' => {
+                        chars.next();
+                    }
+                    Some(q) if c == q => quote = None,
+                    Some(_) => {}
+                    None if c == '"' || c == '\'' => quote = Some(c),
+                    None => code.push(c),
+                }
+            }
+            code.contains("answer")
+        }
         fn has_answer(v: &serde_json::Value) -> bool {
             match v {
-                serde_json::Value::String(s) => s.starts_with('=') && s.contains("answer"),
+                serde_json::Value::String(s) => s.strip_prefix('=').is_some_and(reads_answer),
                 serde_json::Value::Array(all) => all.iter().any(has_answer),
                 serde_json::Value::Object(all) => all.values().any(has_answer),
                 _ => false,

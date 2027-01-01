@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { touchVisit, VISIT_GAP_MS } from "./visit";
+import { forgetVisits, touchVisit, VISIT_GAP_MS } from "./visit";
 
 describe("touchVisit", () => {
   beforeEach(() => localStorage.clear());
@@ -15,6 +15,13 @@ describe("touchVisit", () => {
     expect(touchVisit("f", left + VISIT_GAP_MS + 1)).toBe(left);
     // Reloading during the new visit keeps it.
     expect(touchVisit("f", left + VISIT_GAP_MS + 5_000)).toBe(left);
+  });
+
+  it("is forgotten when you sign out, and only that", () => {
+    localStorage.setItem("hyperfeed:theme", "dark");
+    touchVisit("f", 1_000);
+    forgetVisits();
+    expect(Object.keys(localStorage)).toEqual(["hyperfeed:theme"]);
   });
 
   it("keeps each feed apart", () => {

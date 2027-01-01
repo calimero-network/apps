@@ -55,6 +55,24 @@ pub fn view_as(t: &mut TestApp, who: &str, method: &str, args: Value) -> Value {
         .unwrap_or_else(|e| panic!("{method} as {who}: {e:?}"))
 }
 
+/// The `updated_at` of `app_id`'s row in `lenses` or `actionSets`, as `seenAt`
+/// takes it: `"0"` when there is none.
+pub fn seen(t: &mut TestApp, list: &str, app_id: &str) -> Value {
+    let all = view(t, list, json!({}));
+    let row = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["application_id"] == app_id);
+    json!(row.map_or_else(
+        || "0".to_owned(),
+        |r| {
+            let at = &r["updated_at"];
+            at.as_str().map_or_else(|| at.to_string(), str::to_owned)
+        }
+    ))
+}
+
 /// The failure's code and message: `("Invalid", "…")`.
 pub fn err(f: &Failure) -> (String, String) {
     match f {

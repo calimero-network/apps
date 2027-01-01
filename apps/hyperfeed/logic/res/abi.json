@@ -860,7 +860,7 @@
     "decideActions": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Approve or turn down the actions your agent proposed for an app\nversion. Once approved they decide what each call in the app is, and\na method none of them names asks you every time.",
+      "doc": "Approve or turn down the actions your agent proposed for an app\nversion. Once approved they decide what each call in the app is, and\na method none of them names asks you every time. `seen_at` is the\n`updated_at` of the ones you were shown, as for [`Self::decide_lens`].",
       "kind": "call",
       "params": [
         [
@@ -874,6 +874,10 @@
         [
           "decision",
           "string"
+        ],
+        [
+          "seenAt",
+          "option<u64>"
         ]
       ],
       "public": false,
@@ -882,7 +886,7 @@
     "decideLens": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Approve or turn down a lens your agent proposed. Only an approved lens\nturns an app's events into feed items, and only for the app version it\nwas learned from.",
+      "doc": "Approve or turn down a lens your agent proposed. Only an approved lens\nturns an app's events into feed items, and only for the app version it\nwas learned from. `seen_at` is the `updated_at` of the one you were\nshown: one your agent replaced meanwhile is refused.",
       "kind": "call",
       "params": [
         [
@@ -896,6 +900,10 @@
         [
           "decision",
           "string"
+        ],
+        [
+          "seenAt",
+          "option<u64>"
         ]
       ],
       "public": false,

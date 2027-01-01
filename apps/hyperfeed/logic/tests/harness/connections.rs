@@ -189,6 +189,26 @@ fn an_agent_with_your_key_is_held_to_your_rules() {
         .view("readApp", read.clone())
         .is_ok());
     set(&mut t, "act");
+    // Until you approve what the method does, nothing says which guard covers it.
+    let f = t
+        .api_key("agent-key", OWNER)
+        .call("callApp", write.clone())
+        .unwrap_err();
+    assert_forbidden(&f);
+    call(
+        &mut t,
+        "proposeActions",
+        json!({ "appKey": "chat", "applicationId": "app-1", "summary": "Chat", "actions": [
+            { "id": "send", "label": "Send", "description": "", "category": "", "writes": true, "methods": ["sendMessage"] },
+            { "id": "read", "label": "Read", "description": "", "category": "", "writes": false, "methods": ["getMessages"] },
+        ] }),
+    );
+    let at = seen(&mut t, "actionSets", "app-1");
+    call(
+        &mut t,
+        "decideActions",
+        json!({ "appKey": "chat", "applicationId": "app-1", "decision": "approve", "seenAt": at }),
+    );
     assert!(t
         .api_key("agent-key", OWNER)
         .call("callApp", write.clone())
@@ -257,4 +277,45 @@ fn an_app_disconnected_before_the_feed_kept_which_are_off_stays_so() {
     );
     let new = code(&mut t, "chat");
     assert_eq!(auto(&mut t, "chat"), json!(new));
+}
+
+#[test]
+fn turning_an_app_off_in_one_instance_stops_them_all() {
+    let (mut t, code) = connected();
+    // One more than the feed tells at once.
+    for i in 0..101 {
+        t.deliver(
+            &format!("chat-{i}"),
+            "connectApp",
+            json!({ "code": code, "name": "" }),
+        )
+        .unwrap();
+    }
+    let _ = t.take_xcalls();
+    t.deliver(CHAT, "leaveFeed", json!({ "off": true }))
+        .unwrap();
+    assert_eq!(t.take_xcalls().len(), 100);
+    let left = view(&mut t, "connections", json!({}));
+    let last = left[0]["app_id"].as_str().unwrap().to_owned();
+    // The one not told yet is stopped when it posts.
+    t.deliver(&last, "postFromApp", note("m1")).unwrap();
+    assert!(rows(&mut t).is_empty());
+    assert_eq!(t.take_xcalls().len(), 1);
+    assert_eq!(view(&mut t, "connections", json!({})), json!([]));
+}
+
+#[test]
+fn a_chain_named_by_the_longest_key_can_still_be_archived() {
+    let mut t = app();
+    let n = notification(&"k".repeat(200), "chat", true);
+    call(&mut t, "recordNotification", json!({ "input": n }));
+    t.advance(60_000);
+    let again = call(&mut t, "recordNotification", json!({ "input": n }));
+    let chain = again["chain"].as_str().unwrap();
+    assert!(chain.len() > 200, "{chain}");
+    call(
+        &mut t,
+        "archive",
+        json!({ "chains": [chain], "until": "0" }),
+    );
 }

@@ -317,8 +317,9 @@ describe("answers", () => {
         ["vote", "proposed"],
         ["chat", "approved"],
       ]);
-      expect((await b.decideLens("vote", "demo-vote", "approve")).status).toBe("approved");
-      await expect(b.decideLens("vote", "nope", "approve")).rejects.toThrow(/no lens/);
+      expect((await b.decideLens("vote", "demo-vote", "approve", before[0]!.updated_at)).status).toBe("approved");
+      await expect(b.decideLens("vote", "demo-vote", "reject", before[0]!.updated_at)).rejects.toThrow(/since you were shown it/);
+      await expect(b.decideLens("vote", "nope", "approve", 0)).rejects.toThrow(/no lens/);
     });
   });
 });
@@ -465,17 +466,17 @@ describe("DemoBackend follows approved actions, as the contract does", () => {
     def("delete", "Delete your messages", "delete", true, ["delete_message"]),
   ];
   const approved = async (b: DemoBackend, version = "app-1", actions = chat) => {
-    await b.proposeActions("chat", version, actions, "Chat");
-    await b.decideActions("chat", version, "approve");
+    const shown = await b.proposeActions("chat", version, actions, "Chat");
+    await b.decideActions("chat", version, "approve", shown.updated_at);
   };
 
   it("lets approved actions decide what a call is", async () => {
     const b = fresh();
     await b.setPolicy("chat", "act", "feed");
     expect(b.verdict("chat", "", true, "delete_message").decision).toBe("act");
-    await b.proposeActions("chat", "app-1", chat, "Chat");
+    const shown = await b.proposeActions("chat", "app-1", chat, "Chat");
     expect(b.verdict("chat", "", true, "delete_message").decision).toBe("act");
-    await b.decideActions("chat", "app-1", "approve");
+    await b.decideActions("chat", "app-1", "approve", shown.updated_at);
     expect(b.verdict("chat", "", true, "delete_message").reason).toContain('"delete"');
     expect(b.verdict("chat", "new_contact", true, "send_message").decision).toBe("ask");
     expect(b.verdict("chat", "", true, "send_message").decision).toBe("act");
@@ -510,9 +511,9 @@ describe("DemoBackend follows approved actions, as the contract does", () => {
     const b = fresh();
     await b.setPolicy("chat", "act", "feed");
     await approved(b);
-    await b.proposeActions("chat", "app-2", chat.slice(0, 3), "v2");
+    const next = await b.proposeActions("chat", "app-2", chat.slice(0, 3), "v2");
     expect(b.verdict("chat", "", true, "delete_message").reason).toContain('"delete"');
-    await b.decideActions("chat", "app-2", "approve");
+    await b.decideActions("chat", "app-2", "approve", next.updated_at);
     expect(b.verdict("chat", "", true, "delete_message").reason).toContain("isn't one of chat's actions");
     expect((await b.actionSets()).map((s) => s.application_id)).toEqual(["app-2", "app-1"]);
   });

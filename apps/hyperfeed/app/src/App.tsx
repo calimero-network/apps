@@ -28,6 +28,8 @@ import { BrandLockup } from "./brand";
 import { AppLauncher } from "./AppLauncher";
 import { appKeyForPackage } from "./apps";
 import { nodeBasename } from "./served";
+import { leavePush } from "./push";
+import { forgetVisits } from "./visit";
 
 /**
  * `/`, `/chat` and `/settings` run against your cluster (the local nodes in
@@ -92,6 +94,12 @@ function useAskedApp(session: ReturnType<typeof useSessionApi>["session"], feed:
   return opening;
 }
 
+interface SignedIn {
+  nodeUrl: string | null;
+  /** `stopPush` takes this browser off the open feed. */
+  logout: (stopPush?: (endpoint: string) => Promise<void>) => void;
+}
+
 function NodeApp({ page }: { page: Page }) {
   const { session: current, signOut } = useSessionApi();
   const feedId = useOpenFeed(current);
@@ -119,7 +127,7 @@ function NodeApp({ page }: { page: Page }) {
       </Shell>
     );
   }
-  const session = { nodeUrl: describeTarget(current.target), logout: () => void signOut() };
+  const session: SignedIn = { nodeUrl: describeTarget(current.target), logout: (stopPush) => void leavePush(stopPush).then(signOut).then(forgetVisits) };
   if (!feedId) {
     return (
       <Shell base="" page={page} feed={null} session={session}>
@@ -139,7 +147,7 @@ function NodeFeedApp({
   page: Page;
   /** The feed: its app instance id. */
   contextId: string;
-  session: { nodeUrl: string | null; logout: () => void };
+  session: SignedIn;
 }) {
   const node = useNodeFeed(contextId);
   const newFeed = useNewFeed();
@@ -158,6 +166,8 @@ function NodeFeedApp({
   );
   const feed = useMemo(() => ({ ...base, nameLink, namePerson }), [base, nameLink, namePerson]);
   const [query, setQuery] = useState("");
+  const { backend } = node;
+  const own = { ...session, logout: () => session.logout((endpoint) => backend?.removePushDevice?.(endpoint) ?? Promise.resolve()) };
   // A row's app, at the row's app instance.
   const { pageOf } = connected ?? {};
   const openLink = useCallback(
@@ -193,7 +203,7 @@ function NodeFeedApp({
       base=""
       page={page}
       feed={feed}
-      session={session}
+      session={own}
       status={watching}
       query={query}
       onQuery={setQuery}
@@ -520,7 +530,7 @@ function Shell({
             )}
           </button>
           {session && (
-            <button type="button" className="ghost small" title={session.nodeUrl ?? ""} onClick={session.logout}>
+            <button type="button" className="ghost small" title={session.nodeUrl ?? ""} onClick={() => session.logout()}>
               Log out
             </button>
           )}

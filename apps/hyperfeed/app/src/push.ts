@@ -80,6 +80,18 @@ export async function unsubscribe(): Promise<void> {
   await sub?.unsubscribe();
 }
 
+/** Past this, signing out goes on without the push service or the cluster's answer. */
+const LEAVE_WAIT_MS = 3_000;
+
+/** Signing out: no more pushes to this browser, and the feed forgets it (`remove`). Never throws, never holds a sign-out up for long. */
+export async function leavePush(remove?: (endpoint: string) => Promise<void>, wait = LEAVE_WAIT_MS): Promise<void> {
+  const left = (async () => {
+    const endpoint = await currentEndpoint();
+    if (endpoint) await Promise.allSettled([unsubscribe(), remove?.(endpoint)]);
+  })().catch(() => undefined);
+  await Promise.race([left, new Promise<void>((late) => setTimeout(late, wait))]);
+}
+
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }

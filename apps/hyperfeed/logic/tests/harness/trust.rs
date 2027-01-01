@@ -224,3 +224,104 @@ fn only_you_and_your_agents_read_the_feed() {
     assert!(!t.events_for(AGENT).is_empty());
     assert!(t.events_for(STRANGER).is_empty());
 }
+
+#[test]
+fn you_decide_only_on_what_you_were_shown() {
+    let mut t = with_agent();
+    let lens = |spec: &str| json!({ "appKey": "chat", "applicationId": "app-1", "spec": spec, "summary": "x" });
+    call_as(&mut t, AGENT, "proposeLens", lens(r#"{"events":{}}"#));
+    let shown = seen(&mut t, "lenses", "app-1");
+    call_as(
+        &mut t,
+        AGENT,
+        "proposeLens",
+        lens(r#"{"events":{"X":"ignore"}}"#),
+    );
+    let approve = |at: Value| json!({ "appKey": "chat", "applicationId": "app-1", "decision": "approve", "seenAt": at });
+    assert_invalid(
+        &fail(&mut t, "decideLens", approve(shown)),
+        "since you were shown it",
+    );
+    let now = seen(&mut t, "lenses", "app-1");
+    call(&mut t, "decideLens", approve(now));
+
+    let actions = |label: &str| {
+        json!({ "appKey": "chat", "applicationId": "app-1", "summary": "x", "actions": [
+            { "id": "send", "label": label, "description": "", "category": "", "writes": true, "methods": ["send"] },
+        ] })
+    };
+    call(&mut t, "proposeActions", actions("Send"));
+    let shown = seen(&mut t, "actionSets", "app-1");
+    t.advance(1);
+    call(&mut t, "proposeActions", actions("Read"));
+    assert_invalid(
+        &fail(&mut t, "decideActions", approve(shown)),
+        "since you were shown it",
+    );
+}
+
+#[test]
+fn an_agent_never_passes_for_another() {
+    let mut t = with_agent();
+    call(
+        &mut t,
+        "addAgentAccount",
+        json!({ "account": STRANGER, "name": "other" }),
+    );
+    let item = call(
+        &mut t,
+        "recordAction",
+        json!({ "input": action("chat", "done") }),
+    );
+    let chain = &item["chain"];
+    let claim =
+        |agent: &str| json!({ "chain": chain, "session": "s1", "ttlMs": "60000", "agent": agent });
+    assert_forbidden(&fail_as(&mut t, AGENT, "claimChain", claim("other")));
+    let lease = call_as(&mut t, AGENT, "claimChain", claim(""));
+    assert_eq!(lease["agent"], "cloud");
+    // The session is in the lease every reader sees; it does not let them take it over.
+    let held = json!({ "chain": chain, "session": "s1" });
+    let renew = json!({ "chain": chain, "session": "s1", "ttlMs": "60000" });
+    for (method, args) in [
+        ("renewChain", renew.clone()),
+        ("releaseChain", held.clone()),
+        ("claimChain", claim("other")),
+    ] {
+        assert_forbidden(&fail_as(&mut t, STRANGER, method, args));
+    }
+    call_as(&mut t, AGENT, "renewChain", renew);
+    assert_eq!(call_as(&mut t, AGENT, "releaseChain", held), true);
+
+    let point = |author: &str| {
+        json!({ "chain": chain, "input": { "done": "x", "next": "", "branches": [], "worktrees": [],
+            "prs": [], "questions": [], "author": author } })
+    };
+    assert_forbidden(&fail_as(&mut t, AGENT, "setCheckpoint", point("other")));
+    let mine = call_as(&mut t, AGENT, "setCheckpoint", point(""));
+    assert_eq!(mine["author"], "cloud");
+}
+
+#[test]
+fn an_agent_never_takes_the_phone_alerts_from_another() {
+    let mut t = with_agent();
+    let key = |k: &str, by: &str| json!({ "publicKey": k, "by": by });
+    call(&mut t, "setPushKey", key("BFirst", "mero-bot"));
+    let f = fail_as(&mut t, AGENT, "setPushKey", key("BSecond", "cloud"));
+    assert_forbidden(&f);
+    call(&mut t, "setPushKey", key("BSecond", "cloud"));
+    call_as(&mut t, AGENT, "setPushKey", key("BThird", "cloud"));
+    // Taken off, it leaves room for the next one.
+    call(&mut t, "removeAgentAccount", json!({ "account": AGENT }));
+    assert_eq!(view(&mut t, "pushKey", json!({}))["public_key"], "");
+}
+
+#[test]
+fn a_quoted_text_is_not_your_answer() {
+    let mut t = with_agent();
+    let send = |m: &str| json!({ "method": "send_message", "args": { "message": m } });
+    assert_invalid(
+        &propose(&mut t, draft(CHAT, send(r#"="the answer is no""#))).unwrap_err(),
+        "=answer",
+    );
+    propose(&mut t, draft(CHAT, send(r#"="Re: \"x\" " + answer"#))).unwrap();
+}

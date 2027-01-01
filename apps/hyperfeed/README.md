@@ -639,8 +639,8 @@ stays in "Needs you" until you keep it or undo it. Events the contract emits: `A
 ask); `answerNotification(id, answer)`; `setPolicy(app_key, agent, notifications)`;
 `setGuard(category, enabled)`; `setPaused(paused)`; `setAccess(agent, folders, shell, web)`;
 `setAssignment(app_key, agent)` (`agent` `""` gives the app back to the default); `recordNotification(input)`;
-`say(chain, text, headline, mode)`; `decideLens(app_key, application_id, decision)`;
-`decideActions(app_key, application_id, decision)`; `setActionMode(app_key, action, mode)` (`act`, `ask`,
+`say(chain, text, headline, mode)`; `decideLens(app_key, application_id, decision, seen_at)`;
+`decideActions(app_key, application_id, decision, seen_at)`; `setActionMode(app_key, action, mode)` (`act`, `ask`,
 `off`, or `""` to follow the app); `markSeen(ids)` and
 `markAllSeen()`; `archive(chains, until)` (`until` 0 = until something new happens, else ms
 for "later") and `unarchive(chains)`; `feed("archived", …)` lists what is put away. But for `recordNotification`, they are your
@@ -677,6 +677,20 @@ decisions and your words, so the contract refuses them to an agent, one with an 
   is yours, an app where your agent may only read still takes drafts. The call must be the `method`
   the proposal shows, go to an app of the kind it names, and carry your reply where it asks for one;
   a connected app is named as it named itself. You see the exact call before you approve it.
+- **Your agent's key writes only through actions you approved.** `callApp` with a key refuses a
+  method no approved action covers, so a guard is never skipped because nobody named it. Only you,
+  signed in, propose and approve actions.
+- **You decide on what you were shown.** `decideLens` and `decideActions` take the `updated_at` you
+  saw as `seenAt`, and refuse one replaced since.
+- **An added agent speaks for itself only.** It claims chains and leaves checkpoints under its own
+  name, renews or releases only its own lease, and cannot replace the push key another agent set.
+  Taking an agent off also drops its push key and the phones subscribed to it.
+- **A drafted reply knows only its own thread.** Hyperfeed's own thinking leaves out what else waits
+  for you when it drafts a reply, since the person who wrote the message will read it.
+- **Text from an app is never run.** In a `reply_call`, a value that starts with `=` is quoted, so
+  only `=answer` and the time are filled in when you send.
+- **Signing out** takes this browser off phone alerts and drops the connect codes and visit times
+  it kept. Which feed you had open and how far it read each app's events stay, as ids and numbers.
 - **A default is an approval you gave by not stopping it.** `fireAutorun` is the agent's call, so
   it is the one place the agent's side moves a proposal to `approved`. It is bound to what you could
   have stopped: only an undoable action you approved for its app, behind no guard, at least

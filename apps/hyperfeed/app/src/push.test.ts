@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { deviceName, inputOf, keyBytes } from "./push";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { deviceName, inputOf, keyBytes, leavePush } from "./push";
 
 describe("push", () => {
   it("decodes a base64url key, padded or not", () => {
@@ -25,5 +25,42 @@ describe("push", () => {
       key: "BRuntime",
     });
     expect(() => inputOf({ endpoint: "https://push.example/x" }, "", false, "k")).toThrow(/incomplete/);
+  });
+});
+
+describe("signing out", () => {
+  const unsubscribe = vi.fn(async () => true);
+  const subscribed = (getSubscription: () => Promise<unknown>) => {
+    vi.stubGlobal("PushManager", class {});
+    vi.stubGlobal("Notification", class {});
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: { getRegistration: async () => ({ pushManager: { getSubscription } }) },
+    });
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(navigator, "serviceWorker");
+    unsubscribe.mockClear();
+  });
+
+  it("stops pushes to this browser, here and in the feed", async () => {
+    subscribed(async () => ({ endpoint: "https://push.example/x", unsubscribe }));
+    const remove = vi.fn(async () => Promise.reject(new Error("offline")));
+    await leavePush(remove);
+    expect(remove).toHaveBeenCalledWith("https://push.example/x");
+    expect(unsubscribe).toHaveBeenCalled();
+  });
+
+  it("does not wait for a cluster that hangs", async () => {
+    subscribed(async () => ({ endpoint: "https://push.example/x", unsubscribe }));
+    await leavePush(() => new Promise(() => {}), 10);
+    expect(unsubscribe).toHaveBeenCalled();
+  });
+
+  it("does nothing where pushes were never on", async () => {
+    const remove = vi.fn();
+    await leavePush(remove);
+    expect(remove).not.toHaveBeenCalled();
   });
 });

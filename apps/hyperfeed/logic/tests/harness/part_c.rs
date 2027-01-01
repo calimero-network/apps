@@ -912,10 +912,11 @@ fn propose_actions(
 }
 
 fn decide_actions(t: &mut TestApp, app_key: &str, version: &str, decision: &str) {
+    let at = seen(t, "actionSets", version);
     call(
         t,
         "decideActions",
-        json!({ "appKey": app_key, "applicationId": version, "decision": decision }),
+        json!({ "appKey": app_key, "applicationId": version, "decision": decision, "seenAt": at }),
     );
 }
 

@@ -12,6 +12,7 @@ import {
   NotServedError,
   connectTarget,
   describeError,
+  forgetFeeds,
   inviteRefusal,
   readSignUpPolicy,
   signUpAccess,
@@ -549,6 +550,7 @@ export function usePasskeySession(app: string, deps: SessionDeps, options: Passk
     const { client, target } = session;
     // The next person on this browser is not asked to join.
     invites?.signedOut();
+    forgetFeeds();
     setFailure(null);
     setSession({ status: "signed-out", client, target });
     const { done, ended } = leave(client, () => store?.clear());

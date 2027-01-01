@@ -13,7 +13,8 @@
 
 use calimero_sdk::prelude::*;
 
-use crate::store::{emit, invalid};
+use crate::members::Caller;
+use crate::store::{emit, forbidden, invalid};
 use serde::{Deserialize, Serialize};
 
 use crate::{now_ms, Ev, Hyperfeed, MAX_KEY};
@@ -105,7 +106,7 @@ impl Hyperfeed {
         public_key: String,
         by: String,
     ) -> app::Result<PushKeyView> {
-        self.require_agent_as(&by)?;
+        let caller = self.require_agent_as(&by)?;
         base64url("public_key", &public_key)?;
         Self::check_len("by", &by, MAX_KEY, true)?;
         let now = now_ms();
@@ -115,6 +116,13 @@ impl Hyperfeed {
             .is_some_and(|k| k.public_key == public_key && k.by == by)
         {
             return self.push_key_get();
+        }
+        // A new key takes every phone off, so it is not one agent's to do to another.
+        if let (Caller::Agent(_), Some(held)) = (&caller, old.as_ref().filter(|k| k.by != by)) {
+            return Err(forbidden(format!(
+                "{:?} sends this feed's alerts: only its owner hands that to another agent",
+                held.by
+            )));
         }
         let updated_at = old.as_ref().map_or(now, |k| now.max(k.updated_at + 1));
         // A subscription only works with the key it was made with.
@@ -218,6 +226,19 @@ impl Hyperfeed {
         self.push_devices.insert(endpoint, device)?;
         emit(Ev::PushChanged)?;
         Ok(view)
+    }
+
+    /// `name`'s key goes with it, and every phone subscribed with that key.
+    pub(crate) fn push_key_forget(&mut self, name: &str) -> app::Result<()> {
+        if !self.push_keys.get(KEY_ID)?.is_some_and(|k| k.by == name) {
+            return Ok(());
+        }
+        self.push_keys.remove(KEY_ID)?;
+        let on: Vec<String> = self.push_devices.entries()?.map(|(e, _)| e).collect();
+        for endpoint in on {
+            self.push_device_drop(&endpoint, now_ms())?;
+        }
+        emit(Ev::PushChanged)
     }
 
     pub(crate) fn push_device_remove(&mut self, endpoint: String) -> app::Result<()> {

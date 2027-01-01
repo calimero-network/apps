@@ -160,6 +160,9 @@ pub use members::{AgentAccount, AgentAccountView, SendCall, MAX_AGENT_ACCOUNTS, 
 // Every field replicates to each of your devices, so nothing is unbounded.
 
 const MAX_KEY: usize = 200;
+/// A chain is named by its first row, and a notification that came back has
+/// its key and a suffix (`#3`, `@1700000000000`; see `occurrence_of`).
+const MAX_CHAIN: usize = MAX_KEY + 16;
 const MAX_APP: usize = 40;
 const MAX_SHORT: usize = 120;
 const MAX_TITLE: usize = 200;
@@ -2289,7 +2292,7 @@ impl Hyperfeed {
     }
 
     fn chain_of(chain: &str, id: &str) -> app::Result<String> {
-        Self::check_len("chain", chain, MAX_KEY, false)?;
+        Self::check_len("chain", chain, MAX_CHAIN, false)?;
         Ok(if chain.is_empty() {
             id.to_owned()
         } else {
@@ -2679,7 +2682,7 @@ impl Hyperfeed {
     /// for an action that names it.
     pub fn touch_subject(&mut self, chain: String, subject: String) -> app::Result<()> {
         self.require_agent()?;
-        Self::check_len("chain", &chain, MAX_KEY, true)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, true)?;
         Self::check_len("subject", &subject, MAX_KEY, true)?;
         if !self.chain_exists(&chain)? {
             return Err(invalid(format!("no chain {chain}")));
@@ -2836,7 +2839,7 @@ impl Hyperfeed {
         ask: Option<Ask>,
         headline: Option<String>,
     ) -> app::Result<FeedItem> {
-        Self::check_len("chain", &chain, MAX_KEY, true)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, true)?;
         let headline = Self::check_message(&text, headline, true)?;
         Self::check_len("reply_to", &reply_to, MAX_KEY, false)?;
         if reply_to.is_empty() {
@@ -2978,6 +2981,17 @@ impl Hyperfeed {
         Ok(Self::lens_view(lens))
     }
 
+    /// What you decide on is what you were shown, where the client says when that was.
+    pub(crate) fn check_seen(seen_at: Option<u64>, updated_at: u64) -> app::Result<()> {
+        if seen_at.is_none_or(|at| at == updated_at) {
+            Ok(())
+        } else {
+            Err(invalid(
+                "your agent changed this since you were shown it: look at it again",
+            ))
+        }
+    }
+
     fn lens_key(app_key: &str, application_id: &str) -> String {
         format!("{app_key}@{application_id}")
     }
@@ -3026,7 +3040,7 @@ impl Hyperfeed {
         mode: Option<String>,
     ) -> app::Result<FeedItem> {
         self.require_owner()?;
-        Self::check_len("chain", &chain, MAX_KEY, false)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, false)?;
         let headline = Self::check_message(&text, headline, attachments.is_empty())?;
         Self::check_attachments(&attachments)?;
         let mode = Self::check_message_mode(mode)?;
@@ -3376,6 +3390,12 @@ impl Hyperfeed {
         let Some(connection) = self.connections.get(&id)? else {
             return connections::turn_away(&id);
         };
+        // You turned the app off from another of its instances: this one goes too.
+        if self.apps_off.get(&connection.app)?.is_some() {
+            self.connections.remove(&id)?;
+            connections::turn_away(&id)?;
+            return emit(Ev::SettingsChanged);
+        }
         self.record_note(
             NotificationInput {
                 key: format!("{id}:{}", input.key),
@@ -3404,7 +3424,7 @@ impl Hyperfeed {
     pub fn leave_feed(&mut self, off: Option<bool>) -> app::Result<()> {
         if let Some(gone) = self.connections.remove(&connections::sender()?)? {
             if off == Some(true) {
-                self.turn_off(gone.app, now_ms())?;
+                self.disconnect(&gone.app, now_ms())?;
             }
             emit(Ev::SettingsChanged)?;
         }
@@ -3551,12 +3571,14 @@ impl Hyperfeed {
 
     /// Approve or turn down a lens your agent proposed. Only an approved lens
     /// turns an app's events into feed items, and only for the app version it
-    /// was learned from.
+    /// was learned from. `seen_at` is the `updated_at` of the one you were
+    /// shown: one your agent replaced meanwhile is refused.
     pub fn decide_lens(
         &mut self,
         app_key: String,
         application_id: String,
         decision: String,
+        seen_at: Option<u64>,
     ) -> app::Result<LensView> {
         self.require_owner()?;
         Self::check_one_of("decision", &decision, &["approve", "reject"])?;
@@ -3565,6 +3587,7 @@ impl Hyperfeed {
             .lenses
             .get(&key)?
             .ok_or_else(|| invalid(format!("no lens for {app_key} at {application_id}")))?;
+        Self::check_seen(seen_at, lens.updated_at)?;
         lens.status = if decision == "approve" {
             LENS_APPROVED
         } else {
@@ -3597,14 +3620,16 @@ impl Hyperfeed {
 
     /// Approve or turn down the actions your agent proposed for an app
     /// version. Once approved they decide what each call in the app is, and
-    /// a method none of them names asks you every time.
+    /// a method none of them names asks you every time. `seen_at` is the
+    /// `updated_at` of the ones you were shown, as for [`Self::decide_lens`].
     pub fn decide_actions(
         &mut self,
         app_key: String,
         application_id: String,
         decision: String,
+        seen_at: Option<u64>,
     ) -> app::Result<ActionSetView> {
-        self.actions_decide(app_key, application_id, decision)
+        self.actions_decide(app_key, application_id, decision, seen_at)
     }
 
     /// Set one action apart from its app's mode: `act` without asking, `ask`
@@ -3646,7 +3671,7 @@ impl Hyperfeed {
     fn set_archived(&mut self, chains: &[String], archived: bool, until: u64) -> app::Result<u32> {
         let mut count = 0u32;
         for chain in chains {
-            Self::check_len("chain", chain, MAX_KEY, false)?;
+            Self::check_len("chain", chain, MAX_CHAIN, false)?;
             let latest = self
                 .chain_rows(chain)?
                 .iter()
@@ -3789,7 +3814,7 @@ impl Hyperfeed {
     }
 
     fn check_lease(chain: &str, session: &str, ttl_ms: u64) -> app::Result<()> {
-        Self::check_len("chain", chain, MAX_KEY, true)?;
+        Self::check_len("chain", chain, MAX_CHAIN, true)?;
         Self::check_len("session", session, MAX_KEY, true)?;
         if !(MIN_LEASE_MS..=MAX_LEASE_MS).contains(&ttl_ms) {
             return Err(invalid(format!(
@@ -3833,6 +3858,17 @@ impl Hyperfeed {
         }
     }
 
+    /// Anyone who reads the feed sees a lease's session id, so an added agent
+    /// also has to be the one the lease names.
+    fn check_own_lease(&self, chain: &str, lease: &Lease) -> app::Result<()> {
+        match self.require_agent()? {
+            members::Caller::Agent(name) if name != lease.agent => {
+                Err(forbidden(format!("chain {chain} is held by another agent")))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// An agent session takes `chain` for `ttl_ms` before it starts a turn
     /// there: one turn per chain at a time, across machines. Refused while
     /// another session holds an unexpired lease; a lease that ran out (its
@@ -3846,13 +3882,15 @@ impl Hyperfeed {
         ttl_ms: u64,
         agent: Option<String>,
     ) -> app::Result<LeaseView> {
-        self.require_agent()?;
+        let agent = self.named_agent(agent.unwrap_or_default())?;
         Self::check_lease(&chain, &session, ttl_ms)?;
-        let agent = agent.unwrap_or_default();
-        Self::check_len("agent", &agent, MAX_SHORT, false)?;
+        Self::check_len("agent", &agent, MAX_KEY, false)?;
         let now = now_ms();
         let prior = self.leases.get(&chain)?;
         Self::held_by_other(&chain, &session, prior.as_ref(), now)?;
+        if let Some(l) = prior.as_ref().filter(|l| l.expires_at > now) {
+            self.check_own_lease(&chain, l)?;
+        }
         let still_mine = prior
             .as_ref()
             .filter(|l| l.session == session && l.expires_at > now)
@@ -3890,6 +3928,7 @@ impl Hyperfeed {
             .leases
             .get(&chain)?
             .ok_or_else(|| invalid(format!("chain {chain} is not claimed")))?;
+        self.check_own_lease(&chain, &lease)?;
         Self::held_by_other(&chain, &session, Some(&lease), now)?;
         if lease.session != session || lease.expires_at == 0 {
             return Err(invalid(format!(
@@ -3907,7 +3946,7 @@ impl Hyperfeed {
     /// held it: letting go of a chain it does not hold changes nothing.
     pub fn release_chain(&mut self, chain: String, session: String) -> app::Result<bool> {
         self.require_agent()?;
-        Self::check_len("chain", &chain, MAX_KEY, true)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, true)?;
         Self::check_len("session", &session, MAX_KEY, true)?;
         let Some(mut lease) = self.leases.get(&chain)? else {
             return Ok(false);
@@ -3915,6 +3954,7 @@ impl Hyperfeed {
         if lease.session != session || lease.expires_at == 0 {
             return Ok(false);
         }
+        self.check_own_lease(&chain, &lease)?;
         lease.expires_at = 0;
         lease.updated_at = now_ms().max(lease.updated_at + 1);
         self.leases.insert(chain.clone(), lease)?;
@@ -3926,7 +3966,7 @@ impl Hyperfeed {
     #[app::view]
     pub fn chain_lease(&self, chain: String) -> app::Result<Option<LeaseView>> {
         self.require_reader()?;
-        Self::check_len("chain", &chain, MAX_KEY, true)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, true)?;
         let now = now_ms();
         Ok(self
             .leases
@@ -3942,10 +3982,10 @@ impl Hyperfeed {
     pub fn set_checkpoint(
         &mut self,
         chain: String,
-        input: CheckpointInput,
+        mut input: CheckpointInput,
     ) -> app::Result<CheckpointView> {
-        self.require_agent()?;
-        Self::check_len("chain", &chain, MAX_KEY, true)?;
+        input.author = self.named_agent(input.author)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, true)?;
         if !self.chain_exists(&chain)? {
             return Err(invalid(format!("no chain {chain}")));
         }
@@ -3961,7 +4001,7 @@ impl Hyperfeed {
     #[app::view]
     pub fn checkpoint(&self, chain: String) -> app::Result<Option<CheckpointView>> {
         self.require_reader()?;
-        Self::check_len("chain", &chain, MAX_KEY, true)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, true)?;
         Ok(self.checkpoints.get(&chain)?.map(|c| c.view(&chain)))
     }
 
@@ -3983,7 +4023,7 @@ impl Hyperfeed {
         chain: String,
         input: SituationInput,
     ) -> app::Result<SituationView> {
-        Self::check_len("chain", &chain, MAX_KEY, true)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, true)?;
         if !self.chain_exists(&chain)? {
             return Err(invalid(format!("no chain {chain}")));
         }
@@ -4008,7 +4048,7 @@ impl Hyperfeed {
     /// Take a chain's situation off: the brief shows its rows again.
     pub fn clear_situation(&mut self, chain: String) -> app::Result<bool> {
         self.require_agent()?;
-        Self::check_len("chain", &chain, MAX_KEY, true)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, true)?;
         let removed = self.situations.remove(&chain)?.is_some();
         if removed {
             emit(Ev::SituationChanged { chain: &chain })?;
@@ -4459,7 +4499,7 @@ impl Hyperfeed {
     ) -> app::Result<RuleProposalView> {
         let text = Self::check_rule(&text)?;
         Self::check_len("why", &why, MAX_WHY, false)?;
-        Self::check_len("chain", &chain, MAX_KEY, false)?;
+        Self::check_len("chain", &chain, MAX_CHAIN, false)?;
         if !chain.is_empty() && !self.chain_exists(&chain)? {
             return Err(invalid(format!("no chain {chain}")));
         }
@@ -5031,7 +5071,7 @@ impl Hyperfeed {
     }
 
     fn chain_items(&self, chain: &str) -> app::Result<Vec<FeedItem>> {
-        Self::check_len("chain", chain, MAX_KEY, true)?;
+        Self::check_len("chain", chain, MAX_CHAIN, true)?;
         let mut rows = self.chain_rows(chain)?;
         rows.sort_by(|a, b| (a.at(), a.id()).cmp(&(b.at(), b.id())));
         let len = u32::try_from(rows.len()).unwrap_or(u32::MAX);
