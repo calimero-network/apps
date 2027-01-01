@@ -226,6 +226,6 @@ test("7. A channel that knows its team connects the feeds of that team's people 
   const { teamId: team } = await ann.client.orgs.teamCreate({ org, name: "Leads", join: "invite" });
   const { appId } = await ann.client.apps.create({ package: CHAT, name: "leads", org, initArgs: { name: "leads", team } });
   const args = { feed, code: "c", team: null };
-  await expect(call(bob, appId, "connectFeed", args)).rejects.toThrow(/not in that team/);
+  await expect(call(bob, appId, "connectFeed", args)).rejects.toMatchObject({ details: { code: "Forbidden" } });
   await call(ann, appId, "connectFeed", args);
 });
