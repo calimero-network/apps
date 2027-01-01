@@ -4,35 +4,16 @@ import "./landing.css";
 import { appBySlug, APPS, type AppCopy } from "./apps.data";
 import { Icon, LandingShell } from "./chrome";
 import { useHead } from "./heads";
-import calendar from "./media/calendar.jpg";
-import chatClip from "./media/chat.webm";
-import chatPoster from "./media/chat-poster.jpg";
-import crm from "./media/crm.jpg";
-import designClip from "./media/design.webm";
-import designPoster from "./media/design-poster.jpg";
-import docs from "./media/docs.jpg";
-import forms from "./media/forms.jpg";
-import issues from "./media/issues.jpg";
-import pass from "./media/pass.jpg";
-import sheetsClip from "./media/sheets.webm";
-import sheetsPoster from "./media/sheets-poster.jpg";
-import sign from "./media/sign.jpg";
-import support from "./media/support.jpg";
 
-/** The real app, recorded or photographed (e2e/cross-app/landing-media.record.ts). */
-const MEDIA: Record<string, { image: string; clip?: string }> = {
-  chat: { image: chatPoster, clip: chatClip },
-  sheets: { image: sheetsPoster, clip: sheetsClip },
-  design: { image: designPoster, clip: designClip },
-  crm: { image: crm },
-  calendar: { image: calendar },
-  docs: { image: docs },
-  issues: { image: issues },
-  sign: { image: sign },
-  forms: { image: forms },
-  pass: { image: pass },
-  support: { image: support },
-};
+/** The real app, recorded (`<app>.webm`, with `<app>-poster.jpg`) or photographed (`<app>.jpg`): e2e/cross-app/landing-media.record.ts. */
+const FILES = import.meta.glob<string>("./media/*.{jpg,webm}", { eager: true, import: "default" });
+const MEDIA: Record<string, { image: string; clip?: string }> = Object.fromEntries(
+  APPS.map(({ slug }) => {
+    const image = FILES[`./media/${slug}-poster.jpg`] ?? FILES[`./media/${slug}.jpg`];
+    if (!image) throw new Error(`no picture of ${slug} in media/`);
+    return [slug, { image, clip: FILES[`./media/${slug}.webm`] }];
+  }),
+);
 
 /** Where the app itself opens: its own address, which signs people in by way of Hyperfeed. */
 const appUrl = (app: AppCopy) => `${hyperfeedOrigin(app.package)}/`;

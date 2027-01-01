@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
-import { FeedView, type NewFeed } from "./FeedView";
+import { FeedView } from "./FeedView";
+import type { NewFeed } from "./feed/NewFeedButton";
 import { DemoBackend } from "./demo";
 import { useFeed, type Feed } from "./useFeed";
 import type { FeedItem } from "./hyperfeedTypes";

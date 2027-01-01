@@ -11,7 +11,7 @@ import {
   type OtherOrg,
 } from "@calimero-apps/connect";
 import { ConnectExistingOrg } from "@calimero-apps/passkey";
-import { Badge } from "./FeedView";
+import { Badge } from "./feed/Badge";
 import { addApps, addedApps } from "./addApps";
 import { appLook, HYPERFEED_APPS } from "./apps";
 import { CONNECTABLE } from "./connected";

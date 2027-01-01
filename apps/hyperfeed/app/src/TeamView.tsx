@@ -4,7 +4,10 @@ import type { FeedItem } from "./hyperfeedTypes";
 import type { Feed } from "./useFeed";
 import { appLook } from "./apps";
 import { laneOf, resolvable, timeLabel } from "./format";
-import { AskAgent, Badge, Choices, GotIt, LATER_MS, Resolver, RowBody, Status, turnShows } from "./FeedView";
+import { AskAgent } from "./feed/AskAgent";
+import { Badge } from "./feed/Badge";
+import { Choices, GotIt, Resolver, Status } from "./feed/Resolver";
+import { LATER_MS, RowBody, turnShows } from "./feed/Row";
 import { agentDigest, digestLine, groupSentence, headlineOf, isNoise, teamGroups, type Headline, type TeamGroup } from "./team";
 
 const appName = (key: string) => appLook(key).name;

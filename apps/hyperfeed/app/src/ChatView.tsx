@@ -3,8 +3,9 @@ import type { Attachment, FeedItem, LinkView, WatchView } from "./hyperfeedTypes
 import type { Feed } from "./useFeed";
 import type { BlobStore } from "./attachments";
 import { AttachButton, PickedImages, useImagePicker } from "./ImagePicker";
-import { Choices, NewFeedButton, Resolver, type NewFeed } from "./FeedView";
-import { RuleSuggestion } from "./SettingsView";
+import { Choices, Resolver } from "./feed/Resolver";
+import { NewFeedButton, type NewFeed } from "./feed/NewFeedButton";
+import { RuleSuggestion } from "./settings/Rules";
 import { choicesFor, heldLine, laneOf, localCommand, REPLACED, resolvable, statusOf, timeLabel, writeText, writtenBy } from "./format";
 import { Markdown } from "./markdown";
 import { RefCards, useMergeContext, type MergeContext } from "./RefCards";

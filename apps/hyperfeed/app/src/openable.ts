@@ -3,10 +3,9 @@
  * second passkey prompt (`openApps.ts` in `@calimero-apps/passkey`). Pass
  * holds passwords, so it always asks.
  */
-import { CORE_PACKAGES } from "./apps";
+import { CATALOG } from "./catalog";
 
 const KEY = "hyperfeed:ask-each-app";
-const ASKS_ITSELF = "com.calimero.mero-pass";
 
 /** Whether the person has each app ask for the passkey, in this browser. */
 export function asksEachApp(): boolean {
@@ -28,5 +27,5 @@ export function setAsksEachApp(on: boolean): void {
 
 /** What a sign-in here asks the passkey to approve opening. */
 export function openable(): readonly string[] {
-  return asksEachApp() ? [] : CORE_PACKAGES.filter((pkg) => pkg !== ASKS_ITSELF);
+  return asksEachApp() ? [] : CATALOG.filter((a) => !a.asksItself).flatMap((a) => a.package ?? []);
 }

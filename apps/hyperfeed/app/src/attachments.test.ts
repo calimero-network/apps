@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ shrinkImage: vi.fn() }));
 vi.mock("@calimero-apps/image-shrink", () => h);
 
-import { MAX_ATTACHMENTS, MAX_IMAGE_BYTES, prepareImage, refuseImage, uploadImage } from "./attachments";
+import { MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from "./contract";
+import { prepareImage, refuseImage, uploadImage } from "./attachments";
 
 const file = (type: string, size: number, name = "x.png") => ({ name, type, size });
 

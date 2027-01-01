@@ -1,3 +1,4 @@
+import { CATALOG, catalogApp } from "./catalog";
 import { nodeBasename } from "./served";
 
 /**
@@ -17,64 +18,17 @@ export interface AppLook {
   icon?: string;
 }
 
-const KNOWN: Record<string, Omit<AppLook, "key">> = {
-  chat: { name: "Chat", letters: "Ch", color: "#2f4be0" },
-  sheets: { name: "Sheets", letters: "Sh", color: "#067647" },
-  calendar: { name: "Calendar", letters: "Ca", color: "#6e2c91" },
-  issues: { name: "Issues", letters: "Is", color: "#b54708" },
-  "issue-tracker": { name: "Issues", letters: "Is", color: "#b54708" },
-  crm: { name: "CRM", letters: "Cr", color: "#0e6a82" },
-  sign: { name: "Sign", letters: "Si", color: "#8a4b08" },
-  docs: { name: "Docs", letters: "Do", color: "#344054" },
-  "drive-docs": { name: "Docs", letters: "Do", color: "#344054" },
-  forms: { name: "Forms", letters: "Fm", color: "#4b4fb8" },
-  support: { name: "Support", letters: "Su", color: "#1f6f8b" },
-  updates: { name: "Updates", letters: "Up", color: "#9e2a5c" },
-  vote: { name: "Vote", letters: "Vo", color: "#4b4fb8" },
-  pass: { name: "Pass", letters: "Pa", color: "#101318" },
-  forum: { name: "Forum", letters: "Fo", color: "#5b3a29" },
-  design: { name: "Design", letters: "De", color: "#a3245b" },
-  stream: { name: "Stream", letters: "St", color: "#155e75" },
-  chess: { name: "Chess", letters: "Cs", color: "#3f3f46" },
-  // Not an app: your node itself (its apps, spaces, members and files), as your agent manages it through mero-mcp.
-  node: { name: "Node management", letters: "No", color: "#18202e" },
-  // Not an app: the tools on a computer mero-bot runs on (shell, files, git), filed under its name.
-  "mero-bot": { name: "Mero Bot", letters: "</>", color: "#475467" },
-};
+/** Apps named after their key, whose own icon ships in public/app-icons all the same. */
+const ICON_ONLY = ["standup", "pixart", "models"];
 
-/**
- * App keys whose own icon ships in public/app-icons, copied from each app's
- * folder in this repo. Installed packages can file under their longer key
- * (`drive-docs`, `issue-tracker`), so those point at the same icon.
- */
-const ICONS: Record<string, string> = {
-  chat: "chat",
-  calendar: "calendar",
-  sheets: "sheets",
-  issues: "issues",
-  "issue-tracker": "issues",
-  crm: "crm",
-  sign: "sign",
-  docs: "docs",
-  "drive-docs": "docs",
-  updates: "updates",
-  vote: "vote",
-  pass: "pass",
-  forum: "forum",
-  design: "design",
-  forms: "forms",
-  stream: "stream",
-  chess: "chess",
-  standup: "standup",
-  pixart: "pixart",
-  models: "models",
-  support: "support",
-};
-
-const iconFor = (key: string): string | undefined => (ICONS[key] ? `${nodeBasename()}app-icons/${ICONS[key]}.png` : undefined);
+function iconFor(key: string): string | undefined {
+  const app = catalogApp(key);
+  const file = app ? app.icon !== false && app.key : ICON_ONLY.includes(key) && key;
+  return file ? `${nodeBasename()}app-icons/${file}.png` : undefined;
+}
 
 /** The apps the controls list even before anything has happened in them (the demo's keys). */
-export const DEFAULT_APPS = ["chat", "calendar", "sheets", "issues", "docs", "crm", "sign", "pass"];
+export const DEFAULT_APPS = CATALOG.filter((a) => a.control).map((a) => a.key);
 
 /** Where apps are published: what Install on a core app installs from. */
 export const REGISTRY = "https://apps.calimero.network";
@@ -83,26 +37,14 @@ export const REGISTRY = "https://apps.calimero.network";
  * The apps Controls offers on your node, by marketplace package: one you have
  * installed is set app by app; one you have not shows Install.
  */
-export const CORE_PACKAGES = [
-  "com.calimero.chat",
-  "com.calimero.mero-calendar",
-  "com.calimero.mero-sheets",
-  "com.calimero.mero-issue-tracker",
-  "com.calimero.mero-drive-docs",
-  "com.calimero.mero-crm",
-  "com.calimero.mero-sign",
-  "com.calimero.mero-pass",
-  "com.calimero.mero-forms",
-  "com.calimero.mero-design",
-  "com.calimero.mero-support",
-];
+export const CORE_PACKAGES = CATALOG.flatMap((a) => a.package ?? []);
 
 /** Dark enough for white text (4.5:1) and told apart by lightness as well as hue. */
 const PALETTE = ["#2f4be0", "#067647", "#6e2c91", "#b54708", "#0e6a82", "#9e2a5c", "#344054", "#4b4fb8"];
 
 export function appLook(key: string): AppLook {
-  const known = KNOWN[key];
-  if (known) return { key, ...known, icon: iconFor(key) };
+  const known = catalogApp(key);
+  if (known) return { key, name: known.name, letters: known.letters, color: known.color, icon: iconFor(key) };
   const name = key
     .split(/[-.]/)
     .filter(Boolean)

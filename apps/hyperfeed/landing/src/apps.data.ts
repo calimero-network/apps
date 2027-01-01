@@ -7,7 +7,7 @@
  * so it imports nothing.
  */
 export interface AppCopy {
-  /** Its address on the site and under `hyperfeed.me`, and its key in `../../app/src/apps.ts`. */
+  /** Its address on the site and under `hyperfeed.me`, and its key in `../../app/src/catalog.ts`. */
   slug: string;
   package: string;
   name: string;

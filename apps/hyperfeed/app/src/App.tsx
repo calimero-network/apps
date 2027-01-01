@@ -21,7 +21,7 @@ import type { FeedItem } from "./hyperfeedTypes";
 import { AGENT_LIVE_MS, carePill, useTheme } from "./theme";
 import { useAttention } from "./useAttention";
 import { NeedsYou, opensAt, waitingCount } from "./NeedsYou";
-import type { NewFeed } from "./FeedView";
+import type { NewFeed } from "./feed/NewFeedButton";
 import { Login } from "./Login";
 import { appPage, askedApp, dropAskedApp } from "./openApp";
 import { BrandLockup } from "./brand";

@@ -1,15 +1,11 @@
 import { shrinkImage } from "@calimero-apps/image-shrink";
+import { IMAGE_TYPES, MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from "./contract";
 import type { Attachment } from "./hyperfeedTypes";
 
 /**
  * Images on a message to your agent: the contract's limits, checked here first
  * so a wrong file is turned away before anything is uploaded.
  */
-
-/** What the contract accepts, and what your agent can look at. */
-export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-export const MAX_ATTACHMENTS = 4;
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 /** Where an image's bytes live: a file of the feed's app (`image` sends it, `imageBytes` reads it). */
 export interface BlobStore {

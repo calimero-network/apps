@@ -1,12 +1,6 @@
 import type { NotificationInput } from "./hyperfeedTypes";
+import { CATALOG } from "./catalog";
 import { runLens, type LensHost, type LensSpec, type Outcome } from "./lens/lens";
-import calendarLens from "./lens/fixtures/calendar.json";
-import chatLens from "./lens/fixtures/chat.json";
-import crmLens from "./lens/fixtures/crm.json";
-import issuesLens from "./lens/fixtures/issues.json";
-import passLens from "./lens/fixtures/pass.json";
-import sheetsLens from "./lens/fixtures/sheets.json";
-import signLens from "./lens/fixtures/sign.json";
 
 /**
  * Turning another app's live events into Hyperfeed notifications.
@@ -55,16 +49,15 @@ export interface SourceContext {
   label: string;
 }
 
-/** The lenses this app ships, used until you approve one for the same app. */
-export const BUILT_IN: Record<string, LensSpec> = {
-  chat: chatLens as LensSpec,
-  calendar: calendarLens as LensSpec,
-  sheets: sheetsLens as LensSpec,
-  "issue-tracker": issuesLens as LensSpec,
-  crm: crmLens as LensSpec,
-  sign: signLens as LensSpec,
-  pass: passLens as LensSpec,
-};
+const LENSES = import.meta.glob<LensSpec>("./lens/fixtures/*.json", { eager: true, import: "default" });
+
+/** The lenses this app ships for Hyperfeed's own apps, used until you approve one for the same app. */
+export const BUILT_IN: Record<string, LensSpec> = Object.fromEntries(
+  CATALOG.flatMap((a) => {
+    const lens = a.package && LENSES[`./lens/fixtures/${a.key}.json`];
+    return lens ? [[a.installedAs ?? a.key, lens]] : [];
+  }),
+);
 
 /** One event as it arrived, kept for a lens's preview. */
 export interface RawEvent {

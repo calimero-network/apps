@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { DemoBackend } from "./demo";
+import { seedLenses, type SeedTarget } from "./demoSeed";
 import { useFeed } from "./useFeed";
 import { NeedsYou, opensAt } from "./NeedsYou";
 import type { Attention } from "./useAttention";
@@ -79,7 +80,7 @@ describe("Needs you, behind the bell", () => {
   it("lists the lenses and rules waiting in Settings, each opening its section", async () => {
     const backend = new DemoBackend(false, 0);
     // The pretend agent's lenses: Chat approved, Vote proposed.
-    (backend as unknown as { seedLenses(): void }).seedLenses();
+    seedLenses(backend as unknown as SeedTarget);
     backend.proposeRule("Never post in #general without asking");
     const sections = vi.fn();
     render(<Harness backend={backend} onSettings={sections} />);

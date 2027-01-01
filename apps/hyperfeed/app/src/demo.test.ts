@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { DemoBackend, NO_ASK } from "./demo";
+import { DemoBackend } from "./demo";
+import { NO_ASK } from "./demoRows";
 import { send } from "./useFeed";
 import { replySubject, subjectKey } from "./subject";
 import type { ActionInput, Ask, NotificationInput } from "./hyperfeedTypes";
 
 // The demo stands in for the contract, so it is held to the cases
-// `logic/src/tests.rs` asserts.
+// `logic/tests/harness.rs` asserts.
 
 function fresh() {
   return new DemoBackend(false, 0);

@@ -1,3 +1,4 @@
+import { MAX_HEADLINE } from "./contract";
 import type { FeedItem } from "./hyperfeedTypes";
 import { HyperfeedClient } from "./generated/client";
 
@@ -142,19 +143,17 @@ export function plainMethod(method: string): string {
   return `${said} ${article}${thing}`;
 }
 
-/** How long a headline the app derives may be: the contract's limit on one the agent writes. */
-export const HEADLINE_MAX = 80;
 /** A first sentence shorter than this says too little alone: the next one joins it. */
 const SHORT_SENTENCE = 24;
 
 /**
- * A text's first sentence, as a headline of at most {@link HEADLINE_MAX}
+ * A text's first sentence, as a headline of at most {@link MAX_HEADLINE}
  * characters: its first line that says anything, without markdown's heading
  * and list marks or emphasis, up to the first full stop, question or
  * exclamation mark (with the next sentence when the first is a word or two,
  * "Posted."), cut at a word with "…" when still too long.
  */
-export function firstSentence(text: string, max = HEADLINE_MAX): string {
+export function firstSentence(text: string, max = MAX_HEADLINE): string {
   const line =
     text
       .split("\n")
