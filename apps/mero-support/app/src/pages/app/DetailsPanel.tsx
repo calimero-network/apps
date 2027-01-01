@@ -105,7 +105,7 @@ export default function DetailsPanel({
                     <IconShieldCheck size={11} /> verified{cv.userId ? ` · ${cv.userId}` : ''}
                   </Pill>
                 ) : (
-                  <span className="muted">not verified</span>
+                  <span className="muted">{c.requesterName || c.requesterEmail ? 'not verified: name and email as the visitor gave them' : 'not verified'}</span>
                 )}
               </dd>
               <dt>First seen</dt>

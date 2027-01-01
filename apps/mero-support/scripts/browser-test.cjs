@@ -16,7 +16,7 @@ async function signIn(page, account) {
   const errs = [];
   // The devserver serves a visitor's events and presence as a node of cluster version 1.0.3
   // does, so the widget follows them live and no request of it is refused.
-  const watch = (p, who) => { p.on('pageerror', e => errs.push(who + ' ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push(who + ' ' + m.text())); p.on('dialog', d => { errs.push(who + ' DIALOG ' + d.message()); d.accept(); }); };
+  const watch = (p, who) => { p.on('pageerror', e => errs.push(who + ' ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push(who + ' ' + m.text())); p.on('dialog', d => { if (!d.message().startsWith('Delete conversation')) errs.push(who + ' DIALOG ' + d.message()); d.accept(); }); };
   // The customer on the company's website (another origin).
   const site = await (await b.newContext({ viewport: { width: 1280, height: 860 } })).newPage(); watch(site, 'site');
   await site.goto('http://127.0.0.1:8080/');
@@ -154,6 +154,39 @@ async function signIn(page, account) {
   const verified = await con.$$eval(ITEM + ' .verified', e => e.length);
   if (verified < 1) throw new Error('no verified customer in the inbox');
   console.log('  ok  a signed-in website user shows as verified');
+  // Signing out on the website: the widget forgets this browser's visitor and starts afresh.
+  const widget = async (what, test) => {
+    const until = Date.now() + 15000;
+    for (;;) {
+      const f = site.frames().find((x) => x.url().includes('frame.html'));
+      const home = f && await f.evaluate(() => ({ text: document.querySelector('.home')?.innerText ?? '', convs: document.querySelectorAll('.convs li').length })).catch(() => null);
+      if (home?.text && test(home)) return f;
+      if (Date.now() > until) throw new Error(`${what}: ${JSON.stringify(home)}`);
+      await site.waitForTimeout(200);
+    }
+  };
+  const key = (f) => f.evaluate(() => localStorage.getItem('mero.visitor.seed'));
+  const home = await site.evaluate(() => MeroSupport.open()).then(() => site.frames().find((x) => x.url().includes('frame.html')));
+  await home.evaluate(() => document.querySelector('[data-go="home"]')?.click());
+  const first = await key(await widget('signed in, with their conversation', (h) => h.convs > 0 && h.text.includes('Signed in as Jane Cooper')));
+  await site.click('#account button');
+  const out = await key(await widget('signed out, nothing of theirs left', (h) => h.convs === 0 && !h.text.includes('Signed in as')));
+  if (out === first) throw new Error('the visitor key stayed after signing out');
+  console.log('  ok  signing out on the website starts the widget afresh, with a new visitor');
+  await site.click('#account button');
+  const again = await key(await widget('signed in again', (h) => h.text.includes('Signed in as Jane Cooper')));
+  if (again !== out) throw new Error('signing in changed the visitor key');
+  // Another user on the same page, with no sign-out between: a visitor of their own.
+  await site.evaluate(async () => MeroSupport.identify(await (await fetch('/api/identity?user=user-8&name=Joe+Bloggs&email=joe%40x.example')).json()));
+  const joe = await key(await widget('another user', (h) => h.convs === 0 && h.text.includes('Signed in as Joe Bloggs')));
+  if (joe === again) throw new Error('another user kept the visitor key');
+  // The browser logs the desk's refusal of the first try (`OtherUser`), once.
+  const said = errs.findIndex((e) => e.startsWith('site ') && e.includes('422'));
+  if (said < 0) throw new Error('the desk took another user on the same visitor key');
+  errs.splice(said, 1);
+  console.log('  ok  another user of the website gets a visitor of their own');
+  await site.click('#account button'); await site.click('#account button');
+  await widget('Jane again', (h) => h.text.includes('Signed in as Jane Cooper'));
   // An admin makes the embed code (its token is shown once); a customer writes meanwhile. The
   // live refresh must not redraw Settings and take the code away.
   const adm = await (await b.newContext({ viewport: { width: 1400, height: 860 } })).newPage(); watch(adm, 'ada');
@@ -165,10 +198,19 @@ async function signIn(page, account) {
   await adm.waitForSelector('[data-testid="embed"] pre', { timeout: 15000 });
   if (!(await adm.textContent('[data-testid="embed"] pre')).includes('src="http://127.0.0.1:7878/app/acme/widget/widget.js"')) throw new Error('the embed code does not load the package\'s widget');
   console.log('  ok  Settings list the website that shows the widget, and the embed code loads it from the desk\'s route');
+  await fr.evaluate(() => document.querySelector('[data-go="new-chat"]').click());
   await fr.fill('#text', 'One more thing'); await fr.click('#send button');
   await adm.waitForTimeout(2500);
   if (!(await adm.$('[data-testid="embed"] pre'))) throw new Error('a live refresh redrew Settings and took the embed code away');
   console.log('  ok  the embed code stays on screen while customers write (Settings is not redrawn live)');
+  // An agent deletes that conversation: it leaves the inbox, and the customer's open widget.
+  await fr.waitForSelector('.m.customer');
+  await con.click(ITEM + ':has-text("One more thing")'); await con.waitForSelector('[data-testid="delete-conversation"]');
+  await con.screenshot({ path: SHOTS + '/8b_delete.png' });
+  await con.click('[data-testid="delete-conversation"]');
+  await con.waitForFunction((sel) => /inbox\/open$/.test(location.pathname) && ![...document.querySelectorAll(sel)].some((e) => e.textContent.includes('One more thing')), ITEM, { timeout: 10000 });
+  await widget('deleted', (h) => h.convs === 0);
+  console.log('  ok  an agent deletes a conversation, which leaves the inbox and the customer\'s widget');
   // A link made before uploads (no maxBodyBytes) gains them in place, from the list of links.
   const old = await adm.evaluate(async () => {
     const r = await fetch('/apps/acme/public-links', { method: 'POST', headers: { Authorization: 'Bearer ada', 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'old site' }) });

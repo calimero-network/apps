@@ -11,7 +11,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "client"))
-from mero_support import Agent, DeskError, Visitor  # noqa: E402
+from mero_support import Agent, DeskError, Visitor, signed_identity  # noqa: E402
 
 SERVER = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:7878"
 DESK = sys.argv[2] if len(sys.argv) > 2 else "acme"
@@ -96,9 +96,7 @@ cy.call("setTags", id=p, tags=["outage", "backup-agent"])
 cy.call("reply", id=p, body="E1042 is the agent failing to renew its certificate. Probably the 6.2.1 rollout, checking with engineering.", note=True, status=None)
 
 jane = Visitor(SERVER, DESK, link)
-import hmac, hashlib  # noqa: E401,E402
-jane.call("identify", userId="user-7", name="Jane Cooper", email="jane@acme-customer.example",
-          hash=hmac.new(SITE_SECRET.encode(), b"user-7", hashlib.sha256).hexdigest())
+jane.call("identify", **signed_identity(SITE_SECRET, "user-7", "Jane Cooper", "jane@acme-customer.example"))
 jane.call("start", kind="ticket", subject="Can I add a second admin to my account?", body="Our IT lead should also be able to manage devices. How do I add them?", name="", email="jane@acme-customer.example")
 
 ken = v()

@@ -4,8 +4,12 @@
     "AgentsOnly": {},
     "BadIdentity": {},
     "Busy": {},
+    "IdentityExpired": {},
     "Invalid": {
       "field": "string",
+      "message": "string"
+    },
+    "LimitReached": {
       "message": "string"
     },
     "NoBody": {},
@@ -18,6 +22,7 @@
     "NoSuchFile": {},
     "NotSolved": {},
     "NotYours": {},
+    "OtherUser": {},
     "TooLarge": {
       "message": "string"
     },
@@ -33,6 +38,10 @@
     "Customer": {
       "id": "string",
       "what": "string"
+    },
+    "Deleted": {
+      "by": "string",
+      "id": "string"
     },
     "Message": {
       "author": "string",
@@ -198,10 +207,24 @@
       "public": false,
       "returns": null
     },
+    "deleteConversation": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Agents: delete a conversation for good: its messages, notes, files, tags and search\nwords, and the customer's details when it was their only one. Everyone stops seeing it\nonce `done`; until then (a long one is removed in steps) the client calls again.",
+      "kind": "call",
+      "params": [
+        [
+          "id",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "Deleted"
+    },
     "identify": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "A website vouches for its signed-in user: `hash` is `HMAC-SHA256(identity secret,\nuserId)` in hex, computed on the website's server. On a match the visitor is\nverified; without a secret set, or on a mismatch, it is refused.",
+      "doc": "A website vouches for its signed-in user: `hash` is `HMAC-SHA256(identity secret,\ntext)` in hex, computed on the website's server, where `text` is the other four\narguments as given, one per line ([`identity_text`]). `expires` is in Unix seconds, at\nmost a day ahead. On a match the visitor is verified with exactly these details, in\nevery conversation they started; without a secret set, or on a mismatch, it is refused.\nA key that is another user's already is refused `OtherUser`.",
       "kind": "call",
       "params": [
         [
@@ -215,6 +238,10 @@
         [
           "email",
           "string"
+        ],
+        [
+          "expires",
+          "u64"
         ],
         [
           "hash",
@@ -531,7 +558,7 @@
     "setContact": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "The customer tells the desk their name or email (unverified).",
+      "doc": "The customer tells the desk their name or email. Shown as theirs to say, not verified;\nit changes nothing once the website vouched for them.",
       "kind": "call",
       "params": [
         [
@@ -882,8 +909,10 @@
       "sla": "cell",
       "staged": "table",
       "starts": "cell",
+      "stored": "table",
       "tags": "table",
       "terms": "table",
+      "today": "cell",
       "typing": "table",
       "uploadParts": "table",
       "uploads": "table",
@@ -1196,6 +1225,15 @@
       ],
       "kind": "record"
     },
+    "Deleted": {
+      "fields": [
+        [
+          "done",
+          "bool"
+        ]
+      ],
+      "kind": "record"
+    },
     "DeskSettings": {
       "fields": [
         [
@@ -1233,6 +1271,10 @@
         [
           "names",
           "BTreeMap<String,String>"
+        ],
+        [
+          "storage",
+          "StorageView"
         ]
       ],
       "kind": "record"
@@ -1384,6 +1426,27 @@
         [
           "byAgent",
           "BTreeMap<string,u64_number>"
+        ]
+      ],
+      "kind": "record"
+    },
+    "StorageView": {
+      "fields": [
+        [
+          "files",
+          "u64"
+        ],
+        [
+          "maxFiles",
+          "u64"
+        ],
+        [
+          "bytes",
+          "u64"
+        ],
+        [
+          "maxBytes",
+          "u64"
         ]
       ],
       "kind": "record"

@@ -4,8 +4,11 @@
  *
  * It adds a launcher button and opens the messenger in an iframe served from the support
  * origin, so the visitor's key and conversations never live in the host page. The page can
- * call window.MeroSupport.open(), .close(), and .identify({ userId, name, email, hash }) with
- * a hash its own server computed: HMAC-SHA256(identity secret, userId), hex.
+ * call window.MeroSupport.open(), .close(), .identify({ userId, name, email, expires, hash })
+ * with a hash its own server computed (HMAC-SHA256(identity secret, the other four, one per
+ * line), hex; `expires` in Unix seconds), and .logout() when the user signs out: the widget then
+ * forgets this browser's visitor and their conversations, and starts afresh. It also does for
+ * another user's identify.
  *
  * Where the frame comes from follows from where this script was loaded from:
  * - from the package's host (the desk's route, /app/DESK/widget/widget.js, or a release's
@@ -60,6 +63,8 @@
     if (!ready) console.warn("mero support: the widget did not open. Is " + location.origin + " listed under Websites in the desk's Settings?");
   }, 15000);
   var ready = false, queue = [], open = false;
+  var who = null;         // the last identify, said again once the frame has started afresh
+  var saidAgain = false;  // once at most, where the frame was another user's
   function post(msg) { if (ready) frame.contentWindow.postMessage(msg, origin); else queue.push(msg); }
   function setOpen(v) {
     open = v;
@@ -78,6 +83,14 @@
     } else if (m.type === "unread") {
       badge.textContent = m.count > 9 ? "9+" : String(m.count);
       badge.style.display = m.count > 0 && !open ? "block" : "none";
+    } else if (m.type === "restart") {
+      // The frame loads again with a new visitor key, and hears where things stand once ready.
+      ready = false;
+      badge.style.display = "none";
+      if (m.why === "other-tab" || (m.why === "other-user" && saidAgain)) who = null;
+      if (m.why === "other-user") saidAgain = true;
+      queue = [{ type: open ? "open" : "closed" }];
+      if (who) queue.push({ type: "identify", who: who });
     } else if (m.type === "close") {
       setOpen(false);
     }
@@ -85,6 +98,16 @@
   window.MeroSupport = {
     open: function () { setOpen(true); },
     close: function () { setOpen(false); },
-    identify: function (who) { post({ type: "identify", who: who }); },
+    identify: function (user) {
+      who = user;
+      saidAgain = false;
+      post({ type: "identify", who: user });
+    },
+    logout: function () {
+      who = null;
+      queue = queue.filter(function (m) { return m.type !== "identify"; });
+      badge.style.display = "none";
+      post({ type: "logout" });
+    },
   };
 })();

@@ -21,6 +21,7 @@ const SETTINGS: DeskSettings = {
   me: 'sam',
   admin: true,
   names: { sam: 'Sam' },
+  storage: { files: '0', maxFiles: '10000', bytes: '0', maxBytes: '5368709120' },
 };
 
 /** A desk whose organization names `dee` only once `named` is set, and a presence stream the test drives. */

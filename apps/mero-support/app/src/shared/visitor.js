@@ -10,7 +10,9 @@ const PKCS8_ED25519 = [0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage blocked: a key for this page only */ } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* storage blocked: nothing was kept */ } },
 };
+const SEED = "mero.visitor.seed";
 
 async function edKey(seed) {
   const key = await crypto.subtle.importKey("pkcs8", new Uint8Array([...PKCS8_ED25519, ...seed]), { name: "Ed25519" }, true, ["sign"]);
@@ -20,16 +22,34 @@ async function edKey(seed) {
 
 let mine = null;
 let memorySeed = null;
-export async function visitorKey() {
-  if (!mine) {
-    let seed = store.get("mero.visitor.seed") || memorySeed;
-    if (!seed) {
-      seed = hexOf(crypto.getRandomValues(new Uint8Array(32)));
-      memorySeed = seed;
-      store.set("mero.visitor.seed", seed);
-    }
-    mine = await edKey(Uint8Array.from(seed.match(/../g), (h) => parseInt(h, 16)));
+
+/** The seed of this browser's visitor key (64 hex), made on first use. */
+export function visitorSeed() {
+  let seed = store.get(SEED) || memorySeed;
+  if (!seed) {
+    seed = hexOf(crypto.getRandomValues(new Uint8Array(32)));
+    memorySeed = seed;
+    store.set(SEED, seed);
   }
+  return seed;
+}
+
+/**
+ * Forgets this browser's visitor key, and with it its conversations: the next visitor here gets
+ * a key of their own. The page goes on with the old one until it loads again.
+ */
+export function forgetVisitor() {
+  memorySeed = null;
+  store.del(SEED);
+}
+
+/** Calls `on` when another tab forgot or replaced the visitor key this page uses. */
+export function onVisitorChanged(on) {
+  addEventListener("storage", (e) => { if (e.key === SEED && e.oldValue && e.newValue !== e.oldValue) on(); });
+}
+
+export async function visitorKey() {
+  if (!mine) mine = await edKey(Uint8Array.from(visitorSeed().match(/../g), (h) => parseInt(h, 16)));
   return mine;
 }
 
@@ -49,7 +69,8 @@ export async function visitorCredential(token) {
 export class ApiError extends Error {
   constructor(status, body) {
     const code = body?.details?.code || body?.error || String(status);
-    super(code === "Invalid" && body?.details?.fields ? `${body.details.fields.field} ${body.details.fields.message}` : code);
+    const f = body?.details?.fields;
+    super(code === "Invalid" && f ? `${f.field} ${f.message}` : (code === "TooLarge" || code === "LimitReached") && f?.message ? f.message : code);
     this.status = status;
     this.code = code;
   }

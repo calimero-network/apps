@@ -277,8 +277,17 @@ def _unframe(content_type: str, body: bytes) -> bytes:
     return data
 
 
-def sign_identity(secret: str, user_id: str) -> str:
-    """What the website's server computes: HMAC-SHA256(secret, userId), hex."""
+def sign_identity(secret: str, user_id: str, name: str, email: str, expires: int) -> str:
+    """What the website's server computes: HMAC-SHA256(secret, the user's id, name and email and
+    the expiry in Unix seconds, one per line), hex."""
     import hmac
 
-    return hmac.new(secret.encode(), user_id.encode(), hashlib.sha256).hexdigest()
+    text = "\n".join([user_id, name, email, str(expires)])
+    return hmac.new(secret.encode(), text.encode(), hashlib.sha256).hexdigest()
+
+
+def signed_identity(secret: str, user_id: str, name: str, email: str, ttl: int = 600) -> dict:
+    """What the website's server hands the page, and `identify` takes."""
+    expires = int(time.time()) + ttl
+    return {"userId": user_id, "name": name, "email": email, "expires": str(expires),
+            "hash": sign_identity(secret, user_id, name, email, expires)}

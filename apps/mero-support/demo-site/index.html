@@ -58,8 +58,8 @@
     <div class="plan"><h3>Business</h3><div class="price">Custom</div><ul><li>Unlimited computers</li><li>Compliance exports</li></ul></div>
   </section>
   <p class="demo-note">This is a demo website on its own origin. The support widget comes from the desk's origin through one
-    <code>&lt;script&gt;</code> tag. "Sign in" makes this site's backend sign the user's id with the desk's identity
-    secret, so the agents see a <b>verified</b> customer.</p>
+    <code>&lt;script&gt;</code> tag. "Sign in" makes this site's backend sign the user's id, name and email with the
+    desk's identity secret, so the agents see a <b>verified</b> customer. "Sign out" makes the widget start afresh.</p>
   <footer>© Acme Backups (a demo company)</footer>
 
   <script>
@@ -89,7 +89,7 @@
       const el = document.getElementById("account");
       el.innerHTML = signedIn ? `Signed in as <b>${USER.name}</b> <button id="out">Sign out</button>` : `<button id="in">Sign in as Jane</button>`;
       el.querySelector("button").onclick = () => {
-        if (signedIn) { localStorage.removeItem("acme.user"); } else { localStorage.setItem("acme.user", "1"); identify(); }
+        if (signedIn) { localStorage.removeItem("acme.user"); window.MeroSupport && MeroSupport.logout(); } else { localStorage.setItem("acme.user", "1"); identify(); }
         renderAccount();
       };
     }

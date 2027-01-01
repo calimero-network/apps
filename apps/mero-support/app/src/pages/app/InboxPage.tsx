@@ -114,13 +114,27 @@ function Inbox({ view, id, q }: { view: string; id: string | null; q: string }):
 
   const hrefOf = (cid: string) => (view === 'search' ? `${APP_ROUTE}/search?q=${encodeURIComponent(q)}&id=${cid}` : `${APP_ROUTE}/inbox/${view}/${cid}`);
 
+  // The list is read again once this page has left the deleted conversation, so nothing asks for it.
+  const left = useRef(false);
+  useEffect(() => {
+    if (!left.current) return;
+    left.current = false;
+    refresh();
+  }, [id, refresh]);
+  const onDeleted = () => {
+    left.current = true;
+    if (id) drafts.current.delete(id);
+    navigate(view === 'search' ? `${APP_ROUTE}/search?q=${encodeURIComponent(q)}` : `${APP_ROUTE}/inbox/${view}`, { replace: true });
+  };
+
   const title = view === 'search' ? `Results for “${q}”` : (VIEWS.find(([v]) => v === view)?.[1] ?? 'Inbox');
   // The desk has no conversation at all (its counts have answered, and every status is zero).
   const statuses = Object.entries(counts).filter(([k]) => ['open', 'pending', 'solved', 'closed'].includes(k));
   const nothingYet = statuses.length > 0 && statuses.every(([, n]) => n === 0);
   const listLoading = view === 'search' ? hits.loading : inbox.loading;
 
-  const showThread = id && thread.data && String(thread.data.conversation.id) === String(id);
+  const gone = thread.error === 'NoSuchConversation';
+  const showThread = id && !gone && thread.data && String(thread.data.conversation.id) === String(id);
 
   return (
     <Grid $hasConv={Boolean(id)} data-testid="inbox">
@@ -148,7 +162,7 @@ function Inbox({ view, id, q }: { view: string; id: string | null; q: string }):
       />
       {showThread && thread.data ? (
         <>
-          <ConversationPane thread={thread.data} composer={composer} agentOptions={agentOptions} onSent={refresh} />
+          <ConversationPane thread={thread.data} composer={composer} agentOptions={agentOptions} onSent={refresh} onDeleted={onDeleted} />
           <DetailsPanel
             thread={thread.data}
             suggestions={suggestions.data ?? []}
@@ -159,8 +173,8 @@ function Inbox({ view, id, q }: { view: string; id: string | null; q: string }):
       ) : id && thread.error ? (
         <Placeholder className="wide">
           <div>
-            <strong>This conversation could not be opened</strong>
-            {thread.error}
+            <strong>{gone ? 'This conversation is not here' : 'This conversation could not be opened'}</strong>
+            {gone ? 'It may have been deleted.' : thread.error}
           </div>
         </Placeholder>
       ) : id ? (

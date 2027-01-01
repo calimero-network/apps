@@ -254,7 +254,7 @@ export function DeskProvider({
           soon();
         } else if (name === 'Typing') {
           if (d.who !== meRef.current && id === current.current) setTypingPing((n) => n + 1);
-        } else if (name === 'Updated' || name === 'Article') {
+        } else if (name === 'Updated' || name === 'Deleted' || name === 'Article') {
           soon();
         }
       },

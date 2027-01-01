@@ -1341,7 +1341,8 @@ fn desk_route(web: &Path, desk: &str, rest: &[&str], framers: &[String]) -> Http
 
 /// A demo company website on its own origin: its pages embed the widget from the desk's
 /// origin. `/api/identity?user=ID&name=N&email=E` stands in for the company's backend, which
-/// signs its signed-in user with the desk's identity secret: `HMAC-SHA256(secret, userId)`.
+/// signs its signed-in user's details with the desk's identity secret (`identity_text`), for
+/// ten minutes.
 /// `/embed.json` is what `scripts/seed-demo.sh` wrote: the desk and its public link.
 fn serve_site(listen: &str, dir: PathBuf, secret: String, desk_origin: String, embed: PathBuf) {
     let Ok(listener) = TcpListener::bind(listen) else {
@@ -1362,10 +1363,11 @@ fn serve_site(listen: &str, dir: PathBuf, secret: String, desk_origin: String, e
             };
             let resp = match path {
                 "/api/identity" => {
-                    let user = param("user");
+                    let (user, name, email) = (param("user"), param("name"), param("email"));
+                    let expires = now_ms() / 1000 + 600;
                     json_response(200, &json!({
-                        "userId": user, "name": param("name"), "email": param("email"),
-                        "hash": mero_support::sign_identity(&secret, &user),
+                        "userId": user, "name": name, "email": email, "expires": expires,
+                        "hash": mero_support::sign_identity(&secret, &user, &name, &email, expires),
                     }))
                 }
                 "/embed.json" => match fs::read(&embed) {

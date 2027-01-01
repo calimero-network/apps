@@ -200,63 +200,125 @@ fn a_ticket_needs_a_subject_and_an_email_and_is_rated_once_solved() {
     assert_eq!(c["requesterEmail"], json!("a@x.io"));
 }
 
-#[test]
-fn identity_verification_trusts_only_the_websites_signature_and_never_shows_the_secret() {
+const SECRET: &str = "0123456789abcdef-secret";
+
+/// A desk with the identity secret set.
+fn desk_with_secret() -> TestApp {
     let mut t = desk();
-    let ident = |t: &mut TestApp, hash: &str| {
-        t.visitor(LINK, ALICE).call("identify", json!({ "userId": "user-42", "name": "Alice Doe", "email": "alice@x.io", "hash": hash }))
-    };
+    t.as_("ada")
+        .call("setIdentitySecret", json!({ "secret": SECRET }))
+        .unwrap();
+    t
+}
+
+/// What a website's server hands the page: a user's details, signed with `secret`.
+fn signed(secret: &str, user: &str, name: &str, email: &str, expires: u64) -> Value {
+    let hash = mero_support::sign_identity(secret, user, name, email, expires);
+    json!({ "userId": user, "name": name, "email": email, "expires": expires.to_string(), "hash": hash })
+}
+
+fn alice(expires: u64) -> Value {
+    signed(SECRET, "user-42", "Alice Doe", "alice@x.io", expires)
+}
+
+fn conversation(t: &mut TestApp, id: &str) -> Value {
+    t.as_("bob")
+        .view("conversation", json!({ "id": id }))
+        .unwrap()["conversation"]
+        .clone()
+}
+
+/// Who a conversation is with, as agents see it: verified, name, email.
+fn who(c: &Value) -> (bool, String, String) {
+    (
+        c["verified"].as_bool().unwrap(),
+        c["requesterName"].as_str().unwrap().to_owned(),
+        c["requesterEmail"].as_str().unwrap().to_owned(),
+    )
+}
+
+/// In seconds, ten minutes after the harness's clock.
+const SOON: u64 = T0 / 1000 + 600;
+
+#[test]
+fn identify_takes_exactly_the_details_the_website_signed() {
+    let mut t = desk();
     assert_eq!(
-        code(ident(&mut t, "00")),
+        code(t.visitor(LINK, ALICE).call("identify", alice(SOON))),
         "BadIdentity",
         "no secret set: nothing verifies"
     );
     assert_eq!(
-        code(t.as_("bob").call(
-            "setIdentitySecret",
-            json!({ "secret": "0123456789abcdef-secret" })
-        )),
+        code(
+            t.as_("bob")
+                .call("setIdentitySecret", json!({ "secret": SECRET }))
+        ),
         "Forbidden"
     );
-    t.as_("ada")
-        .call(
-            "setIdentitySecret",
-            json!({ "secret": "0123456789abcdef-secret" }),
-        )
-        .unwrap();
-    let good = mero_support::sign_identity("0123456789abcdef-secret", "user-42");
+    let mut t = desk_with_secret();
+    let other = signed(
+        "other-secret-0000000",
+        "user-42",
+        "Alice Doe",
+        "alice@x.io",
+        SOON,
+    );
     assert_eq!(
-        code(ident(
-            &mut t,
-            &mero_support::sign_identity("other-secret-0000000", "user-42")
-        )),
+        code(t.visitor(LINK, ALICE).call("identify", other)),
         "BadIdentity"
     );
-    let me = ident(&mut t, &good).unwrap();
+    // Every detail is part of what is signed.
+    for (field, value) in [
+        ("userId", "user-43"),
+        ("name", "Alice Smith"),
+        ("email", "alice@y.io"),
+        ("expires", "1800003600"),
+    ] {
+        let mut args = alice(SOON);
+        args[field] = json!(value);
+        assert_eq!(
+            code(t.visitor(LINK, ALICE).call("identify", args)),
+            "BadIdentity",
+            "{field} changed"
+        );
+    }
+    // A line break would let two sets of details share one text.
+    let split = signed(SECRET, "user-42\nAlice", "Doe", "alice@x.io", SOON);
+    assert_eq!(
+        code(t.visitor(LINK, ALICE).call("identify", split)),
+        "Invalid"
+    );
+    // The signature holds until its expiry, at most a day ahead, in seconds.
+    assert_eq!(
+        code(t.visitor(LINK, ALICE).call("identify", alice(T0 / 1000))),
+        "IdentityExpired"
+    );
+    assert_eq!(
+        code(t.visitor(LINK, ALICE).call("identify", alice(SOON * 1000))),
+        "Invalid"
+    );
+    let no_email = signed(SECRET, "user-42", "Alice Doe", "", SOON);
+    assert_eq!(
+        code(t.visitor(LINK, ALICE).call("identify", no_email)),
+        "Invalid"
+    );
+    let me = t
+        .visitor(LINK, ALICE)
+        .call("identify", alice(SOON))
+        .unwrap();
     assert_eq!(
         (
             me["verified"].clone(),
             me["userId"].clone(),
+            me["name"].clone(),
             me["email"].clone()
         ),
-        (json!(true), json!("user-42"), json!("alice@x.io"))
-    );
-    // A verified customer's email is the website's, not whatever the visitor types later.
-    t.visitor(LINK, ALICE)
-        .call(
-            "setContact",
-            json!({ "name": "", "email": "mallory@evil.io" }),
+        (
+            json!(true),
+            json!("user-42"),
+            json!("Alice Doe"),
+            json!("alice@x.io")
         )
-        .unwrap();
-    let id = start_chat(&mut t, ALICE, "hello");
-    let c = t
-        .as_("bob")
-        .view("conversation", json!({ "id": id }))
-        .unwrap()["conversation"]
-        .clone();
-    assert_eq!(
-        (c["verified"].clone(), c["requesterEmail"].clone()),
-        (json!(true), json!("alice@x.io"))
     );
     let s = t.as_("bob").view("settings", json!({})).unwrap();
     assert_eq!(s["identityVerification"], json!(true));
@@ -264,6 +326,106 @@ fn identity_verification_trusts_only_the_websites_signature_and_never_shows_the_
         !s.to_string().contains("0123456789abcdef"),
         "the secret is never read back"
     );
+}
+
+#[test]
+fn conversations_show_what_the_visitor_typed_until_the_website_signs_who_they_are() {
+    let mut t = desk_with_secret();
+    let before = t
+        .visitor(LINK, ALICE)
+        .call("start", json!({ "kind": "ticket", "subject": "Invoice", "body": "Where is it?", "name": "The Boss", "email": "boss@bigco.com", "attachments": [] }))
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        who(&conversation(&mut t, &before)),
+        (false, "The Boss".into(), "boss@bigco.com".into())
+    );
+
+    t.visitor(LINK, ALICE)
+        .call("identify", alice(SOON))
+        .unwrap();
+    let signed_as = (true, "Alice Doe".to_owned(), "alice@x.io".to_owned());
+    assert_eq!(who(&conversation(&mut t, &before)), signed_as);
+    // Everywhere agents see them, and search finds them by the signed details only.
+    let inbox = t
+        .as_("bob")
+        .view("inbox", json!({ "filter": "open", "cursor": null }))
+        .unwrap();
+    assert_eq!(who(&inbox["conversations"][0]), signed_as);
+    let found = |t: &mut TestApp, text: &str| {
+        t.as_("bob")
+            .view("search", json!({ "text": text }))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!((found(&mut t, "alice"), found(&mut t, "bigco")), (1, 0));
+    assert_eq!(found(&mut t, "invoice"), 1, "the subject is still found");
+
+    // What the visitor types later changes nothing.
+    t.visitor(LINK, ALICE)
+        .call(
+            "setContact",
+            json!({ "name": "The Boss", "email": "boss@bigco.com" }),
+        )
+        .unwrap();
+    let after = start_chat(&mut t, ALICE, "hello");
+    assert_eq!(who(&conversation(&mut t, &after)), signed_as);
+
+    // The website signs a new name: every conversation follows, with no name signed too.
+    for name in ["Alice Smith", ""] {
+        let args = signed(SECRET, "user-42", name, "alice@x.io", SOON);
+        t.visitor(LINK, ALICE).call("identify", args).unwrap();
+        let expect = (true, name.to_owned(), "alice@x.io".to_owned());
+        for id in [&before, &after] {
+            assert_eq!(who(&conversation(&mut t, id)), expect);
+        }
+    }
+}
+
+#[test]
+fn a_visitor_key_stays_one_users() {
+    let mut t = desk_with_secret();
+    t.visitor(LINK, ALICE)
+        .call("identify", alice(SOON))
+        .unwrap();
+    let id = start_chat(&mut t, ALICE, "hello");
+    let eve = || signed(SECRET, "user-7", "Eve", "eve@x.io", SOON);
+    assert_eq!(
+        code(t.visitor(LINK, ALICE).call("identify", eve())),
+        "OtherUser"
+    );
+    let c = conversation(&mut t, &id);
+    assert_eq!(who(&c), (true, "Alice Doe".into(), "alice@x.io".into()));
+    let info = t
+        .visitor(LINK, ALICE)
+        .view("widgetInfo", json!({ "at": null }))
+        .unwrap();
+    assert_eq!(info["you"]["userId"], json!("user-42"));
+    // With a key of their own, they are who the website says, and start with no history.
+    t.visitor(LINK, EVE).call("identify", eve()).unwrap();
+    let theirs = t.visitor(LINK, EVE).view("myConversations", json!({}));
+    assert_eq!(theirs.unwrap(), json!([]));
+}
+
+#[test]
+fn a_known_email_is_enough_where_the_widget_asks_for_one() {
+    let mut t = desk_with_secret();
+    t.as_("ada")
+        .call("setWidget", json!({ "config": { "title": "Support", "greeting": "Hi", "color": "#2f6fdb", "offlineMessage": "Away", "requireEmail": true } }))
+        .unwrap();
+    let chat = json!({ "kind": "chat", "subject": "", "body": "hello", "name": "", "email": "", "attachments": [] });
+    assert_eq!(
+        code(t.visitor(LINK, ALICE).call("start", chat.clone())),
+        "Invalid"
+    );
+    t.visitor(LINK, ALICE)
+        .call("identify", alice(SOON))
+        .unwrap();
+    t.visitor(LINK, ALICE).call("start", chat).unwrap();
 }
 
 #[test]

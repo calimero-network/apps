@@ -14,6 +14,7 @@ import { DAYS, OFFSETS, hhmm, minutesOf, offsetLabel, short } from '../../desk/f
 import { embedCode, onPackageHost, packageLoaderUrl, widgetLoaderUrl, widgetUnframeable } from '../../desk/embed';
 import type { DeskSettings, Hours, Sla, WidgetConfig } from '../../desk/types';
 import type { Egress } from '../../shared/backend';
+import { size } from '../../shared/util';
 import {
   LINK_UPLOADS_UNSUPPORTED,
   VISITOR_BODY_BYTES,
@@ -97,7 +98,7 @@ export default function SettingsPage(): React.ReactElement {
           <YouSection settings={settings} act={act} />
           <WidgetSection widget={settings.widget} disabled={dis} act={act} />
           <EmbedSection disabled={dis} />
-          <FilesSection />
+          <FilesSection storage={settings.storage} />
           <HoursSection hours={settings.hours} disabled={dis} act={act} />
           <SlaSection sla={settings.sla} disabled={dis} act={act} />
           <IdentitySection on={settings.identityVerification} disabled={dis} act={act} />
@@ -436,7 +437,7 @@ function LinksList({ version }: { version: number }) {
   );
 }
 
-function FilesSection() {
+function FilesSection({ storage }: { storage?: DeskSettings['storage'] }) {
   const { be } = useDesk();
   const toast = useToast();
   const [eg, setEg] = useState<Egress | null>(null);
@@ -461,6 +462,12 @@ function FilesSection() {
         Customers download the files agents attach only while <b>bytes egress</b> is on: the release declares it, and the
         desk's owner or an admin switches it on with a passkey. It is off on every new desk. Agents always get files.
       </p>
+      {storage && (
+        <p className="help" data-testid="storage">
+          Files from customers take {size(Number(storage.bytes))} of {size(Number(storage.maxBytes))} ({storage.files} of{' '}
+          {storage.maxFiles} files). Delete conversations you no longer need to make room.
+        </p>
+      )}
       <div className="inline status">
         <span className={`state${eg?.on ? ' on' : ''}`} data-testid="egress-status">
           {eg?.on ? <IconCheck /> : <IconX />} {status}
@@ -579,6 +586,15 @@ function SlaSection({ sla, disabled, act }: { sla: Sla; disabled: boolean; act: 
   );
 }
 
+const IDENTITY_SERVER = `import { createHmac } from "node:crypto";
+
+const expires = Math.floor(Date.now() / 1000) + 600; // ten minutes, at most a day
+const text = [userId, name, email, expires].join("\\n");
+const hash = createHmac("sha256", SECRET).update(text).digest("hex");`;
+const IDENTITY_PAGE = `MeroSupport.identify({ userId, name, email, expires, hash });
+// and when they sign out:
+MeroSupport.logout();`;
+
 function IdentitySection({ on, disabled, act }: { on: boolean; disabled: boolean; act: Act }) {
   const { be } = useDesk();
   const [secret, setSecret] = useState('');
@@ -588,11 +604,18 @@ function IdentitySection({ on, disabled, act }: { on: boolean; disabled: boolean
         Identity verification <span className={`badge${on ? ' on' : ''}`}>{on ? 'On' : 'Off'}</span>
       </h3>
       <p className="help">
-        Your server signs a signed-in user's id with this secret, <code>HMAC-SHA256(secret, userId)</code>, and the page
-        passes it to <code>MeroSupport.identify({'{ userId, name, email, hash }'})</code>. Agents then see the customer as
-        verified, and their name and email come from you. The secret is write-only: nobody reads it back, and only attested
-        nodes hold it.
+        Your server signs a signed-in user's id, name and email and a time the signature expires with this secret, and the
+        page passes them to <code>MeroSupport.identify</code>. Agents then see the customer as verified, with the name and
+        email you signed. Until then they see what the visitor typed, as not verified. Call{' '}
+        <code>MeroSupport.logout()</code> when the user signs out, so the next person in that browser starts afresh. The
+        secret is write-only: nobody reads it back, and only attested nodes hold it.
       </p>
+      <div className="embed">
+        <p className="help">On your server, when a signed-in user loads the page:</p>
+        <pre className="code" data-testid="identity-server">{IDENTITY_SERVER}</pre>
+        <p className="help">On the page:</p>
+        <pre className="code">{IDENTITY_PAGE}</pre>
+      </div>
       <div className="inline">
         <Input name="secret" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="New secret: at least 16 characters; empty turns it off" disabled={disabled} />
         <Button type="submit" disabled={disabled}>

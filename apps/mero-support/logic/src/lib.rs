@@ -11,10 +11,16 @@
 //!   only the conversations it started, and never an internal note. The node rate-limits each
 //!   visitor, and every public method that writes carries its own `rate` too.
 //!
-//! A website may also vouch for who a visitor is: it signs the user's id with the desk's
-//! identity secret (`HMAC-SHA256(secret, userId)`, hex), and `identify` marks the visitor
-//! verified when the signature matches. The secret is set by an admin and never read back:
-//! it exists only in the app's state, which only attested nodes hold.
+//! A website may also vouch for who a visitor is: it signs the user's id, name and email and
+//! an expiry with the desk's identity secret ([`identity_text`], HMAC-SHA256, hex), and
+//! `identify` marks the visitor verified with exactly those details when the signature
+//! matches. Until then a name or email is what the visitor typed, and agents see it as that.
+//! A visitor key belongs to one user of the website; another user gets a key of their own.
+//! The secret is set by an admin and never read back: it exists only in the app's state,
+//! which only attested nodes hold.
+//!
+//! What visitors store is bounded ([`Allowance`]): per conversation, per day and in all, for
+//! files and for text. An agent makes room by deleting conversations (`deleteConversation`).
 //!
 //! A conversation is a `chat` (started from the widget's messenger) or a `ticket` (the
 //! widget's form, with a subject and an email). Its status is `open` (waiting for an agent),
@@ -57,10 +63,53 @@ pub const MAX_FILES: usize = 5;
 /// A visitor's large file: at most 10 MiB, sent in pieces of 256 KiB (one call each).
 pub const MAX_VISITOR_FILE: u64 = 10 * 1024 * 1024;
 pub const UPLOAD_PART: u64 = 256 * 1024;
-/// Unfinished uploads a visitor may hold, the desk may hold, and how long one lasts.
+/// Uploads not sent yet that a visitor may hold, the desk may hold, and how long one lasts.
 pub const MAX_UPLOADS_PER_VISITOR: usize = 3;
 pub const MAX_OPEN_UPLOADS: u64 = 500;
 pub const UPLOAD_TTL_MS: u64 = 60 * 60 * 1000;
+/// Uploads past their hour dropped when a new one starts, whoever began them.
+const EXPIRED_PER_CALL: u32 = 20;
+
+/// What visitors may store: files, bytes of files and bytes of messages' text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Allowance {
+    pub files: u64,
+    pub file_bytes: u64,
+    pub text_bytes: u64,
+}
+
+/// In one conversation.
+pub const PER_CONVERSATION: Allowance = Allowance {
+    files: 50,
+    file_bytes: 100 << 20,
+    text_bytes: 1 << 20,
+};
+/// On one desk in one day (UTC), all visitors together.
+pub const PER_DAY: Allowance = Allowance {
+    files: 1_000,
+    file_bytes: 512 << 20,
+    text_bytes: 32 << 20,
+};
+/// On one desk in all, until conversations are deleted.
+pub const PER_DESK: Allowance = Allowance {
+    files: 10_000,
+    file_bytes: 5 << 30,
+    text_bytes: 256 << 20,
+};
+
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+/// The row of [`Stored`] that counts the whole desk; conversations start at 1.
+const DESK: u64 = 0;
+
+/// How far ahead an identity signature may expire.
+pub const MAX_IDENTITY_MS: u64 = DAY_MS;
+/// A verified customer's newest conversations whose search words follow a change of their name
+/// or email.
+const RENAMED_CONVERSATIONS: u32 = 25;
+/// Words and messages one `deleteConversation` call removes, so it stays inside a run's 10,000
+/// writes (a word is three).
+const DELETE_WORDS: u64 = 1_500;
+const DELETE_MESSAGES: u32 = 100;
 /// How long "is typing" lasts without another `typing` call.
 pub const TYPING_MS: u64 = 6_000;
 /// Types a client may show inline as an image; anything else is a download.
@@ -143,7 +192,7 @@ pub struct Attachment {
 /// are at most 512 KiB, so the widget sends it `UPLOAD_PART` at a time (`uploadPart`). Either
 /// way it names the upload when it sends the message (`send`'s `uploads`).
 #[derive(Record)]
-#[table(key = "id", index(by_visitor = ["visitor", "at"]))]
+#[table(key = "id", index(by_visitor = ["visitor", "at"]), index(by_at = ["at"]))]
 pub struct Upload {
     pub id: String,
     pub visitor: String,
@@ -164,6 +213,17 @@ pub struct UploadPart {
     pub k: u64,
     pub file: BlobRef,
     pub sha256: Vec<u8>,
+}
+
+/// What visitors have stored in a conversation, their uploads not sent yet included; `conv` 0
+/// is the whole desk.
+#[derive(Record)]
+#[table(key = "conv")]
+pub struct Stored {
+    pub conv: u64,
+    pub files: u64,
+    pub file_bytes: u64,
+    pub text_bytes: u64,
 }
 
 /// A file an agent uploaded (a byte body) and has not attached yet. A reference in state is
@@ -417,6 +477,10 @@ pub struct SupportDesk {
     terms: Table<Term>,
     uploads: Table<Upload>,
     upload_parts: Table<UploadPart>,
+    stored: Table<Stored>,
+    /// The current day (UTC, days since the epoch) and the files, file bytes and text bytes
+    /// visitors sent in it.
+    today: Cell<(u64, u64, u64, u64)>,
 }
 
 // ---------------------------------------------------------------------------- what clients see
@@ -698,6 +762,28 @@ pub struct DeskSettings {
     pub admin: bool,
     /// Agents' display names, by account (those who set one).
     pub names: BTreeMap<String, String>,
+    pub storage: StorageView,
+}
+
+/// How much room visitors' files take on the desk, and how much there is.
+#[derive(serde::Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageView {
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub files: u64,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub max_files: u64,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub bytes: u64,
+    #[serde(with = "calimero_sdk::json::u64_str")]
+    pub max_bytes: u64,
+}
+
+/// What `deleteConversation` answers: whether it is gone. A long one takes several calls.
+#[derive(serde::Serialize, AbiType)]
+#[serde(rename_all = "camelCase")]
+pub struct Deleted {
+    pub done: bool,
 }
 
 // ---------------------------------------------------------------------------- errors, events
@@ -716,8 +802,15 @@ pub enum Error {
     TooManyOpen,
     /// The desk takes no more new conversations this minute; try again shortly.
     Busy,
-    /// The identity signature does not match the user id.
+    /// The identity signature does not match the user's details.
     BadIdentity,
+    /// The identity signature has expired: the website signs a new one.
+    IdentityExpired,
+    /// This visitor key belongs to another user of the website: the widget starts afresh.
+    OtherUser,
+    /// The conversation or the desk holds all it may from visitors (`PER_CONVERSATION`,
+    /// `PER_DAY`, `PER_DESK`).
+    LimitReached { message: String },
     /// Rating needs a solved or closed conversation.
     NotSolved,
     /// Attachments over the limits.
@@ -746,13 +839,15 @@ pub enum Event {
     Updated { id: String, by: String },
     /// A customer rated a solved conversation.
     Rated { id: String, rating: String },
+    /// A conversation was deleted.
+    Deleted { id: String, by: String },
     /// Someone is typing (`who`: an agent's account, or `customer`).
     Typing { id: String, who: String },
     /// An article was saved or deleted.
     Article { id: String },
     /// For the customer of conversation `id` only, addressed to their visitor key: something
-    /// they see changed (`what`: `message`, `status` or `typing`), so the widget reads it again
-    /// instead of polling. Never names an agent's account.
+    /// they see changed (`what`: `message`, `status`, `typing` or `deleted`), so the widget
+    /// reads it again instead of polling. Never names an agent's account.
     Customer { id: String, what: String },
 }
 
@@ -1080,7 +1175,11 @@ impl SupportDesk {
         } else {
             clip(subject.trim(), MAX_SUBJECT)
         };
-        if (kind == "ticket" || widget.require_email) && !email.contains('@') {
+        let known = self
+            .customers
+            .get(&key)?
+            .is_some_and(|c| !c.email.is_empty());
+        if (kind == "ticket" || widget.require_email) && !known && !email.contains('@') {
             app::bail!(Error::Invalid {
                 field: "email".into(),
                 message: "needs an email address".into()
@@ -1108,9 +1207,10 @@ impl SupportDesk {
             app::bail!(Error::Busy);
         }
         self.starts.set(&(minute, n + 1))?;
-        let customer = self.touch_customer(&key, &name, &email, now)?;
         let id = self.next_id.get()?.unwrap_or(0) + 1;
         self.next_id.set(&id)?;
+        self.store_message(id, &body, &files, now)?;
+        let customer = self.touch_customer(&key, &name, &email, now)?;
         let subject = if subject.is_empty() {
             clip(&body, 80)
         } else {
@@ -1188,6 +1288,7 @@ impl SupportDesk {
         let key = visitor()?;
         let conv = self.own(&key, &id)?;
         let mut files = inline_files(attachments)?;
+        let inline = files.len();
         files.extend(self.take_uploads(&key, conv.id, uploads.unwrap_or_default())?);
         if files.len() > MAX_FILES {
             app::bail!(Error::TooLarge {
@@ -1200,6 +1301,8 @@ impl SupportDesk {
             clip(body.trim(), MAX_BODY)
         };
         let now = env::time_now();
+        // The uploads were counted as their bytes came in.
+        self.store_message(conv.id, &body, &files[..inline], now)?;
         let customer = self.touch_customer(&key, "", "", now)?;
         let author = if customer.name.is_empty() {
             "Visitor".to_owned()
@@ -1324,34 +1427,68 @@ impl SupportDesk {
     }
 
     /// A website vouches for its signed-in user: `hash` is `HMAC-SHA256(identity secret,
-    /// userId)` in hex, computed on the website's server. On a match the visitor is
-    /// verified; without a secret set, or on a mismatch, it is refused.
+    /// text)` in hex, computed on the website's server, where `text` is the other four
+    /// arguments as given, one per line ([`identity_text`]). `expires` is in Unix seconds, at
+    /// most a day ahead. On a match the visitor is verified with exactly these details, in
+    /// every conversation they started; without a secret set, or on a mismatch, it is refused.
+    /// A key that is another user's already is refused `OtherUser`.
     #[app::public(rate = "600/min")]
     pub fn identify(
         &mut self,
         user_id: String,
         name: String,
         email: String,
+        expires: u64,
         hash: String,
     ) -> app::Result<CustomerView> {
         let key = visitor()?;
-        let user_id = need("userId", &user_id, 200)?;
+        for (field, value) in [("userId", &user_id), ("name", &name), ("email", &email)] {
+            if value.chars().any(char::is_control) {
+                app::bail!(Error::Invalid {
+                    field: field.into(),
+                    message: "has a line break or another control character".into()
+                });
+            }
+        }
         let secret = self.identity_secret.get()?.unwrap_or_default();
-        if secret.is_empty() || !verify_identity(&secret, &user_id, &hash) {
+        if secret.is_empty() || !verify_identity(&secret, &user_id, &name, &email, expires, &hash) {
             app::bail!(Error::BadIdentity);
         }
         let now = env::time_now();
-        let mut c = self.touch_customer(&key, &name, &email, now)?;
+        let until = expires.saturating_mul(1000);
+        if until <= now {
+            app::bail!(Error::IdentityExpired);
+        }
+        if until > now + MAX_IDENTITY_MS {
+            app::bail!(Error::Invalid {
+                field: "expires".into(),
+                message: "is in seconds, at most 24 hours ahead".into()
+            });
+        }
+        let user_id = need("userId", &user_id, 200)?;
+        let email = need("email", &email, 200)?;
+        if name.trim().chars().count() > 100 {
+            app::bail!(Error::Invalid {
+                field: "name".into(),
+                message: "is over 100 characters".into()
+            });
+        }
+        let mut c = self.touch_customer(&key, "", "", now)?;
+        if c.user_id.as_ref().is_some_and(|u| *u != user_id) {
+            app::bail!(Error::OtherUser);
+        }
         c.user_id = Some(user_id);
+        c.name = name.trim().to_owned();
+        c.email = email;
         c.verified = true;
-        let view = customer_view(Customer {
-            ..clone_customer(&c)
-        });
+        self.rename_conversations(&c)?;
+        let view = customer_view(clone_customer(&c));
         self.customers.upsert(c)?;
         Ok(view)
     }
 
-    /// The customer tells the desk their name or email (unverified).
+    /// The customer tells the desk their name or email. Shown as theirs to say, not verified;
+    /// it changes nothing once the website vouched for them.
     #[app::public(rate = "600/min")]
     pub fn set_contact(&mut self, name: String, email: String) -> app::Result<CustomerView> {
         let key = visitor()?;
@@ -1462,6 +1599,7 @@ impl SupportDesk {
             let Some(c) = self.conversations.get(&conv)? else {
                 continue;
             };
+            let c = self.view_of(c)?;
             let text = match message
                 .as_deref()
                 .and_then(|d| d.split_once(':'))
@@ -1474,7 +1612,7 @@ impl SupportDesk {
                 c.updated_at,
                 SearchHit {
                     snippet: snippet(&text, &ws),
-                    conversation: self.view_of(c)?,
+                    conversation: c,
                 },
             ));
         }
@@ -1617,6 +1755,64 @@ impl SupportDesk {
         }
         env::emit(Event::Updated { id, by: me }, Audience::Org)?;
         Ok(tags)
+    }
+
+    /// Agents: delete a conversation for good: its messages, notes, files, tags and search
+    /// words, and the customer's details when it was their only one. Everyone stops seeing it
+    /// once `done`; until then (a long one is removed in steps) the client calls again.
+    pub fn delete_conversation(&mut self, id: String) -> app::Result<Deleted> {
+        let me = agent()?;
+        let c = self.get(&id)?;
+        for u in self.uploads_of(&c.requester)? {
+            if u.conv == c.id {
+                self.drop_upload(&u)?;
+            }
+        }
+        let opts = FindOpts::default().limit(DELETE_MESSAGES);
+        let messages = self
+            .messages
+            .find("byConv", &[c.id.to_key_part()], opts)?
+            .items;
+        let mut done = messages.len() < DELETE_MESSAGES as usize;
+        let mut words = 0;
+        for m in messages {
+            if words >= DELETE_WORDS {
+                done = false;
+                break;
+            }
+            words += self.unindex("m", &format!("{}:{}", m.conv, m.seq))?;
+            if m.files > 0 {
+                let _ = self.attachments.remove_by(
+                    "byMessage",
+                    &[m.conv.to_key_part(), m.seq.to_key_part()],
+                    u64::MAX,
+                )?;
+            }
+            let _ = self.messages.remove(&(m.conv, m.seq))?;
+        }
+        if !done {
+            return Ok(Deleted { done });
+        }
+        let _ = self.unindex("c", &c.id.to_string())?;
+        let conv = [c.id.to_key_part()];
+        let _ = self.tags.remove_by("byConv", &conv, u64::MAX)?;
+        let _ = self.typing.remove_by("byConv", &conv, u64::MAX)?;
+        if let Some(s) = self.stored.get(&c.id)? {
+            self.give_back(c.id, s.files, s.file_bytes, s.text_bytes)?;
+            let _ = self.stored.remove(&c.id)?;
+        }
+        let _ = self.conversations.remove(&c.id)?;
+        let theirs = self.conversations.find(
+            "byRequester",
+            &[c.requester.to_key_part()],
+            FindOpts::default().limit(1),
+        )?;
+        if theirs.items.is_empty() {
+            let _ = self.customers.remove(&c.requester)?;
+        }
+        env::emit(Event::Deleted { id, by: me }, Audience::Org)?;
+        tell_customer(&c.requester, c.id, "deleted")?;
+        Ok(Deleted { done })
     }
 
     /// Agents: conversations with a tag, newest first.
@@ -1776,7 +1972,14 @@ impl SupportDesk {
         let macros = self.macros.iter().collect::<Result<BTreeMap<_, _>, _>>()?;
         let available = self.available.iter().collect::<Result<Vec<_>, _>>()?;
         let names = self.names.iter().collect::<Result<BTreeMap<_, _>, _>>()?;
+        let stored = self.stored_in(DESK)?;
         Ok(DeskSettings {
+            storage: StorageView {
+                files: stored.files,
+                max_files: PER_DESK.files,
+                bytes: stored.file_bytes,
+                max_bytes: PER_DESK.file_bytes,
+            },
             names,
             widget: self.widget()?,
             sla: self.sla.get()?.unwrap_or_default(),
@@ -1926,6 +2129,8 @@ impl SupportDesk {
         }
         let now = env::time_now();
         self.room_for_upload(&key, now)?;
+        // Counted as the pieces arrive; a file with no room is refused before its first one.
+        self.check_room(conv.id, 1, size, 0, now)?;
         let parts = size.div_ceil(UPLOAD_PART);
         let upload = format!("up.{}", env::unique_id());
         self.uploads.insert(Upload {
@@ -1974,6 +2179,7 @@ impl SupportDesk {
         }
         let now = env::time_now();
         self.room_for_upload(&key, now)?;
+        self.take_room(conv.id, 1, info.size, 0, now)?;
         // The widget names the type: mero-js sends every body as `application/octet-stream`.
         let mime = mime_of(if mime.trim().is_empty() {
             &info.content_type
@@ -2028,11 +2234,7 @@ impl SupportDesk {
                 field: "data".into(),
                 message: "is not base64".into(),
             })?;
-        let want = if k + 1 == u.parts {
-            u.size - UPLOAD_PART * (u.parts - 1)
-        } else {
-            UPLOAD_PART
-        };
+        let want = piece_bytes(&u, k);
         if bytes.len() as u64 != want {
             app::bail!(Error::Invalid {
                 field: "data".into(),
@@ -2050,6 +2252,8 @@ impl SupportDesk {
                 message: format!("piece {k} was sent with other bytes")
             });
         }
+        let first = u64::from(u.received == 0);
+        self.take_room(u.conv, first, want, 0, env::time_now())?;
         let mut w = files::create_typed(&u.mime)?;
         std::io::Write::write_all(&mut w, &bytes)?;
         let file = w.finish()?;
@@ -2107,7 +2311,7 @@ impl SupportDesk {
         let id = match id {
             Some(id) => {
                 let a = self.article(&id)?;
-                self.unindex("a", &a.id.to_string())?;
+                let _ = self.unindex("a", &a.id.to_string())?;
                 self.index(
                     "a",
                     &a.id.to_string(),
@@ -2157,7 +2361,7 @@ impl SupportDesk {
         let _ = agent()?;
         let a = self.article(&id)?;
         let _ = self.articles.remove(&a.id)?;
-        self.unindex("a", &a.id.to_string())?;
+        let _ = self.unindex("a", &a.id.to_string())?;
         env::emit(Event::Article { id }, Audience::Org)?;
         Ok(())
     }
@@ -2550,41 +2754,233 @@ impl SupportDesk {
                 file: first,
                 more: files.collect(),
             });
-            self.drop_upload(&id)?;
+            self.remove_upload(&id)?;
         }
         Ok(out)
     }
 
-    /// Room for one more upload of visitor `key`: drops its uploads past their hour, then
-    /// refuses `Busy` while it holds `MAX_UPLOADS_PER_VISITOR` or the desk `MAX_OPEN_UPLOADS`.
-    fn room_for_upload(&mut self, key: &str, now: u64) -> app::Result<()> {
-        let mine = self
+    /// The uploads of visitor `key` that no message took yet.
+    fn uploads_of(&self, key: &str) -> app::Result<Vec<Upload>> {
+        let opts = FindOpts::default().limit(50);
+        Ok(self
             .uploads
-            .find(
-                "byVisitor",
-                &[key.to_key_part()],
-                FindOpts::default().limit(50),
-            )?
-            .items;
-        let mut open = 0;
-        for u in mine {
-            if now.saturating_sub(u.at) > UPLOAD_TTL_MS {
-                self.drop_upload(&u.id)?;
-            } else {
-                open += 1;
-            }
-        }
+            .find("byVisitor", &[key.to_key_part()], opts)?
+            .items)
+    }
+
+    /// Room for one more upload of visitor `key`: drops uploads past their hour, whoever began
+    /// them, then refuses `Busy` while the visitor holds `MAX_UPLOADS_PER_VISITOR` or the desk
+    /// `MAX_OPEN_UPLOADS`.
+    fn room_for_upload(&mut self, key: &str, now: u64) -> app::Result<()> {
+        self.drop_expired_uploads(now)?;
+        let open = self
+            .uploads_of(key)?
+            .iter()
+            .filter(|u| !expired(u, now))
+            .count();
         if open >= MAX_UPLOADS_PER_VISITOR || self.uploads.len()? >= MAX_OPEN_UPLOADS {
             app::bail!(Error::Busy);
         }
         Ok(())
     }
 
-    fn drop_upload(&mut self, id: &str) -> app::Result<()> {
+    /// Drops the oldest uploads past their hour (at most `EXPIRED_PER_CALL`) and gives their
+    /// room back.
+    fn drop_expired_uploads(&mut self, now: u64) -> app::Result<()> {
+        let oldest = self
+            .uploads
+            .find("byAt", &[], FindOpts::default().limit(EXPIRED_PER_CALL))?
+            .items;
+        for u in oldest.iter().filter(|u| expired(u, now)) {
+            self.drop_upload(u)?;
+        }
+        Ok(())
+    }
+
+    /// Drops an upload no message took, and gives its room back.
+    fn drop_upload(&mut self, u: &Upload) -> app::Result<()> {
+        let pieces = self
+            .upload_parts
+            .find(
+                "byUpload",
+                &[u.id.to_key_part()],
+                FindOpts::default().limit(1000),
+            )?
+            .items;
+        let bytes = pieces.iter().map(|p| piece_bytes(u, p.k)).sum();
+        self.give_back(u.conv, u64::from(!pieces.is_empty()), bytes, 0)?;
+        self.remove_upload(&u.id)
+    }
+
+    fn remove_upload(&mut self, id: &str) -> app::Result<()> {
         let _ = self
             .upload_parts
             .remove_by("byUpload", &[id.to_key_part()], u64::MAX)?;
         let _ = self.uploads.remove(&id.to_owned())?;
+        Ok(())
+    }
+
+    fn stored_in(&self, conv: u64) -> app::Result<Stored> {
+        Ok(self.stored.get(&conv)?.unwrap_or(Stored {
+            conv,
+            files: 0,
+            file_bytes: 0,
+            text_bytes: 0,
+        }))
+    }
+
+    /// What visitors sent in the day of `now`: files, bytes of files, bytes of text.
+    fn sent_today(&self, now: u64) -> app::Result<(u64, u64, u64, u64)> {
+        let day = now / DAY_MS;
+        Ok(self
+            .today
+            .get()?
+            .filter(|t| t.0 == day)
+            .unwrap_or((day, 0, 0, 0)))
+    }
+
+    /// Refuses `LimitReached` unless conversation `conv`, the day and the desk have room for
+    /// this much more from a visitor.
+    fn check_room(
+        &self,
+        conv: u64,
+        files: u64,
+        file_bytes: u64,
+        text_bytes: u64,
+        now: u64,
+    ) -> app::Result<()> {
+        let (here, desk) = (self.stored_in(conv)?, self.stored_in(DESK)?);
+        let (_, day_files, day_bytes, day_text) = self.sent_today(now)?;
+        let day = Stored {
+            conv,
+            files: day_files,
+            file_bytes: day_bytes,
+            text_bytes: day_text,
+        };
+        for (have, max, no_files, no_text) in [
+            (
+                here,
+                PER_CONVERSATION,
+                "This conversation has all the files it can hold. Write without one, or start a new conversation.",
+                "This conversation is full. Start a new one to write more.",
+            ),
+            (
+                day,
+                PER_DAY,
+                "We can't take more files today. Write without one, or try again tomorrow.",
+                "We can't take more messages today. Try again tomorrow.",
+            ),
+            (
+                desk,
+                PER_DESK,
+                "We can't take more files right now. Write without one.",
+                "We can't take more messages right now. Try again later.",
+            ),
+        ] {
+            let message = if files + file_bytes > 0
+                && (have.files + files > max.files || have.file_bytes + file_bytes > max.file_bytes)
+            {
+                no_files
+            } else if text_bytes > 0 && have.text_bytes + text_bytes > max.text_bytes {
+                no_text
+            } else {
+                continue;
+            };
+            app::bail!(Error::LimitReached {
+                message: message.into()
+            });
+        }
+        Ok(())
+    }
+
+    /// Counts what a visitor stores, or refuses it ([`Self::check_room`]).
+    fn take_room(
+        &mut self,
+        conv: u64,
+        files: u64,
+        file_bytes: u64,
+        text_bytes: u64,
+        now: u64,
+    ) -> app::Result<()> {
+        self.check_room(conv, files, file_bytes, text_bytes, now)?;
+        for id in [conv, DESK] {
+            let mut s = self.stored_in(id)?;
+            s.files += files;
+            s.file_bytes += file_bytes;
+            s.text_bytes += text_bytes;
+            self.stored.upsert(s)?;
+        }
+        let (day, f, b, t) = self.sent_today(now)?;
+        self.today
+            .set(&(day, f + files, b + file_bytes, t + text_bytes))?;
+        Ok(())
+    }
+
+    /// Takes back what [`Self::take_room`] counted, from the conversation and the desk (a day's
+    /// count stays).
+    fn give_back(
+        &mut self,
+        conv: u64,
+        files: u64,
+        file_bytes: u64,
+        text_bytes: u64,
+    ) -> app::Result<()> {
+        for id in [conv, DESK] {
+            let _ = self.stored.update(&id, |s| {
+                s.files = s.files.saturating_sub(files);
+                s.file_bytes = s.file_bytes.saturating_sub(file_bytes);
+                s.text_bytes = s.text_bytes.saturating_sub(text_bytes);
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Counts a visitor's message: its text and the files it carries inline.
+    fn store_message(
+        &mut self,
+        conv: u64,
+        body: &str,
+        inline: &[Attachment],
+        now: u64,
+    ) -> app::Result<()> {
+        if !inline.is_empty() {
+            self.drop_expired_uploads(now)?;
+        }
+        let bytes = inline.iter().map(|f| f.size).sum();
+        self.take_room(conv, inline.len() as u64, bytes, body.len() as u64, now)
+    }
+
+    /// Puts a verified customer's name and email on their newest conversations and in the words
+    /// those are found by. What agents see comes from the customer anyway (`view_of`).
+    fn rename_conversations(&mut self, customer: &Customer) -> app::Result<()> {
+        let opts = FindOpts::default().limit(RENAMED_CONVERSATIONS).reverse();
+        let theirs = self
+            .conversations
+            .find("byRequester", &[customer.key.to_key_part()], opts)?
+            .items;
+        for c in theirs {
+            if c.requester_name == customer.name && c.requester_email == customer.email {
+                continue;
+            }
+            let doc = c.id.to_string();
+            let old = self
+                .terms
+                .find(
+                    "byDoc",
+                    &["c".to_key_part(), doc.to_key_part()],
+                    FindOpts::default().limit(1000),
+                )?
+                .items;
+            for t in old.into_iter().filter(|t| t.field == "b") {
+                let _ = self.terms.remove(&(t.term, t.kind, t.doc, t.field))?;
+            }
+            let text = format!("{} {}", customer.name, customer.email);
+            self.index("c", &doc, c.id, &[("b", &text)])?;
+            let _ = self.conversations.update(&c.id, |c| {
+                c.requester_name.clone_from(&customer.name);
+                c.requester_email.clone_from(&customer.email);
+            })?;
+        }
         Ok(())
     }
 
@@ -2643,11 +3039,12 @@ impl SupportDesk {
         Ok(())
     }
 
-    fn unindex(&mut self, kind: &str, doc: &str) -> app::Result<()> {
-        let _ =
+    /// Drops a document's words; answers how many.
+    fn unindex(&mut self, kind: &str, doc: &str) -> app::Result<u64> {
+        let gone =
             self.terms
                 .remove_by("byDoc", &[kind.to_key_part(), doc.to_key_part()], u64::MAX)?;
-        Ok(())
+        Ok(gone.removed)
     }
 
     /// The index rows of `kind` for `word`, or with `prefix` for every word starting with it,
@@ -2763,10 +3160,11 @@ impl SupportDesk {
         } else {
             0
         };
-        let verified = self
-            .customers
-            .get(&c.requester)?
-            .is_some_and(|x| x.verified);
+        // A verified customer is shown as the website signed them, never as they were typed.
+        let signed = self.customers.get(&c.requester)?.filter(|x| x.verified);
+        let verified = signed.is_some();
+        let (requester_name, requester_email) =
+            signed.map_or((c.requester_name, c.requester_email), |x| (x.name, x.email));
         let tags = self.tags_of(c.id)?;
         Ok(ConversationView {
             breached: due_at > 0 && env::time_now() > due_at && c.status == "open",
@@ -2780,8 +3178,8 @@ impl SupportDesk {
             priority: c.priority,
             assignee: c.assignee,
             requester: c.requester,
-            requester_name: c.requester_name,
-            requester_email: c.requester_email,
+            requester_name,
+            requester_email,
             created_at: c.created_at,
             updated_at: c.updated_at,
             first_response_at: c.first_response_at,
@@ -2866,7 +3264,7 @@ impl SupportDesk {
             first_seen: now,
             last_seen: now,
         });
-        // A verified customer's name and email come from the website, not the visitor.
+        // A verified customer's name and email are the ones the website signed.
         if !c.verified {
             if !name.trim().is_empty() {
                 c.name = clip(name.trim(), 100);
@@ -2874,8 +3272,6 @@ impl SupportDesk {
             if email.contains('@') {
                 c.email = clip(email.trim(), 200);
             }
-        } else if !name.trim().is_empty() && c.name.is_empty() {
-            c.name = clip(name.trim(), 100);
         }
         c.last_seen = now;
         let out = clone_customer(&c);
@@ -2962,12 +3358,38 @@ fn customer_view(c: Customer) -> CustomerView {
     }
 }
 
-/// Whether `hash` (hex) is `HMAC-SHA256(secret, user_id)`, compared in constant time.
-pub fn verify_identity(secret: &str, user_id: &str, hash: &str) -> bool {
+/// How many bytes piece `k` of an upload has.
+fn piece_bytes(u: &Upload, k: u64) -> u64 {
+    if k + 1 == u.parts {
+        u.size - UPLOAD_PART * (u.parts - 1)
+    } else {
+        UPLOAD_PART
+    }
+}
+
+fn expired(u: &Upload, now: u64) -> bool {
+    now.saturating_sub(u.at) > UPLOAD_TTL_MS
+}
+
+/// What a website signs to vouch for a user: the id, name, email and expiry (Unix seconds),
+/// one per line. None of them may hold a line break, so one text is one set of details.
+pub fn identity_text(user_id: &str, name: &str, email: &str, expires: u64) -> String {
+    format!("{user_id}\n{name}\n{email}\n{expires}")
+}
+
+/// Whether `hash` (hex) is `HMAC-SHA256(secret, identity_text(..))`, compared in constant time.
+pub fn verify_identity(
+    secret: &str,
+    user_id: &str,
+    name: &str,
+    email: &str,
+    expires: u64,
+    hash: &str,
+) -> bool {
     let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(secret.as_bytes()) else {
         return false;
     };
-    mac.update(user_id.as_bytes());
+    mac.update(identity_text(user_id, name, email, expires).as_bytes());
     let Some(bytes) = (0..hash.len())
         .step_by(2)
         .map(|i| {
@@ -2982,9 +3404,9 @@ pub fn verify_identity(secret: &str, user_id: &str, hash: &str) -> bool {
 }
 
 /// What a website's server computes to vouch for a user (for tests and the demo site).
-pub fn sign_identity(secret: &str, user_id: &str) -> String {
+pub fn sign_identity(secret: &str, user_id: &str, name: &str, email: &str, expires: u64) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("any key length");
-    mac.update(user_id.as_bytes());
+    mac.update(identity_text(user_id, name, email, expires).as_bytes());
     mac.finalize()
         .into_bytes()
         .iter()

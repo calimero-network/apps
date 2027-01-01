@@ -43,6 +43,9 @@ export const IconSearch = ({ size = 15 }: IconProps) => (
 );
 export const IconPlus = ({ size = 14 }: IconProps) => <Lucide size={size}><path d="M5 12h14" /><path d="M12 5v14" /></Lucide>;
 export const IconX = ({ size = 14 }: IconProps) => <Lucide size={size}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Lucide>;
+export const IconTrash = ({ size = 15 }: IconProps) => (
+  <Lucide size={size}><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></Lucide>
+);
 export const IconMenu = ({ size = 18 }: IconProps) => (
   <Lucide size={size}><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></Lucide>
 );
