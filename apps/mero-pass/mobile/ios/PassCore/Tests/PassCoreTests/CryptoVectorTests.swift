@@ -297,7 +297,7 @@ final class CryptoVectorTests: XCTestCase {
         XCTAssertEqual(pw.count, 32)
         XCTAssertNotEqual(pw, PasswordTools.generate(length: 32))
         XCTAssertTrue(PassCrypto.newSecretId().range(of: "^secret_[0-9a-f]{32}$", options: .regularExpression) != nil)
-        XCTAssertEqual(PassCrypto.confirmationCode(String(repeating: "0", count: 64)), "000 000")
+        XCTAssertEqual(PassCrypto.confirmationCode(String(repeating: "0", count: 64)), "000 000 000 000")
     }
 
     func testKeysNeverDescribeThemselves() {

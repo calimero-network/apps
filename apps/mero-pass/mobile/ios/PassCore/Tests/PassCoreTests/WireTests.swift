@@ -90,9 +90,12 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(device.publicKey, "pk")
         let info = try JSONDecoder().decode(
             VaultInfo.self,
-            from: Data(#"{"name":"V","currentKey":"k","defaultRole":"viewer","myAccount":"a","myRole":"admin"}"#.utf8))
+            from: Data(
+                #"{"name":"V","currentKey":"k","defaultRole":"viewer","myAccount":"a","myRole":"admin","rotationDue":true}"#
+                    .utf8))
         XCTAssertEqual(info.myRole, "admin")
         XCTAssertEqual(info.currentKey, "k")
+        XCTAssertTrue(info.rotationDue)
     }
 
     func testTheContractsRefusalsReadAsPlainWords() {
