@@ -17,6 +17,7 @@ import { describeError, openAtPending, otherOrgs, takeOpenAt, type OtherOrg } fr
 import { setOrgName } from '@calimero-apps/names';
 import { useInstanceRelease } from '@calimero-apps/passkey';
 
+import { type UseMemberRolesReturn } from '@calimero-apps/workspace';
 import { APP_ROUTE } from '../config';
 import { useSignedIn } from '../sessionContext';
 import { MeroIssueTrackerClient } from '../generated/client';
@@ -34,7 +35,7 @@ import {
   type ProjectEntry,
   type Workspace,
 } from '../workspaces';
-import { useMemberRoles, type UseMemberRolesReturn } from './useMemberRoles';
+import { useMemberRoles } from './useMemberRoles';
 import {
   JOINED_EVENT,
   readActiveNs,

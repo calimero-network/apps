@@ -70,7 +70,7 @@ describe("public links", () => {
     const href = "https://node.example/0.1.0/?request_id=r1&result=approved";
     captureConsentReturn(href);
     h.resumeConsent.mockResolvedValue({ requestId: "r1", kind: "setBytesEgress", status: "approved" });
-    expect(await returnFromConsent()).toEqual({
+    expect(await returnFromConsent()).toMatchObject({
       intent: { kind: "setBytesEgress", app: "board-1", on: true },
       approved: true,
     });

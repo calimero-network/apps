@@ -10,7 +10,7 @@ import {
   ACTIVITY_KINDS, ACTIVITY_LABEL, bucketActivities, dueInDays, fromDateInput, toDateInput,
   type ActivityBucket,
 } from '../../utils/crm';
-import { describeError } from '../../utils/errors';
+import { describeAppError } from '@calimero-apps/connect';
 import type { ActivityView } from '../../hooks/useCrm';
 import { useAppCtx } from './appContext';
 import { u64 } from '../../crm';
@@ -40,7 +40,7 @@ export default function ActivitiesPage(): React.ReactElement {
   const buckets = useMemo(() => bucketActivities(list, now), [list, now]);
 
   const run = async (fn: () => Promise<unknown>) => {
-    try { await fn(); } catch (err) { toast.show({ variant: 'error', description: describeError(err) }); }
+    try { await fn(); } catch (err) { toast.show({ variant: 'error', description: describeAppError(err) }); }
   };
 
   return (

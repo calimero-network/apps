@@ -5,7 +5,7 @@
  * `makeAliases` adapts it into the small `UseAliasesReturn` surface the
  * members list, issue detail, and sidebar already consume.
  */
-import { truncateKey } from '../utils/display';
+import { truncateKey } from '@calimero-apps/workspace';
 
 export interface UseAliasesReturn {
   /** identity public key -> its display name, or a truncated key when none is set. */

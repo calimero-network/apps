@@ -6,15 +6,13 @@ import React, { useState } from 'react';
 import styled from 'styled-components';
 import { RemoveMemberButton } from '@calimero-apps/members';
 import '@calimero-apps/members/members.css';
-import { ConsentNotStarted } from '@calimero-apps/connect';
+import { ConsentNotStarted, describeAppError } from '@calimero-apps/connect';
 import { useToast } from '@calimero-network/mero-design';
 
+import { truncateKey, AvatarGlyph } from '@calimero-apps/workspace';
 import { tokens as t } from '../../theme';
 import { PRODUCT_NAME } from '../../config';
 import { useDesk } from '../../desk/DeskProvider';
-import { truncateKey } from '../../utils/display';
-import { describeError } from '../../utils/errors';
-import AvatarGlyph from '../../components/AvatarGlyph';
 import { IconPlus } from '../../components/icons';
 import { Button, Input, Page, Panel } from '../../components/ui';
 import { useAppCtx } from './appContext';
@@ -38,7 +36,7 @@ export default function MembersPage(): React.ReactElement {
   const online = new Set(here.keys());
 
   const report = (e: unknown) => {
-    if (!(e instanceof ConsentNotStarted)) toast.show({ variant: 'error', description: describeError(e) });
+    if (!(e instanceof ConsentNotStarted)) toast.show({ variant: 'error', description: describeAppError(e) });
   };
 
   const saveName = async (e: React.SyntheticEvent) => {

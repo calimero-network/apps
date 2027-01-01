@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import styled, { keyframes } from 'styled-components';
+import { SelectMenu } from '@calimero-apps/workspace';
 import { tokens as t, KINDS, PRIORITIES } from '../theme';
 import type { NewIssue } from '../tracker';
 import { assigneeOf } from '../utils/assignee';
-import { SelectMenu } from './Dropdown';
 import KindGlyph from './KindGlyph';
 import { IconProject } from './icons';
 

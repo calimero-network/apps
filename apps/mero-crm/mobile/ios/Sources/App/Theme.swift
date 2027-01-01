@@ -4,7 +4,7 @@ import UIKit
 
 /// Calimero light: near-black ink on white and light grey, hairline borders,
 /// blue as the one accent fill with white text on it. The CRM's status colours
-/// (won, at risk, overdue) are the web app's `--crm-done/high/urgent`.
+/// (won, at risk, overdue) are the web app's `--ws-done/high/urgent`.
 enum Palette {
     static let ink = Brand.ink
     static let ink2 = Brand.body

@@ -3,10 +3,10 @@ import styled from 'styled-components';
 import { Link, useLocation } from 'react-router-dom';
 import { NodeShield } from '@calimero-apps/passkey';
 import { InstallAppIconButton } from '@calimero-apps/install';
+import { SelectMenu } from '@calimero-apps/workspace';
 import { tokens as t } from '../theme';
 import { APP_ROUTE } from '../config';
 import { IconMenu, IconPlus, IconSearch } from './icons';
-import { SelectMenu } from './Dropdown';
 import ThemeToggle from './ThemeToggle';
 
 const TITLES: Record<string, string> = {

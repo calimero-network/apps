@@ -9,7 +9,7 @@ import { Outlet } from "react-router-dom";
 import styled from "styled-components";
 import { useToast } from "@calimero-network/mero-design";
 import { CreateWorkspaceDialog, InviteDialog } from "@calimero-network/mero-react";
-import { appOnlyInviteNote } from "@calimero-apps/connect";
+import { appOnlyInviteNote, describeAppError } from "@calimero-apps/connect";
 import { lastUsedName } from "@calimero-apps/names";
 import { FeedConnect, reviewRelease, useFeedSync, useNodeShieldApp } from "@calimero-apps/passkey";
 import "@calimero-apps/passkey/passkey.css";
@@ -22,7 +22,6 @@ import { APP_PACKAGE, PRODUCT_NAME } from "../../config";
 import { inviteLinkBase } from "../../workspaces";
 import { finishOrgConsent } from "../../orgConsent";
 import { makeAliases } from "../../hooks/useAliases";
-import { describeError } from "../../utils/errors";
 import Shell from "../../components/Shell";
 import FormsConnect from "../../components/FormsConnect";
 import NewDealModal, { type NewDealInput } from "../../components/NewDealModal";
@@ -106,7 +105,7 @@ export default function AppPage(): React.ReactElement | null {
       lastToastRef.current = null;
       return;
     }
-    const description = describeError(data.error);
+    const description = describeAppError(data.error);
     if (description === lastToastRef.current) return;
     lastToastRef.current = description;
     toast.show({ variant: "error", description });
@@ -202,7 +201,7 @@ export default function AppPage(): React.ReactElement | null {
           });
         });
       } catch (err) {
-        toast.show({ variant: "error", description: describeError(err) });
+        toast.show({ variant: "error", description: describeAppError(err) });
         throw err;
       }
     },
@@ -254,7 +253,7 @@ export default function AppPage(): React.ReactElement | null {
     activePipeline: ws.activePipeline,
     onSelectPipeline: ws.selectPipeline,
     onAddPipeline: () => setShowAddPipeline(true),
-    canAddPipeline: ws.roles.canAddPipeline,
+    canAddPipeline: ws.roles.canAddInstance,
   };
 
   // Shared modals rendered regardless of which pane is up, so the empty-state
@@ -371,7 +370,7 @@ export default function AppPage(): React.ReactElement | null {
           <div className="panel">
             <h2>No pipeline yet</h2>
             <p>Add a pipeline to this workspace to start tracking its deals.</p>
-            {ws.roles.canAddPipeline ? (
+            {ws.roles.canAddInstance ? (
               <button
                 className="primary"
                 data-testid="pipeline-add-cta"

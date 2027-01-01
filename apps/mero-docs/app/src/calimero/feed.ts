@@ -5,7 +5,7 @@
  * (`FeedConnect` in `@calimero-apps/passkey`).
  */
 import { useMemo } from 'react';
-import type { FeedMethods, FeedSource } from '@calimero-apps/connect';
+import { feedMethods, type FeedSource } from '@calimero-apps/connect';
 
 import { MeroDocsClient } from '@/generated/client';
 import { loadCoreFolders } from '@/lib/coreFolders';
@@ -35,12 +35,7 @@ export function useFeedApp() {
   return useMemo(() => {
     if (!live) return null;
     const { client, admin, accountId } = live;
-    const folder = (app: string) => new MeroDocsClient(client, app);
-    const methods: FeedMethods = {
-      myFeed: (app) => folder(app).myFeed().finally(sync),
-      connectFeed: (app, args) => folder(app).connectFeed(args).finally(sync),
-      disconnectFeed: (app) => folder(app).disconnectFeed().finally(sync),
-    };
+    const methods = feedMethods((app) => new MeroDocsClient(client, app), sync);
     return { client, methods, sources: (org: string) => feedSources(admin, org, accountId) };
   }, [live, sync]);
 }

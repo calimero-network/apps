@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { appInviteTeams, appOnlyInviteNote, otherOrgs, type OtherOrg } from "@calimero-apps/connect";
+import { ConsentNotStarted, appInviteTeams, appOnlyInviteNote, otherOrgs, type OtherOrg, visibleInterval } from "@calimero-apps/connect";
 import { CreateWorkspaceDialog, InviteDialog } from "@calimero-network/mero-react";
 import { ConnectExistingOrg, reviewRelease, useResolvedSource } from "@calimero-apps/passkey";
 import { lastUsedName } from "@calimero-apps/names";
 import { messageOf, PACKAGE } from "../../api/calendar";
-import { StayedInApp } from "../../api/consent";
 import { useSignedIn } from "../../api/sessionContext";
 import {
   CONNECTED_CALENDAR_NAME,
@@ -33,7 +32,6 @@ import {
   readLastVisit,
   shouldResume,
 } from "../../utils/lastVisit";
-import { visibleInterval } from "../../utils/visibleInterval";
 import styles from "./teams.module.scss";
 
 const CREATE_LABELS = {
@@ -179,7 +177,7 @@ export default function TeamsPage() {
     try {
       await deleteOrgTeam(client, teamId, passkey);
     } catch (err) {
-      if (!(err instanceof StayedInApp)) showToast(`Could not delete team: ${messageOf(err)}`);
+      if (!(err instanceof ConsentNotStarted)) showToast(`Could not delete team: ${messageOf(err)}`);
       return;
     } finally {
       after();
@@ -205,7 +203,7 @@ export default function TeamsPage() {
         await leaveTeamOrg(client, teamId, passkey, accountId);
       }
     } catch (err) {
-      if (!(err instanceof StayedInApp)) showToast(`Could not leave team: ${messageOf(err)}`);
+      if (!(err instanceof ConsentNotStarted)) showToast(`Could not leave team: ${messageOf(err)}`);
       return;
     } finally {
       after();

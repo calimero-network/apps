@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import styled from 'styled-components';
 import { useToast } from '@calimero-network/mero-design';
-import { Overlay, Dialog, Close, Actions, ErrorLine } from '../../components/modalKit';
+import { Overlay, Dialog, Close, Actions, ErrorLine, AvatarGlyph } from '@calimero-apps/workspace';
 import { Button, Empty, Input, Label, Money, Page, PageHead, Table, TableCard } from '../../components/ui';
-import AvatarGlyph from '../../components/AvatarGlyph';
 import { IconPlus } from '../../components/icons';
 import { contactMatches } from '../../utils/crm';
-import { describeError } from '../../utils/errors';
+import { describeAppError } from '@calimero-apps/connect';
 import type { ContactView } from '../../hooks/useCrm';
 import { useAppCtx } from './appContext';
 
@@ -54,7 +53,7 @@ export default function ContactsPage(): React.ReactElement {
       await data.act((x) => x.deleteContact({ contactId: c.id }));
       setEditing(null);
     } catch (err) {
-      toast.show({ variant: 'error', description: describeError(err) });
+      toast.show({ variant: 'error', description: describeAppError(err) });
     }
   };
 
@@ -149,7 +148,7 @@ function ContactDialog({
     if (!d.name.trim() || busy) return;
     setBusy(true);
     setError(null);
-    try { await onSave(d); onClose(); } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
+    try { await onSave(d); onClose(); } catch (err) { setError(describeAppError(err)); } finally { setBusy(false); }
   };
   const field = (key: keyof Draft, label: string, placeholder = '') => (
     <Label>

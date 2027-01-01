@@ -1,7 +1,17 @@
+import {
+  Overlay,
+  Dialog,
+  Close,
+  Field,
+  Actions,
+  SecondaryBtn,
+  PrimaryBtn,
+  ErrorLine,
+  Spin,
+} from '@calimero-apps/workspace';
 import { useEffect, useState } from 'react';
 import { describeError } from '@calimero-apps/connect';
 import { CHECKING_RELEASE } from '@calimero-apps/passkey';
-import { Overlay, Dialog, Close, Field, Actions, SecondaryBtn, PrimaryBtn, ErrorLine, Spin } from './modalKit';
 
 interface Props {
   onAdd: (name: string, link: string) => Promise<string | null>;

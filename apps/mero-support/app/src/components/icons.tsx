@@ -37,14 +37,6 @@ export function LogoMark({ size = 22 }: IconProps): React.ReactElement {
   );
 }
 
-export function ChevronDown({ size = 10 }: IconProps): React.ReactElement {
-  return (
-    <svg width={size} height={size} viewBox="0 0 12 12" fill="none" aria-hidden="true">
-      <path d="M3 5l3 3 3-3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 export const IconCheck = ({ size = 14 }: IconProps) => <Lucide size={size}><path d="M20 6 9 17l-5-5" /></Lucide>;
 export const IconSearch = ({ size = 15 }: IconProps) => (
   <Lucide size={size}><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></Lucide>
@@ -53,16 +45,6 @@ export const IconPlus = ({ size = 14 }: IconProps) => <Lucide size={size}><path 
 export const IconX = ({ size = 14 }: IconProps) => <Lucide size={size}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Lucide>;
 export const IconMenu = ({ size = 18 }: IconProps) => (
   <Lucide size={size}><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></Lucide>
-);
-export const IconSun = ({ size = 16 }: IconProps) => (
-  <Lucide size={size}>
-    <circle cx="12" cy="12" r="4" />
-    <path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
-    <path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
-  </Lucide>
-);
-export const IconMoon = ({ size = 16 }: IconProps) => (
-  <Lucide size={size}><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></Lucide>
 );
 export const IconLogout = ({ size = 16 }: IconProps) => (
   <Lucide size={size}>

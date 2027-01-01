@@ -3,11 +3,11 @@ import styled from 'styled-components';
 import { NavLink, useLocation } from 'react-router-dom';
 import { nodeBasename } from '@calimero-apps/node-served';
 
+import { AvatarGlyph } from '@calimero-apps/workspace';
 import { tokens as t } from '../theme';
 import { APP_ROUTE, PRODUCT_NAME } from '../config';
 import { VIEWS, type View } from '../desk/format';
 import type { Counts } from '../desk/types';
-import AvatarGlyph from './AvatarGlyph';
 import {
   IconArchive,
   IconBook,

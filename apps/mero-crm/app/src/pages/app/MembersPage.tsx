@@ -7,16 +7,10 @@ import {
   countAdmins,
 } from '@calimero-apps/members';
 import '@calimero-apps/members/members.css';
-import { ConsentNotStarted } from '@calimero-apps/connect';
-import { PRODUCT_NAME } from '../../config';
-import { tokens as t } from '../../theme';
-import { truncateKey } from '../../utils/display';
-import { describeError } from '../../utils/errors';
-import AvatarGlyph from '../../components/AvatarGlyph';
-import SetAliasModal from '../../components/SetAliasModal';
-import MemberRoleControl from '../../components/MemberRoleControl';
-import { effectiveFor } from '../../hooks/useMemberRoles';
+import { ConsentNotStarted, describeAppError } from '@calimero-apps/connect';
 import {
+  truncateKey,
+  effectiveFor,
   CAP,
   ROLE_ADMIN,
   ROLE_MEMBER,
@@ -25,7 +19,12 @@ import {
   describeCapabilities,
   isAdminRole,
   normaliseRole,
-} from '../../utils/roles';
+  AvatarGlyph,
+  SetAliasModal,
+  MemberRoleControl,
+} from '@calimero-apps/workspace';
+import { PRODUCT_NAME } from '../../config';
+import { tokens as t } from '../../theme';
 import { useAppCtx } from './appContext';
 
 /**
@@ -104,7 +103,7 @@ export default function MembersPage(): React.ReactElement {
 
   // Declining the node's approval page changes nothing, and is not an error.
   const report = useCallback((err: unknown) => {
-    if (!(err instanceof ConsentNotStarted)) setError(describeError(err));
+    if (!(err instanceof ConsentNotStarted)) setError(describeAppError(err));
   }, []);
 
   const run = useCallback(async (account: string, op: () => Promise<void>) => {
@@ -239,7 +238,7 @@ export default function MembersPage(): React.ReactElement {
           const label = you ? 'You' : aliases.resolve(account);
           const role = roles.roles.get(account);
           const effective = effectiveFor(account, roles);
-          const allowed = describeCapabilities(effective);
+          const allowed = describeCapabilities(effective, 'pipelines');
           return (
             <Row key={account} data-testid="member-row" data-account={account}>
               <span className="user">
@@ -322,7 +321,7 @@ export default function MembersPage(): React.ReactElement {
       <Foot>
         {roles.defaultCapabilities !== null && (
           <span data-testid="default-caps-summary">
-            New members get: {describeCapabilities(roles.defaultCapabilities).join(', ') || 'nothing'}.
+            New members get: {describeCapabilities(roles.defaultCapabilities, 'pipelines').join(', ') || 'nothing'}.
           </span>
         )}
         <span>

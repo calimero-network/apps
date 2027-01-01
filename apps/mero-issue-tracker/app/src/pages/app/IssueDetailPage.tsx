@@ -2,22 +2,29 @@ import React, { useEffect, useState } from 'react';
 import styled from 'styled-components';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useToast } from '@calimero-network/mero-design';
+import {
+  relativeTime,
+  SelectMenu,
+  Overlay,
+  Dialog,
+  Close,
+  Actions,
+  SecondaryBtn,
+  AvatarGlyph,
+} from '@calimero-apps/workspace';
 import { tokens as t, STATUSES, PRIORITIES, KINDS, STATUS_COLOR } from '../../theme';
 import { APP_ROUTE } from '../../config';
-import { describeError } from '../../utils/errors';
+import { describeAppError } from '@calimero-apps/connect';
 import type { IssueDetail, CommentView } from '../../hooks/useItems';
-import { relativeTime, shortIssueId } from '../../utils/display';
+import { shortIssueId } from '../../utils/issueId';
 import { assigneeOf } from '../../utils/assignee';
 import { buildIssuePrompt } from '../../utils/issuePrompt';
 import KindGlyph from '../../components/KindGlyph';
 import DueBadge from '../../components/DueBadge';
 import StatusDot from '../../components/StatusDot';
 import PriorityGlyph from '../../components/PriorityGlyph';
-import AvatarGlyph from '../../components/AvatarGlyph';
 import LabelChip from '../../components/LabelChip';
-import { SelectMenu } from '../../components/Dropdown';
 import { IconBack, IconAgent, IconCopy, IconPlus } from '../../components/icons';
-import { Overlay, Dialog, Close, Actions, SecondaryBtn } from '../../components/modalKit';
 import { Panel } from '../../components/ui';
 import { useAppCtx } from './appContext';
 
@@ -85,7 +92,7 @@ export default function IssueDetailPage(): React.ReactElement {
   useEffect(() => { setAssignee(assigned); }, [assigned]);
 
   const run = async (fn: () => Promise<void>) => {
-    try { await fn(); } catch (err) { toast.show({ variant: 'error', description: describeError(err) }); }
+    try { await fn(); } catch (err) { toast.show({ variant: 'error', description: describeAppError(err) }); }
   };
 
   if (!issue) {
@@ -142,7 +149,7 @@ export default function IssueDetailPage(): React.ReactElement {
       navigate(APP_ROUTE);
       toast.show({ variant: 'success', description: 'Issue deleted' });
     } catch (err) {
-      toast.show({ variant: 'error', description: describeError(err) });
+      toast.show({ variant: 'error', description: describeAppError(err) });
     } finally {
       setDeleting(false);
     }

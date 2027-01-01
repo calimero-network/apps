@@ -1,10 +1,9 @@
 import React from 'react';
 import styled from 'styled-components';
 import { NavLink, useLocation } from 'react-router-dom';
+import { SelectMenu, AvatarGlyph } from '@calimero-apps/workspace';
 import { tokens as t } from '../theme';
 import { APP_ROUTE, PRODUCT_NAME } from '../config';
-import AvatarGlyph from './AvatarGlyph';
-import { SelectMenu } from './Dropdown';
 import type { ProjectEntry, Workspace } from '../workspaces';
 import {
   IconAllIssues, IconMyIssues, IconBoard, IconMembers, IconShield, IconUpdate, IconLogout, IconPlus, IconProject,

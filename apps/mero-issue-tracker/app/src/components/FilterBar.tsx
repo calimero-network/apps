@@ -1,11 +1,11 @@
 import React from 'react';
 import styled from 'styled-components';
 import { useNavigate } from 'react-router-dom';
+import { Popover, MenuItem, MenuInput } from '@calimero-apps/workspace';
 import { tokens as t, STATUSES, PRIORITIES, KINDS } from '../theme';
 import { APP_ROUTE } from '../config';
 import { useAppCtx } from '../pages/app/appContext';
 import { ChevronDown, IconFilter } from './icons';
-import { Popover, MenuItem, MenuInput } from './Dropdown';
 
 /**
  * Status / Type / Priority / Assignee / Label filter chips with dropdowns, active-filter

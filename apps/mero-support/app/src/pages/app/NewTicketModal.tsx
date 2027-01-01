@@ -2,9 +2,18 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '@calimero-network/mero-design';
 
+import {
+  Actions,
+  Close,
+  Dialog,
+  ErrorLine,
+  Field,
+  Overlay,
+  PrimaryBtn,
+  SecondaryBtn,
+} from '@calimero-apps/workspace';
 import { APP_ROUTE } from '../../config';
 import { useDesk } from '../../desk/DeskProvider';
-import { Actions, Close, Dialog, ErrorLine, Field, Overlay, PrimaryBtn, SecondaryBtn } from '../../components/modalKit';
 import { IconX } from '../../components/icons';
 
 /** New ticket: for a customer who reached you another way (phone, email). It lands in the inbox like any other. */

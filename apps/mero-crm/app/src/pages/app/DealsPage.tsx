@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { formatDate } from '@calimero-apps/workspace';
 import { APP_ROUTE } from '../../config';
 import { Chip, DueChip, Empty, HealthDot, Money, Page, PageHead, StatusBadge, Table, TableCard, Tabs } from '../../components/ui';
 import { dealHealth, dealMatches, formatMoney } from '../../utils/crm';
-import { formatDate } from '../../utils/display';
 import { useAppCtx } from './appContext';
 import { tokens as t } from '../../theme';
 

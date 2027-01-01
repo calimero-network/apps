@@ -9,11 +9,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConsentRequest, PasskeyProvider } from "@calimero-network/mero-js";
 import type { AppSource } from "@calimero-apps/connect";
-import { appInviteTeams } from "@calimero-apps/connect";
+import { ConsentNotStarted, appInviteTeams } from "@calimero-apps/connect";
 import { orgCluster } from "@calimero-apps/connect/testing";
 import { confirmConsentHandoff } from "@calimero-apps/passkey";
 
-import { CONSENT_INTENT_KEY, StayedInApp } from "./consent";
+import { CONSENT_INTENT_KEY } from "./consent";
 import {
   createCalendar,
   deleteTeam,
@@ -214,7 +214,7 @@ describe("from the app's own frontend (a bound session)", () => {
     const cluster = orgCluster();
     const legacy = cluster.addOrg({ mode: "legacy", members: { "acct-me": "owner" } });
     const { client } = bound(cluster);
-    await expect(deleteTeam(client, legacy, passkey)).rejects.toBeInstanceOf(StayedInApp);
+    await expect(deleteTeam(client, legacy, passkey)).rejects.toBeInstanceOf(ConsentNotStarted);
     expect(kept()).toBeNull();
     expect(cluster.callsOf("deleteOrg")).toEqual([]);
   });

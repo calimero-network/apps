@@ -11,7 +11,7 @@ import {
   colors,
   radius,
 } from '@calimero-network/mero-design';
-import { useTheme } from '../contexts/ThemeContext';
+import { useTheme } from '../theme';
 
 /**
  * Whether the Legal Assistant can actually answer a question.
@@ -76,7 +76,7 @@ const LegalChatbot: React.FC<LegalChatbotProps> = ({
   agreementContextID,
   agreementContextUserID,
 }) => {
-  const { mode } = useTheme();
+  const { theme: mode } = useTheme();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const documentService = new DocumentService();
 

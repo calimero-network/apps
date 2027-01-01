@@ -6,10 +6,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import styled from 'styled-components';
 import { useNavigate } from 'react-router-dom';
 
+import { SelectMenu } from '@calimero-apps/workspace';
 import { tokens as t } from '../../theme';
 import { agentBackend, type AgentBackend, type DevAccount } from '../../shared/backend';
 import { clearDevSession, readDevSession, writeDevSession } from '../../devSession';
-import { SelectMenu } from '../../components/Dropdown';
 import { Switcher } from '../../components/Sidebar';
 import DeskWorkspace from './DeskWorkspace';
 

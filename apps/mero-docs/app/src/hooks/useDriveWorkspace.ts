@@ -37,7 +37,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useLive, type GroupMember, type Namespace } from '@/calimero/react';
-import { isAppBound, targetKey } from '@calimero-apps/connect';
+import { isAppBound, targetKey, visibleInterval } from '@calimero-apps/connect';
 import { setOrgName } from '@calimero-apps/names';
 import { useInstanceRelease, useNodeShieldApp } from '@calimero-apps/passkey';
 import { useSession } from '@/calimero/session';
@@ -54,7 +54,6 @@ import { DEFAULT_NEW_MEMBER_CAPS } from '@/constants/config';
 import { foldersOf, type CoreFolder } from '@/lib/coreFolders';
 import { folderLabel } from '@/lib/folderLabel';
 import { restrictionOf } from '@/lib/folderRestriction';
-import { visibleInterval } from '@/utils/visibleInterval';
 
 /** Persisted-namespace localStorage key, holding `{ node, ns }`. Exported so
  *  other call sites (e.g. WorkspacePage's logout cleanup) can clear it. */

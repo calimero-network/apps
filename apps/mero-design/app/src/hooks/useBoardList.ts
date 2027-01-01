@@ -6,10 +6,9 @@ import {
   listBoards,
   renameBoard as renameBoardOnCluster,
 } from "../api/rpc";
-import { canCreateIn } from "@calimero-apps/connect";
+import { canCreateIn, visibleInterval } from "@calimero-apps/connect";
 import { peekApi } from "../api/client";
 import type { Project } from "../types";
-import { visibleInterval } from "../utils/visibleInterval";
 
 export interface BoardList {
   boards: Project[];

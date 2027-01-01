@@ -1,9 +1,9 @@
+import { ConsentNotStarted } from "@calimero-apps/connect";
 import { useCallback, useEffect, useState } from "react";
 import { RemoveMemberButton, canChangeRole, canRemoveMember } from "@calimero-apps/members";
 import "@calimero-apps/members/members.css";
 
 import { messageOf } from "../../api/calendar";
-import { StayedInApp } from "../../api/consent";
 import { useSignedIn } from "../../api/sessionContext";
 import { PRODUCT_NAME, isAdmin, readOrg, removeTeamMember, setTeamRole } from "../../api/teams";
 import { useToast } from "../../contexts/ToastContext";
@@ -108,7 +108,7 @@ export default function TeamMembersPanel({ teamId, onClose, onChanged }: Props) 
       onChanged?.();
       await load();
     } catch (err) {
-      if (!(err instanceof StayedInApp)) showToast(`Could not change that role: ${messageOf(err)}`);
+      if (!(err instanceof ConsentNotStarted)) showToast(`Could not change that role: ${messageOf(err)}`);
     } finally {
       after();
       setBusy(null);
@@ -128,7 +128,7 @@ export default function TeamMembersPanel({ teamId, onClose, onChanged }: Props) 
       onChanged?.();
       await load();
     } catch (err) {
-      if (!(err instanceof StayedInApp)) showToast(`Could not remove that member: ${messageOf(err)}`);
+      if (!(err instanceof ConsentNotStarted)) showToast(`Could not remove that member: ${messageOf(err)}`);
     } finally {
       after();
       setBusy(null);

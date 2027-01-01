@@ -238,6 +238,7 @@ scripts/
 packages/
   connect/                  frontend: merod local in dev, Calimero Cloud in production
   merod-local/              pnpm dev:local / merod-local: local cluster, deploy, e2e
+  workspace/                what CRM, Issues and Support share: tokens, dialogs, roles
   passkey/ · members/ · …   shared sign-in, membership and UI pieces the apps import
 
 docs/
@@ -354,7 +355,7 @@ the change does not reach it counts as a pass):
 | `ci.yml` | `frontend` | a member's frontend, contract or a package it imports changed, or a workspace-wide JS change | lint, typecheck, codegen diff, unit tests, build, `check-vercel-output.sh`, over those members only |
 | `ci.yml` | `conformance` | the rig, a package or a JS pin changed | `conformance.yml` |
 | `ci.yml` | `pins` | always | `apply-pins.py --check` on both pin sets: production's committed pins and `pins/staging/` |
-| `components.yml` | `checks` | always | pins, `packages/connect` + `passkey` + `merod-local` |
+| `components.yml` | `checks` | always | pins, `packages/connect` + `passkey` + `workspace` + `glass` + `merod-local` |
 | `components.yml` | `rust` | per app whose **contract** changed | fmt, clippy, `cargo test` (scenarios), release build, ABI current, dev `.mpk` — once per pin set |
 | `components.yml` | `e2e` | per app whose contract changed, or every app when `packages/merod-local` / a mero-js pin changed | scenarios on `merod local` — once per pin set |
 | `components.yml` | `browser` | per app with a Playwright suite whose frontend, contract or harness inputs changed | the suite on `merod local` |

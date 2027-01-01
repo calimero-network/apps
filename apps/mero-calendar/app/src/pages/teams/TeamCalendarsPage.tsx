@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { CalimeroError } from "@calimero-network/mero-js";
-import { ManageInHomeError, askAnOwnerCopy, canCreateIn } from "@calimero-apps/connect";
+import { ManageInHomeError, askAnOwnerCopy, canCreateIn, visibleInterval } from "@calimero-apps/connect";
 import { messageOf } from "../../api/calendar";
 import { useSignedIn } from "../../api/sessionContext";
 import {
@@ -35,7 +35,6 @@ import {
   resumeRequested,
 } from "../../utils/lastVisit";
 import { useClickOutside } from "../../hooks/useClickOutside";
-import { visibleInterval } from "../../utils/visibleInterval";
 import styles from "./teams.module.scss";
 
 /**

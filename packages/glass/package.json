@@ -2,20 +2,37 @@
   "name": "@calimero-apps/glass",
   "version": "0.1.0",
   "private": true,
-  "description": "The fleet's shared light-glass look: tokens, the tinted background, frosted surfaces and pill controls, as plain CSS any styling world can import.",
+  "description": "The fleet's shared light-glass look: tokens, the tinted background, frosted surfaces and pill controls, as plain CSS any styling world can import, and the light/dark switch.",
   "type": "module",
   "exports": {
     "./glass.css": "./src/glass.css",
     "./hyperfeed.css": "./src/hyperfeed.css",
     "./calimero.css": "./src/calimero.css",
-    "./fonts.css": "./src/fonts.css"
+    "./fonts.css": "./src/fonts.css",
+    "./theme": "./src/theme.ts",
+    "./testing": "./src/testing.ts"
   },
   "sideEffects": [
     "*.css"
   ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.3.0",
     "@fontsource-variable/inter-tight": "^5.3.0",
     "@fontsource-variable/jetbrains-mono": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
   }
 }

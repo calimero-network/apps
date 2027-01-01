@@ -5,27 +5,21 @@
 // to Hyperfeed Pass's package and the node refuses organization-wide changes made
 // directly: an org role, removing someone from the organization. The node's
 // consent page makes them for the person, with their passkey, on its own
-// origin. The page is a full-page redirect, so what Hyperfeed Pass was doing is kept
-// in `sessionStorage` and said when the page sends the person back
-// (`returnFromOrgConsent`). An unbound session (the cluster's own page, a dev
+// origin. The trip there and back is the shared `orgTrip`; what came of it
+// is said when the page sends the person back (`returnFromOrgConsent`). An unbound session (the cluster's own page, a dev
 // node) makes the change itself, as before.
 //
 // Removing someone goes through connect's `removeFromApp`, which starts the
 // page itself; `orgConsentOptions` is what it is given, and its return is read
 // here too.
 
+import { consentReturn, type CalimeroClient } from '@calimero-network/mero-js';
 import {
-  consentReturn,
-  setMemberRoleConsent,
-  type CalimeroClient,
-} from '@calimero-network/mero-js';
-import {
-  ConsentNotStarted,
   appConsentIntent,
-  isFrontendBound,
+  orgTrip,
   resumeAppConsent,
   type ConsentOptions,
-  type MaybeMe,
+  type OrgChange,
 } from '@calimero-apps/connect';
 import { confirmConsentHandoff } from '@calimero-apps/passkey';
 
@@ -35,64 +29,21 @@ import type { TeamRole } from './roles';
 const APP_NAME = 'Hyperfeed Pass';
 
 /** What Hyperfeed Pass was doing when it sent the person to the consent page. */
-export interface RoleConsentIntent {
-  kind: 'setMemberRole';
-  org: string;
-  account: string;
+export type RoleConsentIntent = Extract<
+  OrgChange,
+  { kind: 'setMemberRole' }
+> & {
   role: TeamRole;
   /** The person's name, for the sentence said on return. */
   name: string;
-}
+};
 
 /** Where the intent waits while the person is on the consent page (this tab only). */
 export const ORG_CONSENT_KEY = 'mero-pass:consent-intent';
 
-type SessionKV = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-
-function session(): SessionKV | null {
-  try {
-    return globalThis.sessionStorage ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** The intent kept for the consent page's return, if any. */
-export function keptRoleIntent(storage = session()): RoleConsentIntent | null {
-  try {
-    const raw = storage?.getItem(ORG_CONSENT_KEY);
-    if (!raw) return null;
-    const v = JSON.parse(raw) as Partial<RoleConsentIntent> | null;
-    return v?.kind === 'setMemberRole' && v.org && v.account
-      ? (v as RoleConsentIntent)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function keep(intent: RoleConsentIntent, storage = session()): void {
-  try {
-    storage?.setItem(ORG_CONSENT_KEY, JSON.stringify(intent));
-  } catch {
-    /* no session storage: the change is still made, only not said on return */
-  }
-}
-
-function forget(storage = session()): void {
-  try {
-    storage?.removeItem(ORG_CONSENT_KEY);
-  } catch {
-    /* nothing kept */
-  }
-}
-
 /** Where the consent page sends the person back: this page, as it is (the People tab). */
-export function consentReturnTo(
-  location: Pick<Location, 'origin' | 'pathname' | 'search'> = window.location,
-): string {
-  return `${location.origin}${location.pathname}${location.search}`;
-}
+const consentReturnTo = () =>
+  `${window.location.origin}${window.location.pathname}${window.location.search}`;
 
 /** What the handoff dialog says is being approved. */
 export function consentAction(
@@ -125,48 +76,27 @@ export function orgConsentOptions(name: string): ConsentOptions {
   };
 }
 
+const trip = orgTrip<RoleConsentIntent>({
+  key: ORG_CONSENT_KEY,
+  returnTo: consentReturnTo,
+  confirm: (started, intent) =>
+    confirmConsentHandoff({
+      code: started.code ?? '',
+      appName: APP_NAME,
+      action: consentAction(intent),
+    }),
+});
+
+/** The intent kept for the consent page's return, if any. */
+export const keptRoleIntent = trip.kept;
+
 /**
  * Gives `intent.account` the org role `intent.role` on the consent page when
  * this session is bound to Hyperfeed Pass's frontend: answers `true` once the page
  * is opening (it then unloads), `false` for an unbound session, which makes
  * the change itself. Throws `ConsentNotStarted` when the person chose to stay.
  */
-export async function askRoleConsent(
-  client: MaybeMe & Pick<CalimeroClient, 'openConsentPage'>,
-  intent: RoleConsentIntent,
-): Promise<boolean> {
-  if (!(await isFrontendBound(client))) return false;
-  keep(intent);
-  let went = false;
-  try {
-    await client.openConsentPage(
-      setMemberRoleConsent(
-        intent.org,
-        intent.account,
-        intent.role,
-        consentReturnTo(),
-      ),
-      {
-        confirm: async (started) => {
-          went = await confirmConsentHandoff({
-            code: started.code ?? '',
-            appName: APP_NAME,
-            action: consentAction(intent),
-          });
-          return went;
-        },
-      },
-    );
-  } catch (e) {
-    forget();
-    throw e;
-  }
-  if (!went) {
-    forget();
-    throw new ConsentNotStarted(intent.kind);
-  }
-  return true;
-}
+export const askRoleConsent = trip.start;
 
 /** A consent page's return to the People tab, with what was asked. */
 export type OrgConsentReturn =
@@ -195,12 +125,9 @@ export async function returnFromOrgConsent(
   href: string = window.location.href,
 ): Promise<OrgConsentReturn | null> {
   if (!consentReturn(href)) return null;
-  const role = keptRoleIntent();
-  if (role) {
-    forget();
-    const result = await client.resumeConsent();
-    if (!result || result.kind !== role.kind) return null;
-    return { ...role, approved: result.status === 'approved' };
+  if (trip.kept()) {
+    const back = await trip.resume(client, href);
+    return back?.intent ? { ...back.intent, approved: back.approved } : null;
   }
   const kept = appConsentIntent();
   if (kept?.kind !== 'removeMember') return null;

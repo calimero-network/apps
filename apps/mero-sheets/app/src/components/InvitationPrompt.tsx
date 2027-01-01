@@ -25,8 +25,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { APP_DISPLAY_NAME } from '../config';
 import { lastUsedName } from '@calimero-apps/names';
-import { describeError } from '../utils/errors';
-import { isSpentInvite } from '@calimero-apps/connect';
+import { isSpentInvite, describeAppError } from '@calimero-apps/connect';
 import { AcceptInviteDialog } from '@calimero-network/mero-react';
 import { useMaybeSignedIn, useSessionApi } from '../sessionContext';
 import {
@@ -112,7 +111,7 @@ export default function InvitationPrompt({ onJoined }: { onJoined: (landed: Acce
           setBusy(true);
           setNamingError(null);
           publishWorkspaceName(signedIn.client, org, signedIn.accountId, name)
-            .then(go, (e: unknown) => setNamingError(describeError(e)))
+            .then(go, (e: unknown) => setNamingError(describeAppError(e)))
             .finally(() => {
               setBusy(false);
               signedIn.after();

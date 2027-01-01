@@ -34,8 +34,8 @@ export default function ConsentReturn() {
         return;
       }
       if (!returned) return;
-      const { intent, result } = returned;
-      if (result.status !== "approved") {
+      const { intent, approved } = returned;
+      if (!approved) {
         showToast("Not approved. Nothing was changed.");
         return;
       }

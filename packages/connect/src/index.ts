@@ -231,6 +231,7 @@ export {
   dropFeedConnect,
   FEED_CONNECT_KEY,
   feedConnectPending,
+  feedMethods,
   offerFeed,
   syncFeed,
   readFeedOffer,
@@ -240,6 +241,7 @@ export {
   FEED_KEPT_EVENT,
   type AskedFeed,
   type Connected,
+  type FeedClient,
   type FeedMethods,
   type FeedOffer,
   type FeedSource,
@@ -282,3 +284,15 @@ export {
 } from "./embedLink";
 export { captureHashPath, fromHashPath } from "./hashPath";
 export { captureOpenAt, keepOpenAt, openAtPending, openQuery, takeOpenAt, type OpenAt } from "./openAt";
+export { visibleInterval } from "./visibleInterval";
+export { bytesToText, describeAppError } from "./appError";
+export {
+  orgChangeRequest,
+  orgTrip,
+  type OrgChange,
+  type OrgChangeResult,
+  type OrgRoleName,
+  type OrgTrip,
+  type OrgTripOptions,
+  type OrgTripReturn,
+} from "./orgTrip";

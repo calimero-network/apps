@@ -29,7 +29,7 @@ const { ACCOUNT_KEYS, signOut } = await import('./signOut');
 const { getActiveWorkspace, setActiveWorkspace } = await import(
   '../lib/activeWorkspace'
 );
-const { THEME_STORAGE_KEY } = await import('../theme');
+const { themeChoice } = await import('../theme');
 
 beforeEach(() => {
   localStorage.clear();
@@ -51,9 +51,9 @@ describe('signOut', () => {
   });
 
   it('keeps the light/dark choice, which belongs to the browser', () => {
-    localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+    localStorage.setItem(themeChoice.key, 'dark');
     signOut(() => {});
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
+    expect(localStorage.getItem(themeChoice.key)).toBe('dark');
   });
 
   it('forgets the selection before the session goes, so nothing re-enters it', () => {

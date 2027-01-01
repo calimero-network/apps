@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { askAnOwnerCopy, canCreateIn } from '@calimero-apps/connect';
+import { askAnOwnerCopy, canCreateIn, visibleInterval } from '@calimero-apps/connect';
 import { FeedSetting } from '@calimero-apps/passkey';
 import {
   ArrowRight,
@@ -36,7 +36,6 @@ import { feedApp } from '../../lib/feed';
 import { errorMessage, setContextId } from '../../lib/node';
 import { useCalimero } from '../../lib/useCalimero';
 import styles from './AgreementsPage.module.css';
-import { visibleInterval } from '../../lib/visibleInterval';
 
 /** How often the agreements list is read again while the page is shown. */
 const AGREEMENTS_POLL_MS = 30_000;

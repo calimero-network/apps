@@ -10,7 +10,7 @@ import {
 import { getApi } from "../api/client";
 import { publishMyName } from "../api/names";
 import { setStoredTeamName } from "../utils/teamName";
-import { visibleInterval } from "../utils/visibleInterval";
+import { visibleInterval } from "@calimero-apps/connect";
 import type { Team } from "../types";
 
 export interface CreatedTeam {

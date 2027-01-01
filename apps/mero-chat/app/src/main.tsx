@@ -20,11 +20,11 @@ import { captureInvite } from "./utils/invitation.ts";
 import { captureFeedConnect } from "@calimero-apps/connect";
 import { bounceNativeConsent, captureNativeApproval, captureNativeSignIn } from "@calimero-apps/passkey/native";
 import { purgeLegacyIdentityDisplayNames } from "./utils/messengerName.ts";
-import { applyTheme, readStoredTheme } from "./theme/theme.ts";
+import { themeChoice } from "./theme/theme.ts";
 
 // index.html already set the theme before paint; this keeps the meta colour
 // and attribute right if that inline script was skipped (e.g. a cached shell).
-applyTheme(readStoredTheme());
+themeChoice.apply(themeChoice.stored());
 
 // Single-global-name model: legacy `curb_username_<identity>` rows from
 // older app versions are no longer read; clean them up once on startup so

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NotFound } from "@calimero-network/mero-js";
 import { formsClient, type MeroFormsClient } from "./formsApi";
 import { useSignedIn } from "./sessionContext";
-import { visibleInterval } from "./lib/visibleInterval";
+import { visibleInterval } from "@calimero-apps/connect";
 
 /**
  * Re-read on a timer too, not only on events. An event is a nudge, and a

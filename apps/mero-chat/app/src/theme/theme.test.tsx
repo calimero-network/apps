@@ -3,14 +3,14 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import ThemeToggle from "../components/navbar/ThemeToggle";
-import { THEME_STORAGE_KEY, applyTheme, readStoredTheme } from "./theme";
+import { themeChoice } from "./theme";
 import themeInit from "../../public/theme-init.js?raw";
 
 const root = document.documentElement;
 
 // What index.html loads in <head>, before the bundle: the no-flash path.
 function runIndexHtmlThemeScript() {
-  expect(themeInit, "theme-init.js sets the theme before first paint").toContain(THEME_STORAGE_KEY);
+  expect(themeInit, "theme-init.js sets the theme before first paint").toContain(themeChoice.key);
   new Function(themeInit)();
 }
 
@@ -25,8 +25,8 @@ describe("theme switch", () => {
   });
 
   it("defaults to light", () => {
-    expect(readStoredTheme()).toBe("light");
-    applyTheme(readStoredTheme());
+    expect(themeChoice.stored()).toBe("light");
+    themeChoice.apply(themeChoice.stored());
     render(<ThemeToggle />);
 
     expect(root).not.toHaveAttribute("data-theme");
@@ -38,12 +38,12 @@ describe("theme switch", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Use dark theme" }));
     expect(root).toHaveAttribute("data-theme", "dark");
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
+    expect(localStorage.getItem(themeChoice.key)).toBe("dark");
     expect(screen.getByRole("button", { name: "Use light theme" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Use light theme" }));
     expect(root).not.toHaveAttribute("data-theme");
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
+    expect(localStorage.getItem(themeChoice.key)).toBe("light");
     expect(screen.getByRole("button", { name: "Use dark theme" })).toBeInTheDocument();
   });
 

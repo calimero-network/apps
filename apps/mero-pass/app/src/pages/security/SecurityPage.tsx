@@ -16,7 +16,7 @@ import {
   deviceKeeper,
 } from '../../lib/deviceKey';
 import { rememberedRecoveryKey } from '../../lib/recoveryKey';
-import { type ThemeMode, chooseTheme, useTheme } from '../../lib/theme';
+import { type Theme, useTheme } from '../../lib/theme';
 import shell from '../../styles/shell.module.css';
 import { describeError } from '../../lib/errors';
 import { passkeyConfirm } from '@calimero-network/mero-js';
@@ -45,7 +45,7 @@ export default function SecurityPage() {
   const { client, where, passkey, after } = useCalimero();
   const nodeUrl = where;
   const signOut = useSignOut();
-  const theme = useTheme();
+  const { theme, setTheme } = useTheme();
   const {
     protect: reseal,
     createRecovery: makeRecovery,
@@ -178,14 +178,14 @@ export default function SecurityPage() {
             aria-label="Appearance"
             style={{ marginBottom: 0 }}
           >
-            {(['light', 'dark'] as ThemeMode[]).map((m) => (
+            {(['light', 'dark'] as Theme[]).map((m) => (
               <button
                 key={m}
                 type="button"
                 role="radio"
                 aria-checked={theme === m}
                 className={`${shell.tab} ${theme === m ? shell.tabActive : ''}`}
-                onClick={() => chooseTheme(m)}
+                onClick={() => setTheme(m)}
                 data-testid={`appearance-${m}`}
               >
                 {m === 'light' ? 'Light' : 'Dark'}

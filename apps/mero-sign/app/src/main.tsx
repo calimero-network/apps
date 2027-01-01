@@ -8,6 +8,11 @@ import { ConsentPopupReturn } from '@calimero-network/mero-react';
 import App from './App';
 import { captureInvite } from './lib/invites';
 import { registerServiceWorker } from "@calimero-apps/install";
+import { themeChoice } from './theme';
+
+// index.html already applied this before the first paint; again here in case
+// that script could not run.
+themeChoice.apply(themeChoice.stored());
 
 // Installable as an app (Chrome, Edge); not in dev and not on a node.
 registerServiceWorker();

@@ -2,11 +2,11 @@ import React from 'react';
 import styled from 'styled-components';
 import { Link } from 'react-router-dom';
 
+import { AvatarGlyph } from '@calimero-apps/workspace';
 import { tokens as t } from '../../theme';
 import { useDesk } from '../../desk/DeskProvider';
 import { ago, breached, clock, waiting } from '../../desk/format';
 import type { Conversation } from '../../desk/types';
-import AvatarGlyph from '../../components/AvatarGlyph';
 import { IconChat, IconEye, IconShieldCheck, IconTicket } from '../../components/icons';
 import { Pill } from './pills';
 

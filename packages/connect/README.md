@@ -419,6 +419,30 @@ the node (`resumeConsent`), never from the return URL. `createOrg`'s member
 defaults need their own approval: `created.capabilitiesError` is a
 `ConsentNeededError` whose `intent` `startAppConsent` sends.
 
+### An app's own organization changes (`orgTrip.ts`)
+
+For a change an app starts itself (a role, a rename, permissions, leaving or
+deleting an organization, a link's public access), `orgTrip` makes the trip and
+the app supplies the words:
+
+```ts
+const trip = orgTrip<MyChange>({ key: "my-app:consent-intent", returnTo, confirm: handoffDialog });
+
+await trip.ask(client, { kind: "setMemberRole", org, account, role }); // leaves the page on a bound session
+await client.orgs.setMember({ org, account, role }, { confirm });      // an unbound one goes on to make it here
+
+const back = await trip.resume(client); // on load: { intent, result, approved }, or null
+```
+
+`ask` throws `ConsentNotStarted` when the person stays: nothing changed.
+
+## Shared helpers
+
+- `describeAppError(error)` is a contract's refusal as one readable line (`Forbidden: only the owner can delete this`),
+  whichever of the node's shapes it came in. `describeError` is for the client's own failures.
+- `feedMethods(instance, after)` gives Hyperfeed's feed link the three calls an app's generated client has.
+- `visibleInterval(fn, ms)` runs a poll only while the tab is on screen.
+
 ## Calimero Home
 
 `home.ts` decides where an org app's "Manage people in Calimero Home →" link

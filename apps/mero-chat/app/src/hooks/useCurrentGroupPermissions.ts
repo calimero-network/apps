@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { GroupApiDataSource } from "../api/dataSource/groupApiDataSource";
-import { visibleInterval } from "../utils/visibleInterval";
+import { visibleInterval } from "@calimero-apps/connect";
 import {
   getGroupMemberIdentity,
   setGroupMemberIdentity,

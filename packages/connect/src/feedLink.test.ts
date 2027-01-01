@@ -5,7 +5,7 @@ import { appLabel } from "./appHost";
 import { askForEmbed, offerEmbed } from "./embedLink";
 import { askForForms, offerForms } from "./formsLink";
 import { appOrigins } from "./pageLink";
-import { FEED_PACKAGE, askForFeed, forgetFeeds, keepFeed, offerFeed, syncFeed, type FeedMethods, type MyFeedLink } from "./feedLink";
+import { FEED_PACKAGE, askForFeed, feedMethods, forgetFeeds, keepFeed, offerFeed, syncFeed, type FeedMethods, type MyFeedLink } from "./feedLink";
 
 const FEED_ORIGIN = "https://feed.test";
 const APP_ORIGIN = "https://chat.test";
@@ -185,5 +185,20 @@ describe("signing out", () => {
     keepFeed({ ...offer, org: "o2" });
     forgetFeeds();
     expect(Object.keys(localStorage)).toEqual(["theme"]);
+  });
+});
+
+describe("feedMethods", () => {
+  it("calls one instance's own methods and runs `after` even when refused", async () => {
+    const after = vi.fn();
+    const connectFeed = vi.fn(async () => {
+      throw new Error("refused");
+    });
+    const methods = feedMethods((app) => ({ myFeed: async () => ({ feed: app, code: "c", until: "1" }), connectFeed, disconnectFeed: async () => null }), after);
+    expect(await methods.myFeed("app-1")).toMatchObject({ feed: "app-1" });
+    const args = { feed: "f", code: "c", name: "n", team: null };
+    await expect(methods.connectFeed("app-1", args)).rejects.toThrow("refused");
+    expect(connectFeed).toHaveBeenCalledWith(args);
+    expect(after).toHaveBeenCalledTimes(2);
   });
 });

@@ -2,11 +2,11 @@
 import React from 'react';
 import styled from 'styled-components';
 
+import { AvatarGlyph } from '@calimero-apps/workspace';
 import { tokens as t } from '../../theme';
 import { useDesk, useDeskView } from '../../desk/DeskProvider';
 import { duration } from '../../desk/format';
 import type { Stats } from '../../desk/types';
-import AvatarGlyph from '../../components/AvatarGlyph';
 import { Page, Panel } from '../../components/ui';
 import { Intro } from './KnowledgePage';
 

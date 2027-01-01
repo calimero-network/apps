@@ -5,7 +5,6 @@ import {
   FeedConnect,
   useFeedSync,
 } from '@calimero-apps/passkey';
-import { ThemeProvider } from './contexts/ThemeContext';
 import AgreementsPage from './pages/app/AgreementsPage';
 import WorkspacesPage from './pages/app/WorkspacesPage';
 import AgreementPage from './pages/app/AgreementPage';
@@ -140,11 +139,9 @@ function AppContent() {
 export default function App({ deps }: { deps?: SessionDeps } = {}) {
   return (
     <SessionProvider deps={deps}>
-      <ThemeProvider>
-        <BrowserRouter basename={nodeBasename()}>
-          <AppContent />
-        </BrowserRouter>
-      </ThemeProvider>
+      <BrowserRouter basename={nodeBasename()}>
+        <AppContent />
+      </BrowserRouter>
     </SessionProvider>
   );
 }

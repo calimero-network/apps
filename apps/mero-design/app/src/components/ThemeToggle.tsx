@@ -6,13 +6,13 @@ interface Props {
 
 /** Sun/moon icon button that flips the app between light and dark glass. */
 export default function ThemeToggle({ className }: Props) {
-  const { theme, toggle } = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const label = theme === "dark" ? "Use light theme" : "Use dark theme";
   return (
     <button
       type="button"
       className={className}
-      onClick={toggle}
+      onClick={toggleTheme}
       aria-label={label}
       title={label}
       data-testid="app-theme-toggle"
