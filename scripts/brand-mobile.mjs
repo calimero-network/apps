@@ -15,6 +15,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { createRequire } from 'node:module';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appDir } from './app-dir.mjs';
 import { MARKS, svg } from './brand-marks.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -480,7 +481,7 @@ const texts = new Map();
 const images = [];
 const copies = [];
 for (const [app, [pkg, themeName]] of Object.entries(APPS)) {
-  const ios = join(ROOT, 'apps', `mero-${app}`, 'mobile/ios');
+  const ios = join(ROOT, appDir(`mero-${app}`), 'mobile/ios');
   texts.set(join(ios, 'Sources/App/Brand.swift'), swift());
   const assets = join(ios, 'Resources/Assets.xcassets');
   for (const [file, content] of Object.entries(ASSETS)) texts.set(join(assets, file), content);
@@ -490,7 +491,7 @@ for (const [app, [pkg, themeName]] of Object.entries(APPS)) {
   copies.push(['jetbrains_mono.ttf', join(ios, 'Resources/Fonts/JetBrainsMono.ttf')]);
   copies.push(['OFL.txt', join(ios, 'Resources/Fonts/OFL.txt')]);
 
-  const main = join(ROOT, 'apps', `mero-${app}`, 'mobile/android/app/src/main');
+  const main = join(ROOT, appDir(`mero-${app}`), 'mobile/android/app/src/main');
   const res = join(main, 'res');
   texts.set(join(main, 'kotlin/network/calimero', pkg, 'ui/Brand.kt'), kotlin(pkg));
   // An adaptive icon is 108 units and a launcher shows the middle 72, so 40 of them is the web icons' 56%.

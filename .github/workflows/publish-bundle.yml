@@ -348,10 +348,11 @@ jobs:
           # -Ctarget-feature=-nontrapping-fptoint or wasm-opt rejects its recalc
           # engine's i64.trunc_sat_f64_s. Additive: no file, no flag. Exported
           # inline (single build step here) rather than via $GITHUB_ENV.
-          f="apps/$APP/logic/wasm-rustflags"
+          logic="$(python3 scripts/app_dirs.py "$APP")/logic"
+          f="$logic/wasm-rustflags"
           [ -f "$f" ] && export RUSTFLAGS="$(tr -d '\n' < "$f")"
           cargo mero bundle \
-            --manifest-path "apps/$APP/logic/Cargo.toml" \
+            --manifest-path "$logic/Cargo.toml" \
             --key "$RUNNER_TEMP/mero-sign-key.json" \
             --app-version "$VERSION" \
             --output "dist/$PACKAGE.mpk"

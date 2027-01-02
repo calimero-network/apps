@@ -1,4 +1,4 @@
-# The native Android Mero Pass app (apps/mero-pass/mobile/android).
+# The native Android Mero Pass app (apps/hyperfeed/products/mero-pass/mobile/android).
 #
 # Mirrors the Calimero Kotlin SDK's own CI (sdk-mero-kotlin.yml in calimero-network/core): ktlint
 # + detekt, JVM unit tests, Android Lint, assembleDebug. The SDK (network.calimero:mero-kotlin)
@@ -9,14 +9,14 @@ name: Mero Pass Android
 on:
   pull_request:
     paths:
-      - apps/mero-pass/mobile/android/**
-      - apps/mero-pass/mobile/test-vectors/**
+      - apps/hyperfeed/products/mero-pass/mobile/android/**
+      - apps/hyperfeed/products/mero-pass/mobile/test-vectors/**
       - .github/workflows/mero-pass-android.yml
   push:
     branches: [main]
     paths:
-      - apps/mero-pass/mobile/android/**
-      - apps/mero-pass/mobile/test-vectors/**
+      - apps/hyperfeed/products/mero-pass/mobile/android/**
+      - apps/hyperfeed/products/mero-pass/mobile/test-vectors/**
       - .github/workflows/mero-pass-android.yml
   workflow_dispatch:
 
@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        working-directory: apps/mero-pass/mobile/android
+        working-directory: apps/hyperfeed/products/mero-pass/mobile/android
     steps:
       - uses: actions/checkout@v4
 
@@ -67,7 +67,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mero-pass-android-debug-apk
-          path: apps/mero-pass/mobile/android/app/build/outputs/apk/debug/*.apk
+          path: apps/hyperfeed/products/mero-pass/mobile/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
 
       - name: Upload reports
@@ -76,6 +76,6 @@ jobs:
         with:
           name: mero-pass-android-reports
           path: |
-            apps/mero-pass/mobile/android/app/build/reports/
-            apps/mero-pass/mobile/android/app/build/test-results/
+            apps/hyperfeed/products/mero-pass/mobile/android/app/build/reports/
+            apps/hyperfeed/products/mero-pass/mobile/android/app/build/test-results/
           if-no-files-found: ignore

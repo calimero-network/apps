@@ -22,16 +22,19 @@
 // `component-core-tag` (1.0.0-rc.14 or later: app teams). By hand:
 //
 //   MEROD_BIN=/path/to/merod pnpm -F @calimero-apps/cross-app-e2e test:e2e
+import { join } from "node:path";
+
 import { defineConfig, devices } from "@playwright/test";
 
+import { appFolder } from "../../packages/merod-local/src/cluster.ts";
 import { APP_ORIGINS, ORIGINS } from "./origins.ts";
 
-/** Vite in `apps/<dir>/app` on `origin`'s port, against merod local, from the installed package. */
+/** Vite in the app's `app/` on `origin`'s port, against merod local, from the installed package. */
 function devServer(dir: string, origin: string) {
   const port = new URL(origin).port;
   return {
     command: `pnpm exec vite --port ${port} --strictPort`,
-    cwd: `../../apps/${dir}/app`,
+    cwd: join(appFolder(dir), "app"),
     url: `${origin}/`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

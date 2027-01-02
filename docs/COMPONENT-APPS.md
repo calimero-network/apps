@@ -55,6 +55,9 @@ its ABI in its own `calimero:abi` section, which is what the node reads.
 
 ## Layout of a component app
 
+A Hyperfeed product lives in `apps/hyperfeed/products/<app>/` instead, with the same
+layout; where this page says `apps/<app>`, read that folder for one.
+
 ```
 apps/<app>/
 ├── logic/                      a STANDALONE crate: its own [workspace] and Cargo.lock

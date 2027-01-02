@@ -68,9 +68,6 @@ jobs:
       - uses: dorny/paths-filter@v3
         id: filter
         with:
-          # `list-files: shell` so the per-app mapping below reads real paths
-          # instead of re-deriving them from a boolean.
-          list-files: shell
           filters: |
             # A workspace-level change is one that can change a CONTRACT's
             # bytes, which is what justifies fanning out to every app.
@@ -102,6 +99,7 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.github/actions/**'
               - 'scripts/ci-scope.py'
+              - 'scripts/app_dirs.py'
               - 'scripts/lockfile-fanout.py'
             # Runs only in the frontend job, over every app's build output.
             frontend_tooling:
@@ -128,12 +126,6 @@ jobs:
               - 'pnpm-workspace.yaml'
             pnpm_lock:
               - 'pnpm-lock.yaml'
-            # Everything that can reach an app. scripts/ci-scope.py decides
-            # WHICH apps: a README or a dev script beside an app reaches none,
-            # and a shared package reaches every app that imports it.
-            app:
-              - 'apps/**'
-              - 'packages/**'
             # The conformance rig (conformance.yml). Not an app ci-scope.py maps:
             # it has no contract of its own, and what it checks is what a shared
             # package or a JS dependency bump can break for EVERY app — the
@@ -258,14 +250,19 @@ jobs:
           TOOLING: ${{ steps.filter.outputs.tooling }}
           FRONTEND_TOOLING: ${{ steps.filter.outputs.frontend_tooling }}
           JS_DEPS: ${{ steps.locks.outputs.js_deps }}
-          APP_FILES: ${{ steps.filter.outputs.app_files }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           EXTRA_PATHS: ${{ steps.locks.outputs.extra_paths }}
         run: |
           set -euo pipefail
           # pnpm importers arrive as bare dirs (`apps/x/app`); give them a file
           # so they map the way a changed source file does.
           importers=$(printf '%s\n' "$EXTRA_PATHS" | sed '/^$/d; s|$|/package.json|')
-          if ! scope=$(printf '%s\n%s\n' "$APP_FILES" "$importers" | python3 scripts/ci-scope.py); then
+          # Everything that can reach an app; ci-scope.py decides WHICH apps: a
+          # README or a dev script beside an app reaches none, and a shared
+          # package reaches every app that imports it. Read from git, not passed
+          # in: a pull request that moves folders lists more paths than one
+          # environment variable holds.
+          if ! scope=$({ git diff --name-only "$BASE...HEAD" -- apps packages && printf '%s\n' "$importers"; } | python3 scripts/ci-scope.py); then
             echo "::warning::ci-scope.py failed — covering every app"
             SHARED=true
             scope='{"app_paths":[],"frontend_dirs":[]}'
@@ -416,10 +413,10 @@ jobs:
       # The vitest copy-lint suite only scans string literals and JSX text in a
       # handful of files, so an em dash in a comment, a test name or a Rust doc
       # comment slips past review every time. This scans
-      # every tracked file under apps/mero-docs instead.
-      - name: Assert no em dash in apps/mero-docs
+      # every tracked file under apps/hyperfeed/products/mero-docs instead.
+      - name: Assert no em dash in apps/hyperfeed/products/mero-docs
         run: |
-          ! git grep -nI $'\u2014' -- apps/mero-docs ':!apps/mero-docs/app/src/generated'
+          ! git grep -nI $'\u2014' -- apps/hyperfeed/products/mero-docs ':!apps/hyperfeed/products/mero-docs/app/src/generated'
 
       # The matrix resolver decides what the rest of this file runs, and both of
       # its wrong answers are silent — too broad only costs money, too narrow
@@ -460,6 +457,9 @@ jobs:
       # four criticals.
       - name: Assert no lockfile lives inside a workspace member
         run: python3 scripts/tests/no-nested-lockfiles-test.py
+
+      - name: Assert an app is found in either of its homes
+        run: python3 scripts/tests/app-dirs-test.py
 
       - name: Assert frontend-dir is read from the TOML, not grepped
         run: python3 scripts/tests/frontend-dir-test.py
@@ -557,14 +557,14 @@ jobs:
           for app in $(scripts/core-tag.py --ahead); do
             root="$RUNNER_TEMP/meroctl-$app"
             MEROCTL_ROOT="$root" MEROCTL_TAG="$(scripts/core-tag.py --meroctl "$app")" scripts/install-meroctl.sh
-            PATH="$root/bin:$PATH" pnpm --filter "./apps/$app/**" --if-present run codegen
+            PATH="$root/bin:$PATH" pnpm --filter "./$(python3 scripts/app_dirs.py "$app")/**" --if-present run codegen
           done
           # Same reason as the ABI gate: untracked generated output is invisible
           # to `git diff`, so a new app could pass with no client committed.
-          git add --intent-to-add -- 'apps/*/app/src/generated' 'apps/*/extension/src/generated' 2>/dev/null || true
-          if ! git diff --quiet -- 'apps/*/app/src/generated' 'apps/*/extension/src/generated'; then
+          git add --intent-to-add -- 'apps/*/src/generated/*' 2>/dev/null || true
+          if ! git diff --quiet -- 'apps/*/src/generated/*'; then
             echo "::error::a generated client is stale. Run 'scripts/install-meroctl.sh', then 'pnpm -r codegen', and commit."
-            git --no-pager diff -- 'apps/*/app/src/generated' 'apps/*/extension/src/generated'
+            git --no-pager diff -- 'apps/*/src/generated/*'
             exit 1
           fi
           echo "generated clients match the committed ABIs"
@@ -577,7 +577,7 @@ jobs:
       # `pnpm -r build` succeeding does not mean Vercel will serve anything: it
       # uploads whatever `outputDirectory` names, and an empty or wrong path is
       # not an error. mero-sign deployed that way — its `vercel.json` pointed at
-      # `apps/mero-sign/build`, which no build ever wrote. This asserts every
+      # `apps/hyperfeed/products/mero-sign/build`, which no build ever wrote. This asserts every
       # app's declared output directory is the one its build produced, and that
       # each carries the SPA rewrite its client-side router needs.
       - name: Assert vercel.json matches the real build output

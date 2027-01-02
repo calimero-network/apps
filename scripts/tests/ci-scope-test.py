@@ -44,9 +44,9 @@ def workspace(tmp: pathlib.Path) -> pathlib.Path:
                            "dependencies": {"@calimero-apps/join-sync": "workspace:*"}})
     pj("apps/mero-forum/app", {"name": "mero-forum",
                                "dependencies": {"@calimero-apps/invite": "workspace:*"}})
-    pj("apps/mero-pass/app", {"name": "mero-pass",
+    pj("apps/hyperfeed/products/mero-pass/app", {"name": "mero-pass",
                               "devDependencies": {"@calimero-apps/join-sync": "workspace:*"}})
-    pj("apps/mero-chat/app", {"name": "mero-chat", "dependencies": {"react": "catalog:"}})
+    pj("apps/hyperfeed/products/mero-chat/app", {"name": "mero-chat", "dependencies": {"react": "catalog:"}})
     pj("apps/mero-web-clip/app", {"name": "mero-web-clip"})
     pj("apps/mero-web-clip/extension", {"name": "mero-web-clip-extension",
                                        "devDependencies": {"@calimero-apps/invite": "workspace:*"}})
@@ -64,21 +64,21 @@ with tempfile.TemporaryDirectory() as t:
 
     print("── what must NOT select an app")
     none = {"app_paths": [], "frontend_dirs": []}
-    check("a dev script beside the app", s("apps/mero-design/scripts/dev-node.sh"), none)
-    check("an app README", s("apps/mero-chat/README.md"), none)
-    check("markdown inside app/", s("apps/mero-chat/app/docs/notes.md"), none)
-    check("a root-level app file", s("apps/mero-chat/permissions-testing.sh", "apps/mero-chat/Makefile"), none)
+    check("a dev script beside the app", s("apps/hyperfeed/products/mero-design/scripts/dev-node.sh"), none)
+    check("an app README", s("apps/hyperfeed/products/mero-chat/README.md"), none)
+    check("markdown inside app/", s("apps/hyperfeed/products/mero-chat/app/docs/notes.md"), none)
+    check("a root-level app file", s("apps/hyperfeed/products/mero-chat/permissions-testing.sh", "apps/hyperfeed/products/mero-chat/Makefile"), none)
     check("repo-level scripts are not apps", s("scripts/check-app-icons.py"), none)
 
     print("── what must")
-    check("a frontend file", s("apps/mero-chat/app/src/x.ts"),
-          {"app_paths": ["apps/mero-chat/"], "frontend_dirs": ["apps/mero-chat/app"]})
-    check("a contract file reaches the wasm build AND the codegen check", s("apps/mero-chat/logic/res/abi.json"),
-          {"app_paths": ["apps/mero-chat/"], "frontend_dirs": ["apps/mero-chat/app"]})
+    check("a frontend file", s("apps/hyperfeed/products/mero-chat/app/src/x.ts"),
+          {"app_paths": ["apps/hyperfeed/products/mero-chat/"], "frontend_dirs": ["apps/hyperfeed/products/mero-chat/app"]})
+    check("a contract file reaches the wasm build AND the codegen check", s("apps/hyperfeed/products/mero-chat/logic/res/abi.json"),
+          {"app_paths": ["apps/hyperfeed/products/mero-chat/"], "frontend_dirs": ["apps/hyperfeed/products/mero-chat/app"]})
     check("a contract with no frontend dir", s("apps/kv-only/logic/src/lib.rs"),
           {"app_paths": ["apps/kv-only/"], "frontend_dirs": []})
-    check("the rig the rich browser job boots", s("apps/mero-docs/scripts/local-rig.sh"),
-          {"app_paths": ["apps/mero-docs/"], "frontend_dirs": []})
+    check("the rig the rich browser job boots", s("apps/hyperfeed/products/mero-docs/scripts/local-rig.sh"),
+          {"app_paths": ["apps/hyperfeed/products/mero-docs/"], "frontend_dirs": []})
 
     print("── a browser extension is a frontend member, not an app build")
     check("an extension file", s("apps/mero-web-clip/extension/src/popup.tsx"),
@@ -99,9 +99,10 @@ with tempfile.TemporaryDirectory() as t:
           {"app_paths": ["apps/mero-forum/"],
            "frontend_dirs": ["apps/mero-forum/app", "apps/mero-web-clip/extension", "packages/invite"]})
     check("join-sync → invite → forum, and pass via devDependencies", s("packages/join-sync/src/a.ts"),
-          {"app_paths": ["apps/mero-forum/", "apps/mero-pass/"], "frontend_dirs": ["apps/hyperfeed/landing", "apps/mero-forum/app", "apps/mero-pass/app",
+          {"app_paths": ["apps/hyperfeed/products/mero-pass/", "apps/mero-forum/"],
+           "frontend_dirs": ["apps/hyperfeed/landing", "apps/hyperfeed/products/mero-pass/app", "apps/mero-forum/app",
                              "apps/mero-web-clip/extension", "packages/invite", "packages/join-sync"]})
-    check("an app that imports no package is not reached", "apps/mero-chat/" in s("packages/invite/x.ts")["app_paths"], False)
+    check("an app that imports no package is not reached", "apps/hyperfeed/products/mero-chat/" in s("packages/invite/x.ts")["app_paths"], False)
 
 # ════════════════════════════════════════════════════════════════════════════
 # `ci-scope.py components`: per-job matrices for components.yml
@@ -251,7 +252,7 @@ check(
     {a for a, _ in real.cross_refs} >= {"mero-chat", "mero-home", "kv-store"},
     True,
 )
-outside = [a for a in real.apps if 'icon = "../' in (cs.ROOT / "apps" / a / "logic" / "Cargo.toml").read_text().replace("icon        =", "icon =")]
+outside = [a for a in real.apps if 'icon = "../' in (cs.ROOT / cs.app_dir(a) / "logic" / "Cargo.toml").read_text().replace("icon        =", "icon =")]
 check("an icon outside logic/ is found for every app that has one", [a for a in outside if not real.icons[a]], [])
 check("...and that is most apps (the scan is not silently empty)", len(outside) > len(real.apps) // 2, True)
 

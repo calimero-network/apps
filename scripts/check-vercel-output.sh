@@ -5,7 +5,7 @@
 # A mismatch here is invisible in code review and produces a deploy that
 # succeeds and then serves nothing — Vercel uploads an empty output directory
 # without complaining. mero-sign shipped that way: its `vercel.json` pointed at
-# `apps/mero-sign/build`, a path no build ever wrote.
+# `apps/hyperfeed/products/mero-sign/build`, a path no build ever wrote.
 #
 #   scripts/check-vercel-output.sh                  # every app, existing builds
 #   scripts/check-vercel-output.sh --build          # build each app first (slow)
@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 BUILD=0
 if [[ "${1:-}" == "--build" ]]; then BUILD=1; shift; fi
 
-if (( $# )); then dirs=("${@%/}"); else dirs=(apps/*/app apps/*/landing); fi
+if (( $# )); then dirs=("${@%/}"); else dirs=(apps/*/app apps/*/landing apps/hyperfeed/products/*/app); fi
 
 fail=0
 for d in "${dirs[@]}"; do

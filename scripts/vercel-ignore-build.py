@@ -93,7 +93,7 @@ EVERY_APP_DIRS = ("patches/",)
 # or imports one.
 TEST_ONLY_PACKAGES = {"packages/test-setup"}
 
-LOGIC_RE = re.compile(r"^apps/[^/]+/logic/")
+LOGIC_RE = re.compile(r"^apps/(hyperfeed/products/)?[^/]+/logic/")
 
 
 def _load(name: str, file: str):

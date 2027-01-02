@@ -35,6 +35,9 @@ import sys
 import tomllib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from app_dirs import find  # noqa: E402
+
 CORE = "github.com/calimero-network/core"
 # Core 1.0.0-rc.9 (core#4842) renamed the component SDK; the old names are aliases.
 OLD_NAMES = {"calimero-app-sdk": "calimero-sdk", "calimero-app-sdk-macros": "calimero-sdk-macros"}
@@ -109,7 +112,7 @@ def main() -> int:
 
     errors: list[str] = []
     apps = sorted(
-        p for p in root.glob("apps/*/logic/Cargo.toml")
+        p for p in find(root, "logic/Cargo.toml")
         if is_component_app(tomllib.loads(p.read_text()))
     )
     # An app ahead of the rest pins its own newer release, and that release as its runtime.

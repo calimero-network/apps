@@ -18,6 +18,7 @@ import { dirname, join } from "node:path";
 
 import {
   LOCAL_NODES,
+  appFolder,
   ROOT,
   healthy,
   signUp,
@@ -47,12 +48,12 @@ export interface Seed {
 }
 
 /**
- * `apps/<app>/logic` as a dev-signed `.mpk` in the root `dist/`, built unless
+ * `app`'s `logic/` as a dev-signed `.mpk` in the root `dist/`, built unless
  * it is there already (Home's e2e builds the same KV Store file). With
  * `frontend`, the app's frontend is built first (a production build against
  * merod local) and packed, always afresh so the page served is this tree's.
  */
-export function devBundle(app: string, pkg: string, frontend = false, logic = `apps/${app}/logic`): string {
+export function devBundle(app: string, pkg: string, frontend = false, logic = join(appFolder(app), "logic")): string {
   const out = join(ROOT, "dist", `${pkg}-dev${frontend ? "-served" : ""}.mpk`);
   if (!frontend) {
     try {
@@ -63,7 +64,7 @@ export function devBundle(app: string, pkg: string, frontend = false, logic = `a
     }
   } else {
     execFileSync("pnpm", ["exec", "vite", "build"], {
-      cwd: join(ROOT, "apps", app, "app"),
+      cwd: join(appFolder(app), "app"),
       stdio: "inherit",
       env: { ...process.env, VITE_CALIMERO_TARGET: "local", VITE_CALIMERO_BUNDLE: "" },
     });

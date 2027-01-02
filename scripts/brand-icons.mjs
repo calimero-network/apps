@@ -13,6 +13,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appDir } from './app-dir.mjs';
 import { MARKS, svg } from './brand-marks.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -47,7 +48,7 @@ function ico(image, size) {
 
 for (const app of Object.keys(MARKS)) {
   const square = svg(app, 0);
-  const dir = join(ROOT, 'apps', `mero-${app}`, 'app/public');
+  const dir = join(ROOT, appDir(`mero-${app}`), 'app/public');
   for (const folder of [dir, join(dir, 'icons')]) {
     if (!existsSync(folder)) continue;
     for (const file of readdirSync(folder)) {

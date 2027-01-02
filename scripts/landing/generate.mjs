@@ -24,6 +24,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, unlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appDir } from '../app-dir.mjs';
 import { APPS } from './apps.config.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -62,7 +63,7 @@ function wantsLoginPopup(app, entry) {
 }
 
 function hasMeroReact(app) {
-  const pkg = join(ROOT, 'apps', app, 'app', 'package.json');
+  const pkg = join(ROOT, appDir(app), 'app', 'package.json');
   if (!existsSync(pkg)) return false;
   const { dependencies = {} } = JSON.parse(readFileSync(pkg, 'utf8'));
   return Boolean(dependencies['@calimero-network/mero-react']);
@@ -77,7 +78,7 @@ const CHECK = process.argv.includes('--check');
  */
 function readCalimeroMeta(app) {
   const candidates = [];
-  const logic = join(ROOT, 'apps', app, 'logic');
+  const logic = join(ROOT, appDir(app), 'logic');
   const walk = (dir, depth = 0) => {
     if (depth > 3 || !existsSync(dir)) return;
     for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -616,7 +617,7 @@ function renderConfig(app, entry, meta) {
   // An app's animation is hand-owned: the ONE piece that should differ per app,
   // and the one this generator must never overwrite. Wired in only if present.
   const hasAnimation = existsSync(
-    join(ROOT, 'apps', app, 'app', 'src', 'pages', 'landing', 'animation.tsx'),
+    join(ROOT, appDir(app), 'app', 'src', 'pages', 'landing', 'animation.tsx'),
   );
   if (hasAnimation) lines.push("import Animation from './animation';");
   const wantsPopup = wantsLoginPopup(app, entry);
@@ -627,7 +628,7 @@ function renderConfig(app, entry, meta) {
   lines.push(`  name: ${q(meta.name)},`);
   lines.push(`  packageId: ${q(meta.packageId)},`);
   lines.push(`  tagline: ${q(meta.tagline)},`);
-  lines.push(`  dir: ${q(app)},`);
+  lines.push(`  dir: ${q(appDir(app).slice('apps/'.length))},`);
   lines.push(`  markSrc: ${q(entry.markSrc ?? '/favicon.svg')},`);
   // Overridable like `markSrc`: not every app ships `/icon-512.png` (mero-chat's
   // icons live under /icons/), and a wrong path is a broken image, not an error.
@@ -714,7 +715,7 @@ let wrote = 0;
 const drift = [];
 
 for (const [app, entry] of Object.entries(APPS)) {
-  const outDir = join(ROOT, 'apps', app, 'app', 'src', 'pages', 'landing');
+  const outDir = join(ROOT, appDir(app), 'app', 'src', 'pages', 'landing');
   const meta = readCalimeroMeta(app);
   const files = { ...templateFiles, 'landing.config.ts': renderConfig(app, entry, meta) };
   if (wantsLoginPopup(app, entry)) {
@@ -725,7 +726,7 @@ for (const [app, entry] of Object.entries(APPS)) {
     // `landing:check` never looked at — dead code that reads as live.
     const stale = join(outDir, NEEDS_MERO_REACT);
     if (existsSync(stale)) {
-      if (CHECK) drift.push(`  apps/${app}/app/… ${NEEDS_MERO_REACT}  (should not exist)`);
+      if (CHECK) drift.push(`  ${appDir(app)}/app/… ${NEEDS_MERO_REACT}  (should not exist)`);
       else { unlinkSync(stale); wrote += 1; }
     }
   }
@@ -741,7 +742,7 @@ for (const [app, entry] of Object.entries(APPS)) {
   const SPEC_NAME = 'marketing-landing.spec.ts';
   const targets = Object.entries(files).map(([n, c]) => [join(outDir, n), c, n]);
   if (entry.e2eDir !== null) {
-    const specDest = join(ROOT, 'apps', app, 'app', entry.e2eDir, SPEC_NAME);
+    const specDest = join(ROOT, appDir(app), 'app', entry.e2eDir, SPEC_NAME);
     targets.push([specDest, asciiComments(renderSpec(app, entry, meta)), `${entry.e2eDir}/${SPEC_NAME}`]);
   }
 
@@ -749,7 +750,7 @@ for (const [app, entry] of Object.entries(APPS)) {
     const current = existsSync(dest) ? readFileSync(dest, 'utf8') : null;
     if (current === content) continue;
     if (CHECK) {
-      drift.push(`  apps/${app}/app/… ${name}` + (current === null ? '  (missing)' : ''));
+      drift.push(`  ${appDir(app)}/app/… ${name}` + (current === null ? '  (missing)' : ''));
       continue;
     }
     mkdirSync(dirname(dest), { recursive: true });

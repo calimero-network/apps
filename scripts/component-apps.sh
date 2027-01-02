@@ -19,7 +19,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 all() {
-  for manifest in apps/*/logic/Cargo.toml; do
+  for manifest in apps/*/logic/Cargo.toml apps/hyperfeed/products/*/logic/Cargo.toml; do
     [ -f "$manifest" ] || continue
     if grep -Eq '^calimero-sdk[[:space:]]*=.*[{,][[:space:]]*git[[:space:]]*=' "$manifest"; then
       basename "$(dirname "$(dirname "$manifest")")"
@@ -34,7 +34,7 @@ case "${1:-}" in
   from-paths)
     apps=$(all | jq -Rsc 'split("\n") | map(select(length > 0))')
     tr '[:space:]' '\n' | sed '/^$/d' | jq -Rsc --argjson apps "$apps" '
-      split("\n") | map(select(length > 0) | (capture("^apps/(?<dir>[^/]+)/") | .dir)?)
+      split("\n") | map(select(length > 0) | (capture("^apps/(hyperfeed/products/)?(?<dir>[^/]+)/") | .dir)?)
       | unique | map(select(. as $d | $apps | index($d))) | sort
     '
     ;;

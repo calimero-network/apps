@@ -44,6 +44,9 @@ import tarfile
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from app_dirs import find  # noqa: E402
+
 REGISTRY = os.environ.get("CALIMERO_REGISTRY", "https://apps.calimero.network")
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -70,7 +73,7 @@ def published():
 def app_packages():
     """app directory -> registry package id, from each app's own manifest."""
     out = {}
-    for f in sorted(REPO.glob("apps/*/logic/Cargo.toml")):
+    for f in find(REPO, "logic/Cargo.toml"):
         m = re.search(r'^package\s*=\s*"([^"]+)"', f.read_text(), re.M)
         if m:
             out[f.parts[-3]] = m.group(1)

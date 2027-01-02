@@ -13,6 +13,9 @@ import os
 import sys
 import tomllib
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from app_dirs import app_dir, names  # noqa: E402
+
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 FIX = "[package.metadata.calimero.bytes]\negress = true"
@@ -27,9 +30,9 @@ def public_views(abi_path):
 def check(root=ROOT):
     """Every complaint, as lines to print; empty when every app with a public view declares egress."""
     errors = []
-    apps_dir = os.path.join(root, "apps")
-    for app in sorted(os.listdir(apps_dir)):
-        logic = os.path.join(apps_dir, app, "logic")
+    for app in names(root):
+        home = app_dir(app, root)
+        logic = os.path.join(root, home, "logic")
         manifest = os.path.join(logic, "Cargo.toml")
         abi = os.path.join(logic, "res", "abi.json")
         if not (os.path.isfile(manifest) and os.path.isfile(abi)):
@@ -42,7 +45,7 @@ def check(root=ROOT):
         if meta.get("bytes", {}).get("egress") is not True:
             errors.append(
                 f"{app}: public view(s) {', '.join(public)} but no bytes egress; "
-                f"add to apps/{app}/logic/Cargo.toml:\n\n{FIX}\n"
+                f"add to {home}/logic/Cargo.toml:\n\n{FIX}\n"
             )
     return errors
 

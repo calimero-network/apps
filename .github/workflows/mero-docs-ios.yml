@@ -1,4 +1,4 @@
-# Native iOS Mero Docs (apps/mero-docs/mobile/ios): test the DocsCore package (generated
+# Native iOS Mero Docs (apps/hyperfeed/products/mero-docs/mobile/ios): test the DocsCore package (generated
 # client, document reader, comments, view models) on macOS, then generate the Xcode project
 # from project.yml and build the app for the iOS Simulator. The Swift SDK is resolved from
 # calimero-network/core at the revision project.yml and DocsCore/Package.swift pin.
@@ -7,12 +7,12 @@ name: Mero Docs iOS
 on:
   pull_request:
     paths:
-      - apps/mero-docs/mobile/ios/**
+      - apps/hyperfeed/products/mero-docs/mobile/ios/**
       - .github/workflows/mero-docs-ios.yml
   push:
     branches: [main]
     paths:
-      - apps/mero-docs/mobile/ios/**
+      - apps/hyperfeed/products/mero-docs/mobile/ios/**
       - .github/workflows/mero-docs-ios.yml
   workflow_dispatch:
 
@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        working-directory: apps/mero-docs/mobile/ios
+        working-directory: apps/hyperfeed/products/mero-docs/mobile/ios
     steps:
       - uses: actions/checkout@v4
 
@@ -64,5 +64,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mero-docs-ios-logs
-          path: apps/mero-docs/mobile/ios/xcodebuild-*.log
+          path: apps/hyperfeed/products/mero-docs/mobile/ios/xcodebuild-*.log
           if-no-files-found: warn

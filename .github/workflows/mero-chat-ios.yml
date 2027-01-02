@@ -1,4 +1,4 @@
-# Native iOS Mero Chat (apps/mero-chat/mobile/ios): generate the Xcode project
+# Native iOS Mero Chat (apps/hyperfeed/products/mero-chat/mobile/ios): generate the Xcode project
 # from project.yml, build the app and its logic tests for the iOS Simulator,
 # and run the tests. The swift-sdk is resolved from GitHub at the revision
 # project.yml pins.
@@ -7,12 +7,12 @@ name: Mero Chat iOS
 on:
   pull_request:
     paths:
-      - apps/mero-chat/mobile/ios/**
+      - apps/hyperfeed/products/mero-chat/mobile/ios/**
       - .github/workflows/mero-chat-ios.yml
   push:
     branches: [main]
     paths:
-      - apps/mero-chat/mobile/ios/**
+      - apps/hyperfeed/products/mero-chat/mobile/ios/**
       - .github/workflows/mero-chat-ios.yml
   workflow_dispatch:
 
@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        working-directory: apps/mero-chat/mobile/ios
+        working-directory: apps/hyperfeed/products/mero-chat/mobile/ios
     steps:
       - uses: actions/checkout@v4
 
@@ -88,6 +88,6 @@ jobs:
         with:
           name: mero-chat-ios-logs
           path: |
-            apps/mero-chat/mobile/ios/xcodebuild-*.log
-            apps/mero-chat/mobile/ios/build/MeroChatTests.xcresult
+            apps/hyperfeed/products/mero-chat/mobile/ios/xcodebuild-*.log
+            apps/hyperfeed/products/mero-chat/mobile/ios/build/MeroChatTests.xcresult
           if-no-files-found: warn

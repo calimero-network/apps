@@ -1,4 +1,4 @@
-# Native iOS Mero Sign (apps/mero-sign/mobile/ios).
+# Native iOS Mero Sign (apps/hyperfeed/products/mero-sign/mobile/ios).
 #
 # - Logic: the SignCore package (generated contract client, private store and identity mapping, PDF stamping, signature ink, view models) is
 #   tested on macOS with `swift test`, against MeroKitTestSupport's in-memory fakes.
@@ -10,12 +10,12 @@ name: Mero Sign iOS
 on:
   pull_request:
     paths:
-      - apps/mero-sign/mobile/ios/**
+      - apps/hyperfeed/products/mero-sign/mobile/ios/**
       - .github/workflows/mero-sign-ios.yml
   push:
     branches: [main]
     paths:
-      - apps/mero-sign/mobile/ios/**
+      - apps/hyperfeed/products/mero-sign/mobile/ios/**
       - .github/workflows/mero-sign-ios.yml
   workflow_dispatch:
 
@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: apps/mero-sign/mobile/ios/SignCore
+        working-directory: apps/hyperfeed/products/mero-sign/mobile/ios/SignCore
     steps:
       - uses: actions/checkout@v4
 
@@ -49,7 +49,7 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        working-directory: apps/mero-sign/mobile/ios
+        working-directory: apps/hyperfeed/products/mero-sign/mobile/ios
     steps:
       - uses: actions/checkout@v4
 
@@ -78,5 +78,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mero-sign-ios-logs
-          path: apps/mero-sign/mobile/ios/xcodebuild-*.log
+          path: apps/hyperfeed/products/mero-sign/mobile/ios/xcodebuild-*.log
           if-no-files-found: warn

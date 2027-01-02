@@ -1,6 +1,6 @@
 # Mobile: which apps to port, and how far
 
-Only Hyperfeed Chat has native clients today (`apps/mero-chat/mobile`, SwiftUI on
+Only Hyperfeed Chat has native clients today (`apps/hyperfeed/products/mero-chat/mobile`, SwiftUI on
 [swift-sdk](https://github.com/calimero-network/swift-sdk) and Compose on
 [kotlin-sdk](https://github.com/calimero-network/kotlin-sdk)). Every other app is
 web only. This file sorts the rest by what a phone can reasonably do with them,

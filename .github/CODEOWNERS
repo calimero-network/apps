@@ -13,5 +13,6 @@
 /pnpm-workspace.yaml       @xilosada @chefsale @frdomovic @rtb-12
 /pnpm-lock.yaml            @xilosada @chefsale @frdomovic @rtb-12
 /apps/*/logic/Cargo.lock   @xilosada @chefsale @frdomovic @rtb-12
+/apps/hyperfeed/products/*/logic/Cargo.lock   @xilosada @chefsale @frdomovic @rtb-12
 /scripts/install-meroctl.sh @xilosada @chefsale @frdomovic @rtb-12
 /.github/actions/install-cargo-mero/ @xilosada @chefsale @frdomovic @rtb-12

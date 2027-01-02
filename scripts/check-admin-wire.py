@@ -58,7 +58,8 @@ import re
 import sys
 
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-APPS = os.path.join(REPO, "apps")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from app_dirs import app_dir, names  # noqa: E402
 
 # Route pattern -> the body keys core accepts, at 0.11.0-rc.34.
 #
@@ -356,8 +357,8 @@ def scan_casts(src):
 
 def main():
     failures = []
-    for app in sorted(os.listdir(APPS)):
-        src_root = os.path.join(APPS, app, "app", "src")
+    for app in names(REPO):
+        src_root = os.path.join(REPO, app_dir(app, REPO), "app", "src")
         if not os.path.isdir(src_root):
             continue
         for dirpath, dirnames, filenames in os.walk(src_root):

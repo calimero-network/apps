@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { parseLens, runLens, type LensHost } from "./lens";
 import { validateLens, type Abi } from "./validate";
 
-const APPS = path.resolve(__dirname, "../../../..");
+/** Where the apps these read live: beside this one, in `apps/hyperfeed/products`. */
+const APPS = path.resolve(__dirname, "../../../products");
 /**
  * An app's ABI as these fixtures were written against: its v1 ABI. An app that
  * moved to the component SDK has a component ABI (`abiVersion`, camelCase, no

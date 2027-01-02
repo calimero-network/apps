@@ -1,4 +1,4 @@
-# Native iOS Mero CRM (apps/mero-crm/mobile/ios): test the core package
+# Native iOS Mero CRM (apps/hyperfeed/products/mero-crm/mobile/ios): test the core package
 # (generated client, helpers, view models) on macOS, then generate the Xcode
 # project from project.yml and build the app for the iOS Simulator. The Swift
 # SDK is resolved from calimero-network/core at the revision
@@ -8,12 +8,12 @@ name: Mero CRM iOS
 on:
   pull_request:
     paths:
-      - apps/mero-crm/mobile/ios/**
+      - apps/hyperfeed/products/mero-crm/mobile/ios/**
       - .github/workflows/mero-crm-ios.yml
   push:
     branches: [main]
     paths:
-      - apps/mero-crm/mobile/ios/**
+      - apps/hyperfeed/products/mero-crm/mobile/ios/**
       - .github/workflows/mero-crm-ios.yml
   workflow_dispatch:
 
@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: apps/mero-crm/mobile/ios/CrmCore
+        working-directory: apps/hyperfeed/products/mero-crm/mobile/ios/CrmCore
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
@@ -45,7 +45,7 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        working-directory: apps/mero-crm/mobile/ios
+        working-directory: apps/hyperfeed/products/mero-crm/mobile/ios
     steps:
       - uses: actions/checkout@v4
 
@@ -74,5 +74,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mero-crm-ios-logs
-          path: apps/mero-crm/mobile/ios/xcodebuild-*.log
+          path: apps/hyperfeed/products/mero-crm/mobile/ios/xcodebuild-*.log
           if-no-files-found: warn

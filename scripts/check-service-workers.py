@@ -30,6 +30,9 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from app_dirs import find  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # Workbox's runtime is emitted beside the worker as `workbox-<hash>.js`. It
@@ -84,7 +87,7 @@ def check(app_dir: pathlib.Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    dirs = [ROOT / d.rstrip("/") for d in argv] or sorted(ROOT.glob("apps/*/app"))
+    dirs = [ROOT / d.rstrip("/") for d in argv] or find(ROOT, "app")
     failed = False
     for app_dir in dirs:
         app = app_dir.parent.name

@@ -100,7 +100,7 @@ async function deploy(app: string, wasm: string | undefined): Promise<void> {
   const bundle = await upload(app, wasm);
   const env = writeEnv(app, bundle);
   console.log(`• wrote ${relative(ROOT, env)}`);
-  console.log(`\n  ${app}: start its dev server (pnpm --filter ./apps/${app}/app dev) and open ${PASSKEY_ORIGIN}/\n`);
+  console.log(`\n  ${app}: start its dev server (pnpm --filter ./${relative(ROOT, appDir(app))}/app dev) and open ${PASSKEY_ORIGIN}/\n`);
 }
 
 async function dev(app: string, wasm: string | undefined, fresh: boolean): Promise<void> {
@@ -115,7 +115,7 @@ async function dev(app: string, wasm: string | undefined, fresh: boolean): Promi
   const bundle = await upload(app, wasm);
   writeEnv(app, bundle);
   // Port 5173 exactly: it is the origin merod local trusts passkey ceremonies from.
-  const vite = spawn("pnpm", ["--filter", `./apps/${app}/app`, "dev", "--port", "5173", "--strictPort"], {
+  const vite = spawn("pnpm", ["--filter", `./${relative(ROOT, appDir(app))}/app`, "dev", "--port", "5173", "--strictPort"], {
     cwd: ROOT,
     stdio: "inherit",
   });
@@ -132,7 +132,7 @@ async function dev(app: string, wasm: string | undefined, fresh: boolean): Promi
 
 async function e2e(app: string, wasm: string | undefined): Promise<void> {
   const files = scenarioFiles(app);
-  if (files.length === 0) throw new Error(`apps/${app}/logic/scenarios has no scenario`);
+  if (files.length === 0) throw new Error(`${relative(ROOT, appDir(app))}/logic/scenarios has no scenario`);
   let cluster: Started | undefined;
   if (!(await healthy(LOCAL_NODES[0] as string))) {
     const log = join(STATE_DIR, "merod.log");

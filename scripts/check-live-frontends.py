@@ -60,13 +60,15 @@ alone, saying so rather than pretending it looked.
 Stdlib only, so it runs in the always-on metadata job.
 """
 
-import glob
 import os
 import re
 import subprocess
 import sys
 import urllib.error
 import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from app_dirs import app_dir, find  # noqa: E402
 
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 TIMEOUT = 20
@@ -117,7 +119,7 @@ def historical_titles(app: str) -> set[str]:
     than claiming it found nothing.
     """
     global no_history
-    rel = f"apps/{app}/app/index.html"
+    rel = f"{app_dir(app, REPO)}/app/index.html"
     try:
         # `--name-only` pairs each commit with the file's path AT that commit, so
         # the pre-rename side of the history is read from its old path.
@@ -149,7 +151,7 @@ def historical_titles(app: str) -> set[str]:
 
 
 def frontend_url(app: str) -> str | None:
-    manifest = os.path.join(REPO, "apps", app, "logic/Cargo.toml")
+    manifest = os.path.join(REPO, app_dir(app, REPO), "logic/Cargo.toml")
     if not os.path.isfile(manifest):
         return None
     # `\Z` in the lookahead: see the note in check-app-icons.py. An app whose
@@ -167,11 +169,9 @@ def frontend_url(app: str) -> str | None:
 
 
 def main() -> int:
-    apps = sorted(
-        p.split(os.sep)[-3] for p in glob.glob(os.path.join(REPO, "apps/*/logic/Cargo.toml"))
-    )
+    apps = [p.parent.parent.name for p in find(REPO, "logic/Cargo.toml")]
     for app in apps:
-        index = os.path.join(REPO, "apps", app, "app/index.html")
+        index = os.path.join(REPO, app_dir(app, REPO), "app/index.html")
         url = frontend_url(app)
         if not url or not os.path.isfile(index):
             print(f"  --  {app} (no frontend URL or no index.html)")
@@ -241,7 +241,7 @@ def main() -> int:
             f"NEVER built for this app (it builds <title>{want}</title>){detail}. This is "
             f"not a deploy lag — no commit in this history produced that title. "
             f"The Vercel project is not deploying from "
-            f"apps/{app}/app — check its Root Directory (see docs/VERCEL.md). This URL is "
+            f"{app_dir(app, REPO)}/app — check its Root Directory (see docs/VERCEL.md). This URL is "
             f"what the registry publishes as links.frontend, so the desktop launcher, "
             f"every invite link and the login callback all resolve to it."
         )

@@ -187,7 +187,7 @@ snapshots:
 # and it is the first consumer of a catalog entry that already existed.
 PNPM_ADD_IMPORTER = PNPM_BASE.replace(
     """  apps/kv-store/app:""",
-    """  apps/mero-calendar/app:
+    """  apps/hyperfeed/products/mero-calendar/app:
     dependencies:
       '@calimero-network/mero-ui':
         specifier: 'catalog:'
@@ -334,7 +334,7 @@ def test_pnpm() -> None:
     check(
         "a new app's importer → that app only",
         lf.pnpm_fanout(PNPM_BASE, PNPM_ADD_IMPORTER),
-        ["apps/mero-calendar/app"],
+        ["apps/hyperfeed/products/mero-calendar/app"],
     )
     check(
         "a workspace package's importer → that package, not all",
@@ -502,7 +502,7 @@ def test_manifest() -> None:
     print("Cargo.toml")
     ported = MANIFEST_BASE.replace(
         '  "apps/kv-store/logic",\n',
-        '  "apps/kv-store/logic",\n  "apps/mero-chat/logic",\n',
+        '  "apps/kv-store/logic",\n  "apps/hyperfeed/products/mero-chat/logic",\n',
     )
     check("manifest: unchanged does not fan out", lf.manifest_fanout(MANIFEST_BASE, MANIFEST_BASE), [])
     check("manifest: porting an app (an exclude entry) does not fan out", lf.manifest_fanout(MANIFEST_BASE, ported), [])

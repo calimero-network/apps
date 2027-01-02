@@ -148,7 +148,7 @@ with tempfile.TemporaryDirectory() as d:
 # the real tree: every core dependency the component-pins parser sees is a pin here
 real = pins.read(REPO)
 count = 0
-for manifest in sorted(REPO.glob(pins.APP_MANIFESTS)):
+for manifest in sorted(p for g in pins.APP_MANIFESTS for p in REPO.glob(g)):
     for _label, table in pins._cp.dependency_tables(tomllib.loads(manifest.read_text())):
         count += sum(1 for s in table.values() if isinstance(s, dict) and pins._cp.CORE in s.get("git", ""))
 app_pins = [k for k in real if k.startswith("apps/") and not k.endswith("min-runtime-version")]

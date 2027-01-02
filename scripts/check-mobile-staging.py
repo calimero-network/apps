@@ -23,6 +23,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from app_dirs import find  # noqa: E402
+
 KOTLIN_STAGING = re.compile(r"CloudEnvironment\.STAGING|CloudPolicy\.staging\b")
 SWIFT_STAGING = re.compile(r"CloudEnvironment\.staging\b|CloudPolicy\.staging\b|(?<![\w.])\.staging\b")
 
@@ -95,7 +98,7 @@ def swift_problems(ios: Path, root: Path) -> list[str]:
 def main() -> int:
     root = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent
     problems: list[str] = []
-    for mobile in sorted((root / "apps").glob("*/mobile")):
+    for mobile in find(root, "mobile"):
         if (mobile / "android").is_dir():
             problems += kotlin_problems(mobile / "android", root)
         if (mobile / "ios").is_dir():

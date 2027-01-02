@@ -62,23 +62,24 @@ case "${1:-}" in
     #     dropped from CI with nothing to notice, which is what the warning is
     #     for.
     jq -r --argjson apps "$apps" '
-      [ .[] | capture("^apps/(?<dir>[^/]+)/") .dir ] | unique
+      [ .[] | capture("^apps/(hyperfeed/products/)?(?<dir>[^/]+)/") .dir ] | unique
       | map(select(. as $d | ($apps | map(.dir) | index($d)) == null))
       | .[]
     ' <<<"$paths" | while read -r orphan; do
-      if [ -f "apps/$orphan/logic/Cargo.toml" ] && grep -Eq '^calimero-sdk[[:space:]]*=.*[{,][[:space:]]*git[[:space:]]*=' "apps/$orphan/logic/Cargo.toml"; then
+      home=$(python3 scripts/app_dirs.py "$orphan" 2>/dev/null || echo "apps/$orphan")
+      if [ -f "$home/logic/Cargo.toml" ] && grep -Eq '^calimero-sdk[[:space:]]*=.*[{,][[:space:]]*git[[:space:]]*=' "$home/logic/Cargo.toml"; then
         # A component app (calimero-sdk), excluded from the root workspace on
         # purpose: .github/workflows/components.yml builds, tests and e2e-tests it.
-        echo "::notice::apps/$orphan is a component app — covered by the Components workflow, not this matrix" >&2
-      elif [ -d "apps/$orphan/logic" ]; then
-        echo "::warning::apps/$orphan has a logic/ but is not a cargo package with [package.metadata.calimero] — not covered by this run" >&2
+        echo "::notice::$home is a component app — covered by the Components workflow, not this matrix" >&2
+      elif [ -d "$home/logic" ]; then
+        echo "::warning::$home has a logic/ but is not a cargo package with [package.metadata.calimero] — not covered by this run" >&2
       else
-        echo "::notice::apps/$orphan is frontend-only (no logic/) — no contract matrix applies; the frontend job covers it (via ci-scope.py frontend_dirs)" >&2
+        echo "::notice::$home is frontend-only (no logic/) — no contract matrix applies; the frontend job covers it (via ci-scope.py frontend_dirs)" >&2
       fi
     done
 
     jq -c --argjson apps "$apps" '
-      [ .[] | capture("^apps/(?<dir>[^/]+)/") .dir ] | unique
+      [ .[] | capture("^apps/(hyperfeed/products/)?(?<dir>[^/]+)/") .dir ] | unique
       | map(. as $d | ($apps[] | select(.dir == $d) | .name))
       | unique | sort
     ' <<<"$paths"
