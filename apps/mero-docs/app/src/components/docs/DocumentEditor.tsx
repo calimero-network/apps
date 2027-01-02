@@ -36,6 +36,7 @@ import { useShowPlace } from '@/hooks/useShowPlace';
 import { usePickEmbed } from '@/hooks/usePickEmbed';
 import { useBodyCursors, type CursorEditor } from '@/hooks/useBodyCursors';
 import { useDocPresence } from '@/hooks/useDocPresence';
+import { usePersonName } from '@/hooks/usePersonName';
 import { useTitleCursors } from '@/hooks/useTitleCursors';
 import { useCanManageTags } from '@/hooks/useTags';
 import type { DriveEditor } from '@/components/editor/blocknote/schema';
@@ -124,7 +125,8 @@ export function DocumentEditor({
   );
   const openDocId = docsContextId ? docId : null;
 
-  const { peers, publish } = useDocPresence(docsContextId, openDocId, identity);
+  const nameOf = usePersonName();
+  const { peers, publish } = useDocPresence(docsContextId, openDocId, identity, nameOf);
   const title = useFugueTitle({
     client,
     docId: openDocId,

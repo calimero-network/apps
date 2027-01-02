@@ -42,7 +42,7 @@ use std::io::Write as _;
 
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use calimero_feed_link as feed_link;
-use calimero_sdk::env::Caller;
+use calimero_sdk::env::{Caller, OrgRole};
 use calimero_sdk::files;
 use calimero_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -435,6 +435,8 @@ pub struct MeroDocs {
     loose_embeds: UnorderedMap<String, u64>,
     /// Account → the Hyperfeed feed that comments for them are also sent to.
     feeds: UnorderedMap<String, feed_link::Link>,
+    /// The team that gives people this folder, when its maker named one in `init`.
+    team: Cell<String>,
     // ---- a workspace's registry
     /// Accounts the owner made managers.
     managers: Set<String>,
@@ -475,10 +477,15 @@ fn body_of(doc: &str, block: &str) -> RichText {
 impl MeroDocs {
     /// Starts an empty folder of documents, or a workspace's shared settings.
     /// Its creator (`env::app_owner()`) is the registry's owner, or the
-    /// folder's moderator.
+    /// folder's moderator. `team` is the team the folder is given to, if it is:
+    /// who stays in it is who keeps getting the folder's alerts.
     #[app::init]
-    pub fn init() -> app::Result<Self> {
-        Ok(Self::load())
+    pub fn init(team: Option<String>) -> app::Result<Self> {
+        let mut docs = Self::load();
+        if let Some(team) = team.filter(|t| !t.is_empty()) {
+            docs.team.set(&team)?;
+        }
+        Ok(docs)
     }
 
     // ── documents ────────────────────────────────────────────────────────────
@@ -786,11 +793,18 @@ impl MeroDocs {
 
     /// Undoes an edit to a document's title. Applies an undo token from
     /// `titleApplyDelta` (or `titleUndo`) and returns the token that undoes
-    /// this. Emits `TitleChanged`.
+    /// this. At most 1024 characters after, without formatting. Emits
+    /// `TitleChanged`.
     pub fn title_undo(&mut self, doc: String, token: String) -> app::Result<String> {
         let edit = rich::Edit::from_token(&token)?;
+        if edit.formats() {
+            return Err(invalid("a title has no formatting"));
+        }
         self.touch(&doc)?;
-        let redo = rich::apply_edit(&mut title_of(&doc), &edit)?;
+        let mut title = title_of(&doc);
+        let current = rich::chars(&title)?;
+        edit.check_growth("title", &current, MAX_TITLE_LEN)?;
+        let redo = rich::apply_edit(&mut title, &edit)?;
         env::emit(Event::TitleChanged { doc }, Audience::All)?;
         Ok(redo)
     }
@@ -1057,12 +1071,15 @@ impl MeroDocs {
 
     /// Undoes an edit to a block's text. Applies an undo token from
     /// `applyDelta` (or `undo`) to the block and returns the token that undoes
-    /// this. Emits `TextChanged`.
+    /// this. At most 100,000 characters after. Emits `TextChanged`.
     pub fn undo(&mut self, doc: String, block: String, token: String) -> app::Result<String> {
         let edit = rich::Edit::from_token(&token)?;
         self.touch(&doc)?;
         let _row = self.block_row(&doc, &block)?;
-        let redo = rich::apply_edit(&mut body_of(&doc, &block), &edit)?;
+        let mut body = body_of(&doc, &block);
+        let current = rich::chars(&body)?;
+        edit.check_growth("block text", &current, MAX_BLOCK_TEXT_LEN)?;
+        let redo = rich::apply_edit(&mut body, &edit)?;
         env::emit(Event::TextChanged { doc, block }, Audience::All)?;
         Ok(redo)
     }
@@ -1611,7 +1628,8 @@ impl MeroDocs {
     /// one they commented on) to their Hyperfeed feed too, from now on. `feed` and
     /// `code` come from the feed; `name` is this folder's, as the feed lists it;
     /// `team` is the team that gives the caller the folder, checked before every
-    /// alert, and `null` where everyone in the organization has it.
+    /// alert, and `null` where everyone in the organization has it. A folder that
+    /// knows its own team (`init`) checks that one, whatever is passed here.
     pub fn connect_feed(
         &mut self,
         feed: String,
@@ -1620,6 +1638,7 @@ impl MeroDocs {
         team: Option<String>,
     ) -> app::Result<()> {
         let me = person()?;
+        let team = self.team.get()?.or(team);
         if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
             return Err(invalid("you are not in that team"));
         }
@@ -1737,8 +1756,10 @@ impl MeroDocs {
     /// Creates a workspace tag, or changes its name and color. `key`: 1 to 64
     /// lowercase letters, digits and dashes; `name`: 1 to 32 characters after
     /// trimming; `color`: `#rrggbb`. A deleted tag's key is `Invalid` for good.
-    /// Emits `TagChanged`.
+    /// Not for a guest of the organization (`Forbidden`), unless the owner made
+    /// them a manager. Emits `TagChanged`.
     pub fn set_tag(&mut self, key: String, name: String, color: String) -> app::Result<()> {
+        self.no_guest("change tags")?;
         if !is_valid_tag_key(&key) {
             return Err(invalid(format!("invalid tag key: {key}")));
         }
@@ -1761,8 +1782,9 @@ impl MeroDocs {
     }
 
     /// Deletes a workspace tag for good. Its key stays taken. `NotFound` for an
-    /// unknown key. Emits `TagChanged`.
+    /// unknown key. Not for a guest, as with `setTag`. Emits `TagChanged`.
     pub fn delete_tag(&mut self, key: String) -> app::Result<()> {
+        self.no_guest("delete tags")?;
         let Some(mut row) = self.tags.get(&key)? else {
             return Err(not_found("tag", &key));
         };
@@ -1801,7 +1823,8 @@ impl MeroDocs {
     /// Saves a named view for the workspace, or renames or changes one already
     /// saved. `id`: 1 to 64 ASCII letters, digits and dashes; `name`: 1 to 60
     /// bytes after trimming; `query`: at most 1000 bytes. The first saver is
-    /// its `createdBy`. Emits `ViewChanged`.
+    /// its `createdBy`, and only they, the owner or a manager may change it
+    /// (`Forbidden`). Emits `ViewChanged`.
     pub fn save_view(&mut self, id: String, name: String, query: String) -> app::Result<()> {
         let me = account()?;
         let valid_id = (1..=64).contains(&id.len())
@@ -1817,7 +1840,10 @@ impl MeroDocs {
             return Err(invalid("query too long"));
         }
         let created_by = match self.views.get(&id)? {
-            Some(old) => old.created_by,
+            Some(old) => {
+                self.view_maker(&old)?;
+                old.created_by
+            }
             None => me,
         };
         let _ = self.views.insert(
@@ -1832,11 +1858,14 @@ impl MeroDocs {
         Ok(())
     }
 
-    /// Deletes a saved view. `NotFound` for an unknown id. Emits `ViewChanged`.
+    /// Deletes a saved view: whoever saved it, the owner or a manager may
+    /// (`Forbidden`). `NotFound` for an unknown id. Emits `ViewChanged`.
     pub fn delete_view(&mut self, id: String) -> app::Result<()> {
-        if self.views.remove(&id)?.is_none() {
+        let Some(row) = self.views.get(&id)? else {
             return Err(not_found("view", &id));
-        }
+        };
+        self.view_maker(&row)?;
+        let _ = self.views.remove(&id)?;
         env::emit(Event::ViewChanged { id }, Audience::All)?;
         Ok(())
     }
@@ -2279,8 +2308,10 @@ impl MeroDocs {
             return Ok(None);
         }
         let link = self.feeds.get(who)?;
+        let own = self.team.get()?;
         Ok(link.filter(|l| {
-            l.live(env::time_now()) && l.team.as_ref().is_none_or(|t| env::in_team(who, t))
+            let team = own.as_ref().or(l.team.as_ref());
+            l.live(env::time_now()) && team.is_none_or(|t| env::in_team(who, t))
         }))
     }
 
@@ -2345,6 +2376,31 @@ impl MeroDocs {
                 }),
             };
             env::xcall(&link.feed, feed_link::POST, &feed_link::post_args(&note))?;
+        }
+        Ok(())
+    }
+
+    /// Whether the caller is the registry's owner or one of its managers.
+    fn manages(&self) -> app::Result<bool> {
+        let me = account()?;
+        Ok(me == env::app_owner() || self.managers.contains(&me)?)
+    }
+
+    /// Refuses a guest of the organization: they read the registry and change nothing in it.
+    fn no_guest(&self, what: &str) -> app::Result<()> {
+        let guest = env::org_role(&account()?) == Some(OrgRole::Guest);
+        if guest && !self.manages()? {
+            return Err(forbidden(format!("a guest may not {what}")));
+        }
+        Ok(())
+    }
+
+    /// Refuses whoever neither saved the view nor manages the registry.
+    fn view_maker(&self, view: &ViewRow) -> app::Result<()> {
+        if view.created_by != account()? && !self.manages()? {
+            return Err(forbidden(
+                "only who saved a view or a manager may change it",
+            ));
         }
         Ok(())
     }

@@ -23,7 +23,7 @@ use calimero_sdk::prelude::*;
 use calimero_sdk::StorageError;
 use serde::{Deserialize, Serialize};
 
-use crate::{invalid, not_found};
+use crate::{check_len, invalid, not_found};
 
 /// Every formatting key a document may carry, and whether a mark of it grows
 /// when text is typed at its end (v1's `DriveMarks` schema, unchanged).
@@ -245,6 +245,24 @@ impl Edit {
 
     pub fn from_token(token: &str) -> app::Result<Self> {
         serde_json::from_str(token).map_err(|_| invalid("not an undo token"))
+    }
+
+    /// Whether it formats text, or puts formatted text back.
+    pub fn formats(&self) -> bool {
+        let mut spans = self.restore.iter().flat_map(|r| &r.spans);
+        !self.format.is_empty() || spans.any(|s| !s.attributes.is_empty())
+    }
+
+    /// Refuses an edit that makes a text of `chars` longer and ends past `max` characters.
+    pub fn check_growth(&self, what: &str, chars: &[Char], max: usize) -> app::Result<()> {
+        let remove: BTreeSet<u64> = self.remove.iter().copied().collect();
+        let removed = chars.iter().filter(|c| remove.contains(&c.id)).count();
+        let spans = self.restore.iter().flat_map(|r| &r.spans);
+        let added: usize = spans.map(|s| s.text.chars().count()).sum();
+        if added <= removed {
+            return Ok(());
+        }
+        check_len(what, chars.len() - removed + added, max)
     }
 }
 

@@ -7,6 +7,7 @@ import { useEphemeral, useMero } from '@/calimero/react';
 import { PRESENCE_BEAT_MS, PRESENCE_STALE_MS } from '@/lib/presenceTiming';
 import { cancelLeave, leaveContext } from '@/lib/presenceLeave';
 import {
+  asListed,
   peersOnDoc,
   presenceColour,
   type DocPresence,
@@ -33,6 +34,7 @@ export function useDocPresence(
   contextId: string | null,
   docId: string | null,
   identity: { id: string; name: string } | null | undefined,
+  nameOf: (author: string) => string,
 ): UseDocPresenceResult {
   const { peers, setPresence, ageOf } = useEphemeral<DocPresence>(contextId, {
     throttleMs: PRESENCE_THROTTLE_MS,
@@ -112,7 +114,10 @@ export function useDocPresence(
   }, [ephemeral, contextId, docId, announce]);
 
   const fresh = useFreshPeers(peers, ageOf);
-  const onDoc = useMemo(() => peersOnDoc(fresh, docId ?? ''), [fresh, docId]);
+  const onDoc = useMemo(
+    () => asListed(peersOnDoc(fresh, docId ?? ''), nameOf),
+    [fresh, docId, nameOf],
+  );
 
   return { peers: onDoc, publish };
 }

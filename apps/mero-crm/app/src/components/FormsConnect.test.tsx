@@ -47,6 +47,7 @@ describe('a tab Hyperfeed Forms opened', () => {
     fireEvent.change(await screen.findByLabelText('Pipeline'), { target: { value: 'p2' } });
     await screen.findByRole('option', { name: 'New' });
     expect(call).not.toHaveBeenCalled();
+    expect(screen.getByText(/whole forms workspace/).textContent).toMatch(/Responses to Contact can .* forms workspace Marketing: whoever edits a form there/);
     fireEvent.click(screen.getByTestId('forms-connect-confirm'));
     await screen.findByTestId('forms-connect-done');
     expect(call).toHaveBeenCalledOnce();

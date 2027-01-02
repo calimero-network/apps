@@ -10,12 +10,13 @@ export interface ShowPlace {
   find: (text: string) => FoundPlace | null;
   /**
    * Shows it, in `embed` or in a new one; answers the embed's id. Only from a
-   * paste or a click. `still` says whether it is still wanted once it is there.
+   * paste or a click. For an embed that is there already, the other app asks
+   * first: its address may be someone else's. `still` says whether it is still wanted once it is there.
    */
   show: (found: FoundPlace, options?: { embed?: string; still?: (embed: string) => boolean }) => Promise<string>;
 }
 
-interface Input extends Omit<Spot, 'docs' | 'org'> {
+interface Input extends Pick<Spot, 'title'> {
   client: Pick<MeroDocsClient, 'newEmbed'> | null;
   /** The folder's docs instance. */
   docs: string | null;
@@ -35,7 +36,7 @@ export function useShowPlace({ client, docs, org, title, where }: Input): ShowPl
       show: (found, { embed, still = () => true } = {}) =>
         showPlace(
           found,
-          { docs, org, title },
+          { docs, org, title, ask: embed !== undefined },
           target,
           () => (embed ? Promise.resolve(embed) : client.newEmbed({ source: found.place.app })),
           (name, shown) => {

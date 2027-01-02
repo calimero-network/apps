@@ -27,10 +27,23 @@ export function peersOnDoc<T extends { docId: string }>(
   return on;
 }
 
+/** Who each slice is from, by this page's own list of members: a slice is written by its author alone. */
+export function asListed(
+  peers: ReadonlyMap<string, DocPresence>,
+  nameOf: (author: string) => string,
+): Map<string, DocPresence> {
+  return new Map(
+    [...peers].map(([author, slice]) => [
+      author,
+      { ...slice, name: nameOf(author), colour: presenceColour(author) },
+    ]),
+  );
+}
+
 /** What a re-resolve depends on; a fresh map identity is not a reason to call. */
 export function signature(peers: Map<string, DocPresence>): string {
   return [...peers]
-    .map(([author, s]) => `${author}|${s.blockId ?? ''}|${s.anchor}|${s.head}`)
+    .map(([author, s]) => `${author}|${s.name}|${s.blockId ?? ''}|${s.anchor}|${s.head}`)
     .sort()
     .join('\n');
 }

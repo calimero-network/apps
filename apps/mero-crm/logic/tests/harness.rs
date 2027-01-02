@@ -793,8 +793,8 @@ fn delete_deal_removes_its_rows_in_two_writes_each() {
     let usage = t.last_usage();
     eprintln!("deleteDeal of 200 rows: {usage:?}");
     // 200 rows at two writes each, the two lengths, the deal (its row, three
-    // index entries, a count) and nothing per row besides.
-    assert!(usage.writes <= 200 * 2 + 10, "{usage:?}");
+    // index entries, a count), its facts, and nothing per row besides.
+    assert!(usage.writes <= 200 * 2 + 12, "{usage:?}");
 
     assert_eq!(
         list_len(
@@ -1268,4 +1268,92 @@ fn a_connected_form_makes_one_deal_per_response() {
         .as_("bob")
         .call("dealFromForm", from_form("r4", "stage-lead", "Bo", ""))
         .is_err());
+}
+
+#[test]
+fn a_form_makes_no_deals_once_whoever_connected_it_is_gone() {
+    let mut t = app();
+    let connect = json!({ "app": "forms", "name": "Marketing" });
+    call_as(&mut t, "bob", "connectForms", connect);
+    t.remove_member("bob");
+    t.deliver(
+        "forms",
+        "dealFromForm",
+        from_form("r1", "stage-lead", "Ada", ""),
+    )
+    .expect("answered");
+    let (deal, error) = answered(&mut t);
+    assert!(
+        deal.is_empty() && error.contains("not connected"),
+        "{error}"
+    );
+    assert_eq!(list_len(&mut t, "connectedForms", json!({})), 0);
+}
+
+#[test]
+fn the_board_loads_however_long_the_notes_of_its_deals_are() {
+    let mut t = app();
+    call(
+        &mut t,
+        "connectForms",
+        json!({ "app": "forms", "name": "Marketing" }),
+    );
+    for i in 0..300 {
+        let mut lead = from_form(&format!("r{i}"), "stage-lead", "Ada", "ada@acme.com");
+        lead["lead"]["note"] = json!("\u{1F642}".repeat(10_000));
+        t.deliver("forms", "dealFromForm", lead).expect("taken");
+        assert_eq!(answered(&mut t).1, "");
+    }
+    let all = list_deals(&mut t, json!(null), json!(null), json!(null));
+    assert_eq!(all.len(), 300);
+    assert!(all
+        .iter()
+        .all(|d| d["last_touch_at"].is_string() && d["contact_name"] == "Ada"));
+}
+
+#[test]
+fn a_deal_shows_what_its_activities_and_notes_come_to() {
+    let mut t = app();
+    let id = deal(&mut t, "Rollout", 1, "stage-lead");
+    let facts = |t: &mut TestApp| {
+        let d = list_deals(t, json!(null), json!(null), json!(null)).remove(0);
+        assert_eq!(d, get_deal(t, &id)["deal"]);
+        (
+            d["open_activities"].clone(),
+            d["next_activity"]["subject"].clone(),
+            d["last_touch_at"].clone(),
+        )
+    };
+    assert_eq!(facts(&mut t), (json!(0), Value::Null, Value::Null));
+    let add = |t: &mut TestApp, subject: &str, due: &str| {
+        let args = json!({
+            "dealId": id, "contactId": null, "kind": "call", "subject": subject,
+            "dueAt": due, "owner": null, "note": "",
+        });
+        id_of(call(t, "addActivity", args))
+    };
+    let call_them = add(&mut t, "Call them", "5");
+    let visit = add(&mut t, "Visit", "9");
+    assert_eq!(facts(&mut t), (json!(2), json!("Call them"), Value::Null));
+    call(
+        &mut t,
+        "rescheduleActivity",
+        json!({ "activityId": call_them, "dueAt": "20" }),
+    );
+    assert_eq!(facts(&mut t).1, "Visit");
+    call(&mut t, "deleteActivity", json!({ "activityId": visit }));
+    assert_eq!(facts(&mut t), (json!(1), json!("Call them"), Value::Null));
+    let done = |done: bool| json!({ "activityId": call_them, "done": done });
+    call(&mut t, "setActivityDone", done(true));
+    assert!(facts(&mut t).0 == 0 && facts(&mut t).2.is_string());
+    call(&mut t, "setActivityDone", done(false));
+    assert_eq!(facts(&mut t).2, Value::Null);
+    let note = id_of(call(
+        &mut t,
+        "addNote",
+        json!({ "dealId": id, "body": "Spoke" }),
+    ));
+    assert!(facts(&mut t).2.is_string());
+    call(&mut t, "deleteNote", json!({ "noteId": note }));
+    assert_eq!(facts(&mut t).2, Value::Null);
 }

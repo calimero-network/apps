@@ -33,7 +33,7 @@ and to Calimero Cloud in production through mero-js's `CalimeroClient`
 | presence and cursors | the node's presence API (`publishPresence`, `presenceStream`) | ephemeral context messages |
 | images and files | files of the folder's documents instance, up to 16 MB each: `addFile` (byte body) and the `file` stream view | context blobs |
 | files of the folder itself | rows of the same instance naming a stored file: `addFolderFile` (byte body), `listFolderFiles`, `renameFolderFile`, `deleteFolderFile`; the web app lists them under the folder's documents. Links are rows of the same list (`addFolderLink`): the address of a sheet or a board shows it live, as in a document; any other `http(s)` address opens in a new tab, and no page or icon of it is fetched | none |
-| spreadsheets and boards in a document | an `embed` block names an id from `newEmbed`; Hyperfeed Sheets or Design sends a table of text or a PNG to it (`receiveEmbed`, app-to-app), so everyone who opens the document sees it. The address of a sheet or a board, pasted on an empty line, does that by itself: the page opens that app at the address in a small window, which sends what the address names to an embed made for that instance alone (`newEmbed` with `source`) and closes. The address grants nothing: the person who pastes it must be able to edit what it names, in the same organization. The page of whoever edits there sends it again, so it follows edits made in the web apps only | none |
+| spreadsheets and boards in a document | an `embed` block names an id from `newEmbed`; Hyperfeed Sheets or Design sends a table of text or a PNG to it (`receiveEmbed`, app-to-app), so everyone who opens the document sees it. The address of a sheet or a board, pasted on an empty line, does that by itself (the "Show live view" button, whose address may be someone else's, asks there first): the page opens that app at the address in a small window, which sends what the address names to an embed made for that instance alone (`newEmbed` with `source`) and closes. The address grants nothing: the person who pastes it must be able to edit what it names, in the same organization. The page of whoever edits there sends it again, so it follows edits made in the web apps only | none |
 
 The node decides who reaches an instance at all: the org's members reach the
 registry; a folder's instance is reached by its team (an open team by everyone
@@ -51,7 +51,8 @@ A person can connect their folders to their Hyperfeed feed, from Hyperfeed. A ne
 comment then reaches the feeds of the document's creator and of everyone who
 commented on it before, and is answered there with another comment
 (`connect_feed` in `logic/src/lib.rs`, `app/src/calimero/feed.ts`). A folder a
-person only reads cannot be connected: the node takes no write from them. Opened
+person only reads cannot be connected: the node takes no write from them. A folder
+is told its team when it is made (`init`), and alerts only that team's people. Opened
 from the feed (`?open=<folder's instance>&item=<document>`, `calimero/openAt.ts`),
 the page shows the document with its comments, whose address is `…/d/<document>#comments`.
 

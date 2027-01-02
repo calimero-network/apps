@@ -97,6 +97,9 @@ final class LogicTests: XCTestCase {
         XCTAssertTrue(prompt.contains("- Ana Diaz, Head of Ops at Acme"))
         XCTAssertTrue(prompt.contains("- [open] Call: Subject a1 (due Thu Oct 29 2026)"))
         XCTAssertTrue(prompt.contains("- Tue Oct 27 2026: Budget approved"))
+        let record = prompt.components(separatedBy: "<deal-record>\n")[1].components(separatedBy: "\n</deal-record>")[0]
+        XCTAssertTrue(record.hasPrefix("## Deal"))
+        XCTAssertTrue(record.hasSuffix("Budget approved"))
         XCTAssertFalse(prompt.contains("d1"))
     }
 

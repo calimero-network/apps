@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { peersOnDoc, presenceColour } from '../presence';
+import { asListed, peersOnDoc, presenceColour } from '../presence';
 import type { DocPresence } from '../presence';
 
 const slice = (docId: string): DocPresence => ({
@@ -49,5 +49,24 @@ describe('presenceColour', () => {
 
   it('has a colour for the empty author id', () => {
     expect(presenceColour('')).toBe('#3b82f6');
+  });
+});
+
+describe('asListed', () => {
+  it('names and colours a peer by who they are, never by what they sent', () => {
+    const sent = {
+      docId: 'd1',
+      blockId: 'b1',
+      anchor: 'a',
+      head: 'h',
+      name: 'Alice',
+      colour: 'red;position:fixed;inset:0',
+    };
+    const listed = asListed(new Map([['bob', sent]]), (id) => `Member ${id}`);
+    expect(listed.get('bob')).toEqual({
+      ...sent,
+      name: 'Member bob',
+      colour: presenceColour('bob'),
+    });
   });
 });

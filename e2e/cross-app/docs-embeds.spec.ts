@@ -287,6 +287,8 @@ test("a pasted address stays a link, and says why, when it can't be shown", asyn
   await paste(page, budget);
   await expect(hers.getByText(/Your browser kept Hyperfeed Sheets from opening/)).toBeVisible();
   const [popup] = await Promise.all([page.waitForEvent("popup"), hers.getByTestId("show-live").last().click()]);
+  // The address was in the document already, so Sheets asks before it shows it.
+  await popup.getByTestId("docs-picker-confirm").click();
   if (!popup.isClosed()) await popup.waitForEvent("close");
   await expect(page.getByRole("table", { name: "Budget" }).getByRole("cell")).toHaveText(["Rent"]);
   await expect(hers.getByText("Secret")).toHaveCount(0);

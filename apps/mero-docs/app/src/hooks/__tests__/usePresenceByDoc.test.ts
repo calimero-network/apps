@@ -1,11 +1,21 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+import { presenceColour } from '@/lib/rich/presence';
 import { peersByDoc, useFolderPresence } from '../usePresenceByDoc';
 
 const useEphemeral = vi.fn();
 vi.mock('@/calimero/react', () => ({
   useEphemeral: (...args: unknown[]) => useEphemeral(...args),
 }));
+
+const NAMES: Record<string, string> = {
+  'bob-node': 'Bob',
+  'cy-node': 'Cy',
+  'di-node': 'Di',
+  'ghost-node': 'Ghost',
+};
+const nameOf = (id: string) => NAMES[id] ?? 'Unnamed member';
+vi.mock('../usePersonName', () => ({ usePersonName: () => nameOf }));
 
 const slice = (docId: string, name: string, colour = '#123456') => ({
   docId,
@@ -17,18 +27,19 @@ const slice = (docId: string, name: string, colour = '#123456') => ({
 });
 
 describe('peersByDoc', () => {
-  it('groups one folder’s readers by doc, keyed like index rows', () => {
+  it('groups one folder’s readers by doc, named and coloured by who they are', () => {
     const map = peersByDoc(
       'f1',
       new Map([
-        ['bob-node', slice('d1', 'Bob', '#ff0000')],
+        ['bob-node', slice('d1', 'Cy', 'red;position:fixed')],
         ['cy-node', slice('d1', 'Cy')],
         ['di-node', slice('d2', 'Di')],
       ]),
+      nameOf,
     );
     expect(map.get('f1/d1')).toEqual([
-      { id: 'bob-node', name: 'Bob', colour: '#ff0000' },
-      { id: 'cy-node', name: 'Cy', colour: '#123456' },
+      { id: 'bob-node', name: 'Bob', colour: presenceColour('bob-node') },
+      { id: 'cy-node', name: 'Cy', colour: presenceColour('cy-node') },
     ]);
     expect(map.get('f1/d2')?.map((p) => p.name)).toEqual(['Di']);
   });
@@ -41,12 +52,13 @@ describe('peersByDoc', () => {
         ['swept', undefined],
         ['junk', { docId: 7 }],
       ]),
+      nameOf,
     );
     expect(map.size).toBe(0);
   });
 
-  it('never shows a key for a reader with no name', () => {
-    const map = peersByDoc('f1', new Map([['anon-node', slice('d1', '  ')]]));
+  it('never shows a key for a reader the workspace has no name for', () => {
+    const map = peersByDoc('f1', new Map([['anon-node', slice('d1', 'Bob')]]), nameOf);
     expect(map.get('f1/d1')?.[0].name).toBe('Unnamed member');
   });
 });

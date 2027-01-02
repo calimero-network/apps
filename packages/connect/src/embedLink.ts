@@ -31,6 +31,8 @@ export interface EmbedOffer {
   document: string;
   /** The place to send without asking ({@link placeKey}): the one whose address the person pasted. */
   at?: string;
+  /** Asks first even so: `at` came with the document, and whoever opens this did not paste it. */
+  ask?: boolean;
 }
 
 /** What came of an offer: the name of what the document shows, or why it shows nothing. */
@@ -58,7 +60,7 @@ export function offerEmbed(
 export function askForEmbed(opener: Peer, origins: readonly string[], waitMs?: number, win?: Win): Promise<Asked<EmbedOffer> | null> {
   const read = (d: Record<string, unknown>) =>
     text(d.docs) && text(d.embed) && text(d.org)
-      ? { docs: text(d.docs), embed: text(d.embed), org: text(d.org), document: text(d.document), ...(text(d.at) && { at: text(d.at) }) }
+      ? { docs: text(d.docs), embed: text(d.embed), org: text(d.org), document: text(d.document), ...(text(d.at) && { at: text(d.at) }), ...(d.ask === true && { ask: true }) }
       : null;
   return askOpener(KIND, opener, origins, read, waitMs, win);
 }

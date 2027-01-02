@@ -97,7 +97,7 @@ export default function ContactsPage(): React.ReactElement {
                   </Person>
                 </td>
                 <td className="hide-sm">{c.organization || <span className="muted">—</span>}</td>
-                <td className="hide-sm">{c.email ? <a className="link" href={`mailto:${c.email}`} onClick={(e) => e.stopPropagation()}>{c.email}</a> : <span className="muted">—</span>}</td>
+                <td className="hide-sm">{c.email ? <a className="link" href={`mailto:${encodeURIComponent(c.email)}`} onClick={(e) => e.stopPropagation()}>{c.email}</a> : <span className="muted">—</span>}</td>
                 <td className="hide-sm">{c.phone || <span className="muted">—</span>}</td>
                 <td className="num">{c.open_deals}</td>
                 <td className="num hide-sm">{c.won_value ? <Money value={c.won_value} currency={currency} /> : <span className="muted">—</span>}</td>

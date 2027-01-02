@@ -32,6 +32,8 @@ export interface Spot {
   org: string;
   /** The document's or folder's title, which the other app lists it under. */
   title: string;
+  /** The address was already there, left by anyone who edits: the other app asks before it shows it. */
+  ask?: boolean;
 }
 
 export type Showing =
@@ -110,7 +112,7 @@ export function showPlace(
       offerEmbed(
         popup,
         appOrigins(EMBED_PACKAGES[kind], window.location.href, target, devPages()),
-        { docs: spot.docs, embed, org: spot.org, document: spot.title, at: placeKey(place) },
+        { docs: spot.docs, embed, org: spot.org, document: spot.title, at: placeKey(place), ...(spot.ask && { ask: true }) },
         (answer) => {
           if ('failed' in answer) return failed(answer.failed);
           end(asking);

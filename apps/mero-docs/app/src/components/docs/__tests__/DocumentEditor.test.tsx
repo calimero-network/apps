@@ -60,6 +60,10 @@ vi.mock('@/hooks/useDriveWorkspace', () => ({
     namespaceMemberNames: {},
   }),
 }));
+vi.mock('@/hooks/usePersonName', () => {
+  const nameOf = (id: string) => id;
+  return { usePersonName: () => nameOf };
+});
 let location = { pathname: '/app/ns/f/f/d/doc-1', hash: '', key: 'nav-1' };
 vi.mock('react-router-dom', () => ({ useLocation: () => location }));
 // Blocks made this session: the node's id -> the editor's id, as useFugueBody maps them.

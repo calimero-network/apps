@@ -393,8 +393,7 @@ fun EmailDraftSheet(
             SecondaryButton(
                 "Open in Mail",
                 onClick = {
-                    fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
-                    platform.open("mailto:$address?subject=${enc(email.subject)}&body=${enc(email.body)}")
+                    platform.open("${mailto(address)}?subject=${enc(email.subject)}&body=${enc(email.body)}")
                 },
                 icon = Icons.Outlined.Email,
                 modifier = Modifier.fillMaxWidth(),
@@ -422,3 +421,8 @@ fun EmailDraftSheet(
         )
     }
 }
+
+private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+/** A new mail to this one address, whatever characters it holds. */
+internal fun mailto(address: String) = "mailto:" + enc(address).replace("%40", "@")

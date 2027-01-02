@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { showPlace, useShowing, type FoundPlace } from '../showPlace';
 
-const app = vi.hoisted(() => ({ answer: (_answer: { name: string } | { failed: string }) => {} }));
+const app = vi.hoisted(() => ({ answer: (_answer: { name: string } | { failed: string }) => {}, offered: null as unknown }));
 vi.mock('@calimero-apps/connect', async (original) => ({
   ...(await original<typeof import('@calimero-apps/connect')>()),
-  offerEmbed: (_popup: unknown, _origins: unknown, _offer: unknown, answer: typeof app.answer) => {
+  offerEmbed: (_popup: unknown, _origins: unknown, offer: unknown, answer: typeof app.answer) => {
+    app.offered = offer;
     app.answer = answer;
   },
 }));
@@ -31,6 +32,14 @@ describe('showPlace', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('has the other app ask first for an address that was there already', async () => {
+    await show('pasted');
+    expect(app.offered).toMatchObject({ at: 'book/sheet-1/A1:B2' });
+    expect(app.offered).not.toHaveProperty('ask');
+    await act(() => showPlace(FOUND, { ...SPOT, ask: true }, null, async () => 'left', onShown));
+    expect(app.offered).toMatchObject({ at: 'book/sheet-1/A1:B2', ask: true });
   });
 
   it('is on its way until the page has had time to read what was sent', async () => {
