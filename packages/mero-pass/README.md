@@ -33,11 +33,11 @@ if ((await session.open()) === 'ready') {
 ```
 
 `api` is a `VaultApi` over the vault's app instance (the app builds one over
-mero-js's `CalimeroClient` in `apps/mero-pass/app/src/lib/vaultApi.ts`, which
+mero-js's `CalimeroClient` in `apps/hyperfeed/products/mero-pass/app/src/lib/vaultApi.ts`, which
 converts the contract's camelCase answers to these records). An agent
 session never creates a vault key, never admits anyone and never hands a key
 on. `api_key` and `oauth2` secrets carry the field names in
-`apps/mero-pass/app/src/lib/secretKinds.ts`.
+`apps/hyperfeed/products/mero-pass/app/src/lib/secretKinds.ts`.
 
 `generateDeviceKey` makes a non-extractable key, which a browser keeps in
 IndexedDB. A Node process has nowhere to keep one across restarts, and a new

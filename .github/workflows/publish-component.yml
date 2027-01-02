@@ -73,7 +73,7 @@ on:
         required: true
     inputs:
       app:
-        description: The component app's directory under apps/
+        description: The component app's folder name, such as mero-crm
         required: true
         type: string
       version:
@@ -162,9 +162,9 @@ jobs:
           fi
           package=$(python3 -c '
           import sys, tomllib
-          with open(f"apps/{sys.argv[1]}/logic/Cargo.toml", "rb") as f:
+          with open(f"{sys.argv[1]}/logic/Cargo.toml", "rb") as f:
               print(tomllib.load(f)["package"]["metadata"]["calimero"]["package"])
-          ' "$APP")
+          ' "$(python3 scripts/app_dirs.py "$APP")")
           case "$package" in
             "" | *[!a-z0-9.-]*) echo "::error::unexpected package id '$package' for $APP"; exit 1 ;;
           esac
@@ -208,7 +208,6 @@ jobs:
     env:
       APP: ${{ inputs.app }}
       TARGET: ${{ inputs.target }}
-      LOGIC: apps/${{ inputs.app }}/logic
       PACKAGE: ${{ needs.check.outputs.package }}
       VERSION: ${{ needs.check.outputs.version }}
       MPK: dist/${{ needs.check.outputs.package }}.mpk
@@ -263,6 +262,11 @@ jobs:
           # Compared after the build: see "Check the build left the pins alone".
           python3 scripts/pin-state.py > "$RUNNER_TEMP/pin-state"
 
+      - name: Find the app's folder
+        run: |
+          dir=$(python3 scripts/app_dirs.py "$APP")
+          echo "LOGIC=$dir/logic" >> "$GITHUB_ENV"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip2
@@ -274,7 +278,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target-components
-          key: component-${{ inputs.app }}-${{ inputs.target }}-${{ runner.os }}-${{ hashFiles(format('apps/{0}/logic/Cargo.lock', inputs.app), 'scripts/install-meroctl.sh') }}
+          key: component-${{ inputs.app }}-${{ inputs.target }}-${{ runner.os }}-${{ hashFiles(format('{0}/Cargo.lock', env.LOGIC), 'scripts/install-meroctl.sh') }}
           restore-keys: component-${{ inputs.app }}-${{ inputs.target }}-${{ runner.os }}-
 
       # core's released `meroctl` builds, packs, signs and inspects the bundle,
@@ -338,7 +342,7 @@ jobs:
           fi
           pnpm install --frozen-lockfile
           rm -rf "$dir"
-          pnpm --filter "./apps/$APP/app" build
+          pnpm --filter "./$(python3 scripts/app_dirs.py "$APP")/app" build
           [ -f "$dir/index.html" ] || { echo "::error::the build wrote no $dir/index.html"; exit 1; }
           # The cluster name is a literal in the bundle when the env reached
           # Vite; without it the page would throw ConfigError at start.
@@ -488,11 +492,12 @@ jobs:
       - name: Find the app's scenarios
         id: scenarios
         run: |
-          if [ -d "apps/$APP/logic/scenarios" ]; then
+          scenarios="$(python3 scripts/app_dirs.py "$APP")/logic/scenarios"
+          if [ -d "$scenarios" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::$APP has no scenarios/ — no e2e for its $TARGET bundle"
-            echo "- \`$APP\` ($TARGET): **no e2e**, apps/$APP/logic/scenarios/ does not exist" >> "$GITHUB_STEP_SUMMARY"
+            echo "- \`$APP\` ($TARGET): **no e2e**, $scenarios/ does not exist" >> "$GITHUB_STEP_SUMMARY"
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 

@@ -7,7 +7,7 @@
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CalimeroClient } from "@calimero-network/mero-js";
@@ -164,13 +164,19 @@ export async function signUp(name: string, node: string, nodes: string[] = LOCAL
   return { name, client, passkey, accountId: session.accountId };
 }
 
-/** `apps/<app>`, checked to be a component app. */
+/** `app`'s folder: `apps/<app>`, or `apps/hyperfeed/products/<app>` for a Hyperfeed product (`scripts/app_dirs.py`). */
+export function appFolder(app: string): string {
+  const product = join(ROOT, "apps", "hyperfeed", "products", app);
+  return existsSync(product) ? product : join(ROOT, "apps", app);
+}
+
+/** {@link appFolder}, checked to be a component app. */
 export function appDir(app: string): string {
-  const dir = join(ROOT, "apps", app);
+  const dir = appFolder(app);
   const manifest = join(dir, "logic", "Cargo.toml");
-  if (!existsSync(manifest)) throw new Error(`apps/${app}/logic/Cargo.toml does not exist`);
+  if (!existsSync(manifest)) throw new Error(`${relative(ROOT, dir)}/logic/Cargo.toml does not exist`);
   if (!/^calimero-sdk\s*=.*[{,]\s*git\s*=/m.test(readFileSync(manifest, "utf8"))) {
-    throw new Error(`apps/${app} is not a component app (its logic does not depend on calimero-sdk from core's git)`);
+    throw new Error(`${relative(ROOT, dir)} is not a component app (its logic does not depend on calimero-sdk from core's git)`);
   }
   return dir;
 }
@@ -186,7 +192,7 @@ export function buildComponent(app: string): string {
     stdio: ["ignore", "pipe", "inherit"],
     encoding: "utf8",
   });
-  if (built.status !== 0) throw new Error(`building apps/${app}/logic failed`);
+  if (built.status !== 0) throw new Error(`building ${relative(ROOT, logic)} failed`);
   const path = built.stdout.trim().split("\n").pop();
   if (!path || !existsSync(path)) throw new Error(`the build printed no component path (${built.stdout})`);
   return path;

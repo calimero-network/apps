@@ -20,7 +20,7 @@ import { copyPasskey, serveLocally, virtualAuthenticator } from "./smoke-kit";
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const SHOTS = process.env.E2E_SHOTS ?? join(REPO, "test-results", "invite");
 const PACKAGE = "com.calimero.mero-crm";
-const DIST = process.env.E2E_DIST_MERO_CRM ?? join(REPO, "apps", "mero-crm", "app", "dist");
+const DIST = process.env.E2E_DIST_MERO_CRM ?? join(REPO, "apps", "hyperfeed", "products", "mero-crm", "app", "dist");
 
 type Authenticator = Awaited<ReturnType<typeof virtualAuthenticator>>;
 

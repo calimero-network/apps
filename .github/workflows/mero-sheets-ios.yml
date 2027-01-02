@@ -1,4 +1,4 @@
-# Native iOS Mero Sheets (apps/mero-sheets/mobile/ios): run the Core package's tests on macOS
+# Native iOS Mero Sheets (apps/hyperfeed/products/mero-sheets/mobile/ios): run the Core package's tests on macOS
 # (generated contract client + view models against the SDK's fakes), then generate the Xcode
 # project from project.yml and build the app for the iOS Simulator. The Swift SDK is resolved
 # from calimero-network/core at the revision project.yml and SheetsCore/Package.swift pin.
@@ -7,12 +7,12 @@ name: Mero Sheets iOS
 on:
   pull_request:
     paths:
-      - apps/mero-sheets/mobile/ios/**
+      - apps/hyperfeed/products/mero-sheets/mobile/ios/**
       - .github/workflows/mero-sheets-ios.yml
   push:
     branches: [main]
     paths:
-      - apps/mero-sheets/mobile/ios/**
+      - apps/hyperfeed/products/mero-sheets/mobile/ios/**
       - .github/workflows/mero-sheets-ios.yml
   workflow_dispatch:
 
@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        working-directory: apps/mero-sheets/mobile/ios
+        working-directory: apps/hyperfeed/products/mero-sheets/mobile/ios
     steps:
       - uses: actions/checkout@v4
 
@@ -40,7 +40,7 @@ jobs:
           swift --version
 
       - name: Core tests (macOS)
-        working-directory: apps/mero-sheets/mobile/ios/SheetsCore
+        working-directory: apps/hyperfeed/products/mero-sheets/mobile/ios/SheetsCore
         run: swift test
 
       - name: Install XcodeGen
@@ -65,5 +65,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mero-sheets-ios-logs
-          path: apps/mero-sheets/mobile/ios/xcodebuild-*.log
+          path: apps/hyperfeed/products/mero-sheets/mobile/ios/xcodebuild-*.log
           if-no-files-found: warn

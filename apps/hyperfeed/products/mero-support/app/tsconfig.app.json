@@ -1,0 +1,13 @@
+{
+  "// note": "The console (React, src/) and the typed helpers. The widget (widget/, src/shared/*.js) is plain JavaScript, bundled by Vite and linted; src/shared/backend.d.ts types what the console uses of it.",
+  "extends": "../../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "./dist-types/app",
+    "tsBuildInfoFile": "./dist-types/app.tsbuildinfo",
+    "types": ["vite/client"],
+    "noUncheckedIndexedAccess": false,
+    "verbatimModuleSyntax": false
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]
+}

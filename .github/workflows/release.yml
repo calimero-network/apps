@@ -50,7 +50,7 @@ on:
   workflow_dispatch:
     inputs:
       app:
-        description: Publish this app only, by its directory under apps/ (empty = every app)
+        description: Publish this app only, by its folder name, such as mero-crm (empty = every app)
         required: false
         type: string
       version:

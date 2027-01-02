@@ -2,7 +2,7 @@
 """Which apps a set of changed paths actually reaches.
 
 ci.yml used to pick an app for the wasm + browser matrix whenever ANY file under
-`apps/<app>/` changed. So a one-line fix to `apps/mero-design/scripts/dev-node.sh`
+`apps/<app>/` changed. So a one-line fix to `apps/hyperfeed/products/mero-design/scripts/dev-node.sh`
 (a local dev helper that no CI job runs) built mero-design's wasm and ran its
 whole browser e2e. It also missed the other direction entirely: `packages/*` were
 in no filter, so a change to a shared package that 11 apps import ran no app CI.
@@ -41,8 +41,9 @@ import sys
 import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+from app_dirs import APP_RE, app_dir, find, patterns  # noqa: E402
 
-APP_RE = re.compile(r"^apps/(?P<app>[^/]+)/(?P<rest>.+)$")
 PKG_RE = re.compile(r"^packages/(?P<pkg>[^/]+)/")
 
 # Files under an app that a CI job executes even though they sit outside app/
@@ -53,7 +54,8 @@ CI_RUN_APP_FILES = {"scripts/local-rig.sh"}
 def workspace_members(root: pathlib.Path) -> dict[str, dict]:
     """dir (relative to root) -> parsed package.json, for every pnpm member."""
     members: dict[str, dict] = {}
-    for pattern in ("apps/*/app/package.json", "apps/*/extension/package.json", "apps/*/landing/package.json", "packages/*/package.json"):
+    inside = ("app", "extension", "landing")
+    for pattern in [*(g for d in inside for g in patterns(f"{d}/package.json")), "packages/*/package.json"]:
         for pj in sorted(root.glob(pattern)):
             try:
                 members[str(pj.parent.relative_to(root))] = json.loads(pj.read_text())
@@ -92,27 +94,27 @@ def scope(paths: list[str], root: pathlib.Path = ROOT) -> dict[str, list[str]]:
             continue
         m = APP_RE.match(p)
         if m:
-            app, rest = m["app"], m["rest"]
+            app, rest = m["dir"], m["rest"]
             if rest.startswith("logic/"):
                 apps.add(app)
                 # The frontend job regenerates the client from the committed
                 # ABI (logic/res/abi.json), so a contract change is its business
                 # (and its browser extension's, which has its own client).
                 for client in ("app", "extension"):
-                    if (root / "apps" / app / client).is_dir():
-                        frontend.add(f"apps/{app}/{client}")
+                    if (root / app / client).is_dir():
+                        frontend.add(f"{app}/{client}")
             elif rest.startswith("app/"):
                 apps.add(app)
-                frontend.add(f"apps/{app}/app")
+                frontend.add(f"{app}/app")
                 # A site of its own beside the app imports the app's screens.
-                if (root / "apps" / app / "landing").is_dir():
-                    frontend.add(f"apps/{app}/landing")
+                if (root / app / "landing").is_dir():
+                    frontend.add(f"{app}/landing")
             elif rest.startswith("landing/"):
-                frontend.add(f"apps/{app}/landing")
+                frontend.add(f"{app}/landing")
             elif rest.startswith("extension/"):
                 # A browser extension is a pnpm member the frontend job checks;
                 # it changes no contract and nothing Vercel serves.
-                frontend.add(f"apps/{app}/extension")
+                frontend.add(f"{app}/extension")
             elif rest in CI_RUN_APP_FILES:
                 apps.add(app)
             continue
@@ -123,12 +125,12 @@ def scope(paths: list[str], root: pathlib.Path = ROOT) -> dict[str, list[str]]:
     if pkg_seeds:
         for d in dependents(workspace_members(root), pkg_seeds):
             frontend.add(d)
-            am = re.match(r"^apps/([^/]+)/app$", d)
-            if am:
-                apps.add(am[1])
+            am = APP_RE.match(d)
+            if am and am["rest"] == "app":
+                apps.add(am["dir"])
 
     return {
-        "app_paths": sorted(f"apps/{a}/" for a in apps),
+        "app_paths": sorted(f"{a}/" for a in apps),
         "frontend_dirs": sorted(frontend),
     }
 
@@ -213,7 +215,7 @@ EVERYTHING = re.compile(
     r"^("
     r"\.github/workflows/components\.yml"
     r"|\.github/actions/"
-    r"|scripts/(component-apps\.sh|ci-scope\.py|lockfile-fanout\.py)"
+    r"|scripts/(component-apps\.sh|app_dirs\.py|ci-scope\.py|lockfile-fanout\.py)"
     r"|scripts/(component-build|install-meroctl)\.sh"
     r"|rust-toolchain(\.toml)?"
     r")"
@@ -227,14 +229,13 @@ RUNNER_PACKAGE = "packages/merod-local"
 # by lockfile-fanout.py instead (an arriving app only adds to them).
 JS_EVERYONE = {"package.json", "tsconfig.base.json"}
 
-C_APP_RE = re.compile(r"^apps/(?P<app>[^/]+)/(?P<rest>.+)$")
 C_PKG_RE = re.compile(r"^(?P<member>(packages|e2e)/[^/]+)/")
 CROSS_APP = "e2e/cross-app"
 
 # In an e2e harness: `apps/<a>/logic`, `apps/<a>/app`, or the cross-app
 # config's `devServer("<a>", …)` / `devBundle("<a>", …)`.
 HARNESS_REF = re.compile(
-    r"apps/(?P<app>[a-z0-9][a-z0-9-]*)/(?P<part>logic|app)\b"
+    r"apps/(?:hyperfeed/products/)?(?P<app>[a-z0-9][a-z0-9-]*)/(?P<part>logic|app)\b"
     r"|dev(?P<kind>Server|Bundle)\(\s*[\"'](?P<named>[a-z0-9][a-z0-9-]*)[\"']"
 )
 
@@ -246,7 +247,7 @@ def component_apps(root: pathlib.Path) -> list[str]:
     """Same rule as scripts/component-apps.sh: logic/Cargo.toml takes calimero-sdk from git."""
     pat = re.compile(r"^calimero-sdk\s*=.*[{,]\s*git\s*=", re.M)
     out = []
-    for manifest in sorted(root.glob("apps/*/logic/Cargo.toml")):
+    for manifest in find(root, "logic/Cargo.toml"):
         try:
             if pat.search(manifest.read_text()):
                 out.append(manifest.parent.parent.name)
@@ -272,7 +273,8 @@ def logic_inputs_outside(root: pathlib.Path, app: str) -> set[str]:
     `frontend-dir` is left out: the rust job bundles `--no-frontend`.
     """
     found: set[str] = set()
-    logic = root / "apps" / app / "logic"
+    home = app_dir(app, root)
+    logic = root / home / "logic"
     for manifest in [logic / "Cargo.toml", *sorted(logic.glob("crates/*/Cargo.toml"))]:
         try:
             doc = tomllib.loads(manifest.read_text())
@@ -286,7 +288,7 @@ def logic_inputs_outside(root: pathlib.Path, app: str) -> set[str]:
                 rel = target.relative_to(root.resolve()).as_posix()
             except ValueError:
                 continue
-            if not rel.startswith(f"apps/{app}/logic/"):
+            if not rel.startswith(f"{home}/logic/"):
                 found.add(rel)
     return found
 
@@ -327,10 +329,10 @@ class Repo:
         self.apps = component_apps(root)
         apps = set(self.apps)
         self.icons = {a: logic_inputs_outside(root, a) for a in self.apps}
-        self.browser_apps = [a for a in self.apps if (root / "apps" / a / "app" / "playwright.config.ts").is_file()]
+        self.browser_apps = [a for a in self.apps if (root / app_dir(a, root) / "app" / "playwright.config.ts").is_file()]
         # browser app -> what its harness also builds or serves (besides itself)
         self.browser_refs = {
-            a: harness_refs(_harness_files(root / "apps" / a / "app"), apps) - {(a, "logic"), (a, "app")}
+            a: harness_refs(_harness_files(root / app_dir(a, root) / "app"), apps) - {(a, "logic"), (a, "app")}
             for a in self.browser_apps
         }
         self.cross_refs = harness_refs(_harness_files(root / CROSS_APP, everything=True), apps) if (root / CROSS_APP).is_dir() else set()
@@ -392,10 +394,10 @@ class Scope:
             return
         hit = []
         for d in sorted(reached):
-            m = re.match(r"^apps/([^/]+)/app$", d)
-            if m and m[1] in self.repo.apps:
-                self.touch(m[1], "app", f"  {d} (imports {member})")
-                hit.append(m[1])
+            m = APP_RE.match(d)
+            if m and m["rest"] == "app" and m["app"] in self.repo.apps:
+                self.touch(m["app"], "app", f"  {d} (imports {member})")
+                hit.append(m["app"])
             elif d == CROSS_APP:
                 self.cross_app = True
                 hit.append("cross-app")
@@ -462,7 +464,7 @@ def decide(paths: list[str], repo: Repo, verdicts: dict[str, list[str]] | None =
             continue
         if p.endswith(".md"):
             continue
-        m = C_APP_RE.match(p)
+        m = APP_RE.match(p)
         if m:
             app, rest = m["app"], m["rest"]
             if app not in repo.apps:
@@ -487,9 +489,9 @@ def decide(paths: list[str], repo: Repo, verdicts: dict[str, list[str]] | None =
 
     for imp in importers:
         imp = imp.rstrip("/")
-        m = re.match(r"^apps/([^/]+)/app$", imp)
-        if m and m[1] in repo.apps:
-            s.touch(m[1], "app", f"{imp} (its pnpm resolution moved)")
+        m = APP_RE.match(imp)
+        if m and m["rest"] == "app" and m["app"] in repo.apps:
+            s.touch(m["app"], "app", f"{imp} (its pnpm resolution moved)")
         elif C_PKG_RE.match(imp + "/"):
             s.package(imp, f"{imp} (its pnpm resolution moved)")
     return s

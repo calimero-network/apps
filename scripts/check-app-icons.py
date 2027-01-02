@@ -46,6 +46,9 @@ import sys
 import zlib
 from xml.etree import ElementTree
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from app_dirs import app_dir, find  # noqa: E402
+
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 
 # An icon that gets masked downstream must be opaque out to the very edge, so
@@ -180,7 +183,7 @@ def check_registry_icon(app: str, manifest_path: str) -> None:
     icon = found.group(1)
     if icon == "default":
         hint = ""
-        if os.path.isfile(os.path.join(REPO, "apps", app, "app/public/icon-512.png")):
+        if os.path.isfile(os.path.join(REPO, app_dir(app, REPO), "app/public/icon-512.png")):
             hint = " — and app/public/icon-512.png is right there"
         fail(f"{app}: icon = \"default\" is cargo-mero's placeholder, shared with every "
              f"other app that sets it{hint}")
@@ -216,7 +219,7 @@ def check_registry_icon(app: str, manifest_path: str) -> None:
 
 def check_web_manifest(app: str) -> None:
     """The PWA manifest linked from index.html, wherever the app keeps it."""
-    index = os.path.join(REPO, "apps", app, "app/index.html")
+    index = os.path.join(REPO, app_dir(app, REPO), "app/index.html")
     if not os.path.isfile(index):
         return
     html = open(index).read()
@@ -225,7 +228,7 @@ def check_web_manifest(app: str) -> None:
     if not link:
         return  # not every frontend is a PWA; scaffolding-e2e is a test harness
 
-    public = os.path.join(REPO, "apps", app, "app/public")
+    public = os.path.join(REPO, app_dir(app, REPO), "app/public")
     manifest = os.path.join(public, link.group(1).lstrip("/"))
     if not os.path.isfile(manifest):
         fail(f"{app}: index.html links {link.group(1)} but no such file under app/public/")
@@ -299,7 +302,7 @@ def check_svg_marks(app: str) -> None:
     — goes through the XML parser, not the forgiving HTML one. A file that is
     merely SVG-shaped renders as a broken image with no error anywhere.
     """
-    pub = os.path.join(REPO, "apps", app, "app/public")
+    pub = os.path.join(REPO, app_dir(app, REPO), "app/public")
     for path in sorted(glob.glob(os.path.join(pub, "**/*.svg"), recursive=True)):
         rel = os.path.relpath(path, pub)
         try:
@@ -311,11 +314,9 @@ def check_svg_marks(app: str) -> None:
 
 
 def main() -> int:
-    apps = sorted(
-        p.split(os.sep)[-3] for p in glob.glob(os.path.join(REPO, "apps/*/logic/Cargo.toml"))
-    )
+    apps = [p.parent.parent.name for p in find(REPO, "logic/Cargo.toml")]
     for app in apps:
-        check_registry_icon(app, os.path.join(REPO, "apps", app, "logic/Cargo.toml"))
+        check_registry_icon(app, os.path.join(REPO, app_dir(app, REPO), "logic/Cargo.toml"))
         check_web_manifest(app)
         check_svg_marks(app)
         print(f"  --  {app}")

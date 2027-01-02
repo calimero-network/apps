@@ -96,7 +96,7 @@ SHARED = re.compile(
     r"pnpm-workspace\.yaml|package\.json|tsconfig\.base\.json|\.npmrc|\.nvmrc"
     r"|rust-toolchain(\.toml)?"
     r"|packages/connect/|\.github/actions/"
-    r"|scripts/(component-build\.sh|install-meroctl\.sh|component-apps\.sh"
+    r"|scripts/(component-build\.sh|install-meroctl\.sh|component-apps\.sh|app_dirs\.py"
     r"|apply-pins\.py|pins\.py|pin-state\.py|check-component-pins\.py"
     r"|check-bundle\.sh|core-tag\.py|frontend-dir\.py|release-target\.py"
     r"|release-select\.py|lockfile-fanout\.py|ci-scope\.py"
@@ -106,8 +106,7 @@ SHARED = re.compile(
     r")"
 )
 
-APP_RE = re.compile(r"^apps/(?P<app>[^/]+)/")
-APP_LOCK_RE = re.compile(r"^apps/(?P<app>[^/]+)/logic/Cargo\.lock$")
+APP_RE = scope.APP_RE
 PIN_FILES = ("Cargo.toml", pins.MEROCTL, pins.ACTION, pins.WORKSPACE)
 STAGING = "pins/staging/"
 PNPM_LOCK = "pnpm-lock.yaml"
@@ -145,7 +144,7 @@ class Repo:
     def __init__(self, root: Path):
         self.root = root
         self.components = set(scope.component_apps(root))
-        with_logic = {p.parent.parent.name for p in root.glob("apps/*/logic/Cargo.toml")}
+        with_logic = {p.parent.parent.name for p in scope.find(root, "logic/Cargo.toml")}
         # Every app with a contract; the ones that are not component apps are v1.
         self.every = with_logic | self.components
         self.v1 = self.every - self.components
@@ -161,7 +160,7 @@ class Repo:
         m = scope.PKG_RE.match(path)
         if m:
             reached = scope.dependents(self.members, {f"packages/{m['pkg']}"})
-            return {am[1] for d in reached if (am := re.match(r"^apps/([^/]+)/", d))} & self.every
+            return {am["app"] for d in reached if (am := APP_RE.match(d))} & self.every
         return set()
 
     def pnpm_apps(self, base: str | None, head: str | None) -> set[str]:
@@ -179,9 +178,9 @@ class Repo:
     def pin_key_apps(self, key: str) -> set[str] | None:
         """The apps a moved pin reaches; None for a catalog pin (see its lockfile)."""
         file, _, name = key.partition(":")
-        m = re.match(r"^apps/([^/]+)/logic/Cargo\.toml$", file)
-        if m:
-            return {m[1]} & self.every
+        m = APP_RE.match(file)
+        if m and m["rest"] == "logic/Cargo.toml":
+            return {m["app"]} & self.every
         if file == "Cargo.toml" and name.startswith("mero-apps.component-core-ahead."):
             return {name.rsplit(".", 1)[1]} & self.every
         if file == pins.WORKSPACE:
@@ -190,7 +189,7 @@ class Repo:
 
 
 def is_pin_file(path: str) -> bool:
-    return path in PIN_FILES or fnmatch.fnmatch(path, pins.APP_MANIFESTS)
+    return path in PIN_FILES or any(fnmatch.fnmatch(path, p) for p in pins.APP_MANIFESTS)
 
 
 def pin_view(root: Path, rev: str, paths: list[str]) -> tuple[dict[str, str], dict[str, str | None]]:
@@ -256,7 +255,7 @@ def staging_pin_apps(repo: Repo, base: str, head: str, changed: list[str] | None
                 apps |= reach
         elif rel == PNPM_LOCK:
             apps |= repo.pnpm_apps(show(root, base, path), show(root, head, path))
-        elif m := APP_LOCK_RE.match(rel):
+        elif (m := APP_RE.match(rel)) and m["rest"] == "logic/Cargo.lock":
             apps |= {m["app"]} & repo.every
     return apps
 
@@ -300,7 +299,7 @@ def select_diff(repo: Repo, base: str, head: str) -> set[tuple[str, str]]:
         if path == PNPM_LOCK:
             add(repo.pnpm_apps(show(root, base, path), show(root, head, path)), ["production"])
             continue
-        if m := APP_LOCK_RE.match(path):
+        if (m := APP_RE.match(path)) and m["rest"] == "logic/Cargo.lock":
             add({m["app"]} & repo.every, ["production"])
             continue
         add(repo.path_apps(path))
@@ -324,7 +323,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--base", help="head_sha of the last successful release run")
-    mode.add_argument("--app", help="one app directory under apps/ (a dispatch)")
+    mode.add_argument("--app", help="one app, by its folder name (a dispatch)")
     mode.add_argument("--all", action="store_true", help="every app (a dispatch, or no usable base)")
     ap.add_argument("--head", default="HEAD")
     ap.add_argument("--staging-pins", action="store_true", help="with --base: only the apps pins/staging/ changes reach, as a JSON list (components.yml)")
@@ -342,7 +341,7 @@ def main(argv: list[str]) -> int:
         if args.app is not None:
             if args.app not in repo.components:
                 if args.app not in repo.v1:
-                    print(f"::error::{args.app} is not an app under apps/ with a logic/Cargo.toml", file=sys.stderr)
+                    print(f"::error::{args.app} is not an app (scripts/app_dirs.py) with a logic/Cargo.toml", file=sys.stderr)
                     return 1
                 refuse_v1(repo, {args.app})
             picked = {(args.app, t) for t in TARGETS}

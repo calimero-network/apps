@@ -8,6 +8,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from app_dirs import find  # noqa: E402
+
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 TEST_TITLE = "{app}: shows the node shield once signed in"
@@ -52,14 +55,14 @@ def check(root=ROOT, not_gated=None, scope=None, run=run_vitest):
     """Every complaint, as lines to print. `scope`: the apps to run (default: all); `run(app_dir)`: its report."""
     not_gated = NOT_GATED if not_gated is None else not_gated
     errors = []
-    apps_dir = os.path.join(root, "apps")
-    apps = sorted(d for d in os.listdir(apps_dir) if os.path.isdir(os.path.join(apps_dir, d, "app")))  # frontends only
+    dirs = {p.parent.name: p for p in find(root, "app")}  # frontends only
+    apps = list(dirs)
     for listed in sorted(set(not_gated) - set(apps)):
-        errors.append(f"{listed}: listed in check-node-shield-gate.py but there is no apps/{listed}")
+        errors.append(f"{listed}: listed in check-node-shield-gate.py but there is no such app")
     for app in apps if scope is None else [a for a in apps if a in scope]:
         if app in not_gated and not not_gated[app].strip():
             errors.append(f"{app}: NOT_GATED needs a reason")
-        why = outcome(app, run(os.path.join(apps_dir, app, "app")))
+        why = outcome(app, run(str(dirs[app])))
         if app in not_gated and why is None:
             errors.append(f"{app}: its node shield gate passes; remove it from NOT_GATED")
         elif app not in not_gated and why is not None:
@@ -72,7 +75,7 @@ def check(root=ROOT, not_gated=None, scope=None, run=run_vitest):
 
 
 def main():
-    scope = {os.path.normpath(p).split(os.sep)[1] for p in sys.argv[1:]} or None  # apps/<name>/app
+    scope = {os.path.basename(os.path.dirname(os.path.normpath(p))) for p in sys.argv[1:]} or None  # <an app's folder>/app
     errors = check(scope=scope)
     for e in errors:
         print(e)

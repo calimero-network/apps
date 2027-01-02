@@ -11,7 +11,9 @@ on:
   pull_request:
     paths:
       - apps/*/logic/res/abi.json
+      - apps/hyperfeed/products/*/logic/res/abi.json
       - apps/*/mobile/**
+      - apps/hyperfeed/products/*/mobile/**
       - scripts/mobile-codegen.sh
       - scripts/brand-m*.mjs
       - packages/glass/mobile-fonts/**
@@ -21,7 +23,9 @@ on:
     branches: [main]
     paths:
       - apps/*/logic/res/abi.json
+      - apps/hyperfeed/products/*/logic/res/abi.json
       - apps/*/mobile/**
+      - apps/hyperfeed/products/*/mobile/**
       - scripts/mobile-codegen.sh
       - scripts/brand-m*.mjs
       - packages/glass/mobile-fonts/**

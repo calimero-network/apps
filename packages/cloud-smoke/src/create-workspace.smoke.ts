@@ -57,7 +57,9 @@ interface App {
 }
 
 const APPS_DIR = join(REPO, "apps");
-const dist = (app: string) => process.env[`E2E_DIST_${app.toUpperCase().replace(/-/g, "_")}`] ?? join(APPS_DIR, app, "app", "dist");
+const dist = (app: string) => process.env[`E2E_DIST_${app.toUpperCase().replace(/-/g, "_")}`] ??
+  [join(APPS_DIR, "hyperfeed", "products", app), join(APPS_DIR, app)].map((dir) => join(dir, "app", "dist")).find((dir) => existsSync(dir)) ??
+  join(APPS_DIR, app, "app", "dist");
 
 const APPS: App[] = [
   {

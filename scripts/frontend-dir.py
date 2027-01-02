@@ -7,9 +7,12 @@ import pathlib
 import sys
 import tomllib
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from app_dirs import app_dir, find  # noqa: E402
+
 
 def frontend_dir(root, app):
-    logic = root / "apps" / app / "logic"
+    logic = root / app_dir(app, root) / "logic"
     with open(logic / "Cargo.toml", "rb") as f:
         calimero = tomllib.load(f).get("package", {}).get("metadata", {}).get("calimero", {})
     value = calimero.get("frontend-dir")
@@ -27,7 +30,7 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parents[1])
     args = parser.parse_args()
     if args.list:
-        for logic in sorted((args.root / "apps").glob("*/logic/Cargo.toml")):
+        for logic in find(args.root, "logic/Cargo.toml"):
             app = logic.parent.parent.name
             if frontend_dir(args.root, app):
                 print(app)

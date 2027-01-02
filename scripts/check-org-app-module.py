@@ -51,6 +51,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from app_dirs import app_dir, names  # noqa: E402
+
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 CONVERTED = {
@@ -216,7 +219,7 @@ def scan(path, source):
 
 def app_sources(app_dir):
     for dirpath, dirnames, filenames in os.walk(app_dir):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
+        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not (dirpath == app_dir and d == "products")]
         for f in filenames:
             if not f.endswith(SOURCE_EXT) or ".test." in f or ".spec." in f or f.endswith(".d.ts"):
                 continue
@@ -226,17 +229,16 @@ def app_sources(app_dir):
 def check(root=ROOT):
     """Every complaint, as lines to print; empty when the fleet is clean."""
     errors = []
-    apps_dir = os.path.join(root, "apps")
-    apps = sorted(d for d in os.listdir(apps_dir) if os.path.isdir(os.path.join(apps_dir, d)))
+    apps = names(root)
     for listed in sorted((CONVERTED | NOT_CONVERTED_YET | set(NOT_ORG_APPS)) - set(apps)):
-        errors.append(f"{listed}: listed in check-org-app-module.py but there is no apps/{listed}")
+        errors.append(f"{listed}: listed in check-org-app-module.py but there is no such app")
     for both in sorted(CONVERTED & NOT_CONVERTED_YET):
         errors.append(f"{both}: both CONVERTED and NOT_CONVERTED_YET")
     for app in apps:
         if app in NOT_ORG_APPS:
             continue
         found = []
-        for path in app_sources(os.path.join(apps_dir, app)):
+        for path in app_sources(os.path.join(root, app_dir(app, root))):
             with open(path, encoding="utf-8", errors="ignore") as fh:
                 found += scan(os.path.relpath(path, root), fh.read())
         if app in NOT_CONVERTED_YET:

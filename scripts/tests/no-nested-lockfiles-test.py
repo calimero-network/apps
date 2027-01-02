@@ -8,7 +8,7 @@ generates security alerts forever.
 
 Measured on this repo before they were removed — of 182 open Dependabot alerts:
 
-    apps/mero-sign/app/pnpm-lock.yaml        123 alerts (3 critical)
+    apps/hyperfeed/products/mero-sign/app/pnpm-lock.yaml        123 alerts (3 critical)
     apps/mero-drive/app/package-lock.json     53 alerts (1 critical)
     pnpm-lock.yaml  (the one pnpm uses)        6 alerts (0 critical)
 

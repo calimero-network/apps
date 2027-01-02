@@ -251,7 +251,7 @@ def _git_tree_files(root: Path, base: str) -> list[str]:
     return r.stdout.splitlines()
 
 
-PIN_FILE_PATTERNS = ["Cargo.toml", pins.MEROCTL, pins.ACTION, pins.WORKSPACE, pins.APP_MANIFESTS]
+PIN_FILE_PATTERNS = ["Cargo.toml", pins.MEROCTL, pins.ACTION, pins.WORKSPACE, *pins.APP_MANIFESTS]
 
 
 def _matches(rel: str, pats: list[str]) -> bool:

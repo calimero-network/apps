@@ -1,4 +1,4 @@
-# Native iOS Mero Pass (apps/mero-pass/mobile/ios).
+# Native iOS Mero Pass (apps/hyperfeed/products/mero-pass/mobile/ios).
 #
 # - Logic: the PassCore package (vault crypto, vault session, generated contract client, view
 #   models) is tested on macOS with `swift test`: the crypto against the web's test vectors
@@ -13,19 +13,19 @@ name: Mero Pass iOS
 on:
   pull_request:
     paths:
-      - apps/mero-pass/mobile/ios/**
-      - apps/mero-pass/mobile/test-vectors/**
+      - apps/hyperfeed/products/mero-pass/mobile/ios/**
+      - apps/hyperfeed/products/mero-pass/mobile/test-vectors/**
       - packages/mero-pass/src/**
-      - apps/mero-pass/app/src/lib/recoveryKey.ts
-      - apps/mero-pass/app/src/lib/shareLink.ts
-      - apps/mero-pass/app/src/lib/totp.ts
-      - apps/mero-pass/app/src/lib/health.ts
+      - apps/hyperfeed/products/mero-pass/app/src/lib/recoveryKey.ts
+      - apps/hyperfeed/products/mero-pass/app/src/lib/shareLink.ts
+      - apps/hyperfeed/products/mero-pass/app/src/lib/totp.ts
+      - apps/hyperfeed/products/mero-pass/app/src/lib/health.ts
       - .github/workflows/mero-pass-ios.yml
   push:
     branches: [main]
     paths:
-      - apps/mero-pass/mobile/ios/**
-      - apps/mero-pass/mobile/test-vectors/**
+      - apps/hyperfeed/products/mero-pass/mobile/ios/**
+      - apps/hyperfeed/products/mero-pass/mobile/test-vectors/**
       - .github/workflows/mero-pass-ios.yml
   workflow_dispatch:
 
@@ -50,8 +50,8 @@ jobs:
 
       - name: Regenerate and diff
         run: |
-          node --experimental-transform-types --no-warnings apps/mero-pass/mobile/test-vectors/generate.mjs
-          git diff --exit-code apps/mero-pass/mobile/test-vectors/vectors.json
+          node --experimental-transform-types --no-warnings apps/hyperfeed/products/mero-pass/mobile/test-vectors/generate.mjs
+          git diff --exit-code apps/hyperfeed/products/mero-pass/mobile/test-vectors/vectors.json
 
   logic:
     name: Logic tests (swift test)
@@ -59,7 +59,7 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: apps/mero-pass/mobile/ios/PassCore
+        working-directory: apps/hyperfeed/products/mero-pass/mobile/ios/PassCore
     steps:
       - uses: actions/checkout@v4
 
@@ -75,7 +75,7 @@ jobs:
     timeout-minutes: 45
     defaults:
       run:
-        working-directory: apps/mero-pass/mobile/ios
+        working-directory: apps/hyperfeed/products/mero-pass/mobile/ios
     steps:
       - uses: actions/checkout@v4
 
@@ -104,5 +104,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mero-pass-ios-logs
-          path: apps/mero-pass/mobile/ios/xcodebuild-*.log
+          path: apps/hyperfeed/products/mero-pass/mobile/ios/xcodebuild-*.log
           if-no-files-found: warn

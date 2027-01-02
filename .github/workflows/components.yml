@@ -76,7 +76,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           EVENT: ${{ github.event_name }}
-          LOCKS: ${{ hashFiles('apps/*/logic/Cargo.lock', 'scripts/install-meroctl.sh') }}
+          LOCKS: ${{ hashFiles('apps/*/logic/Cargo.lock', 'apps/hyperfeed/products/*/logic/Cargo.lock', 'scripts/install-meroctl.sh') }}
         run: |
           set -euo pipefail
           tag=$(awk -F'"' '/^component-core-tag/{print $2}' Cargo.toml)
@@ -185,7 +185,6 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.rust != '[]' && needs.changes.outputs.rust || '[{"app":"none","pins":"production"}]') }}
     env:
-      LOGIC: apps/${{ matrix.app }}/logic
       # One target dir for the app, its nested wasm32-wasip2 test build and
       # meroctl's release build, so the core crates compile once per job.
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-components
@@ -196,6 +195,11 @@ jobs:
       # Swap in this leg's pin set (production: verifies the tree is committed).
       - name: Apply the pin set
         run: python3 scripts/apply-pins.py "${{ matrix.pins }}"
+      - name: Find the app's folder
+        run: |
+          dir=$(python3 scripts/app_dirs.py "${{ matrix.app }}")
+          echo "APP_DIR=$dir" >> "$GITHUB_ENV"
+          echo "LOGIC=$dir/logic" >> "$GITHUB_ENV"
       # The core release this app builds and runs on: component-core-tag, or its
       # own under component-core-ahead (scripts/core-tag.py).
       - name: Resolve the app's core release
@@ -297,7 +301,7 @@ jobs:
         with:
           name: component-${{ matrix.app }}-${{ matrix.pins }}-${{ github.sha }}
           path: |
-            apps/${{ matrix.app }}/logic/res/*.wasm
+            ${{ env.APP_DIR }}/logic/res/*.wasm
             dist/${{ matrix.app }}-dev.mpk
           retention-days: 7
 
@@ -319,13 +323,17 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.e2e != '[]' && needs.changes.outputs.e2e || '[{"app":"none","build":false,"pins":"production"}]') }}
     env:
-      LOGIC: apps/${{ matrix.app }}/logic
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-components
     steps:
       - uses: actions/checkout@v4
       # Swap in this leg's pin set (production: verifies the tree is committed).
       - name: Apply the pin set
         run: python3 scripts/apply-pins.py "${{ matrix.pins }}"
+      - name: Find the app's folder
+        run: |
+          dir=$(python3 scripts/app_dirs.py "${{ matrix.app }}")
+          echo "APP_DIR=$dir" >> "$GITHUB_ENV"
+          echo "LOGIC=$dir/logic" >> "$GITHUB_ENV"
       # The core release this app builds and runs on: component-core-tag, or its
       # own under component-core-ahead (scripts/core-tag.py).
       - name: Resolve the app's core release
@@ -397,7 +405,7 @@ jobs:
 
       - name: Run the scenarios on merod local
         run: |
-          wasm=$(ls apps/${{ matrix.app }}/logic/res/*.wasm)
+          wasm=$(ls ${{ env.APP_DIR }}/logic/res/*.wasm)
           pnpm merod-local e2e ${{ matrix.app }} --wasm "$wasm"
 
       - name: Upload the cluster log
@@ -426,6 +434,11 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-components
     steps:
       - uses: actions/checkout@v4
+      - name: Find the app's folder
+        run: |
+          dir=$(python3 scripts/app_dirs.py "${{ matrix.app }}")
+          echo "APP_DIR=$dir" >> "$GITHUB_ENV"
+          echo "LOGIC=$dir/logic" >> "$GITHUB_ENV"
       # The core release this app builds and runs on: component-core-tag, or its
       # own under component-core-ahead (scripts/core-tag.py).
       - name: Resolve the app's core release
@@ -483,12 +496,12 @@ jobs:
       - uses: ./.github/actions/setup-playwright
         timeout-minutes: 15
         with:
-          working-directory: apps/${{ matrix.app }}/app
+          working-directory: ${{ env.APP_DIR }}/app
 
       # The config's global setup starts `merod local --fresh` itself and the
       # webServer runs vite against it (VITE_CALIMERO_TARGET=local).
       - name: Run the browser e2e
-        working-directory: apps/${{ matrix.app }}/app
+        working-directory: ${{ env.APP_DIR }}/app
         run: pnpm exec playwright test
 
       - name: Upload the report and cluster log
@@ -497,8 +510,8 @@ jobs:
         with:
           name: browser-e2e-${{ matrix.app }}-${{ github.sha }}
           path: |
-            apps/${{ matrix.app }}/app/playwright-report
-            apps/${{ matrix.app }}/app/test-results
+            ${{ env.APP_DIR }}/app/playwright-report
+            ${{ env.APP_DIR }}/app/test-results
             .merod-local/*.log
           # `.merod-local/` is a dot directory, which upload-artifact skips by default.
           include-hidden-files: true

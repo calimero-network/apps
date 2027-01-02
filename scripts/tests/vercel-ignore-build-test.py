@@ -52,7 +52,7 @@ def workspace(tmp: pathlib.Path) -> pathlib.Path:
     pj("apps/mero-forum/app", {"name": "mero-forum",
                                "dependencies": {"@calimero-apps/invite": "workspace:*"},
                                "devDependencies": {"@calimero-apps/test-setup": "workspace:*"}})
-    pj("apps/mero-chat/app", {"name": "mero-chat", "dependencies": {"react": "catalog:"},
+    pj("apps/hyperfeed/products/mero-chat/app", {"name": "mero-chat", "dependencies": {"react": "catalog:"},
                               "devDependencies": {"@calimero-apps/test-setup": "workspace:*"}})
     (tmp / "package.json").write_text(json.dumps(
         {"name": "root", "scripts": {"build": "pnpm -r build"}, "packageManager": "pnpm@9.6.0"}))
@@ -60,7 +60,7 @@ def workspace(tmp: pathlib.Path) -> pathlib.Path:
 
 
 FORUM = "apps/mero-forum/app"
-CHAT = "apps/mero-chat/app"
+CHAT = "apps/hyperfeed/products/mero-chat/app"
 
 with tempfile.TemporaryDirectory() as t:
     root = workspace(pathlib.Path(t))
@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as t:
         return vib.reaches(app, list(paths), list(lock), list(catalog), root) is not None
 
     print("── what must SKIP")
-    check("another app's frontend", builds(FORUM, "apps/mero-chat/app/src/App.tsx"), False)
+    check("another app's frontend", builds(FORUM, "apps/hyperfeed/products/mero-chat/app/src/App.tsx"), False)
     check("this app's contract (bundle uses the committed client)",
           builds(FORUM, "apps/mero-forum/logic/src/lib.rs"), False)
     check("this app's README and dev scripts",
@@ -115,7 +115,7 @@ TEST_PARTS = {"e2e", "tests", "test", "__tests__", "node_modules", "dist"}
 
 # An app may list one as a devDependency; a shipped package may not list one at
 # all, or a change to the harness would reach that package's bundle.
-for pj in sorted(REPO.glob("apps/*/app/package.json")) + sorted(REPO.glob("packages/*/package.json")):
+for pj in vib.ci_scope.find(REPO, "app/package.json") + sorted(REPO.glob("packages/*/package.json")):
     member = str(pj.parent.relative_to(REPO))
     if member in vib.TEST_ONLY_PACKAGES:
         continue
@@ -129,7 +129,7 @@ for pj in sorted(REPO.glob("apps/*/app/package.json")) + sorted(REPO.glob("packa
 needles = list(TEST_ONLY) + sorted(vib.TEST_ONLY_PACKAGES)
 SETUP_FILES_RE = re.compile(r"setupFiles\s*:\s*\[[^\]]*\]", re.S)
 COMMENT_RE = re.compile(r"^\s*//[^\n]*", re.M)
-for app in sorted(REPO.glob("apps/*/app")):
+for app in vib.ci_scope.find(REPO, "app"):
     hits = []
     for f in app.rglob("*"):
         rel = f.relative_to(app)
@@ -163,7 +163,7 @@ def run(repo: pathlib.Path, cwd: str, **env: str) -> int:
 with tempfile.TemporaryDirectory() as t:
     repo = workspace(pathlib.Path(t))
     (repo / "scripts").mkdir()
-    for f in ("vercel-ignore-build.py", "ci-scope.py", "lockfile-fanout.py"):
+    for f in ("vercel-ignore-build.py", "app_dirs.py", "ci-scope.py", "lockfile-fanout.py"):
         (repo / "scripts" / f).write_text((HERE.parent / f).read_text())
 
     def g(*a: str) -> str:
@@ -174,7 +174,7 @@ with tempfile.TemporaryDirectory() as t:
     g("-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
     g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
     base = g("rev-parse", "HEAD")
-    (repo / "apps/mero-chat/app/index.html").write_text("<p>hi</p>")
+    (repo / "apps/hyperfeed/products/mero-chat/app/index.html").write_text("<p>hi</p>")
     g("-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
     g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "chat")
 
@@ -232,7 +232,7 @@ with tempfile.TemporaryDirectory() as t:
 
 print("── every app's vercel.json turns off Git deployments of other branches")
 
-for cfg in sorted((HERE.parent.parent / "apps").glob("*/app/vercel.json")):
+for cfg in vib.ci_scope.find(REPO, "app/vercel.json"):
     check(f"{cfg.parent.parent.name} deploys main only",
           json.loads(cfg.read_text()).get("git"),
           {"deploymentEnabled": {"**": False, "main": True}})
@@ -245,7 +245,7 @@ print("── an older commit read from the repository URL when origin cannot se
 with tempfile.TemporaryDirectory() as t:
     upstream = workspace(pathlib.Path(t) / "upstream")
     (upstream / "scripts").mkdir()
-    for f in ("vercel-ignore-build.py", "ci-scope.py", "lockfile-fanout.py"):
+    for f in ("vercel-ignore-build.py", "app_dirs.py", "ci-scope.py", "lockfile-fanout.py"):
         (upstream / "scripts" / f).write_text((HERE.parent / f).read_text())
 
     def u(*a: str, cwd: pathlib.Path = upstream) -> str:
@@ -257,7 +257,7 @@ with tempfile.TemporaryDirectory() as t:
     u(*ident, "add", "-A")
     u(*ident, "commit", "-qm", "base")
     previous = u("rev-parse", "HEAD")
-    (upstream / "apps/mero-chat/app/index.html").write_text("<p>hi</p>")
+    (upstream / "apps/hyperfeed/products/mero-chat/app/index.html").write_text("<p>hi</p>")
     u(*ident, "add", "-A")
     u(*ident, "commit", "-qm", "chat")
 

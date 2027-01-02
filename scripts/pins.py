@@ -32,8 +32,12 @@ from __future__ import annotations
 import importlib.util
 import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from app_dirs import patterns  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("check_component_pins", Path(__file__).with_name("check-component-pins.py"))
 _cp = importlib.util.module_from_spec(_spec)
@@ -43,9 +47,9 @@ ROOT_KEYS = ("min-runtime-version", "merod-image", "component-core-tag", "compon
 ACTION = ".github/actions/install-cargo-mero/action.yml"
 MEROCTL = "scripts/install-meroctl.sh"
 WORKSPACE = "pnpm-workspace.yaml"
-APP_MANIFESTS = "apps/*/logic/Cargo.toml"
+APP_MANIFESTS = patterns("logic/Cargo.toml")
 # Copied whole into pins/staging/ (and swapped in with the pins), never edited.
-LOCKFILES = ["pnpm-lock.yaml", "Cargo.lock", "apps/*/logic/Cargo.lock"]
+LOCKFILES = ["pnpm-lock.yaml", "Cargo.lock", *patterns("logic/Cargo.lock")]
 
 HEADER = re.compile(r"^\s*\[+\s*(.+?)\s*\]+\s*(#.*)?$")
 CARGO_CORE = re.compile(r'^(\s*)([A-Za-z0-9_-]+)(\s*=\s*\{[^}]*?\btag\s*=\s*")([^"]*)(")')
@@ -57,7 +61,7 @@ Span = tuple[str, int, int, int]  # key, line, start, end
 
 def _files(root: Path) -> list[str]:
     out = ["Cargo.toml"]
-    out += sorted(str(p.relative_to(root)) for p in root.glob(APP_MANIFESTS))
+    out += sorted(str(p.relative_to(root)) for g in APP_MANIFESTS for p in root.glob(g))
     return out
 
 
@@ -226,7 +230,7 @@ def lockfiles(base: Path) -> list[str]:
 def guarded_pathspecs(root: Path) -> list[str]:
     """Git pathspecs for every pin file, lockfile and app manifest, including
     ones deleted from the tree (globs match what git tracks)."""
-    return pin_files(root) + [":(glob)" + p for p in LOCKFILES + [APP_MANIFESTS]]
+    return pin_files(root) + [":(glob)" + p for p in LOCKFILES + APP_MANIFESTS]
 
 
 def guarded_paths(root: Path) -> list[str]:
@@ -235,8 +239,8 @@ def guarded_paths(root: Path) -> list[str]:
     guarded set never silently shrinks."""
     root = Path(root)
     found = set(pin_files(root)) | set(lockfiles(root))
-    found |= {str(p.relative_to(root)) for p in root.glob(APP_MANIFESTS)}
-    globs = [":(glob)" + p for p in LOCKFILES + [APP_MANIFESTS]]
+    found |= {str(p.relative_to(root)) for g in APP_MANIFESTS for p in root.glob(g)}
+    globs = [":(glob)" + p for p in LOCKFILES + APP_MANIFESTS]
     r = subprocess.run(["git", "-C", str(root), "ls-files", "--", *globs], capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError(f"git ls-files failed in {root}: {r.stderr.strip()}")
