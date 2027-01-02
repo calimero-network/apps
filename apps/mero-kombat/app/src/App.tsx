@@ -8,6 +8,7 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
+import { LandingPage } from "@calimero-apps/landing";
 import {
   appSource,
   askAnOwnerCopy,
@@ -25,7 +26,7 @@ import { ArenaPage, type OpenArena } from "./ArenaPage";
 import { PACKAGE } from "./kombat";
 import { Lobby } from "./Lobby";
 import { PracticePage } from "./PracticePage";
-import LandingPage from "./pages/landing/LandingPage";
+import { CONFIG } from "./pages/landing/landing.config";
 import { SessionProvider } from "./SessionProvider";
 import {
   INVITATION_PAGE_CLASSES,
@@ -39,7 +40,7 @@ import {
   type SessionDeps,
 } from "./session";
 
-/** Every path the shared landing page serves. See src/pages/landing. */
+/** Every path the shared landing page serves. See `@calimero-apps/landing`. */
 const LANDING_PATHS = ["/", "/docs", "/preview"];
 
 /** The landing page, told who is looking at it. */
@@ -48,6 +49,7 @@ function AppLandingPage() {
   const navigate = useNavigate();
   return (
     <LandingPage
+      config={CONFIG}
       isAuthenticated={session.status === "signed-in"}
       onOpenApp={() => navigate("/play")}
       // Sign-in is a passkey on the play page: there is no login popup.

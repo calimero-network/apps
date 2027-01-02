@@ -27,6 +27,7 @@
     "@calimero-apps/connect": "workspace:*",
     "@calimero-apps/glass": "workspace:*",
     "@calimero-apps/install": "workspace:*",
+    "@calimero-apps/landing": "workspace:*",
     "@calimero-apps/names": "workspace:*",
     "@calimero-apps/node-served": "workspace:*",
     "@calimero-apps/passkey": "workspace:*",

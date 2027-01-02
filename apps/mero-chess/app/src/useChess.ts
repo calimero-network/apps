@@ -10,8 +10,7 @@ import {
   type TableView,
 } from "./chess";
 import { MeroChessClient } from "./generated/client";
-import { visibleInterval } from "./utils/visibleInterval";
-import { type ClientRoutes } from "@calimero-apps/connect";
+import { type ClientRoutes, visibleInterval } from "@calimero-apps/connect";
 
 /** Where a player's chosen display name lives between visits. */
 const NAME_KEY = "mero-chess:name";

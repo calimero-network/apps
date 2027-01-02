@@ -8,8 +8,7 @@ import { GUEST, useEditor } from "./store";
 import { BlobStore, clientTransport } from "./blobs";
 import { SceneSync, messageOf } from "./sync";
 import type { Peer } from "./viewport";
-import { type ClientRoutes } from "@calimero-apps/connect";
-import { visibleInterval } from "../utils/visibleInterval";
+import { type ClientRoutes, visibleInterval } from "@calimero-apps/connect";
 
 /** How often to re-read the scene when no event arrived — one that landed while the stream reconnected. */
 const POLL_MS = 8_000;

@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NotFound, type CalimeroClient } from "@calimero-network/mero-js";
-import { describeError, type ClientRoutes } from "@calimero-apps/connect";
+import { describeError, type ClientRoutes, visibleInterval } from "@calimero-apps/connect";
 import { MeroStandupClient } from "./generated/client";
-import { visibleInterval } from "./lib/visibleInterval";
 
 /**
  * Re-read on a timer too, not only on events. An event is a nudge, and a

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { otherOrgs, type OtherOrg } from "@calimero-apps/connect";
+import { otherOrgs, type OtherOrg, visibleInterval } from "@calimero-apps/connect";
 import { CreateWorkspaceDialog } from "@calimero-network/mero-react";
 import { ConnectExistingOrg, reviewRelease, useResolvedSource } from "@calimero-apps/passkey";
 import { messageOf, PACKAGE } from "../api/pixart";
@@ -25,7 +25,6 @@ import { legacyUsername } from "../utils/projectName";
 import { clearLastVisit, forgetTeam, pickRemembered, readLastVisit, shouldResume } from "../utils/lastVisit";
 import { InstallAppIconButton } from "@calimero-apps/install";
 import styles from "./TeamsPage.module.css";
-import { visibleInterval } from "../utils/visibleInterval";
 import { deleteTeam as deleteOrgTeam, leaveAppTeam } from "../api/orgConsent";
 
 const CREATE_LABELS = {

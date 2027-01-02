@@ -11,7 +11,7 @@
 import { FileText, LineChart, MessageCircle, Shield } from '@calimero-network/mero-icons';
 
 import Animation from './animation';
-import type { LandingConfig } from './landingTypes';
+import type { LandingConfig } from '@calimero-apps/landing';
 
 export const CONFIG: LandingConfig = {
   name: "Hyperfeed Updates",

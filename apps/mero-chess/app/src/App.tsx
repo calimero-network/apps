@@ -7,6 +7,7 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
+import { LandingPage } from "@calimero-apps/landing";
 import { appSource, type InviteStore, type KeyValueStorage } from "@calimero-apps/connect";
 import { AcceptInviteDialog } from "@calimero-network/mero-react";
 import { AppListing, NodeShield, PasskeySignIn, useNodeShieldApp, reviewRelease, useInstanceRelease, useResolvedSource, usePendingInvite, useAskedInvite } from "@calimero-apps/passkey";
@@ -15,7 +16,7 @@ import { InstallAppIconButton } from "@calimero-apps/install";
 
 import { PACKAGE } from "./chess";
 import { Lobby } from "./Lobby";
-import LandingPage from "./pages/landing/LandingPage";
+import { CONFIG } from "./pages/landing/landing.config";
 import { SessionProvider } from "./SessionProvider";
 import {
   LISTING,
@@ -40,7 +41,7 @@ import {
   tableIn,
 } from "./tables";
 
-/** Every path the shared landing page serves. See src/pages/landing. */
+/** Every path the shared landing page serves. See `@calimero-apps/landing`. */
 const LANDING_PATHS = ["/", "/docs", "/preview"];
 
 /**
@@ -59,6 +60,7 @@ function AppLandingPage() {
   }
   return (
     <LandingPage
+      config={CONFIG}
       isAuthenticated={session.status === "signed-in"}
       onOpenApp={() => navigate("/play")}
       // Sign-in is a passkey on the play page: there is no login popup.

@@ -56,7 +56,7 @@ vi.mock("./lib/sessionContext", () => ({
 vi.mock("./components/AudienceShell", () => ({ default: () => <p>updates</p> }));
 vi.mock("./pages/CompaniesPage", () => ({ default: () => <p>companies</p> }));
 vi.mock("./pages/AudiencesPage", () => ({ default: () => <p>audiences</p> }));
-vi.mock("./pages/landing/LandingPage", () => ({ default: () => <p>landing</p> }));
+vi.mock("@calimero-apps/landing", () => ({ LandingPage: () => <p>landing</p> }));
 vi.mock("./components/InvitationPrompt", () => ({ default: () => null }));
 vi.mock("./components/SignInDialog", () => ({
   default: ({ open }: { open: boolean }) => (open ? <p>sign in</p> : null),

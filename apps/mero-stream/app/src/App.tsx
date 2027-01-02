@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { NotFound } from "@calimero-network/mero-js";
+import { LandingPage } from "@calimero-apps/landing";
 import { targetKey } from "@calimero-apps/connect";
 import { useInstanceRelease } from "@calimero-apps/passkey";
 import { useSessionApi } from "./session";
@@ -8,7 +9,7 @@ import { bind, getContextId, clearActiveRoom } from "./lib/session";
 import { pendingInvite } from "./lib/streams";
 import InvitationPrompt from "./components/InvitationPrompt";
 import SignIn from "./components/SignIn";
-import LandingPage from "./pages/landing/LandingPage";
+import { CONFIG } from "./pages/landing/landing.config";
 import StreamsPage from "./pages/StreamsPage";
 import RoomsPage from "./pages/RoomsPage";
 import StreamPage from "./pages/StreamPage";
@@ -47,7 +48,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
   if (signingIn || session.status === "unconfigured") {
     return <SignIn api={api} invite={invite} />;
   }
-  return <LandingPage onConnect={() => setSigningIn(true)} />;
+  return <LandingPage config={CONFIG} onConnect={() => setSigningIn(true)} />;
 }
 
 // Rooms already confirmed to exist during this app load.
@@ -155,7 +156,7 @@ export default function App() {
           <Route
             key={landingPath}
             path={landingPath}
-            element={<LandingPage />}
+            element={<LandingPage config={CONFIG} />}
           />
         ))}
         <Route path="*" element={<Navigate to="/" replace />} />

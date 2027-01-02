@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { appSource, targetKey } from '@calimero-apps/connect';
+import { appSource, targetKey, visibleInterval } from '@calimero-apps/connect';
 import { AcceptInviteDialog, CreateWorkspaceDialog, InviteDialog } from '@calimero-network/mero-react';
 import { lastUsedName } from '@calimero-apps/names';
 import { AppListing, reviewRelease, useAskedInvite, useResolvedSource } from '@calimero-apps/passkey';
@@ -40,7 +40,6 @@ import AppFooter from '../../components/AppFooter';
 import ConnectCard from '../../components/ConnectCard';
 import { useToast } from '../../contexts/ToastContext';
 import { forgetLastLobby, pickResumeLobby, readLastLobby, rememberLobby } from '../../utils/lastLobby';
-import { visibleInterval } from '../../utils/visibleInterval';
 import LobbyView from '../../components/LobbyView';
 import { playerName } from '../../utils/playerName';
 import GameBoard from '../../components/GameBoard';

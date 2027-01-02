@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useRef } from "react";
 import { AppError } from "@calimero-network/mero-js";
-import { describeError } from "@calimero-apps/connect";
-import { visibleInterval } from "./utils/visibleInterval";
+import { describeError, visibleInterval } from "@calimero-apps/connect";
 import type { MeroVoteClient } from "./generated/client";
 
 /**

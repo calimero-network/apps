@@ -1,17 +1,9 @@
 /**
- * Shared app landing page — the default page a browser gets when nobody is
- * signed in. One implementation, fourteen apps.
- *
- * GENERATED FILE. Source: scripts/landing/template/LandingPage.tsx.
- * `pnpm landing:generate` writes it into every app; `pnpm landing:check` fails
- * CI if a copy drifts. Edit the template, never an app's copy.
- *
- * Per-app content lives in the sibling `landing.config.ts`, and per-app
- * animations in whatever component that config points at. Those two files are
- * the only hand-owned ones, which is what keeps "unified" true after the
- * fourteenth copy.
+ * The apps' landing page: what a browser gets when nobody is signed in. An app
+ * passes its own text and animation as `config` (its `landing.config.ts`, which
+ * `pnpm landing:generate` writes); everything else is the same in every app.
  */
-import { useEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import {
   ArrowUpRight,
   CheckSquare,
@@ -28,22 +20,21 @@ import {
 import { nodeBasename } from '@calimero-apps/node-served';
 
 import { InstallAppButton } from '@calimero-apps/install';
-import { CONFIG } from './landing.config';
-import type { IconComponent, OverviewExtras } from './landingTypes';
+import type { IconComponent, LandingConfig, OverviewExtras } from './types';
 import './landing.css';
 
 const THEME_KEY = 'cal-lp-theme';
 // A node serves the app under /{version}/, so root-relative assets and view paths need that prefix.
 const BASE = nodeBasename(new URL(window.location.href), '/');
 const asset = (p: string) => BASE + p.replace(/^\//, '');
-/**
- * Four apps (mero-calendar, mero-meet, mero-sheets, mero-issue-tracker) already
- * ship their own light/dark switch, each reading `<html data-theme>` and its own
- * localStorage key. Where the app declares that key, the landing toggle writes
- * it too — otherwise the front door and the app behind it would be two switches
- * that disagree, and the choice would be lost the moment you signed in.
- */
-const HOST_THEME_KEY = CONFIG.themeStorageKey;
+const ConfigContext = createContext<LandingConfig | null>(null);
+
+/** The app's content, for every part of the page below `LandingPage`. */
+function useConfig(): LandingConfig {
+  const config = useContext(ConfigContext);
+  if (!config) throw new Error('render this inside LandingPage');
+  return config;
+}
 
 /**
  * What the landing page was last TOLD to be, by its own toggle. Nothing else.
@@ -53,7 +44,7 @@ const HOST_THEME_KEY = CONFIG.themeStorageKey;
  *
  *   - `<html data-theme>` cannot say whether the host is dark because somebody
  *     asked for dark or merely because the OS is;
- *   - `HOST_THEME_KEY` looks like a stored choice and is not. mero-calendar's
+ *   - The app's own key (`themeStorageKey`) looks like a stored choice and is not. mero-calendar's
  *     ThemeProvider (mero-meet, mero-sheets and mero-issue-tracker are the
  *     same shape) seeds its state from `prefers-color-scheme` and then WRITES
  *     that straight to localStorage in a mount effect. So on an OS-dark
@@ -84,7 +75,7 @@ const LINKS = {
   youtube: 'https://www.youtube.com/@calimeronetwork',
 };
 
-const REPO = `https://github.com/calimero-network/apps/tree/main/apps/${CONFIG.dir}`;
+const repoOf = (config: LandingConfig) => `https://github.com/calimero-network/apps/tree/main/apps/${config.dir}`;
 const FORK = 'https://github.com/calimero-network/apps/fork';
 
 /** How it works — identical for every app, because the network is. */
@@ -211,7 +202,7 @@ function useStageScale<T extends HTMLElement = HTMLDivElement>() {
  *
  * ⚠️ Deliberately NOT react-router, and deliberately NOT the URL hash.
  *
- * Not react-router, because two of the fourteen apps (the canvas games) have no
+ * Not react-router, because two apps (the canvas games) have no
  * router at all — they render this page into a detached root from `main.ts` —
  * and two more render it from a bare `if (!isAuthenticated)` with no route
  * around it. A router-based split would need four different integrations and
@@ -272,7 +263,8 @@ function useLandingView() {
   return { view, go };
 }
 
-function useTheme() {
+/** `hostKey`: where the app keeps its own light/dark choice. The toggle writes it too, so the choice survives signing in. */
+function useTheme(hostKey: string | undefined) {
   const [theme, setTheme] = useState<'light' | 'dark' | null>(readStoredTheme);
 
   // ⚠️ LIGHT, not the OS. A landing page is the first thing a stranger sees and
@@ -293,7 +285,7 @@ function useTheme() {
   function toggle() {
     const next = resolved === 'dark' ? 'light' : 'dark';
     setTheme(next);
-    for (const key of [THEME_KEY, HOST_THEME_KEY]) {
+    for (const key of [THEME_KEY, hostKey]) {
       if (!key) continue;
       try {
         localStorage.setItem(key, next);
@@ -359,11 +351,10 @@ function FaqRow({ q, a }: { q: string; a: string }) {
 }
 
 export interface LandingPageProps {
-  /**
-   * Called instead of navigating to `loginPath`, for an app whose sign-in is a
-   * modal or a sidebar rather than a route. `mero-sign` is the case: it has no
-   * `/login`, and its connect UI lives in a sidebar the page has to open.
-   */
+  /** The app's own text, icons and animation. */
+  config: LandingConfig;
+
+  /** Starts the app's own sign-in. */
   onConnect?: () => void;
 
   /**
@@ -383,52 +374,31 @@ export interface LandingPageProps {
    * Where "Open application" goes. Only consulted when `isAuthenticated`.
    *
    * The app owns this because only the app knows its own entry route — the
-   * fourteen do not agree on one, and this template deliberately has no router.
+   * apps do not agree on one, and this page deliberately has no router.
    */
   onOpenApp?: () => void;
 }
 
 export default function LandingPage({
+  config,
   onConnect,
   isAuthenticated = false,
   onOpenApp,
-}: LandingPageProps = {}) {
-  const theme = useTheme();
+}: LandingPageProps) {
+  const theme = useTheme(config.themeStorageKey);
   const { view, go } = useLandingView();
-  const [loginOpen, setLoginOpen] = useState(false);
 
-  const Animation = CONFIG.animation ?? PeerSync;
-  const LoginPopup = CONFIG.loginPopup;
+  const Animation = config.animation ?? PeerSync;
 
-  const desktopOnly = CONFIG.availability === 'desktop';
-  const webOnly = CONFIG.availability === 'web';
+  const desktopOnly = config.availability === 'desktop';
+  const webOnly = config.availability === 'web';
   /**
    * Whether to offer the Calimero desktop app at all. A `web` app's badge says
    * "Web only", so a "Get the desktop app" button beside it contradicts the
    * page: every desktop download (hero, band, closing, footer) hides there.
    */
   const hasDesktop = !webOnly;
-  const faq = [...SHARED_FAQ, ...(CONFIG.faq ?? [])];
-
-  /**
-   * ⚠️ There is no `/login` page any more, on any of the fourteen apps.
-   *
-   * Every one of them had one, and every one looked different: a heading, the
-   * app's description, a `<ConnectButton/>`, and whatever styling that app
-   * happened to use. It was a whole route whose only job was to render a button
-   * the visitor had already pressed to get there — so the first thing they saw
-   * after a considered landing page was a second, unrelated-looking page asking
-   * them to click again.
-   *
-   * The popup does node discovery and manual URL entry, then `connectToNode`
-   * takes over: the node signs the visitor in and the app's own route guard
-   * puts them where they were going. One click, no intermediate page, and the
-   * app's own design starts where the app does.
-   *
-   * `onConnect` still wins where an app's sign-in genuinely is not a popup:
-   * `mero-sign` opens its sidebar, and the two games resolve their launcher.
-   */
-  const connect = onConnect ?? (LoginPopup ? () => setLoginOpen(true) : undefined);
+  const faq = [...SHARED_FAQ, ...(config.faq ?? [])];
 
   /**
    * Someone already signed in does not need to sign in again.
@@ -455,14 +425,14 @@ export default function LandingPage({
     return (
       // "Sign in" alone: the passkey popup it opens offers both "Sign in with
       // passkey" and "Create an account", so a first-time visitor starts here too.
-      <button type="button" className={cls} onClick={connect} disabled={!connect}>
+      <button type="button" className={cls} onClick={onConnect} disabled={!onConnect}>
         Sign in
       </button>
     );
   }
 
   const availabilityBadge = desktopOnly
-    ? { label: 'Desktop only', icon: Monitor, title: `${CONFIG.name} needs the Calimero desktop app for its node and sign-in.` }
+    ? { label: 'Desktop only', icon: Monitor, title: `${config.name} needs the Calimero desktop app for its node and sign-in.` }
     : webOnly
       ? { label: 'Web only', icon: Wifi, title: 'The Calimero desktop is not a supported target for this app. It is not blocked there and does not crash — the desktop integration around it is what is unsupported.' }
       : { label: 'Web + Desktop', icon: CheckSquare, title: 'Runs in a browser, and in the Calimero desktop app.' };
@@ -495,7 +465,7 @@ export default function LandingPage({
     <div className="cal-lp-band cal-lp-reveal">
       <div className="cal-lp-bandtext">
         <h3 className="cal-lp-bandtitle">
-          {desktopOnly ? `${CONFIG.name} runs in the Calimero desktop app` : 'Get the Calimero desktop app'}
+          {desktopOnly ? `${config.name} runs in the Calimero desktop app` : 'Get the Calimero desktop app'}
         </h3>
         <p className="cal-lp-bandbody">
           {desktopOnly
@@ -510,148 +480,142 @@ export default function LandingPage({
   );
 
   return (
-    <div
-      className="cal-lp-root"
-      data-cal-lp-theme={theme.attr}
-      data-cal-lp-view={view}
-      data-cal-lp-brand={CONFIG.brand}
-      style={CONFIG.tint ? ({ '--cal-lp-tint': CONFIG.tint } as CSSProperties) : undefined}
-    >
-      <header className="cal-lp-header">
-        <a
-          className="cal-lp-brand"
-          href={BASE}
-          aria-label={CONFIG.name}
-          onClick={(e) => {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-            e.preventDefault();
-            go('overview');
-          }}
-        >
-          <img className="cal-lp-brandicon" src={asset(CONFIG.markSrc)} alt="" width={24} height={24} />
-          <span className="cal-lp-brandname">{CONFIG.name}</span>
-        </a>
-        <nav className="cal-lp-nav">
-          <NavLink to="overview">Overview</NavLink>
-          <NavLink to="docs">Docs</NavLink>
-          <NavLink to="preview">Preview</NavLink>
-          <a className="cal-lp-navlink" href={REPO} target="_blank" rel="noreferrer">
-            GitHub
+    <ConfigContext.Provider value={config}>
+      <div
+        className="cal-lp-root"
+        data-cal-lp-theme={theme.attr}
+        data-cal-lp-view={view}
+        data-cal-lp-brand={config.brand}
+        style={config.tint ? ({ '--cal-lp-tint': config.tint } as CSSProperties) : undefined}
+      >
+        <header className="cal-lp-header">
+          <a
+            className="cal-lp-brand"
+            href={BASE}
+            aria-label={config.name}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              go('overview');
+            }}
+          >
+            <img className="cal-lp-brandicon" src={asset(config.markSrc)} alt="" width={24} height={24} />
+            <span className="cal-lp-brandname">{config.name}</span>
           </a>
-        </nav>
-        <span className="cal-lp-headerend">{!desktopOnly && <ConnectCta />}</span>
-      </header>
+          <nav className="cal-lp-nav">
+            <NavLink to="overview">Overview</NavLink>
+            <NavLink to="docs">Docs</NavLink>
+            <NavLink to="preview">Preview</NavLink>
+            <a className="cal-lp-navlink" href={repoOf(config)} target="_blank" rel="noreferrer">
+              GitHub
+            </a>
+          </nav>
+          <span className="cal-lp-headerend">{!desktopOnly && <ConnectCta />}</span>
+        </header>
 
-      {view === 'overview' && (
-        <OverviewView
-          Animation={Animation}
-          ConnectCta={ConnectCta}
-          AvailIcon={AvailIcon}
-          availabilityBadge={availabilityBadge}
-          desktopOnly={desktopOnly}
-          hasDesktop={hasDesktop}
-          desktopBand={desktopBand}
-          go={go}
-        />
-      )}
+        {view === 'overview' && (
+          <OverviewView
+            Animation={Animation}
+            ConnectCta={ConnectCta}
+            AvailIcon={AvailIcon}
+            availabilityBadge={availabilityBadge}
+            desktopOnly={desktopOnly}
+            hasDesktop={hasDesktop}
+            desktopBand={desktopBand}
+            go={go}
+          />
+        )}
 
-      {view === 'docs' && <DocsView faq={faq} ConnectCta={ConnectCta} desktopOnly={desktopOnly} hasDesktop={hasDesktop} />}
+        {view === 'docs' && <DocsView faq={faq} ConnectCta={ConnectCta} desktopOnly={desktopOnly} hasDesktop={hasDesktop} />}
 
-      {view === 'preview' && (
-        <PreviewView Animation={Animation} ConnectCta={ConnectCta} desktopOnly={desktopOnly} hasDesktop={hasDesktop} go={go} />
-      )}
+        {view === 'preview' && (
+          <PreviewView Animation={Animation} ConnectCta={ConnectCta} desktopOnly={desktopOnly} hasDesktop={hasDesktop} go={go} />
+        )}
 
-      <footer className="cal-lp-footer">
-        <div className="cal-lp-shell">
-          <div className="cal-lp-footergrid">
-            <div>
-              <h4 className="cal-lp-footerhead">{CONFIG.name}</h4>
-              <a
-                className="cal-lp-footerlink"
-                href={VIEW_PATH.docs}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                  e.preventDefault();
-                  go('docs');
-                }}
+        <footer className="cal-lp-footer">
+          <div className="cal-lp-shell">
+            <div className="cal-lp-footergrid">
+              <div>
+                <h4 className="cal-lp-footerhead">{config.name}</h4>
+                <a
+                  className="cal-lp-footerlink"
+                  href={VIEW_PATH.docs}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    go('docs');
+                  }}
+                >
+                  Documentation <ArrowUpRight size={13} />
+                </a>
+                <br />
+                <a
+                  className="cal-lp-footerlink"
+                  href={VIEW_PATH.preview}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    go('preview');
+                  }}
+                >
+                  Preview <ArrowUpRight size={13} />
+                </a>
+                <br />
+                <a className="cal-lp-footerlink" href={repoOf(config)} target="_blank" rel="noreferrer">
+                  Source <ExternalLink size={13} />
+                </a>
+              </div>
+              <div>
+                <h4 className="cal-lp-footerhead">Calimero</h4>
+                <a className="cal-lp-footerlink" href={LINKS.site} target="_blank" rel="noreferrer">calimero.network <ExternalLink size={13} /></a>
+                <br />
+                <a className="cal-lp-footerlink" href={LINKS.docs} target="_blank" rel="noreferrer">Platform docs <ExternalLink size={13} /></a>
+                <br />
+                <a className="cal-lp-footerlink" href={LINKS.registry} target="_blank" rel="noreferrer">App registry <ExternalLink size={13} /></a>
+              </div>
+              <div>
+                <h4 className="cal-lp-footerhead">Get started</h4>
+                {hasDesktop && (
+                  <>
+                    <a className="cal-lp-footerlink" href={LINKS.download} target="_blank" rel="noreferrer">Download desktop <ExternalLink size={13} /></a>
+                    <br />
+                  </>
+                )}
+                <a className="cal-lp-footerlink" href={LINKS.core} target="_blank" rel="noreferrer">Calimero core <ExternalLink size={13} /></a>
+              </div>
+              <div>
+                <h4 className="cal-lp-footerhead">Community</h4>
+                <a className="cal-lp-footerlink" href={LINKS.x} target="_blank" rel="noreferrer">X <ExternalLink size={13} /></a>
+                <br />
+                <a className="cal-lp-footerlink" href={LINKS.youtube} target="_blank" rel="noreferrer">YouTube <ExternalLink size={13} /></a>
+              </div>
+            </div>
+            <div className="cal-lp-footerbase">
+              <span>{config.packageId}</span>
+              <span className="cal-lp-trustdot" />
+              <span>Open source, {config.overview?.openSource?.license ?? 'Apache-2.0'}</span>
+              <span className="cal-lp-trustdot" />
+              <span>Built on Calimero</span>
+              {/* The theme switch lives here, not in the header. The header's job
+                  is to say what this is and offer the way in; a light/dark control
+                  is a preference, and preferences belong with the other small
+                  print. */}
+              <button
+                type="button"
+                className="cal-lp-themebtn"
+                data-testid="theme-toggle"
+                onClick={theme.toggle}
+                aria-label={theme.resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                title={theme.resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               >
-                Documentation <ArrowUpRight size={13} />
-              </a>
-              <br />
-              <a
-                className="cal-lp-footerlink"
-                href={VIEW_PATH.preview}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                  e.preventDefault();
-                  go('preview');
-                }}
-              >
-                Preview <ArrowUpRight size={13} />
-              </a>
-              <br />
-              <a className="cal-lp-footerlink" href={REPO} target="_blank" rel="noreferrer">
-                Source <ExternalLink size={13} />
-              </a>
-            </div>
-            <div>
-              <h4 className="cal-lp-footerhead">Calimero</h4>
-              <a className="cal-lp-footerlink" href={LINKS.site} target="_blank" rel="noreferrer">calimero.network <ExternalLink size={13} /></a>
-              <br />
-              <a className="cal-lp-footerlink" href={LINKS.docs} target="_blank" rel="noreferrer">Platform docs <ExternalLink size={13} /></a>
-              <br />
-              <a className="cal-lp-footerlink" href={LINKS.registry} target="_blank" rel="noreferrer">App registry <ExternalLink size={13} /></a>
-            </div>
-            <div>
-              <h4 className="cal-lp-footerhead">Get started</h4>
-              {hasDesktop && (
-                <>
-                  <a className="cal-lp-footerlink" href={LINKS.download} target="_blank" rel="noreferrer">Download desktop <ExternalLink size={13} /></a>
-                  <br />
-                </>
-              )}
-              <a className="cal-lp-footerlink" href={LINKS.core} target="_blank" rel="noreferrer">Calimero core <ExternalLink size={13} /></a>
-            </div>
-            <div>
-              <h4 className="cal-lp-footerhead">Community</h4>
-              <a className="cal-lp-footerlink" href={LINKS.x} target="_blank" rel="noreferrer">X <ExternalLink size={13} /></a>
-              <br />
-              <a className="cal-lp-footerlink" href={LINKS.youtube} target="_blank" rel="noreferrer">YouTube <ExternalLink size={13} /></a>
+                {theme.resolved === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+                {theme.resolved === 'dark' ? 'Light' : 'Dark'}
+              </button>
             </div>
           </div>
-          <div className="cal-lp-footerbase">
-            <span>{CONFIG.packageId}</span>
-            <span className="cal-lp-trustdot" />
-            <span>Open source, {CONFIG.overview?.openSource?.license ?? 'Apache-2.0'}</span>
-            <span className="cal-lp-trustdot" />
-            <span>Built on Calimero</span>
-            {/* The theme switch lives here, not in the header. The header's job
-                is to say what this is and offer the way in; a light/dark control
-                is a preference, and preferences belong with the other small
-                print. */}
-            <button
-              type="button"
-              className="cal-lp-themebtn"
-              data-testid="theme-toggle"
-              onClick={theme.toggle}
-              aria-label={theme.resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={theme.resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            >
-              {theme.resolved === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-              {theme.resolved === 'dark' ? 'Light' : 'Dark'}
-            </button>
-          </div>
-        </div>
-      </footer>
-
-      {/* ⚠️ `!onConnect` as well as `LoginPopup`, and not redundantly. The popup
-          calls `useMero()`, which throws outside a `MeroProvider` — and an app
-          that passes `onConnect` may well be rendering this page outside one,
-          which is exactly what both canvas games do. */}
-      {!onConnect && LoginPopup && (
-        <LoginPopup isOpen={loginOpen} onClose={() => setLoginOpen(false)} />
-      )}
-    </div>
+        </footer>
+      </div>
+    </ConfigContext.Provider>
   );
 }
 
@@ -688,9 +652,10 @@ function OverviewView({
   desktopBand: ReactNode;
   go: (v: View) => void;
 }) {
+  const config = useConfig();
   const featuresRef = useReveal();
   const stageRef = useStageScale();
-  const extras = CONFIG.overview;
+  const extras = config.overview;
 
   return (
     <>
@@ -702,13 +667,13 @@ function OverviewView({
               <span className="cal-lp-badge" title={availabilityBadge.title}>
                 <AvailIcon size={13} /> {availabilityBadge.label}
               </span>
-              {CONFIG.playableOffline && <span className="cal-lp-badge">Playable offline</span>}
-              {CONFIG.experimental && <span className="cal-lp-badge cal-lp-badge--warn">Experimental</span>}
+              {config.playableOffline && <span className="cal-lp-badge">Playable offline</span>}
+              {config.experimental && <span className="cal-lp-badge cal-lp-badge--warn">Experimental</span>}
             </div>
 
-            <h1 className="cal-lp-h1">{CONFIG.name}</h1>
+            <h1 className="cal-lp-h1">{config.name}</h1>
             {extras?.headline && <p className="cal-lp-headline">{extras.headline}</p>}
-            <p className="cal-lp-lede">{CONFIG.tagline}</p>
+            <p className="cal-lp-lede">{config.tagline}</p>
 
             <div className="cal-lp-cta">
               {desktopOnly ? (
@@ -732,7 +697,7 @@ function OverviewView({
                 <>
                   <ConnectCta />
                   <InstallAppButton className="cal-lp-btn cal-lp-btn--ghost">
-                    <Monitor size={17} /> Install {CONFIG.name}
+                    <Monitor size={17} /> Install {config.name}
                   </InstallAppButton>
                   {hasDesktop ? (
                     <a className="cal-lp-btn cal-lp-btn--ghost" href={LINKS.download} target="_blank" rel="noreferrer">
@@ -756,7 +721,7 @@ function OverviewView({
             </div>
 
             <div className="cal-lp-trust">
-              {CONFIG.trust.map((t, i) => (
+              {config.trust.map((t, i) => (
                 <span key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
                   {i > 0 && <span className="cal-lp-trustdot" />}
                   {t}
@@ -807,7 +772,7 @@ function OverviewView({
             <div className="cal-lp-kicker">Features</div>
             <h2 className="cal-lp-h2">What you can do</h2>
             <div className="cal-lp-features">
-              {CONFIG.features.map((f) => {
+              {config.features.map((f) => {
                 const Icon = f.icon;
                 return (
                   <div key={f.title} className="cal-lp-feature">
@@ -832,7 +797,7 @@ function OverviewView({
                   go('docs');
                 }}
               >
-                How {CONFIG.name} actually works <ArrowUpRight size={13} />
+                How {config.name} actually works <ArrowUpRight size={13} />
               </a>
             </p>
           </div>
@@ -870,14 +835,15 @@ function Showcase({ showcase }: { showcase: NonNullable<OverviewExtras['showcase
   const { chapters } = showcase.video;
   let active = 0;
   chapters.forEach((c, i) => { if (time >= c.at) active = i; });
-  const end = (i: number) => chapters[i + 1]?.at ?? (duration || chapters[i].at + 1);
-  const progress = Math.min(1, Math.max(0, (time - chapters[active].at) / (end(active) - chapters[active].at)));
+  const start = (i: number) => chapters[i]?.at ?? 0;
+  const end = (i: number) => chapters[i + 1]?.at ?? (duration || start(i) + 1);
+  const progress = Math.min(1, Math.max(0, (time - start(active)) / (end(active) - start(active))));
 
   function seek(i: number) {
     const v = videoRef.current;
     if (!v) return;
-    v.currentTime = chapters[i].at;
-    setTime(chapters[i].at);
+    v.currentTime = start(i);
+    setTime(start(i));
     if (!still) void v.play().catch(() => {});
   }
 
@@ -959,6 +925,7 @@ const FORK_STEPS = [
 ];
 
 function OpenSource({ license, commands }: { license: string; commands: string[] }) {
+  const config = useConfig();
   const ref = useReveal();
   return (
     <section id="open-source" className="cal-lp-section">
@@ -968,7 +935,7 @@ function OpenSource({ license, commands }: { license: string; commands: string[]
             <div className="cal-lp-kicker">Open source</div>
             <h2 className="cal-lp-h2">Fork it and make it yours</h2>
             <p className="cal-lp-sectionsub">
-              {CONFIG.name} is open source under the {license} licence. Anybody can fork it, customise it however
+              {config.name} is open source under the {license} licence. Anybody can fork it, customise it however
               they like, and run or ship their own version — no permission, no licence fee.
             </p>
             <ol className="cal-lp-forksteps">
@@ -986,7 +953,7 @@ function OpenSource({ license, commands }: { license: string; commands: string[]
               <a className="cal-lp-btn cal-lp-btn--primary" href={FORK} target="_blank" rel="noreferrer">
                 Fork on GitHub <ExternalLink size={14} />
               </a>
-              <a className="cal-lp-btn cal-lp-btn--ghost" href={REPO} target="_blank" rel="noreferrer">
+              <a className="cal-lp-btn cal-lp-btn--ghost" href={repoOf(config)} target="_blank" rel="noreferrer">
                 Browse the source <ExternalLink size={14} />
               </a>
             </div>
@@ -1040,7 +1007,8 @@ const PLANS = [
  * closing call to action. Each renders only when the config provides it.
  */
 function OverviewExtrasSections({ ConnectCta, desktopOnly, hasDesktop }: ViewShared) {
-  const extras = CONFIG.overview;
+  const config = useConfig();
+  const extras = config.overview;
   const compareRef = useReveal();
   const togetherRef = useReveal();
   const whoRef = useReveal();
@@ -1062,13 +1030,13 @@ function OverviewExtrasSections({ ConnectCta, desktopOnly, hasDesktop }: ViewSha
                 <div className="cal-lp-cmprow cal-lp-cmprow--head" role="row">
                   <span role="columnheader" />
                   <span role="columnheader">{comparison.themLabel}</span>
-                  <span role="columnheader" className="cal-lp-cmpus">{CONFIG.name}</span>
+                  <span role="columnheader" className="cal-lp-cmpus">{config.name}</span>
                 </div>
                 {comparison.rows.map((r) => (
                   <div key={r.label} className="cal-lp-cmprow" role="row">
                     <span role="rowheader" className="cal-lp-cmplabel">{r.label}</span>
                     <span role="cell" className="cal-lp-cmpthem" data-label={comparison.themLabel}>{r.them}</span>
-                    <span role="cell" className="cal-lp-cmpus" data-label={CONFIG.name}>
+                    <span role="cell" className="cal-lp-cmpus" data-label={config.name}>
                       <CheckSquare size={15} /> {r.us}
                     </span>
                   </div>
@@ -1263,15 +1231,17 @@ function useActiveDocSection(ids: string[]): string {
       .split('|')
       .map((id) => document.getElementById(id))
       .filter((el): el is HTMLElement => el !== null);
-    if (sections.length === 0) return undefined;
+    const first = sections[0];
+    const last = sections[sections.length - 1];
+    if (!first || !last) return undefined;
 
-    const scroller = scrollParentOf(sections[0]);
+    const scroller = scrollParentOf(first);
     let frame = 0;
 
     const measure = () => {
       frame = 0;
-      const line = Number.parseFloat(getComputedStyle(sections[0]).scrollMarginTop) || 0;
-      let current = sections[0].id;
+      const line = Number.parseFloat(getComputedStyle(first).scrollMarginTop) || 0;
+      let current = first.id;
       for (const s of sections) if (s.getBoundingClientRect().top - line <= 1) current = s.id;
 
       const atEnd =
@@ -1279,7 +1249,7 @@ function useActiveDocSection(ids: string[]): string {
           ? window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2
           : (scroller as HTMLElement).scrollTop + (scroller as HTMLElement).clientHeight >=
             (scroller as HTMLElement).scrollHeight - 2;
-      if (atEnd) current = sections[sections.length - 1].id;
+      if (atEnd) current = last.id;
 
       setActive(current);
     };
@@ -1302,9 +1272,10 @@ function useActiveDocSection(ids: string[]): string {
 
 /** `/docs` — the real documentation for this app, not a link to somebody else's. */
 function DocsView({ faq, ConnectCta, desktopOnly }: ViewShared & { faq: { q: string; a: string }[] }) {
+  const config = useConfig();
   const toc = [
     { id: 'about', heading: 'What this is' },
-    ...CONFIG.docs.map((d) => ({ id: d.id, heading: d.heading })),
+    ...config.docs.map((d) => ({ id: d.id, heading: d.heading })),
     { id: 'how', heading: 'How Calimero works' },
     { id: 'faq', heading: 'FAQ' },
   ];
@@ -1314,8 +1285,8 @@ function DocsView({ faq, ConnectCta, desktopOnly }: ViewShared & { faq: { q: str
     <div className="cal-lp-shell">
       <div className="cal-lp-docshead">
         <div className="cal-lp-kicker">Documentation</div>
-        <h1 className="cal-lp-h1 cal-lp-h1--docs">{CONFIG.name}</h1>
-        <p className="cal-lp-lede">{CONFIG.tagline}</p>
+        <h1 className="cal-lp-h1 cal-lp-h1--docs">{config.name}</h1>
+        <p className="cal-lp-lede">{config.tagline}</p>
       </div>
 
       <div className="cal-lp-docs">
@@ -1353,13 +1324,13 @@ function DocsView({ faq, ConnectCta, desktopOnly }: ViewShared & { faq: { q: str
           <section id="about" className="cal-lp-docsection">
             <h2 className="cal-lp-h2">What this is</h2>
             <div className="cal-lp-prose">
-              {CONFIG.explainer.map((p) => (
+              {config.explainer.map((p) => (
                 <p key={p.slice(0, 24)}>{p}</p>
               ))}
             </div>
           </section>
 
-          {CONFIG.docs.map((d) => (
+          {config.docs.map((d) => (
             <section key={d.id} id={d.id} className="cal-lp-docsection">
               <h2 className="cal-lp-h2">{d.heading}</h2>
               {d.paragraphs && (
@@ -1447,7 +1418,7 @@ function DocsView({ faq, ConnectCta, desktopOnly }: ViewShared & { faq: { q: str
               <div className="cal-lp-bandtext">
                 <h3 className="cal-lp-bandtitle">Ready to try it?</h3>
                 <p className="cal-lp-bandbody">
-                  Sign in with a passkey and {CONFIG.name} opens straight away. New here? The same
+                  Sign in with a passkey and {config.name} opens straight away. New here? The same
                   button creates your account.
                 </p>
               </div>
@@ -1467,13 +1438,14 @@ function PreviewView({
   desktopOnly,
   go,
 }: ViewShared & { Animation: ComponentType; go: (v: View) => void }) {
+  const config = useConfig();
   const stageRef = useStageScale();
 
   return (
     <div className="cal-lp-shell">
       <div className="cal-lp-docshead">
         <div className="cal-lp-kicker">Preview</div>
-        <h1 className="cal-lp-h1 cal-lp-h1--docs">{CONFIG.name} in motion</h1>
+        <h1 className="cal-lp-h1 cal-lp-h1--docs">{config.name} in motion</h1>
         <p className="cal-lp-lede">
           A mock of the real interface, running on a loop. Nothing here is a screenshot — it is the
           same markup the page draws everywhere else, at full size.
@@ -1493,7 +1465,7 @@ function PreviewView({
         </div>
 
         <ol className="cal-lp-beats">
-          {CONFIG.previewSteps.map((s, i) => (
+          {config.previewSteps.map((s, i) => (
             <li key={s.title} className="cal-lp-beat">
               <span className="cal-lp-stepnum">{i + 1}</span>
               <div>

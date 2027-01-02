@@ -1,14 +1,4 @@
-/**
- * The contract between the shared landing template and one app's config.
- *
- * GENERATED FILE — do not edit here. The source of truth is
- * `scripts/landing/template/landingTypes.ts`; every app's copy is written by
- * `pnpm landing:generate` and `pnpm landing:check` fails CI if a copy drifts.
- *
- * The two things an app owns by hand are `landing.config.ts` (its content) and
- * its animation component. Everything else is identical in all fourteen apps,
- * which is what stops "one unified landing page" decaying back into fourteen.
- */
+/** What one app tells the shared landing page: its `landing.config.ts`. */
 import type { ComponentType } from 'react';
 
 /** A `@calimero-network/mero-icons` component (lucide-shaped: `size`, `strokeWidth`). */
@@ -69,23 +59,6 @@ export interface DocsSection {
 export interface PreviewStep {
   title: string;
   body: string;
-}
-
-/**
- * The login popup, wired in by the generator for every app that depends on
- * `@calimero-network/mero-react` — which is thirteen of the fourteen.
- *
- * ⚠️ A component, not a direct import, for two reasons. `mero-sign` has no
- * mero-react dependency at all (it signs in through its own sidebar and passes
- * `onConnect`), so a top-level import in the shared template would fail to
- * build there. And the component calls `useMero()`, which throws outside a
- * `MeroProvider` — the two canvas games render this page into a detached root
- * with no provider above it, and they also pass `onConnect`. Keeping it in the
- * config means the import only exists where the provider does.
- */
-export interface LoginPopupProps {
-  isOpen: boolean;
-  onClose: () => void;
 }
 
 /**
@@ -206,9 +179,4 @@ export interface LandingConfig {
   docs: DocsSection[];
   /** The `/preview` page: what each beat of the animation is showing. */
   previewSteps: PreviewStep[];
-  /**
-   * Opens the node-connection + sign-in popup. Absent only where the app has no
-   * mero-react dependency; see `LoginPopupProps`.
-   */
-  loginPopup?: ComponentType<LoginPopupProps>;
 }

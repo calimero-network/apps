@@ -22,8 +22,7 @@ import type { NameLink } from "./links";
 import { fillReplyCall } from "./lens/lens";
 import type { ActionMode, AgentMode, Decision, FeedBackend, Filter, NotificationMode } from "./backend";
 import type { BlobStore } from "./attachments";
-import { isNotFound } from "@calimero-apps/connect";
-import { visibleInterval } from "./visibleInterval";
+import { isNotFound, visibleInterval } from "@calimero-apps/connect";
 
 export interface Feed {
   page: FeedPage | null;

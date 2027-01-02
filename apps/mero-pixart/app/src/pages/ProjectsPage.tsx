@@ -5,7 +5,7 @@ import { messageOf } from "../api/pixart";
 import { ManageInHomeLink, useHomeLink } from "@calimero-apps/passkey";
 import { InstallAppIconButton } from "@calimero-apps/install";
 import { useSessionApi, useSignedIn } from "../api/sessionContext";
-import { ManageInHomeError, askAnOwnerCopy, canCreateIn, isFrontendBound, refusedOnFrontend } from "@calimero-apps/connect";
+import { ManageInHomeError, askAnOwnerCopy, canCreateIn, isFrontendBound, refusedOnFrontend, visibleInterval } from "@calimero-apps/connect";
 import { createProject as createInstance, isAdmin, listProjects } from "../api/teams";
 import { useTeam } from "../api/useTeam";
 import Logo from "../components/Logo";
@@ -17,7 +17,6 @@ import { clearLastVisit, forgetProject, pickRemembered, readLastVisit, rememberT
 import { SHOWCASE_PROJECTS } from "../showcase";
 import type { Project, DocumentInfo } from "../types";
 import styles from "./ProjectsPage.module.css";
-import { visibleInterval } from "../utils/visibleInterval";
 
 type Tab = "projects" | "invitations";
 

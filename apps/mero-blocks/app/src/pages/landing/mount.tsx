@@ -14,11 +14,12 @@
  */
 import { createRoot } from 'react-dom/client';
 
+import { LandingPage } from '@calimero-apps/landing';
 import { nodeBasename } from '@calimero-apps/node-served';
 
 import { invites } from '../../net/worlds';
 
-import LandingPage from './LandingPage';
+import { CONFIG } from './landing.config';
 
 const SEEN = 'cal-lp-seen';
 
@@ -66,7 +67,7 @@ function mount(): Promise<void> {
       resolve();
     };
 
-    root.render(<LandingPage onConnect={done} />);
+    root.render(<LandingPage config={CONFIG} onConnect={done} />);
   });
 }
 

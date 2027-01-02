@@ -5,8 +5,7 @@
     "outDir": "./dist-types/test",
     "tsBuildInfoFile": "./dist-types/test.tsbuildinfo",
     "types": ["node", "vite/client"],
-    "jsx": "react-jsx",
-    "noUncheckedIndexedAccess": false
+    "jsx": "react-jsx"
   },
   "// include": "Tests plus everything they import. tsc -b will not let a test reference a file the project does not list.",
   "include": ["src"]

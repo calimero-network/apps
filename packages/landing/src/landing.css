@@ -3,10 +3,6 @@
 /* ══════════════════════════════════════════════════════════════════════════
    Shared app landing page — styles
 
-   GENERATED FILE. Source: scripts/landing/template/landing.css.
-   `pnpm landing:generate` writes it into every app; `pnpm landing:check`
-   fails CI if a copy drifts.
-
    THREE CONSTRAINTS THIS FILE EXISTS UNDER, all learned the hard way:
 
    1. It drops into FOUR different styling worlds. Four apps use
@@ -579,7 +575,7 @@
 }
 
 /* ── Overview extras ────────────────────────────────────────────────────
-   Optional sections an app opts into through `CONFIG.overview`. Class names
+   Optional sections an app opts into through `config.overview`. Class names
    are their own (`.cal-lp-persona`, `.cal-lp-point`) rather than reusing
    `.cal-lp-feature` / `.cal-lp-step`, because the generated spec counts those
    to prove the overview and docs pages did not bleed into each other. */

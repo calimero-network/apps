@@ -3,11 +3,10 @@ import type { CalimeroClient } from "@calimero-network/mero-js";
 import { MeroKombatClient } from "./generated/client";
 import { indexed, messageOf, now, type ArenaView, type MatchSummary } from "./kombat";
 import { presencePublisher, subscribePresence } from "./presence";
-import { visibleInterval } from "./utils/visibleInterval";
 import type { ArenaState, Slice } from "./game/controller";
 import type { MoveKind } from "./game/sim";
 import type { FighterId } from "./game/fighters";
-import { type ClientRoutes } from "@calimero-apps/connect";
+import { type ClientRoutes, visibleInterval } from "@calimero-apps/connect";
 
 const FIGHTER_KEY = "mero-kombat:fighter";
 

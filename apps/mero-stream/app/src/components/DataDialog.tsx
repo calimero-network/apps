@@ -4,7 +4,7 @@ import { LIVE_WIDTH, LIVE_HEIGHT } from "../hooks/useLiveStream";
 import { upstreamBitsPerSecond } from "../lib/capacity";
 import { useDialogOpen } from "../hooks/useDialogOpen";
 import { fmt } from "../lib/format";
-import { visibleInterval } from "../lib/visibleInterval";
+import { visibleInterval } from "@calimero-apps/connect";
 import { MetricValue } from "./MetricValue";
 import { AlertTriangleIcon, DownloadIcon, RefreshIcon, XIcon } from "./icons";
 import styles from "./DataDialog.module.css";
