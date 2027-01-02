@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/calimero-network/core",
       "state" : {
-        "revision" : "37b7f81c768174e96ac85f359c3ee956076aa849",
-        "version" : "1.0.0-rc.47"
+        "revision" : "04d89ff8af2c8ee6b63403a6660b9498316466e1",
+        "version" : "1.0.0-rc.48"
       }
     },
     {
