@@ -5,7 +5,8 @@ import type { ActionDef, ActionSetView } from "../hyperfeedTypes";
 import type { Abi } from "../lens/validate";
 import { groupSets, modeOf, uncovered, validateActions } from "./actions";
 
-const APPS = path.resolve(__dirname, "../../../..");
+/** Where the apps these read live: beside this one, in `apps/hyperfeed/products`. */
+const APPS = path.resolve(__dirname, "../../../products");
 /**
  * Apps that moved to Calimero 1.0 (a component contract with its own ABI
  * format and camelCase methods). Hyperfeed runs on v1 nodes, where these are
