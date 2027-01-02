@@ -247,7 +247,7 @@ export default function DealDetailPage(): React.ReactElement {
               <h3>Person</h3>
               <div style={{ fontWeight: 600 }}>{contact.name}</div>
               <div className="muted">{[contact.job_title, contact.organization].filter(Boolean).join(' at ')}</div>
-              {contact.email && <div><a href={`mailto:${contact.email}`} className="link">{contact.email}</a></div>}
+              {contact.email && <div><a href={`mailto:${encodeURIComponent(contact.email)}`} className="link">{contact.email}</a></div>}
               {contact.phone && <div><a href={`tel:${contact.phone}`} className="link">{contact.phone}</a></div>}
             </Panel>
           )}

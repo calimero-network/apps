@@ -212,7 +212,7 @@ struct ContactDetailView: View {
                 }
             }
             HStack(spacing: 10) {
-                if !c.email.isEmpty, let url = URL(string: "mailto:\(c.email)") {
+                if !c.email.isEmpty, let url = mailURL(c.email) {
                     Button { openURL(url) } label: { Label("Email", systemImage: "envelope") }
                         .buttonStyle(SecondaryButtonStyle(compact: true))
                 }

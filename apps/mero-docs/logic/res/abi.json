@@ -302,7 +302,7 @@
     "connectFeed": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Sends what needs the caller here (a comment on a document of theirs, or on\none they commented on) to their Hyperfeed feed too, from now on. `feed` and\n`code` come from the feed; `name` is this folder's, as the feed lists it;\n`team` is the team that gives the caller the folder, checked before every\nalert, and `null` where everyone in the organization has it.",
+      "doc": "Sends what needs the caller here (a comment on a document of theirs, or on\none they commented on) to their Hyperfeed feed too, from now on. `feed` and\n`code` come from the feed; `name` is this folder's, as the feed lists it;\n`team` is the team that gives the caller the folder, checked before every\nalert, and `null` where everyone in the organization has it. A folder that\nknows its own team (`init`) checks that one, whatever is passed here.",
       "kind": "call",
       "params": [
         [
@@ -402,7 +402,7 @@
     "deleteTag": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Deletes a workspace tag for good. Its key stays taken. `NotFound` for an\nunknown key. Emits `TagChanged`.",
+      "doc": "Deletes a workspace tag for good. Its key stays taken. `NotFound` for an\nunknown key. Not for a guest, as with `setTag`. Emits `TagChanged`.",
       "kind": "call",
       "params": [
         [
@@ -416,7 +416,7 @@
     "deleteView": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Deletes a saved view. `NotFound` for an unknown id. Emits `ViewChanged`.",
+      "doc": "Deletes a saved view: whoever saved it, the owner or a manager may\n(`Forbidden`). `NotFound` for an unknown id. Emits `ViewChanged`.",
       "kind": "call",
       "params": [
         [
@@ -695,9 +695,14 @@
     "init": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Starts an empty folder of documents, or a workspace's shared settings.\nIts creator (`env::app_owner()`) is the registry's owner, or the\nfolder's moderator.",
+      "doc": "Starts an empty folder of documents, or a workspace's shared settings.\nIts creator (`env::app_owner()`) is the registry's owner, or the\nfolder's moderator. `team` is the team the folder is given to, if it is:\nwho stays in it is who keeps getting the folder's alerts.",
       "kind": "init",
-      "params": [],
+      "params": [
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
       "public": false,
       "returns": null
     },
@@ -1040,7 +1045,7 @@
     "saveView": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Saves a named view for the workspace, or renames or changes one already\nsaved. `id`: 1 to 64 ASCII letters, digits and dashes; `name`: 1 to 60\nbytes after trimming; `query`: at most 1000 bytes. The first saver is\nits `createdBy`. Emits `ViewChanged`.",
+      "doc": "Saves a named view for the workspace, or renames or changes one already\nsaved. `id`: 1 to 64 ASCII letters, digits and dashes; `name`: 1 to 60\nbytes after trimming; `query`: at most 1000 bytes. The first saver is\nits `createdBy`, and only they, the owner or a manager may change it\n(`Forbidden`). Emits `ViewChanged`.",
       "kind": "call",
       "params": [
         [
@@ -1158,7 +1163,7 @@
     "setTag": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Creates a workspace tag, or changes its name and color. `key`: 1 to 64\nlowercase letters, digits and dashes; `name`: 1 to 32 characters after\ntrimming; `color`: `#rrggbb`. A deleted tag's key is `Invalid` for good.\nEmits `TagChanged`.",
+      "doc": "Creates a workspace tag, or changes its name and color. `key`: 1 to 64\nlowercase letters, digits and dashes; `name`: 1 to 32 characters after\ntrimming; `color`: `#rrggbb`. A deleted tag's key is `Invalid` for good.\nNot for a guest of the organization (`Forbidden`), unless the owner made\nthem a manager. Emits `TagChanged`.",
       "kind": "call",
       "params": [
         [
@@ -1286,7 +1291,7 @@
     "titleUndo": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Undoes an edit to a document's title. Applies an undo token from\n`titleApplyDelta` (or `titleUndo`) and returns the token that undoes\nthis. Emits `TitleChanged`.",
+      "doc": "Undoes an edit to a document's title. Applies an undo token from\n`titleApplyDelta` (or `titleUndo`) and returns the token that undoes\nthis. At most 1024 characters after, without formatting. Emits\n`TitleChanged`.",
       "kind": "call",
       "params": [
         [
@@ -1318,7 +1323,7 @@
     "undo": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Undoes an edit to a block's text. Applies an undo token from\n`applyDelta` (or `undo`) to the block and returns the token that undoes\nthis. Emits `TextChanged`.",
+      "doc": "Undoes an edit to a block's text. Applies an undo token from\n`applyDelta` (or `undo`) to the block and returns the token that undoes\nthis. At most 100,000 characters after. Emits `TextChanged`.",
       "kind": "call",
       "params": [
         [
@@ -1357,6 +1362,7 @@
       "releaseFrom": "cell",
       "releasing": "unorderedMap",
       "tags": "unorderedMap",
+      "team": "cell",
       "views": "unorderedMap"
     },
     "version": 1

@@ -41,6 +41,7 @@ export interface DocsPickerProps {
 /** How long the page may take to open what a pasted address names, once signed in. */
 export const PLACE_MS = 60_000;
 const ELSEWHERE = "It is in another organization, so it can't be shown here.";
+const OPENING = "Opening what the document asks for…";
 const TOO_SLOW = "It took too long to open.";
 
 type Step = { at: "asking" } | { at: "nobody" } | { at: "choose"; asked: Asked<EmbedOffer> } | { at: "done" };
@@ -53,7 +54,8 @@ type Step = { at: "asking" } | { at: "nobody" } | { at: "choose"; asked: Asked<E
  * When the document offers the very place its address named (`offer.at`), the
  * person already chose it by pasting that address: it is sent as soon as the
  * page has it open, and the tab closes. An address alone never does this. It
- * takes an offer, which only a page of Docs' that opened this tab can make.
+ * takes an offer, which only a page of Docs' that opened this tab can make. An
+ * address someone else left in the document (`offer.ask`) is asked about first.
  */
 export function DocsPicker(props: DocsPickerProps) {
   const [open, setOpen] = useState(embedPending);
@@ -104,7 +106,8 @@ function PickerBar({ target, org, pick, hint, place = null, refusal = null, onOf
     }
   };
 
-  const pasted = step.at === "choose" && step.asked.offer.at !== undefined ? step.asked : null;
+  const named = step.at === "choose" ? step.asked.offer.at : undefined;
+  const pasted = step.at === "choose" && named !== undefined && !step.asked.offer.ask ? step.asked : null;
   const answered = useRef(false);
   const once = () => !answered.current && (answered.current = true);
   const answer = (to: Asked<EmbedOffer>, said: EmbedAnswer) => {
@@ -132,7 +135,9 @@ function PickerBar({ target, org, pick, hint, place = null, refusal = null, onOf
   }, [pasted]);
 
   const elsewhere = !pasted && step.at === "choose" && org !== null && org !== step.asked.offer.org;
-  const ready = step.at === "choose" && !pasted && !elsewhere ? pick : null;
+  // Asked about one place: nothing else the page has open is sent for it.
+  const there = named === undefined || place === named;
+  const ready = step.at === "choose" && !pasted && !elsewhere && there ? pick : null;
   return (
     <div className="cp-consent cp-docs-picker" role="region" aria-label="Show in Hyperfeed Docs" data-testid="docs-picker">
       <div className="cp-docs-picker__words">
@@ -145,7 +150,7 @@ function PickerBar({ target, org, pick, hint, place = null, refusal = null, onOf
           {step.at === "done" && "Added. Go back to your document."}
           {elsewhere && "This is in another organization. Open something in the document's own organization."}
           {pasted && "Getting what you pasted. This closes by itself."}
-          {step.at === "choose" && !pasted && !elsewhere && !pick && hint}
+          {step.at === "choose" && !pasted && !elsewhere && !ready && (named === undefined ? hint : (refusal ?? OPENING))}
           {ready && (
             <>
               <strong>{ready.what}</strong>. Everyone who can open the document sees it, even without access here.

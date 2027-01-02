@@ -398,12 +398,15 @@ struct EmailDraftSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
     }
+}
 
-    private func mailURL(_ address: String, _ email: EmailDraft) -> URL? {
-        var c = URLComponents()
-        c.scheme = "mailto"
-        c.path = address
+/// A new mail to this one address, whatever characters it holds.
+func mailURL(_ address: String, _ email: EmailDraft? = nil) -> URL? {
+    var c = URLComponents()
+    c.scheme = "mailto"
+    c.path = address
+    if let email {
         c.queryItems = [URLQueryItem(name: "subject", value: email.subject), URLQueryItem(name: "body", value: email.body)]
-        return c.url
     }
+    return c.url
 }

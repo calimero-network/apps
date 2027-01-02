@@ -217,7 +217,7 @@ pub struct StageView {
 }
 
 /// The earliest open activity on a deal: the "next step" the board shows.
-#[derive(Debug, Clone, Serialize, AbiType)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize, AbiType)]
 pub struct NextActivity {
     pub id: String,
     pub kind: String,
@@ -406,16 +406,26 @@ pub struct Crm {
     form_sources: UnorderedMap<String, FormSource>,
     /// `(Forms workspace, response)` → the deal it became.
     form_deals: UnorderedMap<(String, String), String>,
+    /// The team that gives this pipeline to its members, as `init` was told;
+    /// none where everyone in the organization has it.
+    team: Cell<String>,
+    /// Deal → what the board shows of its activities and notes, written with
+    /// each of them. A deal from before this was kept has no entry until its next one.
+    deal_facts: UnorderedMap<String, DealFacts>,
 }
 
 #[app::logic]
 impl Crm {
     /// Sets up a new CRM with a five-stage pipeline, US dollars as the currency
     /// and a 14-day rotting threshold. The node runs it once, as the owner,
-    /// when the app is created.
+    /// when the app is created. `team` is the team that gives the pipeline to
+    /// its members: alerts and deals from forms stop for someone who leaves it.
     #[app::init]
-    pub fn init() -> app::Result<Self> {
+    pub fn init(team: Option<String>) -> app::Result<Self> {
         let mut crm = Self::load();
+        if let Some(team) = team.filter(|t| !t.is_empty()) {
+            crm.team.set(&team)?;
+        }
         for (position, (id, name, probability)) in DEFAULT_STAGES.iter().enumerate() {
             crm.stages.insert(Stage {
                 id: (*id).to_owned(),
@@ -765,8 +775,11 @@ impl Crm {
             }
         }
         rows.truncate(PAGE as usize);
-        let index = self.deal_index()?;
-        let mut out: Vec<DealView> = rows.iter().map(|d| deal_view(d, &index)).collect();
+        let stages = self.stage_index()?;
+        let mut out = rows
+            .iter()
+            .map(|d| self.view_of(d, &stages))
+            .collect::<app::Result<Vec<DealView>>>()?;
         out.sort_by(|a, b| (b.created_at, &b.id).cmp(&(a.created_at, &a.id)));
         Ok(out)
     }
@@ -787,24 +800,9 @@ impl Crm {
             )?
             .items;
 
-        let mut facts = DealFacts::default();
-        for a in &activities {
-            facts.add_activity(a);
-        }
-        for n in &notes {
-            facts.last_touch = facts.last_touch.max(Some(n.created_at));
-        }
         let contact = match &deal.contact_id {
             Some(cid) => self.contact_detail(cid)?,
             None => None,
-        };
-        let index = DealIndex {
-            facts: BTreeMap::from([(deal_id.clone(), facts)]),
-            contact_names: contact
-                .iter()
-                .map(|c| (c.id.clone(), c.name.clone()))
-                .collect(),
-            ..self.stage_index()?
         };
         let title = BTreeMap::from([(deal_id.clone(), deal.title.clone())]);
         let mut activities: Vec<ActivityView> = activities
@@ -815,7 +813,7 @@ impl Crm {
         let mut notes: Vec<NoteView> = notes.iter().map(note_view).collect();
         notes.sort_by(|a, b| (b.created_at, &b.id).cmp(&(a.created_at, &a.id)));
         Ok(DealDetail {
-            deal: deal_view(&deal, &index),
+            deal: self.view_of(&deal, &self.stage_index()?)?,
             contact,
             activities,
             notes,
@@ -834,6 +832,7 @@ impl Crm {
         let deal = [KeyPart::Str(deal_id.clone())];
         let _ = self.activities.remove_by("byDeal", &deal, u64::MAX)?;
         let _ = self.notes.remove_by("byDeal", &deal, u64::MAX)?;
+        let _ = self.deal_facts.remove(&deal_id)?;
         let _ = self.deals.remove(&deal_id)?;
         env::emit(Event::DealDeleted { id: deal_id }, Audience::All)?;
         Ok(())
@@ -977,7 +976,7 @@ impl Crm {
         let id = new_id("activity", now);
         self.activities.insert(Activity {
             id: id.clone(),
-            deal_id,
+            deal_id: deal_id.clone(),
             contact_id,
             kind,
             subject: subject.trim().to_owned(),
@@ -990,6 +989,7 @@ impl Crm {
             created_by,
             created_at: now,
         })?;
+        self.refresh_facts(deal_id.as_deref())?;
         env::emit(Event::ActivityChanged { id: id.clone() }, Audience::All)?;
         self.alert_activity(&id)?;
         Ok(id)
@@ -1007,6 +1007,7 @@ impl Crm {
         })? {
             return Err(not_found("activity", &activity_id));
         }
+        self.activity_changed(&activity_id)?;
         env::emit(Event::ActivityChanged { id: activity_id }, Audience::All)?;
         Ok(())
     }
@@ -1019,15 +1020,18 @@ impl Crm {
         {
             return Err(not_found("activity", &activity_id));
         }
+        self.activity_changed(&activity_id)?;
         env::emit(Event::ActivityChanged { id: activity_id }, Audience::All)?;
         Ok(())
     }
 
     /// Deletes an activity. Emits `ActivityChanged`.
     pub fn delete_activity(&mut self, activity_id: String) -> app::Result<()> {
-        if !self.activities.remove(&activity_id)? {
+        let Some(activity) = self.activities.get(&activity_id)? else {
             return Err(not_found("activity", &activity_id));
-        }
+        };
+        let _ = self.activities.remove(&activity_id)?;
+        self.refresh_facts(activity.deal_id.as_deref())?;
         env::emit(Event::ActivityChanged { id: activity_id }, Audience::All)?;
         Ok(())
     }
@@ -1088,6 +1092,7 @@ impl Crm {
             body: body.trim().to_owned(),
             created_at: now,
         })?;
+        self.refresh_facts(Some(&deal_id))?;
         env::emit(
             Event::NoteChanged {
                 id: id.clone(),
@@ -1109,6 +1114,7 @@ impl Crm {
             return Err(forbidden("only the author may delete this note"));
         }
         let _ = self.notes.remove(&note_id)?;
+        self.refresh_facts(Some(&note.deal_id))?;
         env::emit(
             Event::NoteChanged {
                 id: note_id,
@@ -1207,7 +1213,8 @@ impl Crm {
     /// note on a deal of theirs) to their Hyperfeed feed too, from now on. `feed` and `code` come
     /// from the feed; `name` is this pipeline's, as the feed lists it; `team` is the
     /// team that gives the caller the pipeline, checked before every alert, and
-    /// `null` where everyone in the organization has it.
+    /// `null` where everyone in the organization has it. A pipeline that knows its
+    /// own team (`init`) checks that one, whatever is passed here.
     pub fn connect_feed(
         &mut self,
         feed: String,
@@ -1216,6 +1223,7 @@ impl Crm {
         team: Option<String>,
     ) -> app::Result<()> {
         let me = account()?;
+        let team = self.team.get()?.or(team);
         if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
             return Err(invalid("you are not in that team"));
         }
@@ -1275,10 +1283,16 @@ impl Crm {
     // ── deals from forms ─────────────────────────────────────────────────────
 
     /// Lets a Hyperfeed Forms workspace (`app`, its instance in this
-    /// organization) add deals here by itself: one per response it sends, made
-    /// in the caller's name. Until this, it is refused.
+    /// organization) add deals here by itself: one per response it sends, to any
+    /// of its forms, made in the caller's name. Until this, it is refused, and
+    /// again once the caller no longer has the pipeline.
     pub fn connect_forms(&mut self, app: String, name: String) -> app::Result<()> {
         let connected_by = account()?;
+        if !self.reaches(&connected_by)? {
+            return Err(forbidden(
+                "only someone in this pipeline's team may connect a form",
+            ));
+        }
         let app = app.trim().to_owned();
         if app.is_empty() || app.len() > MAX_APP_ID {
             return Err(invalid("that is not a Forms workspace"));
@@ -1328,7 +1342,7 @@ impl Crm {
             return Err(forbidden("only a form does this"));
         };
         let id = lead.id.clone();
-        let made = match self.form_sources.get(&app)? {
+        let made = match self.form_source(&app)? {
             Some(form) => check_lead(&lead).map_or_else(
                 |why| Ok(Err(why)),
                 |()| self.deal_for(app.clone(), &form, lead).map(Ok),
@@ -1347,6 +1361,20 @@ impl Crm {
     }
 
     // ── internal ─────────────────────────────────────────────────────────────
+
+    /// The connected Forms workspace `app`, while whoever connected it still has
+    /// the pipeline; its link is dropped when they do not.
+    fn form_source(&mut self, app: &String) -> app::Result<Option<FormSource>> {
+        let Some(form) = self.form_sources.get(app)? else {
+            return Ok(None);
+        };
+        if self.reaches(&form.connected_by)? {
+            return Ok(Some(form));
+        }
+        let _ = self.form_sources.remove(app)?;
+        env::emit(Event::FormsChanged, Audience::All)?;
+        Ok(None)
+    }
 
     /// Adds a deal as `created_by`: a person, or whoever connected the form it came from.
     #[allow(clippy::too_many_arguments)]
@@ -1488,6 +1516,7 @@ impl Crm {
                 body: lead.note.trim().to_owned(),
                 created_at: now,
             })?;
+            self.refresh_facts(Some(&id))?;
         }
         let _ = self.form_deals.insert(&key, &id)?;
         Ok(id)
@@ -1626,13 +1655,21 @@ impl Crm {
                 Audience::All,
             )?;
         }
+        self.refresh_facts(Some(deal_id))?;
         Ok(scheduled)
+    }
+
+    /// Whether `who` is still in the organization and, where the pipeline knows
+    /// its team, in that team.
+    fn reaches(&self, who: &str) -> app::Result<bool> {
+        Ok(env::org_role(who).is_some()
+            && self.team.get()?.is_none_or(|team| env::in_team(who, &team)))
     }
 
     /// The feed `who`'s alerts go to, while they may still see this pipeline: not for
     /// what they did themselves (`by`).
     fn feed_of(&self, who: &String, by: &str) -> app::Result<Option<feed_link::Link>> {
-        if who == by || env::org_role(who).is_none() {
+        if who == by || !self.reaches(who)? {
             return Ok(None);
         }
         let link = self.feeds.get(who)?;
@@ -1802,41 +1839,61 @@ impl Crm {
     }
 
     /// Stage probabilities and the first stage: small, read whole.
-    fn stage_index(&self) -> app::Result<DealIndex> {
+    fn stage_index(&self) -> app::Result<StageIndex> {
         let stages = self.sorted_stages()?;
-        Ok(DealIndex {
-            facts: BTreeMap::new(),
-            first_stage: stages.first().map(|s| s.id.clone()),
-            stage_probability: stages
+        Ok(StageIndex {
+            first: stages.first().map(|s| s.id.clone()),
+            probability: stages
                 .into_iter()
                 .map(|s| (s.id, s.probability.min(100)))
                 .collect(),
-            contact_names: BTreeMap::new(),
         })
     }
 
-    /// Per-deal facts in ONE pass over activities and notes, so listing the
-    /// board is O(deals + activities), not O(deals × activities).
-    fn deal_index(&self) -> app::Result<DealIndex> {
-        let mut facts: BTreeMap<String, DealFacts> = BTreeMap::new();
-        for a in scan_all(&self.activities)? {
-            if let Some(did) = a.deal_id.clone() {
-                facts.entry(did).or_default().add_activity(&a);
-            }
+    /// A deal as the board shows it: its own row, its facts and its person's
+    /// name, so a page of deals reads no note and no other deal's activities.
+    fn view_of(&self, deal: &Deal, stages: &StageIndex) -> app::Result<DealView> {
+        let facts = match self.deal_facts.get(&deal.id)? {
+            Some(facts) => facts,
+            None => self.read_facts(&deal.id)?,
+        };
+        let contact_name = match &deal.contact_id {
+            Some(id) => self.contacts.get(id)?.map(|c| c.name),
+            None => None,
+        };
+        Ok(deal_view(deal, stages, facts, contact_name))
+    }
+
+    /// Writes what the board shows of the deal's activities and notes, after one changed.
+    fn refresh_facts(&mut self, deal_id: Option<&str>) -> app::Result<()> {
+        if let Some(id) = deal_id {
+            let facts = self.read_facts(id)?;
+            let _ = self.deal_facts.insert(&id.to_owned(), &facts)?;
         }
-        for n in scan_all(&self.notes)? {
-            let f = facts.entry(n.deal_id).or_default();
-            f.last_touch = f.last_touch.max(Some(n.created_at));
+        Ok(())
+    }
+
+    /// [`Self::refresh_facts`] for the deal this activity is on, if any.
+    fn activity_changed(&mut self, activity_id: &str) -> app::Result<()> {
+        let deal = self.activities.get(activity_id)?.and_then(|a| a.deal_id);
+        self.refresh_facts(deal.as_deref())
+    }
+
+    /// The deal's facts from its activities and its newest note.
+    fn read_facts(&self, deal_id: &str) -> app::Result<DealFacts> {
+        let newest = self.notes.find(
+            "byDeal",
+            &[KeyPart::Str(deal_id.to_owned())],
+            FindOpts::default().limit(1).reverse(),
+        )?;
+        let mut facts = DealFacts {
+            last_touch: newest.items.first().map(|n| n.created_at),
+            ..DealFacts::default()
+        };
+        for a in &self.deal_activities(deal_id)? {
+            facts.add_activity(a);
         }
-        let contact_names = scan_all(&self.contacts)?
-            .into_iter()
-            .map(|c| (c.id, c.name))
-            .collect();
-        Ok(DealIndex {
-            facts,
-            contact_names,
-            ..self.stage_index()?
-        })
+        Ok(facts)
     }
 }
 
@@ -1915,8 +1972,9 @@ pub enum Event {
 
 // ── views ────────────────────────────────────────────────────────────────────
 
-#[derive(Default)]
-struct DealFacts {
+/// What the board shows of a deal's activities and notes.
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
+pub struct DealFacts {
     next: Option<NextActivity>,
     open: u32,
     last_touch: Option<u64>,
@@ -1946,40 +2004,36 @@ impl DealFacts {
     }
 }
 
-struct DealIndex {
-    facts: BTreeMap<String, DealFacts>,
-    stage_probability: BTreeMap<String, u32>,
+struct StageIndex {
+    probability: BTreeMap<String, u32>,
     /// Where a deal whose stage was deleted under it is shown: the first stage.
-    first_stage: Option<String>,
-    contact_names: BTreeMap<String, String>,
+    first: Option<String>,
 }
 
-fn deal_view(d: &Deal, index: &DealIndex) -> DealView {
+fn deal_view(
+    d: &Deal,
+    stages: &StageIndex,
+    facts: DealFacts,
+    contact_name: Option<String>,
+) -> DealView {
     // A closed deal reopened after its stage was deleted would otherwise sit in
     // a column that no longer exists, invisible on every board.
-    let stage_id = if index.stage_probability.contains_key(&d.stage_id) {
+    let stage_id = if stages.probability.contains_key(&d.stage_id) {
         d.stage_id.clone()
     } else {
-        index
-            .first_stage
-            .clone()
-            .unwrap_or_else(|| d.stage_id.clone())
+        stages.first.clone().unwrap_or_else(|| d.stage_id.clone())
     };
     let probability = match d.status.as_str() {
         "won" => 100,
         "lost" => 0,
-        _ => index.stage_probability.get(&stage_id).copied().unwrap_or(0),
+        _ => stages.probability.get(&stage_id).copied().unwrap_or(0),
     };
-    let facts = index.facts.get(&d.id);
     DealView {
         id: d.id.clone(),
         title: d.title.clone(),
         value: d.value,
         organization: d.organization.clone(),
-        contact_name: d
-            .contact_id
-            .as_ref()
-            .and_then(|c| index.contact_names.get(c).cloned()),
+        contact_name,
         contact_id: d.contact_id.clone(),
         owner: d.owner.clone(),
         stage_id,
@@ -1990,9 +2044,9 @@ fn deal_view(d: &Deal, index: &DealIndex) -> DealView {
         probability,
         stage_entered_at: d.stage_entered_at,
         closed_at: d.closed_at,
-        next_activity: facts.and_then(|f| f.next.clone()),
-        open_activities: facts.map(|f| f.open).unwrap_or(0),
-        last_touch_at: facts.and_then(|f| f.last_touch),
+        next_activity: facts.next,
+        open_activities: facts.open,
+        last_touch_at: facts.last_touch,
         created_by: d.created_by.clone(),
         created_at: d.created_at,
     }

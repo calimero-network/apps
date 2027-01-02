@@ -143,6 +143,9 @@ class LogicTest {
         assertTrue(prompt.contains("- Ana Diaz, Head of Ops at Acme"))
         assertTrue(prompt.contains("- [open] Call: Subject a1 (due Thu Oct 29 2026)"))
         assertTrue(prompt.contains("- Tue Oct 27 2026: Budget approved"))
+        val record = prompt.substringAfter("<deal-record>\n").substringBefore("\n</deal-record>")
+        assertTrue(record.startsWith("## Deal"))
+        assertTrue(record.endsWith("Budget approved"))
         assertFalse(prompt.contains("d1"))
     }
 

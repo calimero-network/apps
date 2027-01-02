@@ -134,7 +134,9 @@ function Dialog({ onClose }: { onClose: () => void }) {
           <>
             <p className="cp-consent__text">
               Responses to {form ? <strong>{form}</strong> : 'the form'} can become a contact and a deal here, made in your
-              name, with this page closed too. You can stop it in the pipeline&apos;s settings.
+              name, with this page closed too. This connects the whole forms workspace
+              {step.asked.offer.name ? <> <strong>{step.asked.offer.name}</strong></> : null}: whoever edits a form there can have it add
+              deals here too. You can stop it in the pipeline&apos;s settings.
             </p>
             <label className="cp-consent__field">
               Pipeline

@@ -127,10 +127,14 @@ leader, which applies every write in one ordered log.
 - Each record carries `createdBy` (a note, its `author`): the account that
   created it, from `env::caller()`.
 - `currency: Cell<String>`, `rotting_days: Cell<u32>` — pipeline settings.
+- `team: Cell<String>` — the team that gives the pipeline to its members, which
+  the app passes to `init`. Feed alerts and deals from forms stop for someone who
+  leaves it.
 - Money is `u64` whole units of the pipeline currency; no floats.
 
 `listDeals` returns each deal with its next activity, open-activity count,
-last touch and contact name, computed in one pass over activities and notes.
+last touch and contact name. The first three are kept per deal (`deal_facts`),
+written with each activity and note, so the board reads no note.
 
 ## Run it
 
@@ -234,7 +238,8 @@ that workspace's contract, and no other app, may call `dealFromForm`: it makes a
 contact (or reuses the one with the same email), a deal in the stage, and a note
 with every answer, in the name of whoever connected it, runs the stage's
 automations, and answers the workspace with `crmAnswered`. Each response makes one
-deal at most. **Settings** lists the connected workspaces and disconnects them
+deal at most. The link covers every form of that workspace, and ends when whoever
+made it leaves the organization or the pipeline's team. **Settings** lists the connected workspaces and disconnects them
 (`connectedForms`, `disconnectForms`).
 
 ## Production

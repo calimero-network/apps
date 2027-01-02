@@ -39,9 +39,10 @@ const slice = (docId: string) => ({
   colour: '#f00',
 });
 
+const nameOf = (id: string) => `Name of ${id}`;
 function render(name: string, doc = DOC) {
   return renderHook(
-    ({ who, id }) => useDocPresence(CTX, id, { id: 'bob-account', name: who }),
+    ({ who, id }) => useDocPresence(CTX, id, { id: 'bob-account', name: who }, nameOf),
     { initialProps: { who: name, id: doc } },
   );
 }
@@ -158,7 +159,7 @@ describe('useDocPresence', () => {
   });
 
   it('stays silent until the identity resolves', () => {
-    renderHook(() => useDocPresence(CTX, DOC, null));
+    renderHook(() => useDocPresence(CTX, DOC, null, nameOf));
     expect(setPresence).not.toHaveBeenCalled();
   });
 

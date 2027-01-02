@@ -189,6 +189,41 @@ fn title_undo_restores_the_previous_text_and_redo_reapplies_it() {
 }
 
 #[test]
+fn an_undo_keeps_the_limits_of_an_edit() {
+    let mut t = app();
+    let d = doc(&mut t, "owner", "Plain");
+    let back = |text: &str, attributes: Value| {
+        let spans = json!([{ "text": text, "attributes": attributes }]);
+        json!({ "restore": [{ "spans": spans }] }).to_string()
+    };
+    let bold = json!({ "format": [{ "ids": [], "key": "bold", "value": "true" }] }).to_string();
+    for token in [
+        back(&"x".repeat(1020), json!({})),
+        back("x", json!({ "bold": "true" })),
+        bold,
+    ] {
+        let args = json!({ "doc": d, "token": token });
+        assert_eq!(code(t.as_("owner").call("titleUndo", args)), "Invalid");
+    }
+    assert_eq!(title(&mut t, &d), "Plain");
+    let fits = json!({ "doc": d, "token": back(&"x".repeat(1019), json!({})) });
+    let redo = call(&mut t, "owner", "titleUndo", fits);
+    assert_eq!(title(&mut t, &d).len(), 1024);
+    let _ = call(
+        &mut t,
+        "owner",
+        "titleUndo",
+        json!({ "doc": d, "token": redo }),
+    );
+    assert_eq!(title(&mut t, &d), "Plain");
+
+    let args = json!({ "doc": d, "after": null, "kind": "paragraph", "depth": 0 });
+    let b = s(&call(&mut t, "owner", "insertBlock", args));
+    let long = json!({ "doc": d, "block": b, "token": back(&"x".repeat(100_001), json!({})) });
+    assert_eq!(code(t.as_("owner").call("undo", long)), "Invalid");
+}
+
+#[test]
 fn a_title_op_carrying_attributes_is_rejected() {
     let mut t = app();
     let d = doc(&mut t, "owner", "Plain");
@@ -1391,6 +1426,19 @@ fn tags_validate_and_a_deleted_tag_stays_deleted() {
 }
 
 #[test]
+fn a_guest_changes_no_tags_unless_a_manager() {
+    let mut t = app();
+    let tag = json!({ "key": "launch", "name": "Launch", "color": "#aabbcc" });
+    call(&mut t, "bob", "setTag", tag.clone());
+    let key = json!({ "key": "launch" });
+    for (method, args) in [("setTag", tag), ("deleteTag", key.clone())] {
+        assert_eq!(code(t.as_("gus").call(method, args)), "Forbidden");
+    }
+    call(&mut t, "owner", "addManager", json!({ "member": "gus" }));
+    call(&mut t, "gus", "deleteTag", key);
+}
+
+#[test]
 fn a_view_keeps_its_first_saver() {
     let mut t = app();
     call(
@@ -1399,12 +1447,12 @@ fn a_view_keeps_its_first_saver() {
         "saveView",
         json!({ "id": "v-1", "name": "Mine", "query": "tag:x" }),
     );
-    call(
-        &mut t,
-        "cy",
-        "saveView",
-        json!({ "id": "v-1", "name": "Renamed", "query": "tag:y" }),
+    let renamed = json!({ "id": "v-1", "name": "Renamed", "query": "tag:y" });
+    assert_eq!(
+        code(t.as_("cy").call("saveView", renamed.clone())),
+        "Forbidden"
     );
+    call(&mut t, "owner", "saveView", renamed);
     assert_eq!(
         view(&mut t, "owner", "listViews", json!({})),
         json!([{ "id": "v-1", "name": "Renamed", "query": "tag:y", "createdBy": "bob" }])
@@ -1422,7 +1470,13 @@ fn a_view_keeps_its_first_saver() {
             "Invalid"
         );
     }
-    call(&mut t, "cy", "deleteView", json!({ "id": "v-1" }));
+    let gone = json!({ "id": "v-1" });
+    assert_eq!(
+        code(t.as_("cy").call("deleteView", gone.clone())),
+        "Forbidden"
+    );
+    call(&mut t, "owner", "addManager", json!({ "member": "cy" }));
+    call(&mut t, "cy", "deleteView", gone);
     assert_eq!(view(&mut t, "owner", "listViews", json!({})), json!([]));
     assert_eq!(
         code(t.as_("cy").call("deleteView", json!({ "id": "v-1" }))),

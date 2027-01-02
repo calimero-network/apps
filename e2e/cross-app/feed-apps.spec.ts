@@ -22,6 +22,7 @@ test.describe.configure({ mode: "serial" });
 let ann: Person;
 let bob: Person;
 let browser: Browsing;
+let org = "";
 let feed = "";
 let form = "";
 const app = { docs: "", sheets: "", design: "", sign: "", forms: "", pass: "", crm: "" };
@@ -49,7 +50,7 @@ test.beforeAll(async ({ browser: chromium }) => {
     for (const mpk of mpks)
       await who.client.packages.upload({ body: new Uint8Array(readFileSync(mpk)), contentType: "application/octet-stream" });
   const confirm = { confirm: passkeyConfirm(ann.passkey) };
-  const { orgId: org } = await ann.client.orgs.create({ name: "Acme" });
+  ({ orgId: org } = await ann.client.orgs.create({ name: "Acme" }));
   await ann.client.orgs.capabilities({ org, capabilities: ORG_CAPABILITIES.CREATE_APP | ORG_CAPABILITIES.JOIN_OPEN_TEAMS }, confirm);
   const { token } = await ann.client.orgs.inviteCreate({ org, role: "member", teams: [] }, confirm);
   await bob.client.orgs.inviteRedeem({ token });
@@ -226,4 +227,14 @@ test("5. Ann connects the form to a pipeline on Hyperfeed CRM's own page, and it
     .poll(async () => JSON.stringify(await read(ann, app.crm, "listDeals", { stageId: null, status: null, owner: null })), { timeout: 30_000 })
     .toContain("Ada Lovelace");
   await hers.context.close();
+});
+
+test("6. A folder or a pipeline that knows its team connects the feeds of that team's people alone", async () => {
+  const { teamId: team } = await ann.client.orgs.teamCreate({ org, name: "Leads", join: "invite" });
+  const args = { feed, code: "c", name: "leads", team: null };
+  for (const pkg of ["com.calimero.mero-drive-docs", "com.calimero.mero-crm"]) {
+    const { appId } = await ann.client.apps.create({ package: pkg, name: "leads", org, initArgs: { team } });
+    await expect(call(bob, appId, "connectFeed", args)).rejects.toMatchObject({ details: { code: "Invalid" } });
+    await call(ann, appId, "connectFeed", args);
+  }
 });

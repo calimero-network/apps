@@ -135,6 +135,7 @@ describe('OrgAdmin', () => {
     expect(client.createApp).toHaveBeenCalledWith('Plans', 'bundle-hash', {
       org: 'org-1',
       grants: [{ kind: 'team', team: 'new-team' }],
+      initArgs: { team: 'new-team' },
     });
     expect(client.updateTeam).toHaveBeenCalledWith('org-1', 'new-team', { metadata: { docsApp: 'app-9' } });
   });

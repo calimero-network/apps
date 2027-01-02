@@ -221,7 +221,7 @@ fun ContactDetailScreen(contactId: String) {
                     }
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (c.email.isNotEmpty()) SecondaryButton("Email", onClick = { platform.open("mailto:${c.email}") }, icon = Icons.Outlined.Email, compact = true, modifier = Modifier.weight(1f))
+                            if (c.email.isNotEmpty()) SecondaryButton("Email", onClick = { platform.open(mailto(c.email)) }, icon = Icons.Outlined.Email, compact = true, modifier = Modifier.weight(1f))
                             if (c.phone.isNotEmpty()) {
                                 SecondaryButton("Call", onClick = { platform.open("tel:${c.phone.filter { !it.isWhitespace() }}") }, icon = Icons.Outlined.Phone, compact = true, modifier = Modifier.weight(1f))
                             }

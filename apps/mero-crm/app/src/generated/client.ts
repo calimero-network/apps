@@ -139,6 +139,11 @@ export interface StageView {
   position: number;
 }
 
+/** The arguments of the app's `init`: `initArgs` of `client.apps.create`. */
+export interface InitArgs {
+  team?: string | null;
+}
+
 /** The arguments of `addActivity`. */
 export interface AddActivityArgs {
   dealId?: string | null;

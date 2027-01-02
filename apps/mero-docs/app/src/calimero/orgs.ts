@@ -633,7 +633,9 @@ export class OrgAdmin {
     const access = team
       ? { kind: 'team' as const, team }
       : await orgWideAccess(this.client, org, this.source, this.passkey, PRODUCT_NAME);
-    const contextId = (await this.client.apps.create({ name, ...appTarget(this.source), org, grants: [access] })).appId;
+    // A folder is told its team: that is who its alerts may reach.
+    const told = team && { initArgs: { team } };
+    const contextId = (await this.client.apps.create({ name, ...appTarget(this.source), org, grants: [access], ...told })).appId;
     await this.setGroupMetadata(input.groupId, {
       data: { [team ? DOCS_APP_KEY : REGISTRY_APP_KEY]: contextId },
     });

@@ -74,10 +74,10 @@ it("shows nothing in a tab no document opened", () => {
 describe("an address pasted in a document", () => {
   const AT = "book-1/s1/A1:B2";
   const answers = () => opener.postMessage.mock.calls.map(([said]) => said).filter((said) => said.type === "calimero:embed-done");
-  const offerFrom = (origin: string, source: unknown, at?: string) =>
+  const offerFrom = (origin: string, source: unknown, at?: string, ask?: boolean) =>
     act(() => {
       window.dispatchEvent(
-        new MessageEvent("message", { origin, source: source as never, data: { type: "calimero:embed-offer", ...offer, at } }),
+        new MessageEvent("message", { origin, source: source as never, data: { type: "calimero:embed-offer", ...offer, at, ask } }),
       );
     });
   const bar = (props: Partial<DocsPickerProps>) => (
@@ -120,6 +120,24 @@ describe("an address pasted in a document", () => {
       cleanup();
     }
     expect(pick.send).not.toHaveBeenCalled();
+  });
+
+  it("is asked about first when someone else left it in the document, and only it can be sent", async () => {
+    const pick = picking();
+    const { rerender } = render(bar({}));
+    offerFrom(DOCS, opener, AT, true);
+    await settle();
+    expect(screen.getByText(/Opening what the document asks for/)).toBeTruthy();
+    rerender(bar({ org: "o1", pick, place: "book-1/s1/" }));
+    expect(add().disabled).toBe(true);
+    rerender(bar({ org: "o1", pick, place: AT }));
+    await settle();
+    expect(pick.send).not.toHaveBeenCalled();
+    expect(screen.getByText(/Everyone who can open the document sees it/)).toBeTruthy();
+    fireEvent.click(add());
+    await settle();
+    expect(pick.send).toHaveBeenCalledExactlyOnceWith({ ...offer, at: AT, ask: true });
+    expect(answers()).toEqual([{ type: "calimero:embed-done", name: "Budget" }]);
   });
 
   it("says so when the page never gets there", async () => {

@@ -154,7 +154,7 @@
     "connectFeed": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Sends what needs the caller here (a deal or an activity given to them, a\nnote on a deal of theirs) to their Hyperfeed feed too, from now on. `feed` and `code` come\nfrom the feed; `name` is this pipeline's, as the feed lists it; `team` is the\nteam that gives the caller the pipeline, checked before every alert, and\n`null` where everyone in the organization has it.",
+      "doc": "Sends what needs the caller here (a deal or an activity given to them, a\nnote on a deal of theirs) to their Hyperfeed feed too, from now on. `feed` and `code` come\nfrom the feed; `name` is this pipeline's, as the feed lists it; `team` is the\nteam that gives the caller the pipeline, checked before every alert, and\n`null` where everyone in the organization has it. A pipeline that knows its\nown team (`init`) checks that one, whatever is passed here.",
       "kind": "call",
       "params": [
         [
@@ -180,7 +180,7 @@
     "connectForms": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Lets a Hyperfeed Forms workspace (`app`, its instance in this\norganization) add deals here by itself: one per response it sends, made\nin the caller's name. Until this, it is refused.",
+      "doc": "Lets a Hyperfeed Forms workspace (`app`, its instance in this\norganization) add deals here by itself: one per response it sends, to any\nof its forms, made in the caller's name. Until this, it is refused, and\nagain once the caller no longer has the pipeline.",
       "kind": "call",
       "params": [
         [
@@ -438,9 +438,14 @@
     "init": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Sets up a new CRM with a five-stage pipeline, US dollars as the currency\nand a 14-day rotting threshold. The node runs it once, as the owner,\nwhen the app is created.",
+      "doc": "Sets up a new CRM with a five-stage pipeline, US dollars as the currency\nand a 14-day rotting threshold. The node runs it once, as the owner,\nwhen the app is created. `team` is the team that gives the pipeline to\nits members: alerts and deals from forms stop for someone who leaves it.",
       "kind": "init",
-      "params": [],
+      "params": [
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
       "public": false,
       "returns": null
     },
@@ -785,13 +790,15 @@
       "automations": "table",
       "contacts": "table",
       "currency": "cell",
+      "dealFacts": "unorderedMap",
       "deals": "table",
       "feeds": "unorderedMap",
       "formDeals": "unorderedMap",
       "formSources": "unorderedMap",
       "notes": "table",
       "rottingDays": "cell",
-      "stages": "table"
+      "stages": "table",
+      "team": "cell"
     },
     "version": 1
   },
