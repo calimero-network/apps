@@ -797,28 +797,122 @@ fn non_author_cannot_edit_or_delete_comment() {
 }
 
 #[test]
-fn non_creator_cannot_delete_issue() {
-    let mut t = common::app(Org::new().members(["bob"]).admins(["ada"]));
-    let id = new_issue_as(&mut t, "bob");
-    for who in ["owner", "ada"] {
+fn an_issue_is_deleted_by_its_creator_or_an_admin_of_the_organization() {
+    let org = Org::new()
+        .members(["bob", "cy"])
+        .admins(["ada"])
+        .guests(["gus"]);
+    let mut t = common::app(org);
+    for who in ["bob", "ada", "owner"] {
+        let id = new_issue_as(&mut t, "bob");
+        for other in ["cy", "gus"] {
+            let got = t.as_(other).call("deleteIssue", json!({ "issueId": id }));
+            assert!(app_error("Forbidden")(&got), "{other}: {got:?}");
+        }
         assert_eq!(
-            t.as_(who).call("deleteIssue", json!({ "issueId": id })),
-            Err(Failure::App {
-                code: "Forbidden".to_owned(),
-                fields: json!({ "message": "only the creator may delete this issue" }),
-            }),
+            issue(&mut t, &id)["issue"]["createdBy"],
+            json!("bob"),
+            "the filer is never reattributed"
+        );
+        call_as(&mut t, who, "deleteIssue", json!({ "issueId": id }));
+        assert!(
+            list(&mut t, json!(null), json!(null), json!(null)).is_empty(),
             "{who}"
         );
     }
-    let got = issue(&mut t, &id)["issue"].clone();
-    assert_eq!(
-        got["createdBy"],
-        json!("bob"),
-        "the filer is never reattributed"
+}
+
+#[test]
+fn texts_labels_assignee_and_link_have_limits() {
+    let mut t = app();
+    let id = new_issue(&mut t);
+    let comment = call(&mut t, "addComment", json!({ "issueId": id, "body": "hi" }));
+    let (fits, long) = ("é".repeat(10_000), "é".repeat(10_001));
+    let who = "a".repeat(257);
+    let many: Vec<String> = (0..51).map(|i| format!("l{i}")).collect();
+    let filed = |field: &str, value: Value| {
+        let mut args = issue_args("T", "low", json!(null));
+        args[field] = value;
+        args
+    };
+    for (method, args) in [
+        ("createIssue", filed("summary", json!(long))),
+        ("createIssue", filed("impact", json!(long))),
+        ("createIssue", filed("repro", json!(long))),
+        ("createIssue", filed("resolutionCriteria", json!(long))),
+        ("createIssue", filed("assignee", json!(who))),
+        ("createIssue", filed("labels", json!(many))),
+        ("setSummary", json!({ "issueId": id, "summary": long })),
+        ("setImpact", json!({ "issueId": id, "impact": long })),
+        ("setRepro", json!({ "issueId": id, "repro": long })),
+        (
+            "setResolutionCriteria",
+            json!({ "issueId": id, "resolutionCriteria": long }),
+        ),
+        ("setAssignee", json!({ "issueId": id, "assignee": who })),
+        ("addComment", json!({ "issueId": id, "body": long })),
+        (
+            "editComment",
+            json!({ "commentId": comment, "newBody": long }),
+        ),
+        (
+            "setLink",
+            json!({ "url": format!("https://{}", "a".repeat(2_041)) }),
+        ),
+    ] {
+        let got = t.as_("owner").call(method, args);
+        assert!(app_error("Invalid")(&got), "{method}: {got:?}");
+    }
+    call(
+        &mut t,
+        "setSummary",
+        json!({ "issueId": id, "summary": fits }),
     );
-    assert_eq!(got["status"], json!("Open"));
-    call_as(&mut t, "bob", "deleteIssue", json!({ "issueId": id }));
-    assert!(list(&mut t, json!(null), json!(null), json!(null)).is_empty());
+    call(&mut t, "addComment", json!({ "issueId": id, "body": fits }));
+
+    // It has `bug`, so 49 more fill it; one it already has is no new one.
+    for label in &many[..49] {
+        call(&mut t, "addLabel", json!({ "issueId": id, "label": label }));
+    }
+    let got = t
+        .as_("owner")
+        .call("addLabel", json!({ "issueId": id, "label": "one more" }));
+    assert!(app_error("Invalid")(&got), "{got:?}");
+    call(&mut t, "addLabel", json!({ "issueId": id, "label": "bug" }));
+}
+
+/// Past 1 MiB of text a list still names every issue, and `getIssue` still has
+/// what it says.
+#[test]
+fn a_long_list_leaves_out_the_later_issues_text() {
+    let mut t = app();
+    let long = "x".repeat(10_000);
+    let mut ids = Vec::new();
+    for _ in 0..30 {
+        let mut args = issue_args("Long", "low", json!(["big"]));
+        for field in ["summary", "impact", "repro", "resolutionCriteria"] {
+            args[field] = json!(long);
+        }
+        ids.push(call(&mut t, "createIssue", args));
+        t.advance(1);
+    }
+    for label in [json!(null), json!("big")] {
+        let all = view(
+            &mut t,
+            "listIssues",
+            json!({ "status": null, "assignee": null, "label": label }),
+        );
+        let all = all.as_array().expect("a list");
+        assert_eq!(all.len(), 30);
+        // 40,000 bytes each: 26 fit in 1 MiB.
+        for (i, issue) in all.iter().enumerate() {
+            assert_eq!(issue["title"], json!("Long"));
+            assert_eq!(issue["repro"] == json!(long), i < 26, "{i}");
+            assert_eq!(issue["summary"] == json!(""), i >= 26, "{i}");
+        }
+    }
+    let last = ids[29].as_str().expect("an id");
+    assert_eq!(issue(&mut t, last)["issue"]["summary"], json!(long));
 }
 
 /// Triage is shared on purpose: anyone the app admits may move, re-prioritise,

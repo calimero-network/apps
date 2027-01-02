@@ -56,7 +56,9 @@ describe("a new team gets Hyperfeed Calendar's own app team", () => {
     expect(cluster.modeOf(org)).toBe("standalone");
     expect(cluster.callsOf("scopeApps")[0]![2]).toEqual({ apps: [{ package: PKG }], shared: false });
     const app = await add(cluster, org);
-    expect(cluster.state.apps.get(app)!.grants).toEqual([{ kind: "team", team: cluster.teamOf(org, PKG) }]);
+    const own = cluster.teamOf(org, PKG);
+    expect(cluster.state.apps.get(app)!.grants).toEqual([{ kind: "team", team: own }]);
+    expect(cluster.callsOf("createApp")[0]![2]).toMatchObject({ initArgs: { team: own } });
   });
 
   it("a declined team leaves a legacy org, whose calendars have the organization grant as before", async () => {

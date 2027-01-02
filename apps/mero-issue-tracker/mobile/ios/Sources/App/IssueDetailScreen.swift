@@ -106,7 +106,9 @@ struct IssueDetailScreen: View {
             if model.issue != nil {
                 Menu {
                     Button { editingSections = true } label: { Label("Edit", systemImage: "pencil") }
+                        .disabled(!model.isWhole)
                     Button { copyPrompt() } label: { Label("Copy as prompt", systemImage: "doc.on.doc") }
+                        .disabled(!model.isWhole)
                     if model.isCreator {
                         Divider()
                         Button(role: .destructive) { confirmDelete = true } label: { Label("Delete issue", systemImage: "trash") }
@@ -296,6 +298,7 @@ struct IssueDetailScreen: View {
                         .foregroundStyle(Theme.text2)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .disabled(!model.isWhole)
             }
             ForEach(Array(filled.enumerated()), id: \.offset) { i, part in
                 if i > 0 { Divider() }

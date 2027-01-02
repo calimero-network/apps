@@ -26,7 +26,7 @@
   "save": "note"
  },
  {
-  "as": "owner",
+  "as": "gus",
   "op": "call",
   "method": "deleteIssue",
   "args": {
@@ -35,12 +35,12 @@
   "expect": {
    "error": "Forbidden",
    "fields": {
-    "message": "only the creator may delete this issue"
+    "message": "only the creator, or an owner or admin of the organization, may delete this issue"
    }
   }
  },
  {
-  "as": "ada",
+  "as": "cy",
   "op": "call",
   "method": "deleteIssue",
   "args": {
@@ -49,7 +49,7 @@
   "expect": {
    "error": "Forbidden",
    "fields": {
-    "message": "only the creator may delete this issue"
+    "message": "only the creator, or an owner or admin of the organization, may delete this issue"
    }
   }
  },

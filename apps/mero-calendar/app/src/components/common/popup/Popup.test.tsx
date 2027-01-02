@@ -21,6 +21,7 @@ const SIGNING_KEY = "b".repeat(64);
 const OTHER_ACCOUNT = "c".repeat(64);
 
 const deleteEvent = vi.fn();
+const leaveEvent = vi.fn();
 const closePopup = vi.fn();
 const openModalEdit = vi.fn();
 const openErrorModal = vi.fn();
@@ -31,7 +32,7 @@ let me = "";
 vi.mock("../../../api/identity", () => ({ accountId: () => me }));
 
 vi.mock("../../../hooks/index", () => ({
-  useActions: () => ({ deleteEvent }),
+  useActions: () => ({ deleteEvent, leaveEvent }),
   usePopup: () => ({ closePopup }),
   useModal: () => ({ openModalEdit, openErrorModal }),
   useTypedSelector: (sel: (s: { events: { events: unknown[] } }) => unknown) =>
@@ -88,6 +89,16 @@ describe("not owning the event", () => {
     expect(screen.queryByTestId("popup-delete")).toBeNull();
     expect(screen.getByTestId("popup-view")).toBeTruthy();
     expect(screen.getByText("View")).toBeTruthy();
+    expect(screen.queryByTestId("popup-leave")).toBeNull();
+  });
+
+  it("offers someone invited to leave it", () => {
+    me = OTHER_ACCOUNT;
+    events = [event({ peers: [OTHER_ACCOUNT] })];
+    render(<Popup x={10} y={10} eventId="ev-1" />);
+    screen.getByTestId("popup-leave").click();
+    expect(leaveEvent).toHaveBeenCalledWith({ eventId: "ev-1" });
+    expect(closePopup).toHaveBeenCalled();
   });
 });
 

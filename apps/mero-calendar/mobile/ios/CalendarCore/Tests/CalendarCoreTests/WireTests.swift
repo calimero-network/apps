@@ -40,7 +40,8 @@ final class CalendarContractTests: XCTestCase {
                 "bookSlot", "cancelBooking", "createBookingLink", "createEvent", "createPrivateEvent",
                 "deleteBookingLink", "deleteEvent", "deletePrivateEvent", "getAvailableSlots", "getBookingPage",
                 "getEvents", "getMembers", "getPrivateEvents", "listBookingLinks", "rescheduleBooking", "setUsername",
-                "updateEvent", "updatePrivateEvent", "connectFeed", "disconnectFeed", "feedClosed", "myFeed",
+                "updateEvent", "updatePrivateEvent", "connectFeed", "disconnectFeed", "feedClosed",
+                "leaveEvent", "myFeed",
             ])
         XCTAssertEqual(Set(CalendarAppCode.allCases.map(\.rawValue)).count, 9)
     }

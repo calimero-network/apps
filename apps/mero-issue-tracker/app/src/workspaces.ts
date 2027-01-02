@@ -153,11 +153,15 @@ export async function addProject(
 ): Promise<string> {
   // On this app's team (`orgWideAccess`): made first, by an owner or admin,
   // in an org whose other apps have teams; organization access in a legacy org.
+  const access = await orgInstanceOptions(client, org, source, passkey, PRODUCT_NAME);
+  // The board is told its team: that is who its alerts may reach.
+  const team = access.grants?.find((g) => g.kind === 'team')?.team;
   const appId = (
     await client.apps.create({
       name,
       ...appTarget(source),
-      ...(await orgInstanceOptions(client, org, source, passkey, PRODUCT_NAME)),
+      ...access,
+      ...(team && { initArgs: { team } }),
     })
   ).appId;
   if (link.trim()) await new MeroIssueTrackerClient(client, appId, { after }).setLink({ url: link.trim() });

@@ -152,6 +152,7 @@ fun IssueDetailScreen(
                             DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = Palette.surface) {
                                 DropdownMenuItem(
                                     text = { Text("Edit") },
+                                    enabled = state.isWhole,
                                     leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                                     onClick = {
                                         menu = false
@@ -160,6 +161,7 @@ fun IssueDetailScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Copy as prompt") },
+                                    enabled = state.isWhole,
                                     leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                                     onClick = {
                                         menu = false
@@ -221,7 +223,7 @@ fun IssueDetailScreen(
                                 onRemoveLabel = { l -> run { model.removeLabel(l) } },
                             )
                         }
-                        item { Sections(issue) { editing = true } }
+                        item { Sections(issue) { editing = state.isWhole } }
                         item { AgentCard(copied, ::copyPrompt) }
                         item {
                             Activity(issue, state.comments, model::isMine, workspace.account, onEdit = { dialog = DetailDialog.EditComment(it) }) { c ->

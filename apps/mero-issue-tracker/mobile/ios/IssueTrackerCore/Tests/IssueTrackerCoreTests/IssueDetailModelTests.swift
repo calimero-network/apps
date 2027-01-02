@@ -84,7 +84,7 @@ final class IssueDetailModelTests: XCTestCase {
         fake.seed(FakeTracker.issue("i1", title: "Crash"), in: ctx)
         let m = model(fake)
         await m.load()
-        XCTAssertTrue(m.prompt(link: nil)?.hasPrefix("# Crash") ?? false)
+        XCTAssertTrue(m.prompt(link: nil)?.contains("\n# Crash\n") ?? false)
         let deleted = await m.delete()
         XCTAssertTrue(deleted)
         XCTAssertTrue(m.isGone)

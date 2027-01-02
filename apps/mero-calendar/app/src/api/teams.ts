@@ -283,8 +283,11 @@ export async function createCalendar(
   name: string,
   passkey: () => PasskeyProvider = noPasskey,
 ): Promise<string> {
+  const access = await orgInstanceOptions(client, org, source, passkey, PRODUCT_NAME);
+  // The calendar is told its team: that is who its alerts may reach.
+  const team = access.grants?.find((g) => g.kind === "team")?.team;
   return client.apps
-    .create({ name, ...appTarget(source), ...(await orgInstanceOptions(client, org, source, passkey, PRODUCT_NAME)) })
+    .create({ name, ...appTarget(source), ...access, ...(team && { initArgs: { team } }) })
     .then((r) => r.appId);
 }
 

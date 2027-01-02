@@ -66,6 +66,7 @@ describe('a new workspace gets Hyperfeed Issues\'s own app team', () => {
     expect(cluster.callsOf('scopeApps')[0]![2]).toEqual({ apps: [{ package: PKG }], shared: false });
     const app = await addProject(cluster.client, SOURCE, org, 'Main', '', passkey);
     expect(cluster.state.apps.get(app)!.grants).toEqual([{ kind: 'team', team }]);
+    expect(cluster.callsOf('createApp')[0]![2]).toMatchObject({ initArgs: { team } });
   });
 
   it('a declined team leaves a legacy workspace, whose projects use organization access as before', async () => {

@@ -122,6 +122,11 @@ export interface WeeklyWindow {
   endMinute: number;
 }
 
+/** The arguments of the app's `init`: `initArgs` of `client.apps.create`. */
+export interface InitArgs {
+  team?: string | null;
+}
+
 /** The arguments of `bookSlot`. */
 export interface BookSlotArgs {
   token: string;
@@ -182,6 +187,11 @@ export interface GetAvailableSlotsArgs {
 /** The arguments of `getBookingPage`. */
 export interface GetBookingPageArgs {
   token: string;
+}
+
+/** The arguments of `leaveEvent`. */
+export interface LeaveEventArgs {
+  eventId: string;
 }
 
 /** The arguments of `rescheduleBooking`. */
@@ -377,6 +387,8 @@ export interface MeroCalendarApi {
   getMembers(options?: ViewOptions): Promise<Member[]>;
   /** view `getPrivateEvents`. */
   getPrivateEvents(options?: ViewOptions): Promise<CalendarEvent[]>;
+  /** call `leaveEvent`. */
+  leaveEvent(args: LeaveEventArgs, options?: CallOptions): Promise<string>;
   /** view `listBookingLinks`. */
   listBookingLinks(options?: ViewOptions): Promise<BookingLinkView[]>;
   /** view `myFeed`. */
@@ -430,6 +442,8 @@ export interface MeroCalendarRawApi {
   getMembers(options?: ViewOptions): Promise<ViewAnswer<Member[]>>;
   /** view `getPrivateEvents`. */
   getPrivateEvents(options?: ViewOptions): Promise<ViewAnswer<CalendarEvent[]>>;
+  /** call `leaveEvent`. */
+  leaveEvent(args: LeaveEventArgs, options?: CallOptions): Promise<CallAnswer<string>>;
   /** view `listBookingLinks`. */
   listBookingLinks(options?: ViewOptions): Promise<ViewAnswer<BookingLinkView[]>>;
   /** view `myFeed`. */
@@ -479,6 +493,7 @@ export class MeroCalendarClient<T extends AppCallTransport = AppTransport> imple
       getEvents: (options = {}) => this.#view<CalendarEvent[]>('getEvents', {}, options),
       getMembers: (options = {}) => this.#view<Member[]>('getMembers', {}, options),
       getPrivateEvents: (options = {}) => this.#view<CalendarEvent[]>('getPrivateEvents', {}, options),
+      leaveEvent: (args, options = {}) => this.#call<string>('leaveEvent', args, options),
       listBookingLinks: (options = {}) => this.#view<BookingLinkView[]>('listBookingLinks', {}, options),
       myFeed: (options = {}) => this.#view<MyFeed | null>('myFeed', {}, options),
       rescheduleBooking: (args, options = {}) => this.#call<BookingView>('rescheduleBooking', args, options),
@@ -594,6 +609,11 @@ export class MeroCalendarClient<T extends AppCallTransport = AppTransport> imple
   /** view `getPrivateEvents`. */
   async getPrivateEvents(options: ViewOptions = {}): Promise<CalendarEvent[]> {
     return (await this.#view<CalendarEvent[]>('getPrivateEvents', {}, options)).result;
+  }
+
+  /** call `leaveEvent`. */
+  async leaveEvent(args: LeaveEventArgs, options: CallOptions = {}): Promise<string> {
+    return (await this.#call<string>('leaveEvent', args, options)).result;
   }
 
   /** view `listBookingLinks`. */

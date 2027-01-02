@@ -6,6 +6,7 @@ import {
   createEvent,
   updateEvent,
   deleteEvent,
+  leaveEvent,
 } from "./actions";
 
 const initialState: IEventsState = {
@@ -34,6 +35,9 @@ export const eventsSlice = createSlice({
       .addCase(deleteEvent.fulfilled, (state, { payload }) => {
         const { eventId } = payload;
         state.events = state.events.filter((event) => event.id !== eventId);
+      })
+      .addCase(leaveEvent.fulfilled, (state, { payload }) => {
+        state.events = state.events.filter((event) => event.id !== payload.eventId);
       })
       .addCase(createEvent.fulfilled, (state, { payload }) => {
         state.events = [...state.events, payload];

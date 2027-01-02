@@ -56,6 +56,11 @@ export interface StatusCount {
   count: string;
 }
 
+/** The arguments of the app's `init`: `initArgs` of `client.apps.create`. */
+export interface InitArgs {
+  team?: string | null;
+}
+
 /** The arguments of `addComment`. */
 export interface AddCommentArgs {
   issueId: string;

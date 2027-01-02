@@ -36,6 +36,8 @@ export interface ClientApi {
   getMembers(): ApiResponse<GetMembersResponse>;
   createEvent(event: IEventCreate): ApiResponse<CreateEventResponse>;
   deleteEvent(eventId: string, isPrivate: boolean): ApiResponse<DeleteEventResponse>;
+  /** Out of an event the account is invited to. */
+  leaveEvent(eventId: string): ApiResponse<DeleteEventResponse>;
   updateEvent(
     eventId: string,
     eventData: TPartialEvent,

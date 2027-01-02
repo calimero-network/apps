@@ -90,3 +90,13 @@ export const deleteEvent = createAsyncThunk<
     return thunkAPI.rejectWithValue(error);
   }
 });
+
+export const leaveEvent = createAsyncThunk<{ eventId: string }, { eventId: string }>(
+  "events/leave-event",
+  async ({ eventId }, thunkAPI) => {
+    const response = await apiEvents.leaveEvent(eventId);
+    // Still in the calendar when it failed: only a done one is dropped from the store.
+    if (response.error) return thunkAPI.rejectWithValue(new Error(response.error.message));
+    return { eventId };
+  },
+);

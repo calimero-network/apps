@@ -12,13 +12,19 @@ production and to the local nodes in development.
   instance of this app in the org, which every member reaches.
 - **Shared events** have invitees. Only an event's owner can edit or delete it,
   and only its owner and its invitees can read it: the contract answers nobody
-  else.
+  else. Someone invited can take themselves out (**Leave event** on the event's
+  menu); its owner may invite them again.
+- **What an event holds.** Its start and end are dates with a time, in ISO 8601
+  or as a browser writes them; its title is at most 300 characters and its
+  description 5,000.
+- **Alerts.** A calendar made here knows its team: the app passes it to `init`.
+  Alerts to a member's Hyperfeed stop once they are out of it.
 - **Private events** have nobody else in them. They are the owner's own rows:
   every method that reads them reads only the caller's. An event created with no
   invitees is private; naming its first invitee later makes it shared (same id).
   Sharing is one-way: removing every invitee does not make it private again.
 - **Booking links**: a link someone with no account opens to book one meeting
-  with you, then reschedule or cancel it. Its token is an API key of your
+  with you, then reschedule (up to 20 times) or cancel it. Its token is an API key of your
   account limited to this calendar and the five booking methods; the meeting
   lands in your calendar as a private event.
 - **Display names** per calendar, light/dark themes, and an accessible palette.

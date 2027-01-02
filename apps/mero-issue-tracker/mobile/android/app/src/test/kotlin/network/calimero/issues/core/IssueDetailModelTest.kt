@@ -116,7 +116,7 @@ class IssueDetailModelTest {
             fake.seed(FakeTracker.issue("i1", title = "Crash"), ctx)
             val m = model(fake)
             m.load()
-            assertTrue(m.prompt(null)!!.startsWith("# Crash"))
+            assertTrue(m.prompt(null)!!.contains("\n# Crash\n"))
             assertTrue(m.delete())
             assertTrue(m.state.value.isGone)
             assertNull(fake.issue("i1", ctx))

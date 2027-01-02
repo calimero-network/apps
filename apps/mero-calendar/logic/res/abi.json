@@ -72,7 +72,7 @@
     "connectFeed": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Sends what needs the caller here (an event they are invited to, a change to\nit, a booking) to their Hyperfeed feed too, from now on. `feed` and `code` come\nfrom the feed; `name` is this calendar's, as the feed lists it; `team` is the\nteam that gives the caller the calendar, checked before every alert, and\n`null` where everyone in the organization has it.",
+      "doc": "Sends what needs the caller here (an event they are invited to, a change to\nit, a booking) to their Hyperfeed feed too, from now on. `feed` and `code` come\nfrom the feed; `name` is this calendar's, as the feed lists it; `team` is the\nteam that gives the caller the calendar, checked before every alert, and\n`null` where everyone in the organization has it. A calendar that knows\nits own team (`init`) checks that one, whatever is passed here.",
       "kind": "call",
       "params": [
         [
@@ -112,7 +112,7 @@
     "createEvent": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Create an event, routed BY WHETHER ANYONE ELSE IS IN IT: with no peers\nit is the caller's private event (`createPrivateEvent`), with peers a\nshared one. The contract decides, not the client. Answers the id.",
+      "doc": "Create an event, routed BY WHETHER ANYONE ELSE IS IN IT: with no peers\nit is the caller's private event (`createPrivateEvent`), with peers a\nshared one. The contract decides, not the client. `start` and `end` are\nISO 8601 or what a browser's `Date.toString()` writes; the title is at\nmost 300 characters and the description 5,000 (else `Invalid`). Answers\nthe id.",
       "kind": "call",
       "params": [
         [
@@ -266,11 +266,30 @@
     "init": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "The empty calendar. The node runs it once, when the app is created.",
+      "doc": "The empty calendar. The node runs it once, when the app is created.\n`team` is the team that gives the calendar to its members; leave it out\nwhere everyone in the organization has it.",
       "kind": "init",
-      "params": [],
+      "params": [
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
       "public": false,
       "returns": null
+    },
+    "leaveEvent": {
+      "allowSystem": false,
+      "confirm": false,
+      "doc": "Take the caller out of an event they are invited to: it is no longer in\ntheir calendar, and its owner sees them gone from it. `NotFound` for one\nthey are not invited to; an owner deletes theirs instead. Its owner may\ninvite them again. Answers the id.",
+      "kind": "call",
+      "params": [
+        [
+          "eventId",
+          "string"
+        ]
+      ],
+      "public": false,
+      "returns": "string"
     },
     "listBookingLinks": {
       "allowSystem": false,
@@ -293,7 +312,7 @@
     "rescheduleBooking": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Move the link's meeting to the slot starting at `startMs`.",
+      "doc": "Move the link's meeting to the slot starting at `startMs`; at most 20\ntimes (then `Invalid`).",
       "kind": "call",
       "params": [
         [
@@ -367,7 +386,8 @@
       "feeds": "unorderedMap",
       "invitations": "set",
       "members": "unorderedMap",
-      "privateEvents": "unorderedMap"
+      "privateEvents": "unorderedMap",
+      "team": "cell"
     },
     "version": 1
   },
