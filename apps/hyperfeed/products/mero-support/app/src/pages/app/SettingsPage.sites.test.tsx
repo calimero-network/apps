@@ -95,6 +95,20 @@ it.each([
   expect(setEmbedSites).not.toHaveBeenCalled();
 });
 
+it('keeps what is typed the moment the field appears', async () => {
+  const seen = new MutationObserver(() => {
+    const f = screen.queryByLabelText('Websites that show the widget');
+    if (!f) return;
+    seen.disconnect();
+    fireEvent.change(f, { target: { value: 'https://typed.example.com' } });
+  });
+  seen.observe(document.body, { childList: true, subtree: true });
+  desk(async () => ({ sites: [], allowEmbedding: true }));
+  const f = await field();
+  await new Promise((r) => setTimeout(r, 50));
+  expect(f.value).toBe('https://typed.example.com');
+});
+
 it('says the cluster needs to be newer on 409 FEATURE_NOT_ACTIVE', async () => {
   desk(
     async () => ({ sites: [], allowEmbedding: true }),
