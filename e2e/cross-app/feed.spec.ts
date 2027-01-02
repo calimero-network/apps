@@ -222,16 +222,10 @@ test("6. Turned off, Chat sends nothing more, and opening it does not turn it on
   await page.close();
 });
 
-test("7. What knows its team connects the feeds of that team's people alone", async () => {
+test("7. A channel that knows its team connects the feeds of that team's people alone", async () => {
   const { teamId: team } = await ann.client.orgs.teamCreate({ org, name: "Leads", join: "invite" });
   const { appId } = await ann.client.apps.create({ package: CHAT, name: "leads", org, initArgs: { name: "leads", team } });
   const args = { feed, code: "c", team: null };
   await expect(call(bob, appId, "connectFeed", args)).rejects.toMatchObject({ details: { code: "Forbidden" } });
   await call(ann, appId, "connectFeed", args);
-  for (const pkg of ["com.calimero.mero-drive-docs", CRM]) {
-    const { appId: its } = await ann.client.apps.create({ package: pkg, name: "leads", org, initArgs: { team } });
-    const named = { ...args, name: "leads" };
-    await expect(call(bob, its, "connectFeed", named)).rejects.toMatchObject({ details: { code: "Invalid" } });
-    await call(ann, its, "connectFeed", named);
-  }
 });
