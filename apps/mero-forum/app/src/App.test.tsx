@@ -129,9 +129,9 @@ vi.mock("@calimero-network/mero-react", async (importOriginal) => {
 
 const HOST = `https://${"a".repeat(52)}.apps.calimero.network`;
 
-// The landing page is generated and tested on its own; here it is the door.
-vi.mock("./pages/landing/LandingPage", () => ({
-  default: ({ onConnect }: { onConnect?: () => void }) => (
+// The landing page is tested on its own; here it is the door.
+vi.mock("@calimero-apps/landing", () => ({
+  LandingPage: ({ onConnect }: { onConnect?: () => void }) => (
     <button type="button" onClick={onConnect}>
       Connect
     </button>

@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FeedBackend } from "./backend";
 import { DemoBackend } from "./demo";
 import { GONE_CONFIRMATIONS, POLL_MS, useFeed } from "./useFeed";
-import { visibleInterval } from "./visibleInterval";
 
 function backendWith(feed: () => Promise<unknown>) {
   const reads = vi.fn(feed);
@@ -17,34 +16,6 @@ function backendWith(feed: () => Promise<unknown>) {
 
 const page = { items: [] };
 const flush = () => act(async () => {});
-
-function setHidden(hidden: boolean) {
-  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
-  document.dispatchEvent(new Event("visibilitychange"));
-}
-
-describe("visibleInterval", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => {
-    setHidden(false);
-    vi.useRealTimers();
-  });
-
-  it("skips ticks while hidden and runs one on return", () => {
-    const tick = vi.fn();
-    const stop = visibleInterval(tick, 1_000);
-    vi.advanceTimersByTime(1_000);
-    expect(tick).toHaveBeenCalledTimes(1);
-    setHidden(true);
-    vi.advanceTimersByTime(5_000);
-    expect(tick).toHaveBeenCalledTimes(1);
-    setHidden(false);
-    expect(tick).toHaveBeenCalledTimes(2);
-    stop();
-    vi.advanceTimersByTime(5_000);
-    expect(tick).toHaveBeenCalledTimes(2);
-  });
-});
 
 describe("useFeed", () => {
   beforeEach(() => vi.useFakeTimers());

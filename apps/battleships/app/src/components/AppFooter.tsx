@@ -3,11 +3,8 @@ import { Link } from 'react-router-dom';
 /**
  * Resource footer for the in-app screens.
  *
- * The landing page has its own footer, but that one is a GENERATED file
- * (`src/pages/landing/*`, written by `pnpm landing:generate` and checked by
- * `pnpm landing:check`), so it cannot be imported or edited from here. These
- * links are the same set, restated rather than shared — the alternative was
- * editing the shared template, which would change all fourteen apps.
+ * The landing page (`@calimero-apps/landing`) has its own footer, which is part
+ * of that page and not exported. These links are the same set.
  */
 
 const LINKS = {

@@ -174,7 +174,6 @@ test.describe('Hyperfeed Updates landing page', () => {
     await expect(page).toHaveURL(before);
   });
 
-
   test('a web-only app offers no desktop download', async ({ page }) => {
     // The badge says "Web only"; a desktop button beside it contradicts it.
     // Wait for the page first: `toHaveCount(0)` passes on a blank document.

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
-import LandingPage from "./pages/landing/LandingPage";
+import { LandingPage } from "@calimero-apps/landing";
+import { CONFIG } from "./pages/landing/landing.config";
 import CompaniesPage from "./pages/CompaniesPage";
 import AudiencesPage from "./pages/AudiencesPage";
 import AudienceShell from "./components/AudienceShell";
@@ -34,7 +35,7 @@ function useAuth(): { isAuthenticated: boolean; isLoading: boolean } {
   };
 }
 
-/** Every path the shared landing page serves. See src/pages/landing. */
+/** Every path the shared landing page serves. See `@calimero-apps/landing`. */
 const LANDING_PATHS = ["/", "/docs", "/preview"];
 
 /**
@@ -117,7 +118,7 @@ function Landing() {
   }, [isAuthenticated]);
   return (
     <>
-      <LandingPage onConnect={() => setOpen(true)} />
+      <LandingPage config={CONFIG} onConnect={() => setOpen(true)} />
       <SignInDialog open={open} onClose={() => setOpen(false)} />
     </>
   );

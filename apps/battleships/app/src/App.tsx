@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { LandingPage } from '@calimero-apps/landing';
 import type { InviteStore } from '@calimero-apps/connect';
 import { usePendingInvite } from '@calimero-apps/passkey';
 import { ToastProvider } from './contexts/ToastContext';
 
 import MatchPage from './pages/match';
 import HomePage from './pages/home';
-import LandingPage from './pages/landing/LandingPage';
+import { CONFIG } from './pages/landing/landing.config';
 import AppFooter from './components/AppFooter';
 import ConnectCard from './components/ConnectCard';
 import { basename, invites as appInvites } from './lobbies';
@@ -14,7 +15,7 @@ import PlayPage from './pages/play';
 import { SessionProvider } from './SessionProvider';
 import { defaultDeps, describeTarget, useInviteState, useSessionApi, type SessionDeps } from './session';
 
-/** Every path the shared landing page serves. See src/pages/landing. */
+/** Every path the shared landing page serves. See `@calimero-apps/landing`. */
 const LANDING_PATHS = ['/', '/docs', '/preview'];
 
 /**
@@ -27,6 +28,7 @@ function AppLandingPage() {
   const navigate = useNavigate();
   return (
     <LandingPage
+      config={CONFIG}
       isAuthenticated={session.status === 'signed-in'}
       onOpenApp={() => navigate('/lobby')}
       onConnect={() => navigate('/lobby')}

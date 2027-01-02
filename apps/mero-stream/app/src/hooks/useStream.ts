@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useClient, useMeroStream } from "./useMeroStream";
 import { subscribeEvents } from "../lib/events";
-import { visibleInterval } from "../lib/visibleInterval";
+import { visibleInterval } from "@calimero-apps/connect";
 import { captureFrameLuma, paintLuma } from "../lib/luma";
 import { acquireCamera } from "../lib/media";
 import { ProbeRecorder, type ProbeSnapshot } from "../lib/metrics";

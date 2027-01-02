@@ -185,7 +185,6 @@ test.describe('Mero PixArt landing page', () => {
   });
 
 
-
   // ── Overview extras ─────────────────────────────────────────────────────
   test('the overview carries its extra sections', async ({ page }) => {
     await expect(page.locator('.cal-lp-headline')).toHaveText("Your images. Your layers. Your nodes.");

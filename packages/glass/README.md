@@ -1,7 +1,7 @@
 # @calimero-apps/glass
 
 The fleet's shared light-glass look, as one stylesheet: the same look Hyperfeed and the generated
-landing pages (`scripts/landing/template`) use.
+landing pages (`@calimero-apps/landing`) use.
 
 - A cool off-white ground with soft colour fields behind everything, tinted per app.
 - Frosted, translucent surfaces for the frame: headers, sidebars, toolbars, panels, cards.

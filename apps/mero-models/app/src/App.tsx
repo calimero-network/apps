@@ -1,13 +1,14 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { LandingPage } from "@calimero-apps/landing";
 import type { InviteStore, KeyValueStorage } from "@calimero-apps/connect";
 import { usePendingInvite } from "@calimero-apps/passkey";
-import LandingPage from "./pages/landing/LandingPage";
+import { CONFIG } from "./pages/landing/landing.config";
 import { invites as appInvites } from "./scenes";
 import { defaultDeps, useSession, type SessionDeps } from "./session";
 import { StudioPage, base } from "./StudioPage";
 
-/** Every path the shared landing page serves. See src/pages/landing. */
+/** Every path the shared landing page serves. See `@calimero-apps/landing`. */
 const LANDING_PATHS = ["/", "/docs", "/preview"];
 
 /**
@@ -19,6 +20,7 @@ function AppLandingPage({ signedIn }: { signedIn: boolean }) {
   const navigate = useNavigate();
   return (
     <LandingPage
+      config={CONFIG}
       isAuthenticated={signedIn}
       onOpenApp={() => navigate("/studio")}
       onConnect={() => navigate("/studio")}

@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { LandingPage } from "@calimero-apps/landing";
 import { nodeBasename } from "@calimero-apps/node-served";
 import { useInstanceRelease } from "@calimero-apps/passkey";
 
 import FeedPage from "./pages/FeedPage";
 import PostPage from "./pages/PostPage";
-import LandingPage from "./pages/landing/LandingPage";
+import { CONFIG } from "./pages/landing/landing.config";
 import SpacesPage from "./pages/SpacesPage";
 import ForumsPage from "./pages/ForumsPage";
 import ConsentReturn from "./components/ConsentReturn";
@@ -26,7 +27,7 @@ function useAuth(): { isAuthenticated: boolean; isLoading: boolean } {
   };
 }
 
-/** Every path the shared landing page serves. See src/pages/landing. */
+/** Every path the shared landing page serves. See `@calimero-apps/landing`. */
 const LANDING_PATHS = ["/", "/docs", "/preview"];
 
 /**
@@ -92,6 +93,7 @@ function Landing() {
   return (
     <>
       <LandingPage
+        config={CONFIG}
         onConnect={() => setSigningIn(true)}
         isAuthenticated={isAuthenticated}
         onOpenApp={() => navigate("/spaces")}

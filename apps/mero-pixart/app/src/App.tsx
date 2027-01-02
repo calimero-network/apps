@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
+import { LandingPage } from "@calimero-apps/landing";
 import { useInstanceRelease } from "@calimero-apps/passkey";
 import { useSessionApi } from "./api/sessionContext";
-import LandingPage from "./pages/landing/LandingPage";
+import { CONFIG } from "./pages/landing/landing.config";
 import TeamsPage from "./pages/TeamsPage";
 import ProjectsPage from "./pages/ProjectsPage";
 import EditorPage from "./pages/EditorPage";
@@ -11,7 +12,7 @@ import ConsentReturn from "./components/ConsentReturn";
 import SignInModal from "./components/SignInModal";
 import { ToastProvider } from "./contexts/ToastContext";
 
-/** Every path the shared landing page serves. See src/pages/landing. */
+/** Every path the shared landing page serves. See `@calimero-apps/landing`. */
 const LANDING_PATHS = ["/", "/docs", "/preview"];
 
 /** Signed-in routes. Signed out, the front door (which offers the passkey sign-in). */
@@ -51,6 +52,7 @@ function FrontDoor({ bounce }: { bounce: boolean }) {
   return (
     <>
       <LandingPage
+        config={CONFIG}
         onConnect={() => setSigningIn(true)}
         isAuthenticated={signedIn}
         onOpenApp={() => navigate("/teams")}

@@ -2,9 +2,8 @@
  * Per-app landing content for every user-facing app.
  *
  * This is the ONLY place app-specific copy lives. `generate.mjs` renders each
- * entry into `apps/<app>/app/src/pages/landing/landing.config.ts` next to a
- * byte-identical copy of the template, and `check.mjs` fails CI if either
- * drifts.
+ * entry into `apps/<app>/app/src/pages/landing/landing.config.ts`, which the app
+ * passes to the page in `@calimero-apps/landing`.
  *
  * `packageId` and `tagline` are NOT written here — they are read from each
  * app's `[package.metadata.calimero]` table at generate time. Everything below
@@ -24,7 +23,7 @@
  * `kv-store`      contract/test fixture, no user-facing frontend.
  * `scaffolding-e2e`  e2e harness app, same.
  * `mero-tag`      an iPhone app; its frontend is only the sign-in, approval and
- *                 consent page the cluster serves for it, and the template's
+ *                 consent page the cluster serves for it, and the page's
  *                 availability badge (web, desktop) has no phone.
  *
  * `hyperfeed`     has its own hand-owned landing and docs (`src/pages/landing/`)
@@ -37,7 +36,7 @@
  *                 contract lives in its own `tests/marketing-landing.spec.ts`.
  *
  * `mero-ar`       an iPhone app; its frontend is only the sign-in, approval and
- *                 consent page the cluster serves for it, and the template's
+ *                 consent page the cluster serves for it, and the page's
  *                 availability badge (web, desktop) has no phone.
  *
  * `mero-blocks` and `merraria` ARE included, but they need one extra piece.
@@ -45,7 +44,7 @@
  * their `Landing` (`src/ui/landing.ts`) is an imperative launcher resolving a
  * `LaunchChoice` promise `main.ts` awaits before the game starts. Rather than
  * rewrite that, the marketing page sits IN FRONT of it: a hand-written
- * `mount.tsx` renders this template into a throwaway root and resolves when the
+ * `mount.tsx` renders this page into a throwaway root and resolves when the
  * CTA is clicked, then hands off to the launcher untouched. It is skipped for
  * an `?invitation=` link and after the first view in a session, so joining a
  * world and coming back to play never pay for it.
@@ -57,7 +56,6 @@ import { DOCS } from './docs.config.mjs';
 export const APPS = {
 
   'mero-chess': {
-    ownConnect: true,
     // A component app (calimero-sdk, merod local, CalimeroClient): no
     // Playwright, so no generated landing spec. docs/COMPONENT-APPS.md.
     e2eDir: null,
@@ -118,7 +116,6 @@ export const APPS = {
     e2eDir: null,
     availability: 'web',
     // Passes its own passkey sign-in to the landing page as `onConnect`.
-    ownConnect: true,
     overview: {
       headline: 'A 3D modeller where the scene belongs to your studio.',
       comparison: {
@@ -170,7 +167,6 @@ export const APPS = {
     ],
   },
   'mero-kombat': {
-    ownConnect: true,
     // A component app (calimero-sdk, merod local, CalimeroClient): no
     // Playwright, so no generated landing spec. docs/COMPONENT-APPS.md.
     e2eDir: null,
@@ -227,7 +223,6 @@ export const APPS = {
     ],
   },
   battleships: {
-    ownConnect: true,
     // A component app (calimero-sdk, merod local, CalimeroClient): no
     // Playwright, so no generated landing spec. docs/COMPONENT-APPS.md.
     e2eDir: null,
@@ -250,7 +245,6 @@ export const APPS = {
   'mero-blocks': {
     // Keeps its own sign-in — a sidebar, or the game launcher — so the
     // landing gets an onConnect callback and never mounts the shared popup.
-    ownConnect: true,
     // A component app (calimero-sdk, merod local, CalimeroClient): no
     // Playwright, so no generated landing spec. docs/COMPONENT-APPS.md.
     e2eDir: null,
@@ -273,7 +267,6 @@ export const APPS = {
   merraria: {
     // Keeps its own sign-in — a sidebar, or the game launcher — so the
     // landing gets an onConnect callback and never mounts the shared popup.
-    ownConnect: true,
     // A component app: no Playwright, its e2e is `pnpm merod-local e2e merraria`.
     e2eDir: null,
     availability: 'web+desktop',
@@ -299,7 +292,6 @@ export const APPS = {
   'mero-updates': {
     // A component app (Calimero 1.0): sign-in is the app's own passkey dialog,
     // handed to the landing page as `onConnect`; there is no mero-react popup.
-    ownConnect: true,
     e2eDir: 'tests',
     // Same light/dark key as the app shell (src/theme.ts), so the landing
     // choice carries through sign-in.
@@ -324,7 +316,6 @@ export const APPS = {
     e2eDir: null,
     availability: 'web',
     // Passes its own passkey sign-in to the landing page as `onConnect`.
-    ownConnect: true,
     trust: ['Invite-only threads', 'No feed ranking', 'No passwords'],
     explainer: [
       'A discussion forum for a group that wants threads without a platform. Posts, comments and votes live in a Calimero app instance shared by the members of its space, and nobody else can read them.',
@@ -347,7 +338,6 @@ export const APPS = {
     displayName: 'Mero PixArt',
     // A component app (Calimero 1.0): sign-in is the app's own passkey modal,
     // handed to the landing page as `onConnect`; there is no mero-react popup.
-    ownConnect: true,
     e2eDir: 'e2e',
     // Calimero 1.0 is reached from the browser (passkeys); no desktop node hand-off.
     availability: 'web',
@@ -462,7 +452,6 @@ export const APPS = {
 
 
   'mero-stream': {
-    ownConnect: true,
     // A component app (calimero-sdk, merod local, CalimeroClient): no
     // Playwright, so no generated landing spec. docs/COMPONENT-APPS.md.
     e2eDir: null,

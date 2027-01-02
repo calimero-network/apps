@@ -11,7 +11,7 @@
 import { Circle, Cube3D, Cube3DLayers, Eye, LineChart, Zap } from '@calimero-network/mero-icons';
 
 import Animation from './animation';
-import type { LandingConfig } from './landingTypes';
+import type { LandingConfig } from '@calimero-apps/landing';
 
 export const CONFIG: LandingConfig = {
   name: "Mero PixArt",

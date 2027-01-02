@@ -25,7 +25,7 @@ import {
   storedName,
 } from "../lib/session";
 import { alreadyJoined } from "../lib/meroStream";
-import { visibleInterval } from "../lib/visibleInterval";
+import { visibleInterval } from "@calimero-apps/connect";
 import {
   DEGRADED_DELIVERY_PERCENT,
   DEGRADED_FROM_BROADCASTERS,

@@ -8,7 +8,7 @@ import type { Peer } from "../editor/viewport";
 import { InviteCard } from "../InviteCard";
 import { useScene } from "../scene";
 import { IconClose } from "../ui/icons";
-import { visibleInterval } from "../utils/visibleInterval";
+import { visibleInterval } from "@calimero-apps/connect";
 
 /**
  * Who is in this scene, and who may change it.

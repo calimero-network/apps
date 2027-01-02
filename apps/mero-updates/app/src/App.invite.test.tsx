@@ -43,7 +43,7 @@ vi.mock("@calimero-network/mero-react", async (importOriginal) => {
   };
 });
 
-vi.mock("./pages/landing/LandingPage", () => ({ default: () => <p>landing</p> }));
+vi.mock("@calimero-apps/landing", () => ({ LandingPage: () => <p>landing</p> }));
 vi.mock("./pages/CompaniesPage", () => ({ default: () => <p>companies</p> }));
 vi.mock("./pages/AudiencesPage", () => ({ default: () => <p>audiences</p> }));
 vi.mock("./components/AudienceShell", () => ({ default: () => <p>updates</p> }));

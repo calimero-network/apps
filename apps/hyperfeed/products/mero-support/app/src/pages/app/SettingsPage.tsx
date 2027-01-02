@@ -303,8 +303,15 @@ function SitesField({
 }) {
   const { be } = useDesk();
   const toast = useToast();
-  const [text, setText] = useState('');
-  useEffect(() => setText(sites ? sites.sites.join('\n') : ''), [sites]);
+  // Filled while rendering, not in an effect: an effect runs after the field is on screen and would
+  // wipe what was typed in between.
+  const listed = sites ? sites.sites.join('\n') : '';
+  const [filled, setFilled] = useState(sites);
+  const [text, setText] = useState(listed);
+  if (sites !== filled) {
+    setFilled(sites);
+    setText(listed);
+  }
   const [note, setNote] = useState<{ unsupported: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const save = async (e: React.SyntheticEvent) => {

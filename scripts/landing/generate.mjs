@@ -1,27 +1,15 @@
 #!/usr/bin/env node
 /**
- * Render the shared landing template into every app.
+ * Writes each app's landing page content, from apps.config.mjs and the app's Cargo metadata.
  *
  *   node scripts/landing/generate.mjs           # write
- *   node scripts/landing/generate.mjs --check   # verify, write nothing (CI)
+ *   node scripts/landing/generate.mjs --check   # verify, write nothing
  *
- * WHY A GENERATOR AND NOT A SHARED PACKAGE
- * Each app owning a real local file means it typechecks, tests and builds on its
- * own with no workspace indirection — which is what was asked for. The cost of
- * copying is that fourteen copies drift, and in a year no two are the same
- * again, which is the exact problem "one unified landing page" exists to solve.
- * So the copies are generated: the template is the single source, `--check`
- * fails CI the moment a copy diverges, and the only hand-owned files are each
- * app's `landing.config.ts` and its animation component.
- *
- * WHY THE COPY IS VERBATIM
- * There is no templating language here. `LandingPage.tsx`, `landing.css` and
- * `landingTypes.ts` are real TypeScript/CSS that import `./landing.config`, so
- * "rendering" is a byte-for-byte copy plus one generated config per app. That
- * makes the drift check a file comparison rather than a re-render, and it means
- * the template can be typechecked directly instead of only after substitution.
+ * The page itself is `@calimero-apps/landing`. An app holds its
+ * `landing.config.ts` (written here), its animation, and the Playwright spec
+ * for the page where it has Playwright (written here too).
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, unlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appDir } from '../app-dir.mjs';
@@ -29,45 +17,6 @@ import { APPS } from './apps.config.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
-const TEMPLATE = join(HERE, 'template');
-
-/** Copied verbatim into every app. Anything here is NOT app-specific. */
-const VERBATIM = ['LandingPage.tsx', 'landing.css', 'landingTypes.ts'];
-
-/**
- * Verbatim too, but only into apps that can compile it.
- *
- * ⚠️ `mero-sign` has no `@calimero-network/mero-react` dependency at all — it
- * signs in through its own sidebar and takes the landing page's `onConnect`
- * prop. Writing this file there would be an unresolvable import and a broken
- * build, so the config simply carries no `loginPopup` for that app and the
- * template falls back to the callback.
- */
-const NEEDS_MERO_REACT = 'loginPopup.tsx';
-
-/**
- * ⚠️ `ownConnect` is as load-bearing as the dependency check.
- *
- * The popup calls `useMero()`, which THROWS outside a `MeroProvider`. Both
- * canvas games render this page from `mount.tsx` into a detached root with no
- * provider above it — so merely having the dependency is not enough, and wiring
- * it there took the entire landing page down with it: every one of the
- * twenty-one assertions failed, because the component never mounted.
- *
- * An `ownConnect` app has its own sign-in and passes `onConnect`, so it would
- * never have opened the popup anyway. Not importing it is both the fix and the
- * honest description.
- */
-function wantsLoginPopup(app, entry) {
-  return hasMeroReact(app) && !entry.ownConnect;
-}
-
-function hasMeroReact(app) {
-  const pkg = join(ROOT, appDir(app), 'app', 'package.json');
-  if (!existsSync(pkg)) return false;
-  const { dependencies = {} } = JSON.parse(readFileSync(pkg, 'utf8'));
-  return Boolean(dependencies['@calimero-network/mero-react']);
-}
 
 const CHECK = process.argv.includes('--check');
 
@@ -211,10 +160,6 @@ function renderSpec(app, entry, meta) {
   // Only the apps that HAD a `/login` route redirect one. The two canvas games
   // and `mero-sign` never had a login page to remove.
   const hadLoginPage = HAD_LOGIN_PAGE.has(app);
-  // `ownConnect` apps hand the landing an `onConnect` callback and keep their
-  // own sign-in — a sidebar for mero-sign, the launcher for the games — so the
-  // shared popup is neither used nor expected there.
-  const usesPopup = !desktopOnly && !entry.ownConnect;
   return `/**
  * Landing page contract for ${meta.name} — all three pages of it.
  *
@@ -407,12 +352,6 @@ ${desktopOnly ? `
     // is the shared popup, mero-sign's sidebar, or a game's launcher.
     await expect(page).toHaveURL(before);
   });
-${usesPopup ? `
-  test('and the landing page stays put underneath it', async ({ page }) => {
-    await page.locator('button').filter({ hasText: /^Sign in\$/ }).first().click();
-    await expect(page.locator('.cal-lp-root')).toHaveAttribute('data-cal-lp-view', 'overview');
-  });
-` : ''}
 `}
 ${entry.overview ? renderOverviewSpec(entry.overview) : ''}${entry.availability === 'web' ? `  test('a web-only app offers no desktop download', async ({ page }) => {
     // The badge says "Web only"; a desktop button beside it contradicts it.
@@ -620,9 +559,7 @@ function renderConfig(app, entry, meta) {
     join(ROOT, appDir(app), 'app', 'src', 'pages', 'landing', 'animation.tsx'),
   );
   if (hasAnimation) lines.push("import Animation from './animation';");
-  const wantsPopup = wantsLoginPopup(app, entry);
-  if (wantsPopup) lines.push("import LoginPopup from './loginPopup';");
-  lines.push("import type { LandingConfig } from './landingTypes';");
+  lines.push("import type { LandingConfig } from '@calimero-apps/landing';");
   lines.push('');
   lines.push('export const CONFIG: LandingConfig = {');
   lines.push(`  name: ${q(meta.name)},`);
@@ -701,15 +638,10 @@ function renderConfig(app, entry, meta) {
   }
   lines.push('  ],');
 
-  if (wantsPopup) lines.push('  loginPopup: LoginPopup,');
   lines.push('};');
   lines.push('');
   return lines.join('\n');
 }
-
-const templateFiles = Object.fromEntries(
-  VERBATIM.map((f) => [f, readFileSync(join(TEMPLATE, f), 'utf8')]),
-);
 
 let wrote = 0;
 const drift = [];
@@ -717,20 +649,7 @@ const drift = [];
 for (const [app, entry] of Object.entries(APPS)) {
   const outDir = join(ROOT, appDir(app), 'app', 'src', 'pages', 'landing');
   const meta = readCalimeroMeta(app);
-  const files = { ...templateFiles, 'landing.config.ts': renderConfig(app, entry, meta) };
-  if (wantsLoginPopup(app, entry)) {
-    files[NEEDS_MERO_REACT] = readFileSync(join(TEMPLATE, NEEDS_MERO_REACT), 'utf8');
-  } else {
-    // Pruned, not merely skipped. This generator only ever wrote files, so an
-    // app that STOPS wanting one kept a stale copy that nothing imported and
-    // `landing:check` never looked at — dead code that reads as live.
-    const stale = join(outDir, NEEDS_MERO_REACT);
-    if (existsSync(stale)) {
-      if (CHECK) drift.push(`  ${appDir(app)}/app/… ${NEEDS_MERO_REACT}  (should not exist)`);
-      else { unlinkSync(stale); wrote += 1; }
-    }
-  }
-
+  const files = { 'landing.config.ts': renderConfig(app, entry, meta) };
   // ALWAYS `marketing-landing.spec.ts`, never `landing.spec.ts`. Half the fleet
   // already owned a hand-written `e2e/landing.spec.ts` — covering route guards
   // and redirects, which this page's spec says nothing about — and generating
@@ -765,7 +684,7 @@ if (CHECK) {
     console.error('\nRun `pnpm landing:generate` and commit the result.');
     process.exit(1);
   }
-  console.log(`landing: all ${Object.keys(APPS).length} apps match the template.`);
+  console.log(`landing: all ${Object.keys(APPS).length} apps match their config.`);
 } else {
   console.log(
     wrote === 0
