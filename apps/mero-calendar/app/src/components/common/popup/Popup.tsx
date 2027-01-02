@@ -10,7 +10,7 @@ import {
 
 import styles from './popup.module.scss';
 import { accountId } from '../../../api/identity';
-import { EditIcon, EyeIcon, TrashIcon } from '../icons/Icons';
+import { EditIcon, EyeIcon, LogOutIcon, TrashIcon } from '../icons/Icons';
 
 interface IPopupProps {
   x: number;
@@ -27,7 +27,7 @@ const Popup: FC<IPopupProps> = ({ x, y, eventId }) => {
   const me = accountId();
   const popupRef = useRef<HTMLDivElement>(null);
   const { events } = useTypedSelector(({ events }) => events);
-  const { deleteEvent } = useActions();
+  const { deleteEvent, leaveEvent } = useActions();
   const { closePopup } = usePopup();
   const { openModalEdit } = useModal();
   const { width: windowWidth, height: windowHeight } = useWindowSize();
@@ -68,6 +68,11 @@ const Popup: FC<IPopupProps> = ({ x, y, eventId }) => {
     closePopup();
   };
 
+  const onLeave = () => {
+    leaveEvent({ eventId });
+    closePopup();
+  };
+
   const handleOpenEditEventModal = () => {
     const eventData = events.find((event) => event.id === eventId);
     openModalEdit({ eventData, eventId: eventId });
@@ -75,6 +80,7 @@ const Popup: FC<IPopupProps> = ({ x, y, eventId }) => {
   };
 
   const [isOwner, setIsOwner] = useState(false);
+  const [isInvited, setIsInvited] = useState(false);
 
   useEffect(() => {
     const eventData = events.find((event) => event.id === eventId);
@@ -82,6 +88,7 @@ const Popup: FC<IPopupProps> = ({ x, y, eventId }) => {
     // never "", so an unknown account degrades to owning NOTHING rather than
     // everything. The contract refuses a non-owner either way.
     setIsOwner(Boolean(me) && me === eventData?.owner);
+    setIsInvited(Boolean(me) && Boolean(eventData?.peers?.includes(me)));
   }, [me, eventId, events]);
 
   return (
@@ -110,6 +117,18 @@ const Popup: FC<IPopupProps> = ({ x, y, eventId }) => {
           {isOwner ? 'Edit' : 'View'}
         </span>
       </button>
+      {!isOwner && isInvited && (
+        <button
+          className={styles.btn__action}
+          onClick={onLeave}
+          data-testid="popup-leave"
+        >
+          <span className={styles.btn__action__icon}>
+            <LogOutIcon />
+          </span>
+          <span className={styles.btn__action__text}>Leave event</span>
+        </button>
+      )}
     </div>
   );
 };

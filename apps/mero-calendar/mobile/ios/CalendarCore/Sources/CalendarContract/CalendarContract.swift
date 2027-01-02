@@ -22,8 +22,8 @@ import MeroKit
 /// The contract's calls, as `abi.json` names them.
 public enum CalendarMethods {
     public static let calls: [String] = [
-        "setUsername", "createEvent", "updateEvent", "deleteEvent", "createPrivateEvent", "updatePrivateEvent",
-        "deletePrivateEvent", "createBookingLink", "deleteBookingLink", "bookSlot", "rescheduleBooking",
+        "setUsername", "createEvent", "updateEvent", "deleteEvent", "leaveEvent", "createPrivateEvent",
+        "updatePrivateEvent", "deletePrivateEvent", "createBookingLink", "deleteBookingLink", "bookSlot", "rescheduleBooking",
         "cancelBooking", "connectFeed", "disconnectFeed", "feedClosed",
     ]
     public static let views: [String] = [

@@ -67,8 +67,20 @@ only through `@calimero-apps/connect`'s org-app module
   which has no package, so every workspace is legacy there.
 
 Every member of the workspace may read and triage every issue. Only a
-comment's author may edit or delete it, and only an issue's creator may delete
-it; the contract checks both against the caller and answers `Forbidden`.
+comment's author may edit or delete it. An issue is deleted by its creator or
+by an owner or admin of the organization. The contract checks both against the
+caller and answers `Forbidden`.
+
+A description, each other section and a comment are at most 10,000 characters;
+an assignee 256 bytes, a project's link 2,048, and an issue has at most 50
+labels. `listIssues` carries up to 1 MiB of that text and names the issues after
+it without theirs; an open issue (`getIssue`) always has all of its own.
+
+A project made here knows its team: the app passes it to `init`. Alerts to a
+member's Hyperfeed stop once they are out of it.
+
+**Copy as prompt** puts what people wrote in the issue between two
+`issue-record` lines, apart from what the assistant is asked to do.
 
 ## Run it
 
@@ -101,8 +113,8 @@ The scenarios are ported from the v1 smoke workflow (`logic/workflows/smoke.yml`
 `smoke.json` walks it as two accounts (node 1 is `owner`, node 2 is `bob`):
 the link, an issue, status, priority, assignee, labels, a comment, the
 non-author edit refused, the author's edit and delete, and every event bob
-hears. `permissions.json` adds what v1 kept in storage: only the creator
-deletes an issue (not the app owner, not an admin), only the author edits or
+hears. `permissions.json` adds what v1 kept in storage: a member or
+guest does not delete someone else's issue, only the author edits or
 deletes a comment, triage is shared (a guest moves an issue), outsiders and
 anonymous callers never reach the app.
 

@@ -131,16 +131,21 @@ export default function IssueDetailPage(): React.ReactElement {
     repro: data.setRepro,
     resolution_criteria: data.setResolutionCriteria,
   };
+  // A long board's list leaves text out (`listIssues`): until the issue itself
+  // has loaded there is nothing here to edit, copy or call blank.
+  const whole = detail?.issue.id === id;
   const shown = SECTIONS.filter(({ field }) => issue[field].trim() || adding.has(field));
-  const missing = SECTIONS.filter((s) => !shown.includes(s) && (!s.bugOnly || issue.kind === 'Bug'));
+  const missing = SECTIONS.filter((s) => whole && !shown.includes(s) && (!s.bugOnly || issue.kind === 'Bug'));
   const copyPrompt = () => {
     void run(async () => {
       await navigator.clipboard.writeText(buildIssuePrompt(issue, link));
       toast.show({ variant: 'success', description: 'Prompt copied' });
     });
   };
-  // Only the creator may delete (server enforces it too); mirrors the comment gate.
-  const isCreator = !!currentUser && issue.created_by === currentUser;
+  // Its creator may delete it, and an owner or admin of the organization (the
+  // contract enforces it too).
+  const mayDelete = !!currentUser
+    && (issue.created_by === currentUser || ['owner', 'admin'].includes(ws.roles.orgRoles.get(currentUser) ?? ''));
   const runDelete = async () => {
     setDeleting(true);
     try {
@@ -206,6 +211,7 @@ export default function IssueDetailPage(): React.ReactElement {
               title={title}
               field={field}
               text={issue[field]}
+              editable={whole}
               startOpen={adding.has(field)}
               onSave={(text) => run(() => save[field](issue.id, text))}
               onClose={() => setAdding((open) => new Set([...open].filter((f) => f !== field)))}
@@ -391,10 +397,10 @@ export default function IssueDetailPage(): React.ReactElement {
         <AgentCard className="glass-suggested">
           <span className="eyebrow"><span className="ico"><IconAgent /></span>Hand it to an assistant</span>
           <p>Copies this issue as a prompt you can paste into an AI assistant. Nothing is sent from here.</p>
-          <button className="copy" data-testid="action-copy_prompt" onClick={copyPrompt}><IconCopy /> Copy as prompt</button>
+          <button className="copy" data-testid="action-copy_prompt" disabled={!whole} onClick={copyPrompt}><IconCopy /> Copy as prompt</button>
         </AgentCard>
 
-        {isCreator && (
+        {mayDelete && (
           <DeleteAction>
             <button type="button" data-testid="action-delete_issue" onClick={() => setConfirmDelete(true)}>Delete issue</button>
           </DeleteAction>
@@ -420,10 +426,11 @@ export default function IssueDetailPage(): React.ReactElement {
 }
 
 /** One part of what an issue says: read, or written in place. Saved empty, it goes away. */
-function EditableSection({ title, field, text, startOpen, onSave, onClose }: {
+function EditableSection({ title, field, text, editable, startOpen, onSave, onClose }: {
   title: string;
   field: SectionField;
   text: string;
+  editable: boolean;
   startOpen: boolean;
   onSave: (text: string) => Promise<void>;
   onClose: () => void;
@@ -439,7 +446,7 @@ function EditableSection({ title, field, text, startOpen, onSave, onClose }: {
     <div className="section">
       <span className="eyebrow">
         {title}
-        {draft === null && (
+        {draft === null && editable && (
           <button type="button" className="edit" data-testid={`edit-${field}`} aria-label={`Edit ${title.toLowerCase()}`} onClick={() => setDraft(text)}>Edit</button>
         )}
       </span>

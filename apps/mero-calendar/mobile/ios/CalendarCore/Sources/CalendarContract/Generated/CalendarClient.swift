@@ -846,6 +846,18 @@ public struct CalendarClient: Sendable {
         return result
     }
 
+    /// call `leaveEvent`.
+    @discardableResult
+    public func leaveEvent(
+        eventId: String,
+        idempotencyKey: String? = nil
+    ) async throws -> String {
+        var args = Args()
+        args.add("eventId", eventId)
+        let result = try await invokeCall("leaveEvent", args, idempotencyKey: idempotencyKey, as: String.self)
+        return result
+    }
+
     /// view `listBookingLinks`.
     public func listBookingLinks(
         stale: Bool = false,

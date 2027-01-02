@@ -263,7 +263,7 @@ describe('App', () => {
     fireEvent.click(screen.getByText('Login broken'));
     expect((await screen.findByTestId('field-repro', {}, SLOW)).textContent).toBe('Click login');
     expect(screen.queryByTestId('field-resolution_criteria')).toBeNull();
-    fireEvent.click(screen.getByTestId('add-resolution_criteria'));
+    fireEvent.click(await screen.findByTestId('add-resolution_criteria', {}, SLOW));
     fireEvent.change(screen.getByTestId('input-resolution_criteria'), { target: { value: 'Login works' } });
     fireEvent.click(screen.getByTestId('save-resolution_criteria'));
     await waitFor(() => expect(client.call).toHaveBeenCalledWith('app-1', 'setResolutionCriteria', { issueId: ISSUE.id, resolutionCriteria: 'Login works' }), SLOW);

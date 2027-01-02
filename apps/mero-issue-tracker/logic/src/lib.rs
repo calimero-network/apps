@@ -24,8 +24,8 @@
 //!
 //! - only a comment's `author` may edit or delete it (`editComment`,
 //!   `deleteComment`): anyone else gets `Forbidden`;
-//! - only an issue's `createdBy` may delete it (`deleteIssue`): anyone else gets
-//!   `Forbidden`.
+//! - only an issue's `createdBy`, or an owner or admin of the organization, may
+//!   delete it (`deleteIssue`): anyone else gets `Forbidden`.
 //!
 //! Every write goes through a method, so there is no "patched node" to defend
 //! against: v1's forged-write tests are the same calls made as another account.
@@ -35,7 +35,7 @@
 //! `apps/mero-issue-tracker/README.md`, "What changed in the port".
 
 use calimero_feed_link as feed_link;
-use calimero_sdk::env::Caller;
+use calimero_sdk::env::{Caller, OrgRole};
 use calimero_sdk::prelude::*;
 use serde::Serialize;
 
@@ -49,6 +49,17 @@ pub const KINDS: [&str; 3] = ["Task", "Bug", "Request"];
 pub const MAX_TITLE_LEN: usize = 200;
 /// The longest label, in Unicode scalar values.
 pub const MAX_LABEL_LEN: usize = 64;
+/// The longest description, section or comment, in Unicode scalar values.
+pub const MAX_TEXT_LEN: usize = 10_000;
+/// The longest assignee (an account id or free text), in bytes.
+pub const MAX_ASSIGNEE_LEN: usize = 256;
+/// The longest project link, in bytes.
+pub const MAX_URL_LEN: usize = 2_048;
+/// The most labels one issue carries.
+pub const MAX_LABELS: usize = 50;
+/// How much of the issues' long text one `listIssues` answer carries, in bytes.
+/// `getIssue` always answers all of an issue's.
+pub const LIST_TEXT_BYTES: usize = 1024 * 1024;
 /// The most rows one read returns: one page of a table.
 pub const PAGE: u32 = 1000;
 
@@ -84,7 +95,8 @@ pub struct Issue {
     pub assignee: Option<String>,
     /// The day it is due, `YYYY-MM-DD`.
     pub due: Option<String>,
-    /// The filer's account. Only they may delete the issue.
+    /// The filer's account. They may delete the issue, as may the
+    /// organization's owners and admins.
     pub created_by: String,
     /// Unix milliseconds (the log entry's time).
     pub created_at: u64,
@@ -149,6 +161,25 @@ pub struct IssueView {
     pub created_at: u64,
 }
 
+impl IssueView {
+    /// Takes the long texts out of `room`, or leaves them out once it is used up.
+    fn fit(&mut self, room: &mut usize) {
+        let texts = [
+            &mut self.summary,
+            &mut self.impact,
+            &mut self.repro,
+            &mut self.resolution_criteria,
+        ];
+        let size: usize = texts.iter().map(|t| t.len()).sum();
+        if let Some(left) = room.checked_sub(size) {
+            *room = left;
+        } else {
+            *room = 0;
+            texts.into_iter().for_each(String::clear);
+        }
+    }
+}
+
 /// An issue with its comment thread, oldest comment first.
 #[derive(Serialize, AbiType)]
 pub struct IssueDetail {
@@ -196,20 +227,28 @@ pub struct IssueTracker {
     link: Cell<String>,
     /// Account → the Hyperfeed feed its assignments and comments are also sent to.
     feeds: UnorderedMap<String, feed_link::Link>,
+    /// The team that gives this board to its members, as `init` was told; unset
+    /// where everyone in the organization has it.
+    team: Cell<String>,
 }
 
 #[app::logic]
 impl IssueTracker {
     /// Starts an empty issue board. The node runs it once, when the app is
-    /// created; it takes no arguments.
+    /// created. `team` is the team that gives the board to its members; leave it
+    /// out where everyone in the organization has it.
     #[app::init]
-    pub fn init() -> app::Result<Self> {
-        Ok(Self::load())
+    pub fn init(team: Option<String>) -> app::Result<Self> {
+        let mut board = Self::load();
+        if let Some(team) = team.filter(|t| !t.is_empty()) {
+            board.team.set(&team)?;
+        }
+        Ok(board)
     }
 
     /// Sets the project's link: its repository, website or document. An empty
-    /// `url` removes it; one that does not start with `http://` or `https://`
-    /// is `Invalid`. Emits `LinkChanged`.
+    /// `url` removes it; one that does not start with `http://` or `https://`,
+    /// or is over 2,048 bytes, is `Invalid`. Emits `LinkChanged`.
     pub fn set_link(&mut self, url: String) -> app::Result<()> {
         let url = url.trim().to_owned();
         validate_url(&url)?;
@@ -228,10 +267,11 @@ impl IssueTracker {
 
     /// Files a new issue on the board. Returns its id, `issue-<ms>-<8 hex>`. It
     /// starts `Open`, filed by the caller. `title` is 1 to 200 characters and
-    /// each label 1 to 64; `priority` is `low`, `medium`, `high` or `urgent`;
+    /// each label 1 to 64, at most 50 of them; `priority` is `low`, `medium`, `high` or `urgent`;
     /// `kind` is `Task`, `Bug` or `Request`; `due` is a day as `YYYY-MM-DD`; anything else is `Invalid`. `summary` describes
-    /// it; it, `impact`, `repro` and `resolutionCriteria` may be empty.
-    /// `assignee` is conventionally an account id. Emits `IssueCreated`.
+    /// it; it, `impact`, `repro` and `resolutionCriteria` may be empty and are at
+    /// most 10,000 characters each. `assignee` is conventionally an account id,
+    /// at most 256 bytes. Emits `IssueCreated`.
     // Each argument is a named field of the ABI; a params struct would change it.
     #[allow(clippy::too_many_arguments)]
     pub fn create_issue(
@@ -252,7 +292,15 @@ impl IssueTracker {
         validate_priority(&priority)?;
         validate_kind(&kind)?;
         validate_due(due.as_deref())?;
+        validate_text("summary", &summary)?;
+        validate_text("impact", &impact)?;
+        validate_text("repro", &repro)?;
+        validate_text("resolutionCriteria", &resolution_criteria)?;
+        validate_assignee(assignee.as_deref())?;
         let labels = labels.unwrap_or_default();
+        if labels.len() > MAX_LABELS {
+            return Err(too_many_labels());
+        }
         for label in &labels {
             validate_short("label", label, MAX_LABEL_LEN)?;
         }
@@ -333,36 +381,41 @@ impl IssueTracker {
         Ok(())
     }
 
-    /// Rewrites an issue's description; empty clears it. Emits `IssueEdited`.
+    /// Rewrites an issue's description, at most 10,000 characters; empty clears
+    /// it. Emits `IssueEdited`.
     pub fn set_summary(&mut self, issue_id: String, summary: String) -> app::Result<()> {
+        validate_text("summary", &summary)?;
         self.triage(&issue_id, |i| i.summary = summary)?;
         env::emit(Event::IssueEdited { id: issue_id }, Audience::All)?;
         Ok(())
     }
 
-    /// Rewrites whom or what an issue affects; empty clears it. Emits
-    /// `IssueEdited`.
+    /// Rewrites whom or what an issue affects, at most 10,000 characters;
+    /// empty clears it. Emits `IssueEdited`.
     pub fn set_impact(&mut self, issue_id: String, impact: String) -> app::Result<()> {
+        validate_text("impact", &impact)?;
         self.triage(&issue_id, |i| i.impact = impact)?;
         env::emit(Event::IssueEdited { id: issue_id }, Audience::All)?;
         Ok(())
     }
 
-    /// Rewrites the steps that reproduce an issue; empty clears them. Emits
-    /// `IssueEdited`.
+    /// Rewrites the steps that reproduce an issue, at most 10,000 characters;
+    /// empty clears them. Emits `IssueEdited`.
     pub fn set_repro(&mut self, issue_id: String, repro: String) -> app::Result<()> {
+        validate_text("repro", &repro)?;
         self.triage(&issue_id, |i| i.repro = repro)?;
         env::emit(Event::IssueEdited { id: issue_id }, Audience::All)?;
         Ok(())
     }
 
-    /// Rewrites what has to be true for an issue to count as done; empty clears
-    /// it. Emits `IssueEdited`.
+    /// Rewrites what has to be true for an issue to count as done, at most
+    /// 10,000 characters; empty clears it. Emits `IssueEdited`.
     pub fn set_resolution_criteria(
         &mut self,
         issue_id: String,
         resolution_criteria: String,
     ) -> app::Result<()> {
+        validate_text("resolutionCriteria", &resolution_criteria)?;
         self.triage(&issue_id, |i| i.resolution_criteria = resolution_criteria)?;
         env::emit(Event::IssueEdited { id: issue_id }, Audience::All)?;
         Ok(())
@@ -385,9 +438,10 @@ impl IssueTracker {
     }
 
     /// Assigns an issue to someone, or unassigns it. Pass `null` to clear the
-    /// assignee; otherwise it is free text, conventionally an account id. Emits
-    /// `IssueAssigneeChanged`.
+    /// assignee; otherwise it is free text of at most 256 bytes, conventionally an
+    /// account id. Emits `IssueAssigneeChanged`.
     pub fn set_assignee(&mut self, issue_id: String, assignee: Option<String>) -> app::Result<()> {
+        validate_assignee(assignee.as_deref())?;
         let before = self.require_issue(&issue_id)?.assignee;
         self.triage(&issue_id, |i| i.assignee = assignee.clone())?;
         if let Some(who) = assignee.filter(|a| before.as_ref() != Some(a)) {
@@ -398,10 +452,14 @@ impl IssueTracker {
     }
 
     /// Adds a label to an issue. A label is 1 to 64 characters; adding it twice
-    /// keeps one. Emits `IssueLabelsChanged`.
+    /// keeps one, and an issue carries at most 50. Emits `IssueLabelsChanged`.
     pub fn add_label(&mut self, issue_id: String, label: String) -> app::Result<()> {
         validate_short("label", &label, MAX_LABEL_LEN)?;
         self.require_issue(&issue_id)?;
+        let on_it = self.labels_of(&issue_id)?;
+        if on_it.len() >= MAX_LABELS && !on_it.contains(&label) {
+            return Err(too_many_labels());
+        }
         self.put_label(&issue_id, label, env::time_now())?;
         env::emit(Event::IssueLabelsChanged { id: issue_id }, Audience::All)?;
         Ok(())
@@ -418,7 +476,9 @@ impl IssueTracker {
 
     /// Lists the board's issues, oldest first, optionally narrowed by status,
     /// assignee or label. The filters are exact matches (`null` for no filter),
-    /// and at most the first 1,000 matches come back.
+    /// and at most the first 1,000 matches come back. Once the texts
+    /// (`summary`, `impact`, `repro`, `resolutionCriteria`) listed so far come to
+    /// 1 MiB, the issues after that come without theirs; `getIssue` has them.
     #[app::view]
     pub fn list_issues(
         &self,
@@ -456,7 +516,15 @@ impl IssueTracker {
             }
             issues.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
             issues.truncate(PAGE as usize);
-            return issues.into_iter().map(|i| self.view_of(i)).collect();
+            let mut out = issues
+                .into_iter()
+                .map(|i| self.view_of(i))
+                .collect::<app::Result<Vec<_>>>()?;
+            let mut room = LIST_TEXT_BYTES;
+            for view in &mut out {
+                view.fit(&mut room);
+            }
+            return Ok(out);
         }
 
         // Otherwise the narrowest index, in creation order, filtered as it goes.
@@ -466,12 +534,14 @@ impl IssueTracker {
             (None, None) => ("byCreated", Vec::new()),
         };
         let mut out = Vec::new();
+        let mut room = LIST_TEXT_BYTES;
         let mut opts = FindOpts::default().limit(PAGE);
         loop {
             let page = self.issues.find(index, &prefix, opts)?;
             for issue in page.items {
-                let view = self.view_of(issue)?;
+                let mut view = self.view_of(issue)?;
                 if keep(&view) {
+                    view.fit(&mut room);
                     out.push(view);
                     if out.len() == PAGE as usize {
                         return Ok(out);
@@ -524,7 +594,8 @@ impl IssueTracker {
     /// theirs) to their Hyperfeed feed too, from now on. `feed` and `code` come
     /// from the feed; `name` is this board's, as the feed lists it; `team` is the
     /// team that gives the caller the board, checked before every alert, and
-    /// `null` where everyone in the organization has it.
+    /// `null` where everyone in the organization has it. A board that knows its
+    /// own team (`init`) checks that one, whatever is passed here.
     pub fn connect_feed(
         &mut self,
         feed: String,
@@ -533,6 +604,7 @@ impl IssueTracker {
         team: Option<String>,
     ) -> app::Result<()> {
         let me = account()?;
+        let team = self.team.get()?.or(team);
         if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
             return Err(invalid("you are not in that team"));
         }
@@ -589,14 +661,15 @@ impl IssueTracker {
         Ok(())
     }
 
-    /// Posts a comment on an issue. The comment must not be blank. Returns its
-    /// id, `comment-<ms>-<8 hex>`, with the caller as its author. `NotFound`
+    /// Posts a comment on an issue. The comment must not be blank and is at most
+    /// 10,000 characters. Returns its id, `comment-<ms>-<8 hex>`, with the caller as its author. `NotFound`
     /// for an unknown issue. Emits `CommentAdded`.
     pub fn add_comment(&mut self, issue_id: String, body: String) -> app::Result<String> {
         let author = account()?;
         if body.trim().is_empty() {
             return Err(invalid("comment body must not be empty"));
         }
+        validate_text("comment body", &body)?;
         let issue = self.require_issue(&issue_id)?;
         let now = env::time_now();
         let id = new_id("comment", now);
@@ -619,13 +692,15 @@ impl IssueTracker {
         Ok(id)
     }
 
-    /// Changes the text of a comment. It must not be blank, and `editedAt` is
+    /// Changes the text of a comment. It must not be blank, is at most 10,000
+    /// characters, and `editedAt` is
     /// stamped. Only its author may: anyone else gets `Forbidden`. Emits
     /// `CommentEdited`.
     pub fn edit_comment(&mut self, comment_id: String, new_body: String) -> app::Result<()> {
         if new_body.trim().is_empty() {
             return Err(invalid("comment body must not be empty"));
         }
+        validate_text("comment body", &new_body)?;
         self.require_comment_author(&comment_id, "edit")?;
         let now = env::time_now();
         let _ = self.comments.update(&comment_id, |c| {
@@ -646,13 +721,15 @@ impl IssueTracker {
     }
 
     /// Deletes an issue together with its labels and its whole comment thread.
-    /// Only its creator may: anyone else gets `Forbidden`. `NotFound` for an
-    /// unknown issue. Emits `IssueDeleted`.
+    /// Its creator may, and so may an owner or admin of the organization: anyone
+    /// else gets `Forbidden`. `NotFound` for an unknown issue. Emits `IssueDeleted`.
     pub fn delete_issue(&mut self, issue_id: String) -> app::Result<()> {
         let issue = self.require_issue(&issue_id)?;
-        if account()? != issue.created_by {
+        let me = account()?;
+        if me != issue.created_by && env::org_role(&me).is_none_or(|r| r < OrgRole::Admin) {
             return Err(Error::Forbidden {
-                message: "only the creator may delete this issue".to_owned(),
+                message: "only the creator, or an owner or admin of the organization, may delete this issue"
+                    .to_owned(),
             }
             .into());
         }
@@ -666,10 +743,17 @@ impl IssueTracker {
         Ok(())
     }
 
+    /// Whether `who` still has this board: in the organization, and where the
+    /// board knows its team, in that team.
+    fn reaches(&self, who: &str) -> app::Result<bool> {
+        Ok(env::org_role(who).is_some()
+            && self.team.get()?.is_none_or(|team| env::in_team(who, &team)))
+    }
+
     /// The feed `who`'s alerts go to, while they may still see this board: not for
     /// what they did themselves (`by`).
     fn feed_of(&self, who: &String, by: &str) -> app::Result<Option<feed_link::Link>> {
-        if who == by || env::org_role(who).is_none() {
+        if who == by || !self.reaches(who)? {
             return Ok(None);
         }
         let link = self.feeds.get(who)?;
@@ -814,19 +898,19 @@ impl IssueTracker {
         Ok(())
     }
 
+    /// An issue's labels, sorted.
+    fn labels_of(&self, issue_id: &str) -> app::Result<Vec<String>> {
+        let page = self.labels.find(
+            "byIssue",
+            &[KeyPart::Str(issue_id.to_owned())],
+            FindOpts::default().limit(PAGE),
+        )?;
+        Ok(page.items.into_iter().map(|t| t.label).collect())
+    }
+
     /// The issue with its labels, sorted.
     fn view_of(&self, issue: Issue) -> app::Result<IssueView> {
-        let labels = self
-            .labels
-            .find(
-                "byIssue",
-                &[KeyPart::Str(issue.id.clone())],
-                FindOpts::default().limit(PAGE),
-            )?
-            .items
-            .into_iter()
-            .map(|t| t.label)
-            .collect();
+        let labels = self.labels_of(&issue.id)?;
         Ok(IssueView {
             id: issue.id,
             kind: issue.kind,
@@ -863,7 +947,7 @@ pub enum Error {
     NotFound { id: String },
     /// An argument broke a rule; `message` says which.
     Invalid { message: String },
-    /// The caller is not the comment's author or the issue's creator.
+    /// The caller may not do this to someone else's comment or issue.
     Forbidden { message: String },
 }
 
@@ -936,6 +1020,29 @@ fn validate_short(field: &str, value: &str, max: usize) -> app::Result<()> {
     Ok(())
 }
 
+/// A longer text, which may be empty: at most [`MAX_TEXT_LEN`] characters.
+fn validate_text(field: &str, value: &str) -> app::Result<()> {
+    if value.chars().count() > MAX_TEXT_LEN {
+        return Err(invalid(format!(
+            "{field} must be at most {MAX_TEXT_LEN} characters"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_assignee(assignee: Option<&str>) -> app::Result<()> {
+    if assignee.is_some_and(|a| a.len() > MAX_ASSIGNEE_LEN) {
+        return Err(invalid(format!(
+            "assignee must be at most {MAX_ASSIGNEE_LEN} bytes"
+        )));
+    }
+    Ok(())
+}
+
+fn too_many_labels() -> AppError {
+    invalid(format!("an issue can have at most {MAX_LABELS} labels"))
+}
+
 fn validate_kind(kind: &str) -> app::Result<()> {
     if KINDS.contains(&kind) {
         Ok(())
@@ -993,6 +1100,11 @@ fn validate_priority(priority: &str) -> app::Result<()> {
 
 /// Empty, or an `http(s)://` URL.
 fn validate_url(url: &str) -> app::Result<()> {
+    if url.len() > MAX_URL_LEN {
+        return Err(invalid(format!(
+            "the link must be at most {MAX_URL_LEN} bytes"
+        )));
+    }
     if url.is_empty() || url.starts_with("http://") || url.starts_with("https://") {
         Ok(())
     } else {

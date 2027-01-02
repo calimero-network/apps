@@ -126,6 +126,14 @@ export class ClientApiDataSource implements ClientApi {
     }
   }
 
+  async leaveEvent(eventId: string): ApiResponse<DeleteEventResponse> {
+    try {
+      return { data: await this.cal().leaveEvent({ eventId }), error: null };
+    } catch (error) {
+      return fail(error, "leaveEvent");
+    }
+  }
+
   async setUsername(username: string): ApiResponse<null> {
     try {
       await this.cal().setUsername({ username });

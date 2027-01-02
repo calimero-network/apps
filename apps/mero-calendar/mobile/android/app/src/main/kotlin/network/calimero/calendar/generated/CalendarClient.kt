@@ -302,6 +302,20 @@ class CalendarClient private constructor(
             ListSerializer(CalendarEvent.serializer()),
         )
 
+    /** call `leaveEvent`. */
+    suspend fun leaveEvent(
+        eventId: String,
+        idempotencyKey: String? = null,
+    ): String =
+        invokeCall(
+            "leaveEvent",
+            buildJsonObject {
+                put("eventId", encode(String.serializer(), eventId))
+            },
+            idempotencyKey,
+            String.serializer(),
+        )
+
     /** view `listBookingLinks`. */
     suspend fun listBookingLinks(
         stale: Boolean = false,

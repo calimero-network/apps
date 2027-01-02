@@ -49,7 +49,10 @@ public final class IssueDetailModel: ObservableObject {
         self.issue = seed
     }
 
-    /// Only an issue's author may delete it (the contract enforces it too).
+    /// The issue itself has loaded: a long board's list leaves text out, so a seed from it is not for editing or copying.
+    public var isWhole: Bool { phase == .loaded }
+
+    /// An issue's author may delete it (the contract enforces it too, and lets an organization's admin).
     public var isCreator: Bool { issue.map { $0.createdBy.lowercased() == account } ?? false }
 
     /// Only a comment's author may edit or delete it.

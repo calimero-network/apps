@@ -54,7 +54,7 @@
     "addComment": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Posts a comment on an issue. The comment must not be blank. Returns its\nid, `comment-<ms>-<8 hex>`, with the caller as its author. `NotFound`\nfor an unknown issue. Emits `CommentAdded`.",
+      "doc": "Posts a comment on an issue. The comment must not be blank and is at most\n10,000 characters. Returns its id, `comment-<ms>-<8 hex>`, with the caller as its author. `NotFound`\nfor an unknown issue. Emits `CommentAdded`.",
       "kind": "call",
       "params": [
         [
@@ -72,7 +72,7 @@
     "addLabel": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Adds a label to an issue. A label is 1 to 64 characters; adding it twice\nkeeps one. Emits `IssueLabelsChanged`.",
+      "doc": "Adds a label to an issue. A label is 1 to 64 characters; adding it twice\nkeeps one, and an issue carries at most 50. Emits `IssueLabelsChanged`.",
       "kind": "call",
       "params": [
         [
@@ -90,7 +90,7 @@
     "connectFeed": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Sends what needs the caller here (an issue assigned to them, a comment on\ntheirs) to their Hyperfeed feed too, from now on. `feed` and `code` come\nfrom the feed; `name` is this board's, as the feed lists it; `team` is the\nteam that gives the caller the board, checked before every alert, and\n`null` where everyone in the organization has it.",
+      "doc": "Sends what needs the caller here (an issue assigned to them, a comment on\ntheirs) to their Hyperfeed feed too, from now on. `feed` and `code` come\nfrom the feed; `name` is this board's, as the feed lists it; `team` is the\nteam that gives the caller the board, checked before every alert, and\n`null` where everyone in the organization has it. A board that knows its\nown team (`init`) checks that one, whatever is passed here.",
       "kind": "call",
       "params": [
         [
@@ -116,7 +116,7 @@
     "createIssue": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Files a new issue on the board. Returns its id, `issue-<ms>-<8 hex>`. It\nstarts `Open`, filed by the caller. `title` is 1 to 200 characters and\neach label 1 to 64; `priority` is `low`, `medium`, `high` or `urgent`;\n`kind` is `Task`, `Bug` or `Request`; `due` is a day as `YYYY-MM-DD`; anything else is `Invalid`. `summary` describes\nit; it, `impact`, `repro` and `resolutionCriteria` may be empty.\n`assignee` is conventionally an account id. Emits `IssueCreated`.",
+      "doc": "Files a new issue on the board. Returns its id, `issue-<ms>-<8 hex>`. It\nstarts `Open`, filed by the caller. `title` is 1 to 200 characters and\neach label 1 to 64, at most 50 of them; `priority` is `low`, `medium`, `high` or `urgent`;\n`kind` is `Task`, `Bug` or `Request`; `due` is a day as `YYYY-MM-DD`; anything else is `Invalid`. `summary` describes\nit; it, `impact`, `repro` and `resolutionCriteria` may be empty and are at\nmost 10,000 characters each. `assignee` is conventionally an account id,\nat most 256 bytes. Emits `IssueCreated`.",
       "kind": "call",
       "params": [
         [
@@ -180,7 +180,7 @@
     "deleteIssue": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Deletes an issue together with its labels and its whole comment thread.\nOnly its creator may: anyone else gets `Forbidden`. `NotFound` for an\nunknown issue. Emits `IssueDeleted`.",
+      "doc": "Deletes an issue together with its labels and its whole comment thread.\nIts creator may, and so may an owner or admin of the organization: anyone\nelse gets `Forbidden`. `NotFound` for an unknown issue. Emits `IssueDeleted`.",
       "kind": "call",
       "params": [
         [
@@ -203,7 +203,7 @@
     "editComment": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Changes the text of a comment. It must not be blank, and `editedAt` is\nstamped. Only its author may: anyone else gets `Forbidden`. Emits\n`CommentEdited`.",
+      "doc": "Changes the text of a comment. It must not be blank, is at most 10,000\ncharacters, and `editedAt` is\nstamped. Only its author may: anyone else gets `Forbidden`. Emits\n`CommentEdited`.",
       "kind": "call",
       "params": [
         [
@@ -265,16 +265,21 @@
     "init": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Starts an empty issue board. The node runs it once, when the app is\ncreated; it takes no arguments.",
+      "doc": "Starts an empty issue board. The node runs it once, when the app is\ncreated. `team` is the team that gives the board to its members; leave it\nout where everyone in the organization has it.",
       "kind": "init",
-      "params": [],
+      "params": [
+        [
+          "team",
+          "option<string>"
+        ]
+      ],
       "public": false,
       "returns": null
     },
     "listIssues": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Lists the board's issues, oldest first, optionally narrowed by status,\nassignee or label. The filters are exact matches (`null` for no filter),\nand at most the first 1,000 matches come back.",
+      "doc": "Lists the board's issues, oldest first, optionally narrowed by status,\nassignee or label. The filters are exact matches (`null` for no filter),\nand at most the first 1,000 matches come back. Once the texts\n(`summary`, `impact`, `repro`, `resolutionCriteria`) listed so far come to\n1 MiB, the issues after that come without theirs; `getIssue` has them.",
       "kind": "view",
       "params": [
         [
@@ -323,7 +328,7 @@
     "setAssignee": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Assigns an issue to someone, or unassigns it. Pass `null` to clear the\nassignee; otherwise it is free text, conventionally an account id. Emits\n`IssueAssigneeChanged`.",
+      "doc": "Assigns an issue to someone, or unassigns it. Pass `null` to clear the\nassignee; otherwise it is free text of at most 256 bytes, conventionally an\naccount id. Emits `IssueAssigneeChanged`.",
       "kind": "call",
       "params": [
         [
@@ -359,7 +364,7 @@
     "setImpact": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Rewrites whom or what an issue affects; empty clears it. Emits\n`IssueEdited`.",
+      "doc": "Rewrites whom or what an issue affects, at most 10,000 characters;\nempty clears it. Emits `IssueEdited`.",
       "kind": "call",
       "params": [
         [
@@ -395,7 +400,7 @@
     "setLink": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Sets the project's link: its repository, website or document. An empty\n`url` removes it; one that does not start with `http://` or `https://`\nis `Invalid`. Emits `LinkChanged`.",
+      "doc": "Sets the project's link: its repository, website or document. An empty\n`url` removes it; one that does not start with `http://` or `https://`,\nor is over 2,048 bytes, is `Invalid`. Emits `LinkChanged`.",
       "kind": "call",
       "params": [
         [
@@ -427,7 +432,7 @@
     "setRepro": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Rewrites the steps that reproduce an issue; empty clears them. Emits\n`IssueEdited`.",
+      "doc": "Rewrites the steps that reproduce an issue, at most 10,000 characters;\nempty clears them. Emits `IssueEdited`.",
       "kind": "call",
       "params": [
         [
@@ -445,7 +450,7 @@
     "setResolutionCriteria": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Rewrites what has to be true for an issue to count as done; empty clears\nit. Emits `IssueEdited`.",
+      "doc": "Rewrites what has to be true for an issue to count as done, at most\n10,000 characters; empty clears it. Emits `IssueEdited`.",
       "kind": "call",
       "params": [
         [
@@ -481,7 +486,7 @@
     "setSummary": {
       "allowSystem": false,
       "confirm": false,
-      "doc": "Rewrites an issue's description; empty clears it. Emits `IssueEdited`.",
+      "doc": "Rewrites an issue's description, at most 10,000 characters; empty clears\nit. Emits `IssueEdited`.",
       "kind": "call",
       "params": [
         [
@@ -521,7 +526,8 @@
       "feeds": "unorderedMap",
       "issues": "table",
       "labels": "table",
-      "link": "cell"
+      "link": "cell",
+      "team": "cell"
     },
     "version": 1
   },

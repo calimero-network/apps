@@ -547,6 +547,92 @@ fn private_and_shared_events_are_separate() {
 }
 
 #[test]
+fn someone_invited_leaves_an_event_and_its_owner_sees_them_gone() {
+    let mut t = app();
+    let id = call(
+        &mut t,
+        "owner",
+        "createEvent",
+        json!({ "eventData": event(&["bob", "cy"]) }),
+    );
+    let leave = json!({ "eventId": id });
+    call(&mut t, "bob", "leaveEvent", leave.clone());
+
+    assert!(ids(&view(&mut t, "bob", "getEvents", json!({}))).is_empty());
+    for who in ["owner", "cy"] {
+        let events = view(&mut t, who, "getEvents", json!({}));
+        assert_eq!(events[0]["peers"], json!(["cy"]), "{who}");
+    }
+    // Not theirs to leave: twice, the owner's own, or one that is not there.
+    for (who, args) in [
+        ("bob", leave.clone()),
+        ("owner", leave.clone()),
+        ("gus", leave.clone()),
+        ("cy", json!({ "eventId": "nope" })),
+    ] {
+        assert_eq!(code(t.as_(who).call("leaveEvent", args)), "NotFound");
+    }
+    // The last one out leaves a shared event its owner still has, and may
+    // invite people to again.
+    call(&mut t, "cy", "leaveEvent", leave);
+    assert_eq!(ids(&view(&mut t, "owner", "getEvents", json!({}))).len(), 1);
+    call(
+        &mut t,
+        "owner",
+        "updateEvent",
+        json!({ "eventId": id, "eventData": { "peers": ["bob"] } }),
+    );
+    assert_eq!(ids(&view(&mut t, "bob", "getEvents", json!({}))).len(), 1);
+}
+
+#[test]
+fn an_event_needs_readable_times_and_texts_within_their_limits() {
+    let mut t = app();
+    let shared = call(
+        &mut t,
+        "owner",
+        "createEvent",
+        json!({ "eventData": event(&["bob"]) }),
+    );
+    let private = call(
+        &mut t,
+        "owner",
+        "createPrivateEvent",
+        json!({ "eventData": event(&[]) }),
+    );
+    for (field, bad) in [
+        ("start", "soon".to_owned()),
+        ("end", String::new()),
+        // Four bytes that are not four digits.
+        ("start", "2026-07-06T09:00:00+1é1".to_owned()),
+        ("end", format!("2026-07-06{}", " ".repeat(200))),
+        ("title", "é".repeat(301)),
+        ("description", "é".repeat(5_001)),
+        ("event_type", "x".repeat(65)),
+        ("color", "x".repeat(65)),
+    ] {
+        for peers in [&["bob"][..], &[]] {
+            let mut made = event(peers);
+            made[field] = json!(bad);
+            for method in ["createEvent", "createPrivateEvent"] {
+                let got = t.as_("owner").call(method, json!({ "eventData": made }));
+                assert_eq!(code(got), "Invalid", "{method} {field}");
+            }
+        }
+        for (method, id) in [("updateEvent", &shared), ("updatePrivateEvent", &private)] {
+            let args = json!({ "eventId": id, "eventData": { field: bad } });
+            let got = t.as_("owner").call(method, args);
+            assert_eq!(code(got), "Invalid", "{method} {field}");
+        }
+    }
+    let mut most = event(&["bob"]);
+    most["title"] = json!("é".repeat(300));
+    most["description"] = json!("é".repeat(5_000));
+    most["start"] = json!("Mon Jul 06 2026 11:00:00 GMT+0200 (Central European Summer Time)");
+    call(&mut t, "owner", "createEvent", json!({ "eventData": most }));
+}
+
+#[test]
 fn each_account_has_its_own_events() {
     let mut t = app();
     let a = call(
@@ -739,6 +825,41 @@ fn a_link_books_once_then_reschedules_and_cancels() {
         )),
         "NotBooked"
     );
+}
+
+#[test]
+fn a_booked_meeting_moves_twenty_times_and_can_still_be_cancelled() {
+    let mut t = app();
+    at_sunday(&mut t);
+    call(
+        &mut t,
+        "owner",
+        "createBookingLink",
+        json!({ "link": link("tok") }),
+    );
+    let (nine, half) = (MONDAY + 9 * HOUR, 30 * 60_000);
+    let key = "key-tok";
+    t.api_key(key, "owner")
+        .call(
+            "bookSlot",
+            json!({ "token": "tok", "startMs": nine.to_string(), "guest": guest() }),
+        )
+        .expect("booked");
+    for i in 1..=21_u64 {
+        let to = (nine + i % 2 * half).to_string();
+        let got = t.api_key(key, "owner").call(
+            "rescheduleBooking",
+            json!({ "token": "tok", "startMs": to }),
+        );
+        if i <= 20 {
+            assert!(got.is_ok(), "{i}: {got:?}");
+        } else {
+            assert_eq!(code(got), "Invalid");
+        }
+    }
+    t.api_key(key, "owner")
+        .call("cancelBooking", json!({ "token": "tok" }))
+        .expect("cancelled");
 }
 
 #[test]

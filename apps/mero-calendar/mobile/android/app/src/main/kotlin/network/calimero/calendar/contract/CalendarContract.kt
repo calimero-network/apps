@@ -22,6 +22,7 @@ object CalendarMethods {
             "createEvent",
             "updateEvent",
             "deleteEvent",
+            "leaveEvent",
             "createPrivateEvent",
             "updatePrivateEvent",
             "deletePrivateEvent",

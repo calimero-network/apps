@@ -30,7 +30,10 @@ data class IssueDetailState(
     val isWorking: Boolean = false,
     /** Set once the issue is deleted (here, or by its author elsewhere). */
     val isGone: Boolean = false,
-)
+) {
+    /** The issue itself has loaded: a long board's list leaves text out, so a seed from it is not for editing or copying. */
+    val isWhole: Boolean get() = phase == LoadPhase.Loaded
+}
 
 /** One issue: what it says, its properties, comment thread, and every write on it. */
 class IssueDetailModel(
@@ -43,7 +46,7 @@ class IssueDetailModel(
     private val _state = MutableStateFlow(IssueDetailState(issue = seed))
     val state: StateFlow<IssueDetailState> = _state.asStateFlow()
 
-    /** Only an issue's author may delete it (the contract enforces it too). */
+    /** An issue's author may delete it (the contract enforces it too, and lets an organization's admin). */
     val isCreator: Boolean get() =
         _state.value.issue
             ?.createdBy

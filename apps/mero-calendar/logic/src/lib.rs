@@ -56,6 +56,19 @@ pub const MAX_PEERS: usize = 100;
 pub const MAX_ACCOUNT: usize = 256;
 /// The longest display name.
 pub const MAX_USERNAME: usize = 50;
+/// The longest event title, in Unicode scalar values: a booked meeting's (the
+/// link's title and the guest's name) fits.
+pub const MAX_EVENT_TITLE: usize = 300;
+/// The longest event description, in Unicode scalar values: a booked meeting's
+/// (the guest's details and note) fits.
+pub const MAX_EVENT_DESCRIPTION: usize = 5_000;
+/// The longest start or end, in bytes: a browser's `Date.toString()` with its
+/// time zone's name fits.
+pub const MAX_EVENT_TIME: usize = 128;
+/// The longest `event_type` or `color`, in bytes.
+pub const MAX_EVENT_TAG: usize = 64;
+/// How often one link's meeting moves before only cancelling is left.
+pub const MAX_RESCHEDULES: u32 = 20;
 
 // ── Stored records ───────────────────────────────────────────────────────────
 
@@ -195,6 +208,9 @@ pub struct CalendarState {
     members: UnorderedMap<String, MemberState>,
     /// Account → the Hyperfeed feed its invitations and bookings are also sent to.
     feeds: UnorderedMap<String, feed_link::Link>,
+    /// The team that gives this calendar to its members, as `init` was told;
+    /// unset where everyone in the organization has it.
+    team: Cell<String>,
 }
 
 #[app::error]
@@ -281,6 +297,50 @@ fn clean_peers(peers: Vec<String>) -> app::Result<Vec<String>> {
     Ok(out)
 }
 
+/// What an event says, where the request says it: each text within its limit,
+/// each time one this calendar can read.
+fn check_event(event: &UpdateCalendarEvent) -> app::Result<()> {
+    for (field, value, max) in [
+        ("title", &event.title, MAX_EVENT_TITLE),
+        ("description", &event.description, MAX_EVENT_DESCRIPTION),
+    ] {
+        if value.as_ref().is_some_and(|v| v.chars().count() > max) {
+            return Err(invalid(format!("{field} must be at most {max} characters")));
+        }
+    }
+    for (field, value) in [("event_type", &event.event_type), ("color", &event.color)] {
+        if value.as_ref().is_some_and(|v| v.len() > MAX_EVENT_TAG) {
+            return Err(invalid(format!(
+                "{field} must be at most {MAX_EVENT_TAG} bytes"
+            )));
+        }
+    }
+    for (field, value) in [("start", &event.start), ("end", &event.end)] {
+        if value
+            .as_ref()
+            .is_some_and(|v| v.len() > MAX_EVENT_TIME || booking::parse_event_time_ms(v).is_none())
+        {
+            return Err(invalid(format!("{field} must be a date and time")));
+        }
+    }
+    Ok(())
+}
+
+impl CreateCalendarEvent {
+    /// Every field the request sets, as an update would.
+    fn fields(&self) -> UpdateCalendarEvent {
+        UpdateCalendarEvent {
+            title: Some(self.title.clone()),
+            description: Some(self.description.clone()),
+            start: Some(self.start.clone()),
+            end: Some(self.end.clone()),
+            event_type: Some(self.event_type.clone()),
+            color: Some(self.color.clone()),
+            peers: None,
+        }
+    }
+}
+
 /// The owner and both peer lists, once each: who hears about a change.
 fn audience(owner: &str, before: &[String], after: &[String]) -> Audience {
     let mut accounts = vec![owner.to_owned()];
@@ -295,9 +355,15 @@ fn audience(owner: &str, before: &[String], after: &[String]) -> Audience {
 #[app::logic]
 impl CalendarState {
     /// The empty calendar. The node runs it once, when the app is created.
+    /// `team` is the team that gives the calendar to its members; leave it out
+    /// where everyone in the organization has it.
     #[app::init]
-    pub fn init() -> app::Result<Self> {
-        Ok(Self::load())
+    pub fn init(team: Option<String>) -> app::Result<Self> {
+        let mut calendar = Self::load();
+        if let Some(team) = team.filter(|t| !t.is_empty()) {
+            calendar.team.set(&team)?;
+        }
+        Ok(calendar)
     }
 
     // ── Members ──────────────────────────────────────────────────────────────
@@ -372,7 +438,10 @@ impl CalendarState {
 
     /// Create an event, routed BY WHETHER ANYONE ELSE IS IN IT: with no peers
     /// it is the caller's private event (`createPrivateEvent`), with peers a
-    /// shared one. The contract decides, not the client. Answers the id.
+    /// shared one. The contract decides, not the client. `start` and `end` are
+    /// ISO 8601 or what a browser's `Date.toString()` writes; the title is at
+    /// most 300 characters and the description 5,000 (else `Invalid`). Answers
+    /// the id.
     pub fn create_event(&mut self, event_data: CreateCalendarEvent) -> app::Result<String> {
         let owner = caller()?;
         let peers = clean_peers(event_data.peers.clone())?;
@@ -380,6 +449,7 @@ impl CalendarState {
             env::log("no peers: keeping this event private");
             return self.create_private_event(event_data);
         }
+        check_event(&event_data.fields())?;
         let id = env::unique_id();
         let now = env::time_now();
         self.events.insert(SharedEvent {
@@ -413,6 +483,7 @@ impl CalendarState {
         event_data: UpdateCalendarEvent,
     ) -> app::Result<String> {
         let owner = caller()?;
+        check_event(&event_data)?;
         let old = self.require_owner(&event_id, &owner)?;
         let before = self.event_peers.get(&event_id)?.unwrap_or_default();
         let after = match event_data.peers.clone() {
@@ -474,12 +545,34 @@ impl CalendarState {
         Ok(event_id)
     }
 
+    /// Take the caller out of an event they are invited to: it is no longer in
+    /// their calendar, and its owner sees them gone from it. `NotFound` for one
+    /// they are not invited to; an owner deletes theirs instead. Its owner may
+    /// invite them again. Answers the id.
+    pub fn leave_event(&mut self, event_id: String) -> app::Result<String> {
+        let me = caller()?;
+        let before = self.event_peers.get(&event_id)?.unwrap_or_default();
+        let Some(event) = self.events.get(&event_id)?.filter(|_| before.contains(&me)) else {
+            return Err(Error::NotFound { id: event_id }.into());
+        };
+        let after: Vec<String> = before.iter().filter(|p| **p != me).cloned().collect();
+        self.set_peers(&event_id, &before, &after)?;
+        env::emit(
+            Event::CalendarEventEdited {
+                id: event_id.clone(),
+            },
+            audience(&event.owner, &before, &after),
+        )?;
+        Ok(event_id)
+    }
+
     // ── Private events ───────────────────────────────────────────────────────
 
     /// A private event of the caller's; `peers` on the request is ignored.
     /// No event is emitted: nobody else is in it. Answers the id.
     pub fn create_private_event(&mut self, event_data: CreateCalendarEvent) -> app::Result<String> {
         let owner = caller()?;
+        check_event(&event_data.fields())?;
         let id = env::unique_id();
         let now = env::time_now();
         let event = PrivateEventState {
@@ -511,6 +604,7 @@ impl CalendarState {
         event_data: UpdateCalendarEvent,
     ) -> app::Result<String> {
         let owner = caller()?;
+        check_event(&event_data)?;
         let key = (owner.clone(), event_id.clone());
         let Some(mut event) = self.private_events.get(&key)? else {
             return Err(Error::NotFound { id: event_id }.into());
@@ -734,7 +828,8 @@ impl CalendarState {
         Ok(view)
     }
 
-    /// Move the link's meeting to the slot starting at `startMs`.
+    /// Move the link's meeting to the slot starting at `startMs`; at most 20
+    /// times (then `Invalid`).
     pub fn reschedule_booking(&mut self, token: String, start_ms: u64) -> app::Result<BookingView> {
         let owner = caller()?;
         let (key, mut link) = self.link_for(&owner, &token)?;
@@ -747,6 +842,9 @@ impl CalendarState {
         else {
             return Err(Error::NotBooked.into());
         };
+        if state.rescheduled_count >= MAX_RESCHEDULES {
+            return Err(invalid("this meeting has been moved too many times"));
+        }
         self.require_offered(&owner, &link, start_ms, now, Some(&state.event_id))?;
 
         state.start_ms = start_ms;
@@ -794,7 +892,8 @@ impl CalendarState {
     /// it, a booking) to their Hyperfeed feed too, from now on. `feed` and `code` come
     /// from the feed; `name` is this calendar's, as the feed lists it; `team` is the
     /// team that gives the caller the calendar, checked before every alert, and
-    /// `null` where everyone in the organization has it.
+    /// `null` where everyone in the organization has it. A calendar that knows
+    /// its own team (`init`) checks that one, whatever is passed here.
     pub fn connect_feed(
         &mut self,
         feed: String,
@@ -803,6 +902,7 @@ impl CalendarState {
         team: Option<String>,
     ) -> app::Result<()> {
         let me = person()?;
+        let team = self.team.get()?.or(team);
         if team.as_ref().is_some_and(|t| !env::in_team(&me, t)) {
             return Err(invalid("you are not in that team"));
         }
@@ -878,10 +978,17 @@ fn iso(text: &str) -> String {
 }
 
 impl CalendarState {
+    /// Whether `who` still has this calendar: in the organization, and where the
+    /// calendar knows its team, in that team.
+    fn reaches(&self, who: &str) -> app::Result<bool> {
+        Ok(env::org_role(who).is_some()
+            && self.team.get()?.is_none_or(|team| env::in_team(who, &team)))
+    }
+
     /// The feed `who`'s alerts go to, while they may still see this calendar: not for
     /// what they did themselves (`by`; `None` for a booking's guest).
     fn feed_of(&self, who: &String, by: Option<&str>) -> app::Result<Option<feed_link::Link>> {
-        if by == Some(who.as_str()) || env::org_role(who).is_none() {
+        if by == Some(who.as_str()) || !self.reaches(who)? {
             return Ok(None);
         }
         let link = self.feeds.get(who)?;
